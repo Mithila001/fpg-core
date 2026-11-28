@@ -1,3 +1,5 @@
+import pytest
+
 from fpg_core.candidate_scoring import (
     CandidateScoringInput,
     EvaluatorCategory,
@@ -58,7 +60,7 @@ def test_occupancy_distinguishes_clear_overlap_and_boundary_overflow():
     clear = _score([(20, 20), (80, 80)]).raw_score
     overlap = _score([(20, 20), (30, 20)]).raw_score
     overflow = _score([(10, 50)]).raw_score
-    assert clear == 100
+    assert clear == pytest.approx(100, rel=0, abs=1e-9)
     assert 0 < overlap < clear
     assert 0 < overflow < clear
 
