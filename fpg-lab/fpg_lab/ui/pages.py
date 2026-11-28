@@ -46,6 +46,7 @@ EXPERIMENTS = {
         "Manual hints → solve → refine → post-process → score",
     ),
     "p01c": ("Floor plan with openings", "Repeated floor-plan generation → openings → scoring"),
+    "p02a": ("Full floor plan generation", "Search candidates → generate → openings → evaluate"),
 }
 
 

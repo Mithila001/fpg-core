@@ -10,6 +10,7 @@ from fpg_lab.database.models.p01 import (
     P01CandidateTrial,
     P01Experiment,
 )
+from fpg_lab.database.models.p02 import P02Attempt, P02Candidate, P02Run
 
 __all__ = [
     "E02BRun",
@@ -22,5 +23,8 @@ __all__ = [
     "P01BPreset",
     "P01CandidateTrial",
     "P01Experiment",
+    "P02Attempt",
+    "P02Candidate",
+    "P02Run",
     "SystemConfiguration",
 ]

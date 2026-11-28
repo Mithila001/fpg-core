@@ -34,6 +34,8 @@ def reviewed_database(path, *, conflict=False):
     Base.metadata.create_all(database.engine)
     with database.engine.begin() as connection:
         connection.exec_driver_sql("DROP TABLE fpg_e02c_run")
+        for name in ("fpg_p02_attempt", "fpg_p02_candidate", "fpg_p02_run"):
+            connection.exec_driver_sql(f"DROP TABLE {name}")
     ddl = (Path(__file__).parent / "revision1_floor_plan_run.sql").read_text(encoding="utf-8")
     with database.engine.begin() as connection:
         for statement in ddl.split(";"):
@@ -245,7 +247,10 @@ def test_resets_preserve_reusable_records_and_require_stopped_execution(tmp_path
         with pytest.raises(ConflictError, match="Stop Lab execution"):
             db.reset(database, scope="runs")
     counts = db.status(database)["counts"]
-    assert db.reset(database, scope="runs")["removed"] == dict.fromkeys(db.RUN_TABLES, 1)
+    expected_removed = dict.fromkeys(db.RUN_TABLES, 1)
+    for table in ("fpg_p02_run", "fpg_p02_candidate", "fpg_p02_attempt"):
+        expected_removed[table] = 0
+    assert db.reset(database, scope="runs")["removed"] == expected_removed
     remaining = db.status(database)["counts"]
     assert all(
         remaining[key] == (0 if key in db.RUN_TABLES else value) for key, value in counts.items()
@@ -538,6 +543,8 @@ def test_revision7_adds_e02c_and_migrates_only_zero_clearance(tmp_path):
         profile_ids, saved_id, history_id = (primary.id, custom.id), saved.id, history.id
     with database.engine.begin() as connection:
         connection.exec_driver_sql("DROP TABLE fpg_e02c_run")
+        for name in ("fpg_p02_attempt", "fpg_p02_candidate", "fpg_p02_run"):
+            connection.exec_driver_sql(f"DROP TABLE {name}")
         connection.exec_driver_sql("PRAGMA user_version = 6")
 
     planned = db.migrate(database, dry_run=True)
@@ -563,4 +570,25 @@ def test_revision7_adds_e02c_and_migrates_only_zero_clearance(tmp_path):
         assert session.get(E02BSavedPlan, saved_id).name == "retained"
         assert session.get(E02BRun, history_id).snapshot == {"historical": True}
         assert session.get(E02CRun, 1) is None
+    database.dispose()
+
+
+def test_revision14_adds_p02_tables_without_profile_changes(tmp_path):
+    database = Database(f"sqlite:///{tmp_path / 'revision14.db'}")
+    db.migrate(database)
+    db.seed(database)
+    with database.session_factory() as session:
+        profile = SystemConfigurationService(session).get_active()
+        profile_id, snapshot = profile.id, deepcopy(profile.configuration_data)
+    with database.engine.begin() as connection:
+        for name in ("fpg_p02_attempt", "fpg_p02_candidate", "fpg_p02_run"):
+            connection.exec_driver_sql(f"DROP TABLE {name}")
+        connection.exec_driver_sql("PRAGMA user_version = 13")
+    planned = db.migrate(database, dry_run=True)
+    assert planned["created_tables"] == ["fpg_p02_run", "fpg_p02_candidate", "fpg_p02_attempt"]
+    assert not planned["conflicts"] and not planned["applied"]
+    assert db.migrate(database)["applied"]
+    assert db.status(database)["revision"] == 14
+    with database.session_factory() as session:
+        assert session.get(SystemConfiguration, profile_id).configuration_data == snapshot
     database.dispose()

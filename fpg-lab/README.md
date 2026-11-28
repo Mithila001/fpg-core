@@ -22,5 +22,5 @@ Stop an existing Lab process first. The default address is
 Use the experiment index to open setup, **System configurations** to edit or
 activate a profile, and **Templates** to edit reusable floor-plan requests.
 From the Lab environment, `python -m scripts.run_experiment --help` lists
-the headless P01 workflow options. For database commands and checks, see
+the headless P01 and P02 workflow options. For database commands and checks, see
 [development](docs/DEVELOPMENT.md). See the [glossary](GLOSSARY.md) for Lab terms.

@@ -77,6 +77,11 @@ def table(
 def register_experiments(runtime: LabRuntime) -> None:
     @ui.page("/experiments/{flow}")
     async def experiment_page(flow: str) -> None:
+        if flow == "p02a":
+            from fpg_lab.ui.p02a import setup_page
+
+            await setup_page(runtime)
+            return
         if flow == "e03a":
             from fpg_lab.ui.e03a import setup_page
 
@@ -429,7 +434,9 @@ def register_experiments(runtime: LabRuntime) -> None:
                         json_path = Path(directory) / f"{stem}.json"
                         with json_path.open("w", encoding="utf-8", newline="") as output:
                             FLOW_SERVICES[flow](session).export_history(ids, is_compact, output)
-                        with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+                        with zipfile.ZipFile(
+                            path, "w", compression=zipfile.ZIP_DEFLATED
+                        ) as archive:
                             archive.write(json_path, arcname=json_path.name)
 
                 await db_call(runtime, write)
@@ -512,6 +519,11 @@ def register_experiments(runtime: LabRuntime) -> None:
 
     @ui.page("/experiments/{flow}/runs/{experiment_id}")
     async def run_page(flow: str, experiment_id: int) -> None:
+        if flow == "p02a":
+            from fpg_lab.ui.p02a import run_page as p02a_run_page
+
+            await p02a_run_page(runtime, experiment_id)
+            return
         timer: ui.timer
         if flow == "e02c":
             from fpg_lab.ui.e02c import run_page as e02c_run_page

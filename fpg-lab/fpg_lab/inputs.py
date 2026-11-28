@@ -72,6 +72,15 @@ class P01AInput(RunInput):
     trial_count: int = Field(default=100, ge=1, le=100_000)
 
 
+class P02AInput(RunInput):
+    trial_count: int = Field(default=100, ge=1, le=100_000, strict=True)
+    ideal_candidate_score: float = Field(default=70, ge=0, le=100, allow_inf_nan=False)
+    ideal_floor_plan_score: float = Field(default=85, ge=0, le=100, allow_inf_nan=False)
+    attempts_per_candidate: int = Field(default=2, ge=1, strict=True)
+    time_limit_seconds: PositiveFinite = 120
+    refinement_rounds: int = Field(default=1, ge=0, strict=True)
+
+
 class P01BInput(StrictModel):
     preset_id: int | None = Field(default=None, gt=0)
     preset_data: dict | None = None

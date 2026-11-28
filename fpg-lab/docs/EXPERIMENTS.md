@@ -10,9 +10,10 @@
 | P01A | Run the candidate search through circulation and candidate scoring. | [P01](experiments/p01.md) |
 | P01B | Generate, refine, post-process and score floor plans from manual or exported hints. | [P01](experiments/p01.md) |
 | P01C | Exercise the P01B-style flow with openings before scoring. | [P01](experiments/p01.md) |
+| P02A | Search candidates and generate the best eligible complete floor plan within a deadline. | [P02](experiments/p02.md) |
 
 Open `/experiments/<id>` through the Lab index. The headless
-`python -m scripts.run_experiment --flow <id>` entry point supports P01A/B/C.
+`python -m scripts.run_experiment --flow <id>` entry point supports P01A/B/C and P02A.
 Use E02A for prepared inputs and recorded stage results, E02B for a portable
 input and detailed measurements, E03A for tab-local analysis, or P01 for a
 queued integrated workflow. Each pattern serves its own research workflow.

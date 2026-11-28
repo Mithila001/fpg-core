@@ -26,11 +26,12 @@ from fpg_lab.services.common import (
     seed_namespace_registry,
 )
 
-REVISION = 13
+REVISION = 14
 # Revision 6 enables living room and bedroom quality scoring; DDL is unchanged.
 REVIEWED_SCHEMA_HASH = "26cf6f2e4a498ea86ac7adb6211ccaf13fd024ff6d1eb99c12f0de9f651d955a"
 PREVIOUS_SCHEMA_HASH = "7c271e966b5efc5981e5bc0b0aee9ac880285ff3634306424d81cd5bc52c47f5"
-CURRENT_SCHEMA_HASH = "f67dd1c6d91f646cbe8146dbe0be8740707c15214fc9f405b9bf2032d17e4563"
+CURRENT_SCHEMA_HASH = "4557c848d4c9722b00d5f20144c2bfcbfb533a5384dd4244b14081596550c7bf"
+REVISION_13_SCHEMA_HASH = "f67dd1c6d91f646cbe8146dbe0be8740707c15214fc9f405b9bf2032d17e4563"
 RUN_TABLES = {
     "fpg_e02_run",
     "fpg_e02b_run",
@@ -38,6 +39,9 @@ RUN_TABLES = {
     "fpg_p01_experiment",
     "fpg_p01_candidate_trial",
     "fpg_p01b_iteration",
+    "fpg_p02_run",
+    "fpg_p02_candidate",
+    "fpg_p02_attempt",
 }
 
 
@@ -99,6 +103,7 @@ def _state(connection):
         _matches_schema(schema, expected)
         for expected in (
             CURRENT_SCHEMA_HASH,
+            REVISION_13_SCHEMA_HASH,
             PREVIOUS_SCHEMA_HASH if revision >= 2 else REVIEWED_SCHEMA_HASH,
         )
     )
@@ -646,7 +651,10 @@ def _migration(connection, session, report, *, dry_run):
         report["profiles"].append({"name": PRIMARY_PROFILE, "action": "create E02A baseline"})
     report["action"] = "initialize schema" if compatibility == "empty" else "upgrade saved profiles"
     report["created_tables"] = (
-        ["fpg_e02c_run"] if compatibility == "upgrade_required" and revision < 7 else []
+        (["fpg_e02c_run"] if revision < 7 else [])
+        + (["fpg_p02_run", "fpg_p02_candidate", "fpg_p02_attempt"] if revision < 14 else [])
+        if compatibility == "upgrade_required"
+        else []
     )
     if compatibility == "upgrade_required" and revision < 2:
         report["removed_floor_plan_runs"] = connection.exec_driver_sql(
@@ -670,6 +678,9 @@ def _migration(connection, session, report, *, dry_run):
             raise ValueError("Generated schema differs from supported Lab schema.")
     if compatibility == "upgrade_required" and revision < 7:
         Base.metadata.tables["fpg_e02c_run"].create(connection)
+    if compatibility == "upgrade_required" and revision < 14:
+        for name in ("fpg_p02_run", "fpg_p02_candidate", "fpg_p02_attempt"):
+            Base.metadata.tables[name].create(connection)
         if not _matches_schema(_schema(connection), CURRENT_SCHEMA_HASH):
             raise ValueError("Upgraded schema differs from supported Lab schema.")
     for row, values in proposals:

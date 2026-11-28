@@ -30,6 +30,10 @@ E and P describe research scope. Choose useful views, stages, storage and
 execution mechanisms for each question. Use [existing patterns](EXPERIMENTS.md)
 when they fit.
 
+P02A supervises its Core computation in a dedicated process while its Lab worker
+owns database sessions and commits observations. It maintains its own run,
+candidate and attempt records; it does not launch database-backed P01 jobs.
+
 Shared execution utilities live in `fpg_lab.core.results`, database row
 materialization in `fpg_lab.database.serialization`, and portable hint-map
 validation in `fpg_lab.integrations.fpg_core.hint_map`. P01 trial export remains

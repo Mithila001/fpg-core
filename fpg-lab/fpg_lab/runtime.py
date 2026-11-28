@@ -14,7 +14,7 @@ from fpg_lab.core.exceptions import AppError, InvalidInputError
 from fpg_lab.core.results import error_payload
 from fpg_lab.core.settings import get_settings
 from fpg_lab.database.maintenance import execution_lock, require_current
-from fpg_lab.database.models import E02BRun, E02CRun, E02Run, P01Experiment
+from fpg_lab.database.models import E02BRun, E02CRun, E02Run, P01Experiment, P02Run
 from fpg_lab.database.models.common import utc_now
 from fpg_lab.database.session import Database
 from fpg_lab.flows.p01 import (
@@ -22,17 +22,23 @@ from fpg_lab.flows.p01 import (
     P01FlowRunner,
     recover_interrupted_experiments,
 )
-from fpg_lab.inputs import P01AInput, P01BInput, P01CInput
+from fpg_lab.inputs import P01AInput, P01BInput, P01CInput, P02AInput
 from fpg_lab.integrations.fpg_core.adapter import FpgCoreAdapter
 from fpg_lab.integrations.fpg_core.config_codec import CoreConfigCodec
 from fpg_lab.services.common import SystemConfigurationService
 from fpg_lab.services.p01a import P01AService
 from fpg_lab.services.p01b import P01BService
 from fpg_lab.services.p01c import P01CService
+from fpg_lab.services.p02a import P02AService
 from fpg_lab.workers.executor import BackgroundExecutor
 
-FLOW_INPUTS = {"p01a": P01AInput, "p01b": P01BInput, "p01c": P01CInput}
-FLOW_SERVICES: dict[str, Any] = {"p01a": P01AService, "p01b": P01BService, "p01c": P01CService}
+FLOW_INPUTS = {"p01a": P01AInput, "p01b": P01BInput, "p01c": P01CInput, "p02a": P02AInput}
+FLOW_SERVICES: dict[str, Any] = {
+    "p01a": P01AService,
+    "p01b": P01BService,
+    "p01c": P01CService,
+    "p02a": P02AService,
+}
 
 
 class LabRuntime:
@@ -122,6 +128,18 @@ class LabRuntime:
             with self.database.session_factory() as session:
                 recover_interrupted_experiments(session)
                 session.execute(
+                    update(P02Run)
+                    .where(P02Run.status.in_(ACTIVE_STATUSES))
+                    .values(status="interrupted", stop_reason="lab_restart", finished_at=utc_now())
+                )
+                from fpg_lab.database.models import P02Attempt
+
+                session.execute(
+                    update(P02Attempt)
+                    .where(P02Attempt.status == "running")
+                    .values(status="interrupted")
+                )
+                session.execute(
                     update(E02Run)
                     .where(E02Run.status.in_(ACTIVE_STATUSES))
                     .values(status="interrupted")
@@ -162,13 +180,20 @@ class LabRuntime:
             service = FLOW_SERVICES[flow_type](session, self.codec)
             experiment = service.create_experiment(validated)
             try:
-                self.jobs.submit(experiment.id, self.runner.run, experiment.id, flow_type)
+                if flow_type == "p02a":
+                    from fpg_lab.flows.p02a_worker import run_p02a
+
+                    self.jobs.submit_task(run_p02a, self.database, experiment.id, self.adapter_factory)
+                else:
+                    self.jobs.submit(experiment.id, self.runner.run, experiment.id, flow_type)
             except Exception as exc:
                 experiment.status = "failed"
                 experiment.stop_reason = "job_submission_failed"
-                experiment.error_data = error_payload(
-                    exc, stage="job_submission", code="job_submission_failed"
-                )
+                error = error_payload(exc, stage="job_submission", code="job_submission_failed")
+                if flow_type == "p02a":
+                    experiment.error = error
+                else:
+                    experiment.error_data = error
                 experiment.finished_at = utc_now()
                 session.commit()
                 raise AppError(
@@ -191,6 +216,12 @@ class LabRuntime:
                     session.execute(
                         update(E02Run)
                         .where(E02Run.status.in_(ACTIVE_STATUSES))
+                        .values(status="termination_requested")
+                    )
+                    session.commit()
+                    session.execute(
+                        update(P02Run)
+                        .where(P02Run.status.in_(("queued", "running")))
                         .values(status="termination_requested")
                     )
                     session.commit()

@@ -15,6 +15,11 @@ Stop Lab and headless execution before migration or reset. Runtime and maintenan
 use a local advisory execution lock. Stop older Lab processes manually before
 upgrading from revision 0.
 
+Revision 14 adds P02A run, candidate and attempt tables without changing saved
+profiles or P01 history. Stop Lab, review `migrate --dry-run --json`, then run
+`migrate --json`. Run-only reset includes P02A records. Startup recovery marks
+abandoned P02A runs and active attempts interrupted.
+
 Revision 12 upgrades saved profiles to schema 9. Stop Lab, run `migrate --dry-run
 --json`, review the proposed profile changes, then run `migrate --json` and
 `profiles validate --all --json`. It enables spatial occupancy, disables spatial
@@ -33,7 +38,7 @@ old grid steps are not converted to project units.
 | `profiles validate --all --json` | Validate every profile and report errors by ID. |
 | `records <table> --limit 25 --offset 0 --json` / `record <table> <id> --json` | Inspect a metadata page or the entire requested record. |
 | `export <table> <id> --output <path>` | Write one record to a new JSON file. |
-| `reset --scope runs --yes` | Delete E02 runs and P01 experiments, trials and iterations. |
+| `reset --scope runs --yes` | Delete E02, P01 and P02 run history. |
 | `reset --scope all --yes` | Rebuild and seed the recognized selected database. |
 
 Collection commands default to 25 items and accept limits up to 500. Metadata

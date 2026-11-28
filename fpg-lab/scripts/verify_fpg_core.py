@@ -115,7 +115,7 @@ def main() -> None:
             generate_floor_plan,
         )
 
-        for flow in ("p01a", "p01b", "p01c"):
+        for flow in ("p01a", "p01b", "p01c", "p02a"):
             CoreConfigCodec().decode_for_flow(validated.payload, flow)
     except (CoreConfigurationError, ImportError) as exc:
         print(f"FPG Core verification failed:\n{exc}", file=sys.stderr)
@@ -164,7 +164,7 @@ def main() -> None:
     print(f"Configuration schema: {configuration_version}")
     print(f"Configuration hash: {validated.config_hash}")
     print("Configuration mapping and validation: OK")
-    print("Required public P01A/P01B/P01C API imports and configuration mappings: OK")
+    print("Required public P01A/P01B/P01C/P02A API imports and configuration mappings: OK")
 
 
 if __name__ == "__main__":
