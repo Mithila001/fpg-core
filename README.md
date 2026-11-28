@@ -41,16 +41,100 @@ The generation approach combines **Optuna** for exploring room placement hints,
 **OR-Tools CP-SAT** for solving geometric and relational constraints, and
 **Shapely** for geometric operations and measurements.
 
-```mermaid
-flowchart TD
-    A["Land preparation"] --> B["Floor-plan preprocessing"]
-    B --> C["Candidate search, circulation and scoring"]
-    C --> D["Initial CP-SAT generation"]
-    D --> E["Optional refinement rounds"]
-    E --> F["Geometry post-processing"]
-    F --> G["Door and window generation"]
-    G --> H["Final floor-plan scoring"]
+Core exposes independent features rather than a fixed end-to-end generator.
+The following diagrams show how a consumer can compose them, using FPG Lab's
+P02A experiment as the orchestration example. Land preparation is an optional
+upstream step; P02A itself starts from a floor-plan request.
+
+#### 1. Candidate exploration and acceptance
+
+```text
+Land preparation (if needed) -> Floor-plan preprocessing
+                                           |
+                                           v
+  +-----------------------------> Optuna proposes hints
+  |                                        |
+  |                              Circulation + validation
+  |                                |                 |
+  |                              usable           rejected
+  |                                v                 v
+  |                         Candidate scoring    Unusable (0)
+  |                                |                 |
+  |                                +--------+--------+
+  |                                         v
+  |                              Record trial in Optuna
+  |                                         |
+  |                          Usable, untried and meets target?
+  |                              | No                 | Yes
+  |                              |                    v
+  |                              |           Generation attempts
+  |                              |                    |
+  |                              |             Ideal plan found?
+  |                              |                | No    | Yes
+  |                              |                |       +--> Return best
+  |                              +--------+-------+
+  |                                       v
+  +---------- Yes -------- Trials and time remain?
+                                          | No
+                                          v
+               If time remains, try the best untried
+                  usable candidate as a fallback
+                                          |
+                                          v
+                  Return best eligible plan, or no plan
 ```
+
+Optuna receives the candidate score, not the final floor-plan score.
+Candidate scoring evaluates zone suitability, exterior clearance, spatial
+occupancy, circulation quality and functional group purity. Rejected candidates
+can provide a zero-score observation but cannot be selected for generation;
+unexpected evaluation failures are recorded separately.
+
+#### 2. Generation attempts and final scoring
+
+For each accepted candidate, the consumer can make multiple independent
+generation attempts using different solver seeds.
+
+```text
+  +---------------> Initial CP-SAT solve (candidate hints)
+  |                                 |
+  |                                 v
+  |                   Refinement rounds left? <----------+
+  |                        | No        | Yes             |
+  |                        |           v                 |
+  |                        |      Refine previous plan --+
+  |                        v
+  |                  Geometry post-processing
+  |                        |
+  |                  Door and window generation
+  |                        |
+  |                        v
+  |                  Critical evaluation ------ Fail ------+
+  |                        | Pass                          |
+  |                        v                               |
+  |                  Functional evaluation                 |
+  |                        |                               |
+  |                  Update best plan if improved          |
+  |                        |                               |
+  |                  Ideal score reached? -- Yes --> Stop  |
+  |                        | No                            |
+  |                        +-------------------------------+
+  |                        v
+  +------ Yes ---- Attempts and time remain?
+                           | No
+                           v
+               Resume search or finish fallback
+```
+
+Critical evaluation checks geometry integrity, enclosed voids and inward
+recesses. Only plans passing the critical checks can become the best result.
+Functional evaluation considers room size consistency, relationships,
+walking traffic, living-room balance and bedroom quality.
+
+A failed generation stage ends that attempt; another attempt may start if the
+budget allows. The overall deadline applies throughout both loops. Reaching
+the ideal final score stops the search early; otherwise the consumer retains
+the best eligible plan found, or reports that no acceptable plan was found.
 
 | Stage | Purpose |
 | --- | --- |
@@ -62,13 +146,10 @@ flowchart TD
 | Opening generation | Place doors and windows with configurable access, entrance and placement policies. |
 | Final scoring | Evaluate geometry, room quality, relationships and walking traffic; distinguish critical requirements from quality preferences. |
 
-These stages are independently callable. A consumer can use only the features
-it needs, or compose them into a complete generation workflow. For example, Lab
-can search candidates incrementally, attempt multiple solves and retain the best
-completed plan that passes critical scoring within a configured budget.
-
 See the [generation pipeline](docs/architecture/pipeline.md) for the data flow,
-feature hand-offs and consumer orchestration model.
+feature hand-offs and consumer orchestration model, and the
+[P02A experiment guide](fpg-lab/docs/experiments/p02.md) for the specific
+search, attempt and stopping policies.
 
 ### Library architecture and public APIs
 
