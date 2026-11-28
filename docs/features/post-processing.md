@@ -17,7 +17,7 @@ The order matters; do not reorder processors based only on names. Each `Processo
 Wall extension identifies unacceptable footprint conditions first, generates bounded
 rectangular additions and accepts only measured improvements with hard protections.
 The solver configuration and original room specifications are required. Unknown
-hard constraints cause conservative rejection. See the [consumer contract](../feature_documentations/floor_plan_post_processing.md).
+hard constraints cause conservative rejection. See the [consumer contract](../reference/floor_plan_post_processing.md).
 
 ## Mutation, rollback, and identity
 

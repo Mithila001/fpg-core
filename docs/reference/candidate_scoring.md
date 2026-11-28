@@ -1,6 +1,6 @@
 # Candidate Scoring
 
-> **Consumer documentation.** Package-wide conventions, shared domain contracts, execution envelopes, units, and versioning are defined in [API_GUIDE.md](../API_GUIDE.md). Implementation rationale is maintained in the internal architecture and feature notes. Examples that reference `example_*` values use the [reusable example fixtures](../API_GUIDE.md#reusable-example-fixtures).
+> **Consumer documentation.** Package-wide conventions, execution envelopes, units, and versioning are in the [consumer guide](../API_GUIDE.md); shared domain contracts are in [shared contracts](shared_contracts.md). Implementation rationale is maintained in the internal architecture and feature notes. Examples that reference `example_*` values use the [reusable example fixtures](../API_GUIDE.md#reusable-example-fixtures).
 
 ## Purpose
 
@@ -37,7 +37,7 @@ section.
 
 ## Inputs
 
-`CandidateScoringInput(specification, candidate, hallway_classifications=())` requires
+`CandidateScoringInput(specification, candidate, hallway_classifications=(), final_circulation=None)` requires
 typed matching contracts and unique hallway classification identities. Each
 `EvaluatorRule(key, category, enabled=True, order=0, weight=1.0,
 minimum_score=None, settings={})` selects a registered evaluator.
@@ -162,8 +162,22 @@ from fpg_core.candidate_scoring import (
     evaluate_candidate,
 )
 
+from fpg_core.candidate_circulation import (
+    CandidateCirculationConfig, CandidateCirculationInput, RoutingCostProfile,
+    refine_candidate_circulation,
+)
+
+circulation = refine_candidate_circulation(CandidateCirculationInput(
+    example_candidate,
+    CandidateCirculationConfig(
+        costs=RoutingCostProfile(2.0, 0.75, 0.35, 1.5, 8.0),
+        route_rules=(example_route_rule,),
+        always_traversable_room_types=(RoomType.HALLWAY,),
+    ),
+)).result
 result = evaluate_candidate(
-    CandidateScoringInput(example_specification, example_candidate),
+    CandidateScoringInput(example_specification, circulation.candidate,
+                          circulation.hallway_classifications, circulation.final_circulation),
     registry=create_default_registry(),
     config=create_default_config(),
 )
@@ -184,7 +198,7 @@ Candidate Scoring communicates non-fatal observations through structured `ScoreF
 
 ## Public Export Inventory
 
-### `fpg_core.candidate_scoring` exports (46)
+### `fpg_core.candidate_scoring` exports (45)
 
 | Export | Kind | Exact contract/value | Coverage |
 |---|---|---|---|

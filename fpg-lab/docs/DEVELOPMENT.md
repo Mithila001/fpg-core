@@ -53,7 +53,7 @@ how to recover them.
 ## Change workflow
 
 Times, room dimensions, rule keys and Core features should be verified using the
-affected [public contract](../../docs/feature_documentations/README.md). Keep
+affected [public contract](../../docs/reference/README.md). Keep
 profile normalization on saves and migrations. Put meaningful migration logic
 in `fpg_lab.database.maintenance`, validated profile edits in
 `SystemConfigurationService`, and mappings to supported Core configuration in
@@ -126,7 +126,7 @@ python -m scripts.lab_db profiles validate --all --json
 
 Review the dry run before applying it. No reset is necessary. To opt out of
 a room policy, remove its rule from the saved solver profile after migration.
-See the [Core contract](../../docs/feature_documentations/floor_plan_solver.md#front-wall-setback).
+See the [Core contract](../../docs/reference/floor_plan_solver.md#front-wall-setback).
 
 ## Revision 6 room quality scoring profile migration
 

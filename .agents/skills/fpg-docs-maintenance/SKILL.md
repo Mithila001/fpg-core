@@ -16,7 +16,7 @@ inputs/configuration, validation, execution paths and relevant tests. For Lab de
 [architecture](../../../fpg-lab/docs/ARCHITECTURE.md) and [glossary](../../../fpg-lab/GLOSSARY.md).
 
 Update the authoritative home of each changed fact: shared Core contracts in the
-API guide, feature contracts in consumer feature docs, rationale in internal notes,
+reference, feature contracts in consumer feature docs, rationale in internal notes,
 Lab behavior in Lab docs, family behavior in its experiment document. Link rather
 than copy. Public guidance must let a consumer construct valid inputs and handle
 results/failures without reading implementation code. Preserve usable examples,

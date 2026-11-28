@@ -1,6 +1,6 @@
-# fpg-core Feature Documentation
+# FPG Core feature reference
 
-These files are the consumer-facing documentation for individual `fpg-core` features. Read [`../API_GUIDE.md`](../API_GUIDE.md) alongside them for package-wide units, shared domain types, execution envelopes, versioning, and common integration behavior.
+These files are the consumer-facing documentation for individual `fpg-core` features. Read [`../API_GUIDE.md`](../API_GUIDE.md) for package-wide units, execution envelopes, versioning, and integration behavior. [Shared contracts](shared_contracts.md) covers domain types and exports.
 
 | Feature | Document |
 |---|---|

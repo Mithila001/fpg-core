@@ -10,8 +10,8 @@ import pytest
 DOCS = Path(__file__).resolve().parents[2] / "docs"
 FEATURES = sorted(
     path
-    for path in (DOCS / "feature_documentations").glob("*.md")
-    if path.name != "README.md"
+    for path in (DOCS / "reference").glob("*.md")
+    if path.name not in {"README.md", "shared_contracts.md"}
 )
 
 

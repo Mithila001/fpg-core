@@ -1,6 +1,6 @@
 # Floor Plan Solver
 
-> **Consumer documentation.** Package-wide conventions, shared domain contracts, execution envelopes, units, and versioning are defined in [API_GUIDE.md](../API_GUIDE.md). Implementation rationale is maintained in the internal architecture and feature notes. Examples that reference `example_*` values use the [reusable example fixtures](../API_GUIDE.md#reusable-example-fixtures).
+> **Consumer documentation.** Package-wide conventions, execution envelopes, units, and versioning are in the [consumer guide](../API_GUIDE.md); shared domain contracts are in [shared contracts](shared_contracts.md). Implementation rationale is maintained in the internal architecture and feature notes. Examples that reference `example_*` values use the [reusable example fixtures](../API_GUIDE.md#reusable-example-fixtures).
 
 ## Purpose
 
@@ -260,7 +260,7 @@ Absent types are skipped. Each bound's positive scaled violation is divided by
 the selected reference extreme's maximum area capacity, capped at 100 points,
 and rounded upward. The larger bound penalty represents a two-bound rule;
 applicable rules are averaged using their multipliers. The result is in the
-solver's 0?100 range; it never imposes a proportionality feasibility limit.
+solver's 0..100 range; it never imposes a proportionality feasibility limit.
 Extrema are shared by room type, though more rules add model variables and may
 increase solve time. Oversized integer products are rejected.
 
@@ -408,7 +408,7 @@ weight. Hard constraints determine feasibility.
 | Constraint | Combined penalty in points |
 |---|---|
 | `room_relations` | Percentage of missed soft relationships. Each AND group passes if all targets qualify, and each OR group passes if any target qualifies. |
-| `room_size_relations` | Worst applicable bound per proportionality rule, normalized to 0?100 and averaged by rule multiplier; see [room-size proportionality](#room-size-proportionality). |
+| `room_size_relations` | Worst applicable bound per proportionality rule, normalized to 0..100 and averaged by rule multiplier; see [room-size proportionality](#room-size-proportionality). |
 | `floor_cluster_position` | Divide the absolute side-margin difference by floor width and front setback by floor length. Average the resulting percentages using the enabled component multipliers. |
 | `dead_space` | Empty area inside the rooms' bounding rectangle as a percentage of that rectangle. |
 | `hallway_efficiency` | Average hallway area as a percentage of floor area and unshared hallway wall as a percentage of total hallway perimeter. Use `area_penalty_multiplier` (default 1) for area and 1 for wall. A zero area multiplier disables the area component. |
@@ -445,6 +445,8 @@ the new scale. Legacy objective values and new weighted points use different
 scales.
 
 ## Built-in profile construction
+
+`hallway_preferred_max_length` and `hallway_excess_length_penalty_multiplier` remain accepted compatibility fields on `DefaultProfileSettings`; current profile construction does not use them. Hallway efficiency scores area and exposed wall.
 
 ```python
 DefaultProfileSettings(

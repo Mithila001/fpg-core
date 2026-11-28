@@ -29,31 +29,23 @@ Unused hallway hints are removed first. If `HallwayConsolidationConfig.enabled`,
 
 ## Candidate Scoring (`fpg_core.candidate_scoring`)
 
-`evaluate_candidate(CandidateScoringInput(specification=..., candidate=..., hallway_classifications=...), registry=..., config=..., mode=...)` returns **`ScoringResult` directly**, not `FeatureExecution`. Its `total_score` is the trial evaluator's numeric feedback. It can report critical failures, structured findings, and evaluator details.
-
-The default registry contains Zone Suitability, Exterior Clearance, Relationship Quality, and Spatial Distribution. **The default config enables Zone Suitability, Exterior Clearance, and Spatial Distribution only**; Relationship Quality is registered but must be explicitly configured if wanted. Relationship Quality routes over `candidate.grid`; Zone Suitability uses a relative overlay (`zone_count_per_axis`); Spatial Distribution uses measurement density (`sample_count_per_axis`). Do not add separate fixed-scale route grids.
-
-## Integration evaluator
+Scoring evaluates approximate circular room footprints around hints, not solved room geometry. The full preprocessed specification determines their allocated areas, including reserved hallway area. Five evaluators are enabled by default: Zone Suitability, Exterior Clearance, Circulation Quality, Functional Group Purity, and Spatial Occupancy. Spatial Distribution is available but disabled. Occupancy measures overlap and overflow; group purity combines intrusion and compactness; circulation quality combines physical proximity with the supplied routes and hallway traffic. Required transit is resolved during circulation, not by scoring.
 
 ```python
 def score_one_trial(raw_candidate):
     circulation = refine_candidate_circulation(
         CandidateCirculationInput(candidate=raw_candidate, config=circulation_config)
-    )
-    cleaned = circulation.result
-    active_spec = prepared.generation_spec_for_candidate(cleaned.candidate)
-    result = evaluate_candidate(
+    ).result
+    return evaluate_candidate(
         CandidateScoringInput(
-            specification=active_spec,
-            candidate=cleaned.candidate,
-            hallway_classifications=cleaned.hallway_classifications,
+            specification=prepared.generation_spec,
+            candidate=circulation.candidate,
+            hallway_classifications=circulation.hallway_classifications,
+            final_circulation=circulation.final_circulation,
         ),
         registry=candidate_registry,
         config=candidate_scoring_config,
-    )
-    return result.total_score
+    ).total_score
 ```
 
-The experiment handles per-trial evaluation failures as rejected/zero-scored trials; that is an **orchestration choice**, not a promise of the feature APIs. After search, rerun circulation for the selected raw candidate to obtain the cleaned candidate for solver preparation.
-
-Sources: `candidate_search/optimizer.py`, `candidate_circulation/pipeline.py`, `candidate_circulation/consolidation.py`, `candidate_scoring/defaults.py`, `candidate_scoring/manager.py`.
+Scoring returns `ScoringResult` directly. Without `final_circulation`, circulation quality is inapplicable. After circulation, derive the candidate-specific specification for the solver; do not use it for scoring. Search can record an unusable observation without letting it become the best result, or fail a trial when evaluation raises. See the [scoring reference](../reference/candidate_scoring.md) and [search reference](../reference/candidate_search.md).

@@ -91,9 +91,9 @@ def test_documented_public_contract_rows_include_current_fields_and_arguments() 
             PROJECT_ROOT
             / "docs"
             / (
-                "API_GUIDE.md"
+                "reference/shared_contracts.md"
                 if module_name in {"fpg_core", "fpg_core.domain"}
-                else f"feature_documentations/{module_name.split('.')[-1]}.md"
+                else f"reference/{module_name.split('.')[-1]}.md"
             )
         )
         reference = doc.read_text(encoding="utf-8")

@@ -1,6 +1,6 @@
 # Candidate Search
 
-> **Consumer documentation.** Package-wide conventions, shared domain contracts, execution envelopes, units, and versioning are defined in [API_GUIDE.md](../API_GUIDE.md). Implementation rationale is maintained in the internal architecture and feature notes. Examples that reference `example_*` values use the [reusable example fixtures](../API_GUIDE.md#reusable-example-fixtures).
+> **Consumer documentation.** Package-wide conventions, execution envelopes, units, and versioning are in the [consumer guide](../API_GUIDE.md); shared domain contracts are in [shared contracts](shared_contracts.md). Implementation rationale is maintained in the internal architecture and feature notes. Examples that reference `example_*` values use the [reusable example fixtures](../API_GUIDE.md#reusable-example-fixtures).
 
 ## Purpose
 
@@ -73,7 +73,7 @@ Constructors raise `TypeError`/`ValueError` for bad types, duplicate targets,
 impossible capacity, edge/misaligned points, or non-finite scores. Session misuse
 (asking with a pending trial, recording the wrong/already recorded suggestion, or
 requesting a best result too early) raises `CandidateSearchStateError`. Evaluator
-exceptions propagate.
+exceptions propagate. In an incremental session, use `fail_pending_trial()` when evaluation fails; failed trials are distinct from recorded unusable observations and valid zero scores.
 
 ## Usage example
 

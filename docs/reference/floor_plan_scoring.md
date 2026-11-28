@@ -1,6 +1,6 @@
 # Floor Plan Scoring
 
-> **Consumer documentation.** Package-wide conventions, shared domain contracts, execution envelopes, units, and versioning are defined in [API_GUIDE.md](../API_GUIDE.md). Implementation rationale is maintained in the internal architecture and feature notes. Examples that reference `example_*` values use the [reusable example fixtures](../API_GUIDE.md#reusable-example-fixtures).
+> **Consumer documentation.** Package-wide conventions, execution envelopes, units, and versioning are in the [consumer guide](../API_GUIDE.md); shared domain contracts are in [shared contracts](shared_contracts.md). Implementation rationale is maintained in the internal architecture and feature notes. Examples that reference `example_*` values use the [reusable example fixtures](../API_GUIDE.md#reusable-example-fixtures).
 
 ## Purpose
 
@@ -252,7 +252,7 @@ scores. Saved Lab profiles receive these rules in revision 6.
 
 `FloorTrafficQualitySettings` accepts `route_rules`, `walking_clearance` (a footprint radius), `ideal_detour_ratio`, `zero_score_detour_ratio`, `distance_weight`, and `detour_weight`. Each `FloorTrafficRule` specifies an ID, source and target `RoomType`, preferred maximum and zero-score walking distances, weight and enabled state. Defaults, in project units at 10 units per metre, are living to bedroom 80/160, bedroom to kitchen 100/200, bedroom to bathroom 50/100, kitchen to dining 50/100, and living to dining 50/100. The default clearance radius is 3; ideal and zero detour ratios are 1.3 and 2.5.
 
-Each source selects the nearest reachable eligible target. Attached bathrooms are eligible only for their owning bedroom. Missing room types make a rule inapplicable; unreachable eligible routes score zero. Distance and detour scores are 100 at or below their ideal threshold, zero at or above their zero threshold, and linear between them. Their weighted average defaults to 80% distance and 20% detour; route scores are averaged per rule and applicable rules are weight-normalized. DEBUG reports paths, endpoints, distances, detours and reasons; PRODUCTION omits the visualization payload. The calculation ignores furniture, and its visibility graph has quadratic edge cost. Input openings must have valid room references and wall geometry. Missing doors do not connect rooms.
+Rules require unique nonempty IDs, positive weight and a zero-score distance above the nonnegative preferred distance. Clearance must be positive, detour ratios must satisfy `1 <= ideal < zero`, and nonnegative contribution weights must have a positive sum. Each source selects the nearest reachable eligible target. Attached bathrooms are eligible only for their owning bedroom. Missing room types make a rule inapplicable; unreachable eligible routes score zero. Distance and detour scores are 100 at or below their ideal threshold, zero at or above their zero threshold, and linear between them. Their weighted average defaults to 80% distance and 20% detour; route scores are averaged per rule and applicable rules are weight-normalized. DEBUG reports paths, endpoints, distances, detours and reasons; PRODUCTION omits the visualization payload. The calculation ignores furniture, and its visibility graph has quadratic edge cost. Input openings must have valid room references and wall geometry. Missing doors do not connect rooms.
 
 ## Room Relationship Quality
 
@@ -398,6 +398,7 @@ Geometry objects use GeoJSON geometry structure with project coordinates.
 | `enclosed_voids` | Area tolerance and each void's ring, area and `affects_score` flag. The `enclosed_void_area` metric sums voids exceeding tolerance. |
 | `inward_recess` | Settings, recess regions, sections, entrances and room contacts as described above. |
 | `room_size_consistency` | Measured room areas and centroids, plus applied rule configuration, actual, feasible and effective ratios or spreads, contributing rooms, measured areas, scores, penalties and violation deltas. |
+| `floor_traffic_quality` | Route paths, endpoints, walking distances, detours and unreachable reasons for applicable rules. |
 | `room_relationship_quality` | Applicable `rules` with the rule configuration, kind and score. Proximity entries include each source ID, nearest target ID, boundary distance and individual score. Clustering entries include participant IDs, the farthest pair and its centroid distance. The `applicable_rule_count` metric counts scored rules. |
 
 ### Independent diagnostics
@@ -426,28 +427,38 @@ If no critical evaluator is applicable, the manager raises `EvaluatorExecutionEr
 ## Usage example
 
 ```python
-from fpg_core.domain import ExecutionMode
-from fpg_core.floor_plan_scoring import (
-    FloorPlanScoringInput,
-    create_default_config,
-    score_floor_plan,
-)
+from fpg_core.domain import ExecutionMode, FloorPlan, FloorPlanRoom, FloorPlanGenerationSpec, FloorSpec, RoomId, RoomSizeSpec, RoomSpec, RoomType
+from fpg_core.floor_plan_openings import DEFAULT_OPENING_CONFIG, OpeningGenerationRequest, generate_openings
+from fpg_core.floor_plan_scoring import FloorPlanScoringInput, create_default_config, score_floor_plan
 
+source = FloorPlan(
+    boundary=rectangle(0, 0, 60, 20),
+    rooms=[
+        FloorPlanRoom(RoomId("living"), RoomType.LIVING_ROOM, "Living", rectangle(20, 0, 40, 20)),
+        FloorPlanRoom(RoomId("bedroom"), RoomType.BEDROOM, "Bedroom", rectangle(0, 0, 20, 20)),
+        FloorPlanRoom(RoomId("kitchen"), RoomType.KITCHEN, "Kitchen", rectangle(40, 0, 60, 20)),
+    ],
+)
+specification = FloorPlanGenerationSpec(
+    floor=FloorSpec(width=60, length=20),
+    rooms=tuple(RoomSpec(room.id, room.room_type, room.name, RoomSizeSpec(5, 30, 40, 600)) for room in source.rooms),
+    room_relations=(),
+)
+opened = generate_openings(OpeningGenerationRequest(source, DEFAULT_OPENING_CONFIG)).result
+if not opened.solved:
+    raise RuntimeError(opened.message)
 execution = score_floor_plan(
-    FloorPlanScoringInput(
-        floor_plan=example_floor_plan,
-        specification=example_specification,
-        config=create_default_config(),
-    ),
+    FloorPlanScoringInput(opened.floor_plan, specification, create_default_config()),
     mode=ExecutionMode.DEBUG,
 )
 score = execution.result.total_score
+traffic = next(result for result in execution.details.evaluator_results if result.evaluator_key == "floor_traffic_quality")
 ```
+
 
 ## Important behavioral notes
 
-Scoring does not mutate the plan or generation specification. Openings do not affect
-the current built-in scoring results. The old `FloorPlanScoringInput(..., profile=...)`
+Scoring does not mutate the plan or generation specification. Floor Traffic Quality uses openings to find walking paths. The old `FloorPlanScoringInput(..., profile=...)`
 constructor form is no longer valid; use `config=`. Compatibility profile helper names
 remain available only as aliases for the configuration object/helper.
 
@@ -458,7 +469,7 @@ Floor-plan scoring uses structured `ScoreFinding` values instead of free-form wa
 
 ## Public Export Inventory
 
-### `fpg_core.floor_plan_scoring` exports (68)
+### `fpg_core.floor_plan_scoring` exports (75)
 
 | Export | Kind | Exact contract/value | Coverage |
 |---|---|---|---|
@@ -474,8 +485,8 @@ Floor-plan scoring uses structured `ScoreFinding` values instead of free-form wa
 | `INWARD_RECESS_KEY` | constant/type alias | `'inward_recess'` | Documented in the corresponding feature/shared section. |
 | `FLOOR_TRAFFIC_QUALITY_KEY` | constant/type alias | `floor_traffic_quality` | Functional evaluator key. |
 | `FloorTrafficQualityEvaluator` | class/interface/registry | `()` | See [Floor Traffic Quality](#floor-traffic-quality). |
-| `FloorTrafficQualitySettings` | dataclass/contract | See section | Traffic rules and contribution settings. |
-| `FloorTrafficRule` | dataclass/contract | See section | One source-to-target walking rule. |
+| `FloorTrafficQualitySettings` | dataclass/contract | `(route_rules=(), walking_clearance=3.0, ideal_detour_ratio=1.3, zero_score_detour_ratio=2.5, distance_weight=0.8, detour_weight=0.2)` | Traffic rules and contribution settings. |
+| `FloorTrafficRule` | dataclass/contract | `(*, rule_id, preferred_maximum_distance, zero_score_distance, weight=1.0, enabled=True, source_type, target_type)` | One source-to-target walking rule. |
 | `ROOM_RELATIONSHIP_QUALITY_KEY` | constant/type alias | `'room_relationship_quality'` | Built-in functional evaluator key. |
 | `LIVING_ROOM_BALANCE_KEY` | constant/type alias | `'living_room_balance'` | Documented in the corresponding feature/shared section. |
 | `ROOM_SIZE_CONSISTENCY_KEY` | constant/type alias | `'room_size_consistency'` | Stable key for the configurable room-size consistency evaluator. |
@@ -524,7 +535,7 @@ Floor-plan scoring uses structured `ScoreFinding` values instead of free-form wa
 | `ScoreFinding` | dataclass/contract | `(code: 'str', message: 'str', severity: 'FindingSeverity' = <FindingSeverity.INFO: 'info'>, subject_ids: 'tuple[str, ...]' = (), metrics: 'tuple[ScoreMetric, ...]' = ()) -> None` | ScoreFinding(code: 'str', message: 'str', severity: 'FindingSeverity' = <FindingSeverity.INFO: 'info'>, subject_ids: 'tuple[str, ...]' = (), metrics: 'tuple[ScoreMetric, ...]' = ()) |
 | `ScoreMetric` | dataclass/contract | `(name: 'str', value: 'float', unit: 'str \| None' = None) -> None` | ScoreMetric(name: 'str', value: 'float', unit: 'str \| None' = None) |
 | `ScoringConfigurationError` | exception | `constructor has no separately inspectable signature` | Raised when a scoring profile or registry is inconsistent. |
-| `ScoringContext` | dataclass/contract | `(mode: 'ExecutionMode', floor_width: 'float', floor_length: 'float', floor_points: 'tuple[tuple[float, float], ...]', floor_polygon: 'Polygon', rooms: 'tuple[NormalizedRoom, ...]', room_specs: 'tuple[NormalizedRoomSpec, ...]', relations: 'tuple[NormalizedRelation, ...]', rooms_by_id: 'Mapping[str, NormalizedRoom]', specs_by_id: 'Mapping[str, NormalizedRoomSpec]', identity_redirects: 'Mapping[str, str]', room_union: 'BaseGeometry \| None', geometry_build_error: 'str \| None', shared_boundary_lengths: 'Mapping[tuple[str, str], float]') -> None` | ScoringContext(mode: 'ExecutionMode', floor_width: 'float', floor_length: 'float', floor_points: 'tuple[tuple[float, float], ...]', floor_polygon: 'Polygon', rooms: 'tuple[NormalizedRoom, ...]', room_specs: 'tuple[NormalizedRoomSpec, ...]', relations: 'tuple[NormalizedRelation, ...]', rooms_by_id: 'Mapping[str, NormalizedRoom]', specs_by_id: 'Mapping[str, NormalizedRoomSpec]', identity_redirects: 'Mapping[str, str]', room_union: 'BaseGeometry \| None', geometry_build_error: 'str \| None', shared_boundary_lengths: 'Mapping[tuple[str, str], float]') |
+| `ScoringContext` | dataclass/contract | `(floor_plan: 'FloorPlan', mode: 'ExecutionMode', floor_width: 'float', floor_length: 'float', floor_points: 'tuple[tuple[float, float], ...]', floor_polygon: 'Polygon', rooms: 'tuple[NormalizedRoom, ...]', room_specs: 'tuple[NormalizedRoomSpec, ...]', relations: 'tuple[NormalizedRelation, ...]', rooms_by_id: 'Mapping[str, NormalizedRoom]', specs_by_id: 'Mapping[str, NormalizedRoomSpec]', identity_redirects: 'Mapping[str, str]', room_union: 'BaseGeometry &#124; None', geometry_build_error: 'str &#124; None', shared_boundary_lengths: 'Mapping[tuple[str, str], float]') -> None` | ScoringContext(mode: 'ExecutionMode', floor_width: 'float', floor_length: 'float', floor_points: 'tuple[tuple[float, float], ...]', floor_polygon: 'Polygon', rooms: 'tuple[NormalizedRoom, ...]', room_specs: 'tuple[NormalizedRoomSpec, ...]', relations: 'tuple[NormalizedRelation, ...]', rooms_by_id: 'Mapping[str, NormalizedRoom]', specs_by_id: 'Mapping[str, NormalizedRoomSpec]', identity_redirects: 'Mapping[str, str]', room_union: 'BaseGeometry \| None', geometry_build_error: 'str \| None', shared_boundary_lengths: 'Mapping[tuple[str, str], float]') |
 | `ScoringGroupResult` | dataclass/contract | `(group_key: 'GroupKey', status: 'GroupStatus', normalized_maximum: 'float', raw_score: 'float \| None', contribution: 'float') -> None` | ScoringGroupResult(group_key: 'GroupKey', status: 'GroupStatus', normalized_maximum: 'float', raw_score: 'float \| None', contribution: 'float') |
 | `ScoringGroupRule` | dataclass/contract | `(key: 'GroupKey', enabled: 'bool' = True, order: 'int' = 0, weight: 'float' = 1.0) -> None` | Configuration for one scoring group. |
 | `ScoringInputError` | exception | `constructor has no separately inspectable signature` | Raised when floor-plan or specification data is structurally broken. |

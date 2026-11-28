@@ -21,13 +21,13 @@ origin_x    = (floor_width  - grid_width)  / 2
 origin_y    = (floor_length - grid_length) / 2
 ```
 
-Spacing is a positive **even** integer; the floor must accommodate at least two spacing intervals per axis. For a 121 x 83 floor with spacing 6, the grid covers 120 x 78 from origin `(0.5, 2.5)`. The outer grid nodes exist for routing but **cannot host room hints**. Search receives precisely this grid; do not reconstruct it in downstream modules.
+Spacing is a positive **even** integer; the floor must accommodate at least two spacing intervals per axis. For a 121 x 83 floor with spacing 6, the grid covers 120 x 78 from origin `(0.5, 2.5)`. The outer grid nodes cannot host room hints; circulation routes through interior nodes only. Search receives precisely this grid; do not reconstruct it in downstream modules.
 
 ## Hallway identity is decided in two stages
 
 Preprocessing reserves concrete hallway IDs (for example `hallway_1`, `hallway_2`, `hallway_3`) up to the configured maximum. The allowed count is `1..max_hallway_room_count`. Each search trial activates a subset by choosing a single hallway count; circulation may subsequently remove unused/redundant hallway hints.
 
-**Never send `prepared.generation_spec` directly to the solver after search**: it still contains all potential hallway rooms. First call:
+Use the full `prepared.generation_spec` for candidate scoring, which reserves all potential hallway area. **Never send it directly to the solver after search**: it still contains all potential hallway rooms. First call:
 
 ```python
 active_spec = prepared.generation_spec_for_candidate(cleaned_candidate)

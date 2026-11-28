@@ -1,6 +1,6 @@
 # Geometry Analysis
 
-This feature measures physical geometry without scoring policy, a generation specification, or post-processing. Scoring consumes it; post-processing can use it independently when selecting its own physical rooms, including solver placeholders. The caller retains room IDs and chooses the polygons included in each operation. No input floor plan is modified and there is no cache.
+This feature measures physical geometry without scoring policy, a generation specification, or post-processing. Scoring consumes it; post-processing uses it independently when selecting its own physical rooms, including solver placeholders. The caller retains room IDs and chooses the polygons included in each operation. No input floor plan is modified and there is no cache.
 
 ## Public API
 

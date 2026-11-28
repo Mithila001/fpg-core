@@ -94,7 +94,7 @@ Do not create speculative interfaces, factories, or base classes for a single im
 ## Feature documentation
 
 Consumer-visible contracts belong in the [API guide](../API_GUIDE.md) and the
-affected [feature document](../feature_documentations/README.md). Internal feature
+affected [feature document](../reference/README.md). Internal feature
 notes under `docs/features/` explain rationale and invariants; add detail when it
 helps a maintainer make a decision, and link to public contracts instead of copying
 them. Feature-local README files are not required.

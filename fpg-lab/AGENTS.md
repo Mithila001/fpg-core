@@ -12,7 +12,7 @@ run inputs and drafts separate from saved profiles.
 - For an experiment, use the [catalogue](docs/EXPERIMENTS.md) and the relevant family
   note. For UI work, apply the [UI standards](docs/UI_STANDARDS.md).
 - Use the [Lab experiment skill](../.agents/skills/fpg-lab-experiments/SKILL.md)
-  and the affected [Core contract](../docs/feature_documentations/README.md).
+  and the affected [Core contract](../docs/reference/README.md).
 
 Run focused tests and the Core verifier for integration changes. Keep the
 affected documentation current and report outstanding verification.

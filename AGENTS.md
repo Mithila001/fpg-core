@@ -30,7 +30,7 @@ install, test, and build without Lab, its dependencies, data, or environment.
 
 | Task | Relevant documentation |
 | --- | --- |
-| Use or change a public feature | [Consumer guide](docs/API_GUIDE.md), affected [feature contract](docs/feature_documentations/README.md) |
+| Use or change a public feature | [Consumer guide](docs/API_GUIDE.md), affected [feature contract](docs/reference/README.md) |
 | Ownership and hand-offs | [Pipeline](docs/architecture/pipeline.md), [contracts](docs/architecture/contracts.md) |
 | Algorithm invariants and rationale | Relevant [internal feature note](docs/README.md#internal-architecture-and-feature-notes) |
 | Create or reshape a feature | [Feature development](docs/development/FEATURE_GUIDE.md) |
