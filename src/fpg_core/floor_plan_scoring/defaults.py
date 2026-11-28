@@ -15,6 +15,7 @@ from .config import (
 from .evaluators import (
     BEDROOM_QUALITY_KEY,
     ENCLOSED_VOIDS_KEY,
+    FLOOR_TRAFFIC_QUALITY_KEY,
     GEOMETRY_INTEGRITY_KEY,
     INWARD_RECESS_KEY,
     LIVING_ROOM_BALANCE_KEY,
@@ -24,6 +25,9 @@ from .evaluators import (
     BedroomQualitySettings,
     EnclosedVoidsEvaluator,
     EnclosedVoidsSettings,
+    FloorTrafficQualityEvaluator,
+    FloorTrafficQualitySettings,
+    FloorTrafficRule,
     GeometryIntegrityEvaluator,
     GeometryIntegritySettings,
     InwardRecessEvaluator,
@@ -56,6 +60,7 @@ def create_default_registry() -> EvaluatorRegistry:
             BedroomQualityEvaluator(),
             RoomSizeConsistencyEvaluator(),
             RoomRelationshipQualityEvaluator(),
+            FloorTrafficQualityEvaluator(),
         )
     )
 
@@ -153,6 +158,59 @@ DEFAULT_FLOOR_PLAN_SCORING_CONFIG = FloorPlanScoringConfig(
                 ),
             ),
             order=20,
+        ),
+        EvaluatorRule(
+            FLOOR_TRAFFIC_QUALITY_KEY,
+            FUNCTIONAL_GROUP,
+            FloorTrafficQualitySettings(
+                route_rules=tuple(
+                    FloorTrafficRule(
+                        rule_id=rule_id,
+                        source_type=source,
+                        target_type=target,
+                        preferred_maximum_distance=ideal,
+                        zero_score_distance=zero,
+                    )
+                    for rule_id, source, target, ideal, zero in (
+                        (
+                            "living_bedroom",
+                            RoomType.LIVING_ROOM,
+                            RoomType.BEDROOM,
+                            80,
+                            160,
+                        ),
+                        (
+                            "bedroom_kitchen",
+                            RoomType.BEDROOM,
+                            RoomType.KITCHEN,
+                            100,
+                            200,
+                        ),
+                        (
+                            "bedroom_bathroom",
+                            RoomType.BEDROOM,
+                            RoomType.BATHROOM,
+                            50,
+                            100,
+                        ),
+                        (
+                            "kitchen_dining",
+                            RoomType.KITCHEN,
+                            RoomType.DINING_ROOM,
+                            50,
+                            100,
+                        ),
+                        (
+                            "living_dining",
+                            RoomType.LIVING_ROOM,
+                            RoomType.DINING_ROOM,
+                            50,
+                            100,
+                        ),
+                    )
+                )
+            ),
+            order=25,
         ),
         EvaluatorRule(
             LIVING_ROOM_BALANCE_KEY,

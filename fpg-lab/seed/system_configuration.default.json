@@ -2876,6 +2876,68 @@
             "full_spread_penalty_ratio": 0.5,
             "maximum_spread_penalty": 40
           }
+        },
+        {
+          "key": "floor_traffic_quality",
+          "group_key": "functional",
+          "settings": {
+            "route_rules": [
+              {
+                "rule_id": "living_bedroom",
+                "preferred_maximum_distance": 80,
+                "zero_score_distance": 160,
+                "weight": 1.0,
+                "enabled": true,
+                "source_type": "living_room",
+                "target_type": "bedroom"
+              },
+              {
+                "rule_id": "bedroom_kitchen",
+                "preferred_maximum_distance": 100,
+                "zero_score_distance": 200,
+                "weight": 1.0,
+                "enabled": true,
+                "source_type": "bedroom",
+                "target_type": "kitchen"
+              },
+              {
+                "rule_id": "bedroom_bathroom",
+                "preferred_maximum_distance": 50,
+                "zero_score_distance": 100,
+                "weight": 1.0,
+                "enabled": true,
+                "source_type": "bedroom",
+                "target_type": "bathroom"
+              },
+              {
+                "rule_id": "kitchen_dining",
+                "preferred_maximum_distance": 50,
+                "zero_score_distance": 100,
+                "weight": 1.0,
+                "enabled": true,
+                "source_type": "kitchen",
+                "target_type": "dining_room"
+              },
+              {
+                "rule_id": "living_dining",
+                "preferred_maximum_distance": 50,
+                "zero_score_distance": 100,
+                "weight": 1.0,
+                "enabled": true,
+                "source_type": "living_room",
+                "target_type": "dining_room"
+              }
+            ],
+            "walking_clearance": 3.0,
+            "ideal_detour_ratio": 1.3,
+            "zero_score_detour_ratio": 2.5,
+            "distance_weight": 0.8,
+            "detour_weight": 0.2
+          },
+          "enabled": true,
+          "order": 25,
+          "weight": 1.0,
+          "minimum_score": null
         }
       ]
     },

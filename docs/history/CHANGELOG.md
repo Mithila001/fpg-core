@@ -6,6 +6,10 @@
 
 ## Unreleased
 
+- Breaking: default floor-plan scoring includes floor traffic quality. Supply valid
+  completed-plan openings or disable this evaluator for geometry-only plans. Lab
+  profiles migrate to revision 13; historical snapshots retain their settings.
+  Custom `ScoringContext` construction now requires the source `floor_plan`.
 - Breaking: candidate scoring uses shared room footprints, spatial occupancy,
   physical proximity, footprint clearance, and group compactness. Supply the full
   preprocessed specification to scoring. Lab schema 9/revision 12 replaces old

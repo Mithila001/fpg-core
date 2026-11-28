@@ -35,6 +35,7 @@ VIEWS = {
     "Inward recesses": "inward_recess",
     "Room size consistency": "room_size_consistency",
     "Room Relationship Quality": "room_relationship_quality",
+    "Floor Traffic Quality": "floor_traffic_quality",
     "Living room balance": "living_room_balance",
     "Bedroom quality": "bedroom_quality",
 }
@@ -290,6 +291,10 @@ async def _config_editor(runtime, profile, area, feedback, save, validate, disca
                     if rule["key"] == "room_relationship_quality":
                         ui.label(
                             "Edit the proximity and clustering rule lists. Distances use project units."
+                        ).classes("text-sm lab-muted")
+                    if rule["key"] == "floor_traffic_quality":
+                        ui.label(
+                            "Edit route thresholds and walking clearance in project units."
                         ).classes("text-sm lab-muted")
                     editor = ui.json_editor(
                         {"content": {"json": rule["settings"]}, "mode": "tree"}

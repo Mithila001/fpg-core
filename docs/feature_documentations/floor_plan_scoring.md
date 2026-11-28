@@ -238,6 +238,7 @@ Functional evaluators:
 |---|---:|---:|---|
 | `room_size_consistency` | 10 | `2.0` | exact rules listed above |
 | `room_relationship_quality` | 20 | `1.0` | four configurable distance rules |
+| `floor_traffic_quality` | 25 | `1.0` | clearance `3`, distance and detour weights `0.8` and `0.2` |
 | `living_room_balance` | 30 | `1.0` | maximum excess ratio `2.0` |
 | `bedroom_quality` | 40 | `1.0` | area compliance weight `3.0`, consistency weight `1.0`, full spread penalty ratio `0.5`, maximum spread penalty `40.0` |
 
@@ -246,6 +247,12 @@ other rooms. Bedroom quality scores bedroom area compliance and area spread.
 Both are non-critical, and are not applicable when their room type is absent.
 Bedroom spread is also evaluated by room-size consistency, so it can affect both
 scores. Saved Lab profiles receive these rules in revision 6.
+
+## Floor Traffic Quality
+
+`FloorTrafficQualitySettings` accepts `route_rules`, `walking_clearance` (a footprint radius), `ideal_detour_ratio`, `zero_score_detour_ratio`, `distance_weight`, and `detour_weight`. Each `FloorTrafficRule` specifies an ID, source and target `RoomType`, preferred maximum and zero-score walking distances, weight and enabled state. Defaults, in project units at 10 units per metre, are living to bedroom 80/160, bedroom to kitchen 100/200, bedroom to bathroom 50/100, kitchen to dining 50/100, and living to dining 50/100. The default clearance radius is 3; ideal and zero detour ratios are 1.3 and 2.5.
+
+Each source selects the nearest reachable eligible target. Attached bathrooms are eligible only for their owning bedroom. Missing room types make a rule inapplicable; unreachable eligible routes score zero. Distance and detour scores are 100 at or below their ideal threshold, zero at or above their zero threshold, and linear between them. Their weighted average defaults to 80% distance and 20% detour; route scores are averaged per rule and applicable rules are weight-normalized. DEBUG reports paths, endpoints, distances, detours and reasons; PRODUCTION omits the visualization payload. The calculation ignores furniture, and its visibility graph has quadratic edge cost. Input openings must have valid room references and wall geometry. Missing doors do not connect rooms.
 
 ## Room Relationship Quality
 
@@ -465,6 +472,10 @@ Floor-plan scoring uses structured `ScoreFinding` values instead of free-form wa
 | `FUNCTIONAL_GROUP` | constant/type alias | `'functional'` | Documented in the corresponding feature/shared section. |
 | `GEOMETRY_INTEGRITY_KEY` | constant/type alias | `'geometry_integrity'` | Documented in the corresponding feature/shared section. |
 | `INWARD_RECESS_KEY` | constant/type alias | `'inward_recess'` | Documented in the corresponding feature/shared section. |
+| `FLOOR_TRAFFIC_QUALITY_KEY` | constant/type alias | `floor_traffic_quality` | Functional evaluator key. |
+| `FloorTrafficQualityEvaluator` | class/interface/registry | `()` | See [Floor Traffic Quality](#floor-traffic-quality). |
+| `FloorTrafficQualitySettings` | dataclass/contract | See section | Traffic rules and contribution settings. |
+| `FloorTrafficRule` | dataclass/contract | See section | One source-to-target walking rule. |
 | `ROOM_RELATIONSHIP_QUALITY_KEY` | constant/type alias | `'room_relationship_quality'` | Built-in functional evaluator key. |
 | `LIVING_ROOM_BALANCE_KEY` | constant/type alias | `'living_room_balance'` | Documented in the corresponding feature/shared section. |
 | `ROOM_SIZE_CONSISTENCY_KEY` | constant/type alias | `'room_size_consistency'` | Stable key for the configurable room-size consistency evaluator. |

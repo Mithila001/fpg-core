@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
-import heapq
 import math
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from shapely.geometry import LineString, Point, Polygon, box
+from fpg_core.domain import FloorPlan
+from fpg_core.geometry_analysis import WalkingNavigation
+from pydantic import TypeAdapter
+from shapely.geometry import LineString, Polygon, box
 from shapely.ops import polylabel, unary_union
 
 RADIUS = 3.0
@@ -67,80 +69,6 @@ def geometry(plan: Mapping[str, Any]) -> tuple[dict[str, Polygon], Any, Any]:
     return rooms, unary_union(list(rooms.values())), walls
 
 
-def _vertices(area: Any) -> list[tuple[float, float]]:
-    polygons = list(area.geoms) if area.geom_type == "MultiPolygon" else [area]
-    vertices: list[tuple[float, float]] = []
-    for polygon in polygons:
-        if polygon.geom_type != "Polygon":
-            continue
-        for ring in [polygon.exterior, *polygon.interiors]:
-            vertices.extend((float(x), float(y)) for x, y in list(ring.coords)[:-1])
-    return list(dict.fromkeys(vertices))
-
-
-def _graph(area: Any, centers: dict[str, tuple[float, float]]) -> tuple[list, list]:
-    vertices = list(dict.fromkeys([*centers.values(), *_vertices(area)]))
-    graph: list[list[tuple[int, float]]] = [[] for _ in vertices]
-    # ponytail: visibility edges scale quadratically with wall vertices; use a spatial index for larger plans.
-    for i, a in enumerate(vertices):
-        if not area.covers(Point(a)):
-            continue
-        for j in range(i):
-            b = vertices[j]
-            if area.covers(LineString([a, b])):
-                distance = math.dist(a, b)
-                graph[i].append((j, distance))
-                graph[j].append((i, distance))
-    return vertices, graph
-
-
-def _shortest(vertices: list, graph: list, start: tuple, end: tuple) -> list[tuple] | None:
-    source, target = vertices.index(start), vertices.index(end)
-    queue = [(0.0, source)]
-    distances = {source: 0.0}
-    previous: dict[int, int] = {}
-    while queue:
-        distance, node = heapq.heappop(queue)
-        if distance != distances[node]:
-            continue
-        if node == target:
-            path = [node]
-            while path[-1] != source:
-                path.append(previous[path[-1]])
-            return [vertices[i] for i in reversed(path)]
-        for neighbor, weight in graph[node]:
-            candidate = distance + weight
-            if candidate < distances.get(neighbor, math.inf):
-                distances[neighbor] = candidate
-                previous[neighbor] = node
-                heapq.heappush(queue, (candidate, neighbor))
-    return None
-
-
-def _smooth(path: list[tuple], safe_area: Any) -> list[tuple]:
-    result = [path[0]]
-    for i in range(1, len(path) - 1):
-        a, b, c = path[i - 1 : i + 2]
-        trim = min(4.0, math.dist(a, b) / 3, math.dist(b, c) / 3)
-        curve = None
-        for _ in range(12):
-            if trim < 1e-5:
-                break
-            p = tuple(b[k] + (a[k] - b[k]) * trim / math.dist(a, b) for k in (0, 1))
-            q = tuple(b[k] + (c[k] - b[k]) * trim / math.dist(b, c) for k in (0, 1))
-            points = [
-                tuple((1 - t) ** 2 * p[k] + 2 * (1 - t) * t * b[k] + t * t * q[k] for k in (0, 1))
-                for t in (j / 10 for j in range(11))
-            ]
-            if safe_area.covers(LineString(points)):
-                curve = points
-                break
-            trim /= 2
-        result.extend(curve if curve else [b])
-    result.append(path[-1])
-    return result
-
-
 def _room_point(room: Polygon, walkable_area: Any) -> tuple[float, float] | None:
     area = room.intersection(walkable_area)
     if area.geom_type == "Polygon":
@@ -180,14 +108,7 @@ def preset_trips(plan: Mapping[str, Any]) -> list[tuple[str, str]]:
 
 def simulate(plan: Mapping[str, Any], trips: Sequence[tuple[str, str]] | None = None) -> dict:
     rooms, floor, walls = geometry(plan)
-    safe = floor.difference(walls.buffer(RADIUS + 0.001, cap_style="square", join_style="mitre"))
-    planning = floor.difference(walls.buffer(RADIUS + 0.6, cap_style="square", join_style="mitre"))
-    room_points = {
-        key: point
-        for key, polygon in rooms.items()
-        if (point := _room_point(polygon, planning)) is not None
-    }
-    vertices, graph = _graph(planning, room_points)
+    navigation = WalkingNavigation(TypeAdapter(FloorPlan).validate_python(plan), RADIUS)
     bathroom_ids = sorted(
         r["id"] for r in plan["rooms"] if r["room_type"] in ("bathroom", "attached_bathroom")
     )
@@ -196,14 +117,10 @@ def simulate(plan: Mapping[str, Any], trips: Sequence[tuple[str, str]] | None = 
         destinations = bathroom_ids if requested == "@closest_bathroom" else [requested]
         candidates = []
         for dest in destinations:
-            if source not in room_points or dest not in room_points or source == dest:
-                continue
-            path = _shortest(vertices, graph, room_points[source], room_points[dest])
-            if path:
-                points = _smooth(path, safe)
-                line = LineString(points)
-                if safe.covers(line):
-                    candidates.append((line.length, dest, points))
+            route = navigation.route(source, dest)
+            if route.distance is not None:
+                points = list(route.points)
+                candidates.append((route.distance, dest, points))
         if not candidates:
             failures.append(
                 {

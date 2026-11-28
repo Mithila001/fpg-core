@@ -53,6 +53,7 @@ class NormalizedRoom:
 
 @dataclass(frozen=True, slots=True)
 class ScoringContext:
+    floor_plan: FloorPlan
     mode: ExecutionMode
     floor_width: float
     floor_length: float
@@ -149,6 +150,7 @@ class ScoringContextFactory:
             geometry_error = str(exc)
 
         return ScoringContext(
+            floor_plan=floor_plan,
             mode=mode,
             floor_width=floor_width,
             floor_length=floor_length,

@@ -21,8 +21,11 @@ from .api import (
     room_polygon,
     shared_boundary,
 )
+from .traffic import WalkingNavigation, WalkingRoute
 
 __all__ = [
+    "WalkingNavigation",
+    "WalkingRoute",
     "DirectionalExposure",
     "RoomShapeMeasurements",
     "directional_exposure",

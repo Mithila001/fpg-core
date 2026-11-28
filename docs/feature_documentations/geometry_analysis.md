@@ -6,6 +6,7 @@ This feature measures physical geometry without scoring policy, a generation spe
 
 Import the following from `fpg_core.geometry_analysis`:
 
+- `WalkingNavigation(plan, clearance=3.0)` accepts a canonical `FloorPlan`, validates its rooms and openings, and builds a reusable clearance-aware visibility graph. `route(source_id, destination_id)` returns a `WalkingRoute` with room IDs, walking and direct distances, path coordinates, and an unreachable reason. Only two-room connection doors permit crossings; windows and walls block travel. Clearance is the radius of the walking footprint in project units. Invalid geometry or opening references raise `ValueError`. The visibility graph has quadratic edge cost and ignores furniture.
 - `room_polygon(points)` constructs a Shapely `Polygon` from an iterable of `(x, y)` coordinates. For a canonical domain polygon use `((p.x, p.y) for p in room.boundary.points)`. Its `.area` and `.centroid` provide the room measurements.
 - `occupied_footprint(polygons)` unions the supplied Shapely geometries.
 - `shared_boundary(first, second)` returns the intersection of the two boundaries; its `.length` distinguishes wall contact from zero-length corner contact. It also measures contact between a region and a room. `boundary_distance(first, second)` measures the distance between their boundaries.
@@ -33,10 +34,12 @@ voids = detect_voids(footprint)
 
 ## Public export inventory
 
-### `fpg_core.geometry_analysis` exports (19)
+### `fpg_core.geometry_analysis` exports (21)
 
 | Export | Contract |
 | --- | --- |
+| `WalkingNavigation` | `plan`, `clearance`; `route(source_id, destination_id)` |
+| `WalkingRoute` | `source_id`, `destination_id`, `distance`, `direct_distance`, `points`, `reason` |
 | `DirectionalExposure` | `exposed_length`, `longest_exposed_segment`, `exposed`, `obstructed`, `obstructing_room_ids`, `full_exposure` |
 | `ExteriorProfile` | `direction`, `segments`, `steps` |
 | `ExteriorWallSegment` | `start`, `end`, `position`, `geometry`, `length` |

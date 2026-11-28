@@ -6,6 +6,7 @@ from .api import (
     DEFAULT_SCORING_PROFILE,
     ENCLOSED_VOIDS_KEY,
     EXTRA_GROUP,
+    FLOOR_TRAFFIC_QUALITY_KEY,
     FUNCTIONAL_GROUP,
     GEOMETRY_INTEGRITY_KEY,
     INWARD_RECESS_KEY,
@@ -30,6 +31,9 @@ from .api import (
     FloorPlanScoringExecution,
     FloorPlanScoringInput,
     FloorPlanScoringResult,
+    FloorTrafficQualityEvaluator,
+    FloorTrafficQualitySettings,
+    FloorTrafficRule,
     GeometryIntegrityEvaluator,
     GeometryIntegritySettings,
     GroupKey,
@@ -75,6 +79,10 @@ from .exceptions import (
 )
 
 __all__ = [
+    "FLOOR_TRAFFIC_QUALITY_KEY",
+    "FloorTrafficQualityEvaluator",
+    "FloorTrafficQualitySettings",
+    "FloorTrafficRule",
     "AESTHETIC_GROUP",
     "BEDROOM_QUALITY_KEY",
     "CRITICAL_GROUP",

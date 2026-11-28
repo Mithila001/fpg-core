@@ -222,6 +222,7 @@ def test_storage_snapshot_recovery_and_measurements(tmp_path):
             "room_relationship_quality": "completed",
             "living_room_balance": "completed",
             "bedroom_quality": "not_applicable",
+            "floor_traffic_quality": "failed",
         }
         for attempt in historical.diagnostics:
             assert results[attempt["evaluator_key"]]["raw_score"] is None
@@ -243,7 +244,7 @@ def test_storage_snapshot_recovery_and_measurements(tmp_path):
         assert relationships[1]["score"] == 0
         assert plots.size_matrix(results["room_size_consistency"]["visualization_payload"])
         for key, evaluation in results.items():
-            if key in {"living_room_balance", "bedroom_quality"}:
+            if evaluation is None or key in {"living_room_balance", "bedroom_quality"}:
                 continue  # These evaluators expose metrics, not dedicated geometry overlays.
             observations = plots.observations(key, evaluation, document["floor_plan"])
             assert observations
@@ -295,6 +296,7 @@ def test_diagnostics_handle_exceptions_inapplicability_and_passed_gate():
         "room_relationship_quality": "not_applicable",
         "living_room_balance": "completed",
         "bedroom_quality": "not_applicable",
+        "floor_traffic_quality": "failed",
     }
     assert "test evaluator failure" in attempts[0].error
 
@@ -335,5 +337,5 @@ def test_unmet_solver_adjacency_does_not_gate_functional_scoring():
     relationship = evaluations["room_relationship_quality"]
     assert relationship.status.value == "completed"
     assert relationship.threshold is None
-    assert relationship.normalized_weight == pytest.approx(1 / 4)
+    assert relationship.normalized_weight == pytest.approx(1 / 5)
     assert 0 < relationship.raw_score < 100

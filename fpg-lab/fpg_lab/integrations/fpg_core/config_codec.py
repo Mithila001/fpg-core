@@ -115,6 +115,20 @@ class CoreConfigCodec:
             if (full or flow == "e03a") and document.experiments.e03a is None:
                 raise CoreConfigurationError("experiments.e03a: configuration is required")
             resolved = self._build_resolved_config(document)
+            if flow in ("e02a", "p01b") and resolved.floor_plan_scoring is not None:
+                scoring = resolved.floor_plan_scoring
+                resolved = replace(
+                    resolved,
+                    floor_plan_scoring=replace(
+                        scoring,
+                        evaluators=tuple(
+                            replace(rule, enabled=False)
+                            if rule.key == "floor_traffic_quality"
+                            else rule
+                            for rule in scoring.evaluators
+                        ),
+                    ),
+                )
             if full:
                 self._validate_resolved_config(resolved)
             override = document.experiments.p01b_refinement
@@ -665,7 +679,12 @@ class CoreConfigCodec:
                     key=EvaluatorKey(x.key),
                     group_key=GroupKey(x.group_key),
                     settings=x.settings
-                    if x.key in {"room_size_consistency", "room_relationship_quality"}
+                    if x.key
+                    in {
+                        "room_size_consistency",
+                        "room_relationship_quality",
+                        "floor_traffic_quality",
+                    }
                     else setting_types[x.key](**x.settings.model_dump()),
                     enabled=x.enabled,
                     order=x.order,

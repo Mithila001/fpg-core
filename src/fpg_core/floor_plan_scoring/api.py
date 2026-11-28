@@ -34,6 +34,7 @@ from .defaults import (
 from .evaluators import (
     BEDROOM_QUALITY_KEY,
     ENCLOSED_VOIDS_KEY,
+    FLOOR_TRAFFIC_QUALITY_KEY,
     GEOMETRY_INTEGRITY_KEY,
     INWARD_RECESS_KEY,
     LIVING_ROOM_BALANCE_KEY,
@@ -44,6 +45,9 @@ from .evaluators import (
     EnclosedVoidsEvaluator,
     EnclosedVoidsSettings,
     FloorPlanEvaluator,
+    FloorTrafficQualityEvaluator,
+    FloorTrafficQualitySettings,
+    FloorTrafficRule,
     GeometryIntegrityEvaluator,
     GeometryIntegritySettings,
     InwardRecessEvaluator,
@@ -163,6 +167,10 @@ def diagnose_skipped_evaluators(
 
 
 __all__ = [
+    "FLOOR_TRAFFIC_QUALITY_KEY",
+    "FloorTrafficQualityEvaluator",
+    "FloorTrafficQualitySettings",
+    "FloorTrafficRule",
     "AESTHETIC_GROUP",
     "BEDROOM_QUALITY_KEY",
     "CRITICAL_GROUP",

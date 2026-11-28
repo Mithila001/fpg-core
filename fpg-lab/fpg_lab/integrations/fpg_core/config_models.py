@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Annotated, Any, Literal
 
 from fpg_core.floor_plan_scoring import (
+    FloorTrafficQualitySettings,
     RoomRelationshipQualitySettings,
     RoomSizeConsistencySettings,
 )
@@ -664,6 +665,11 @@ class RoomRelationshipQualityEvaluatorDocument(FloorEvaluatorBaseDocument):
     settings: RoomRelationshipQualitySettings
 
 
+class FloorTrafficQualityEvaluatorDocument(FloorEvaluatorBaseDocument):
+    key: Literal["floor_traffic_quality"]
+    settings: FloorTrafficQualitySettings
+
+
 class RoomSizeConsistencyEvaluatorDocument(FloorEvaluatorBaseDocument):
     key: Literal["room_size_consistency"]
     settings: RoomSizeConsistencySettings
@@ -676,6 +682,7 @@ FloorEvaluatorDocument = Annotated[
     | LivingRoomBalanceEvaluatorDocument
     | BedroomQualityEvaluatorDocument
     | RoomRelationshipQualityEvaluatorDocument
+    | FloorTrafficQualityEvaluatorDocument
     | RoomSizeConsistencyEvaluatorDocument,
     Field(discriminator="key"),
 ]

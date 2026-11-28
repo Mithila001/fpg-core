@@ -9,6 +9,12 @@ from .enclosed_voids import (
     EnclosedVoidsEvaluator,
     EnclosedVoidsSettings,
 )
+from .floor_traffic_quality import (
+    FLOOR_TRAFFIC_QUALITY_KEY,
+    FloorTrafficQualityEvaluator,
+    FloorTrafficQualitySettings,
+    FloorTrafficRule,
+)
 from .geometry_integrity import (
     GEOMETRY_INTEGRITY_KEY,
     GeometryIntegrityEvaluator,
@@ -45,6 +51,10 @@ from .room_size_consistency import (
 )
 
 __all__ = [
+    "FLOOR_TRAFFIC_QUALITY_KEY",
+    "FloorTrafficQualityEvaluator",
+    "FloorTrafficQualitySettings",
+    "FloorTrafficRule",
     "BEDROOM_QUALITY_KEY",
     "ENCLOSED_VOIDS_KEY",
     "GEOMETRY_INTEGRITY_KEY",

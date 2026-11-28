@@ -90,6 +90,8 @@ def _direction_layers(entrances, direction, depth):
 
 
 def observations(key, evaluation, plan):
+    if evaluation is None:
+        return []
     payload = evaluation.get("visualization_payload") or {}
     names = {room["id"].strip(): f"{room['name']} ({room['id']})" for room in plan["rooms"]}
     if key == "geometry_integrity":
@@ -174,6 +176,36 @@ def observations(key, evaluation, plan):
                     room_ids=tuple(measured["room_ids"]),
                 )
             )
+        return result
+    if key == "floor_traffic_quality":
+        result = []
+        for measured in payload.get("rules", []):
+            rule, score = measured["rule"], measured["score"]
+            for route in measured["routes"]:
+                source, target = route["source_id"], route["destination_id"]
+                details = {
+                    "From": names.get(source, source),
+                    "To": names.get(target, target),
+                    "Walking distance": length(route["distance"])
+                    if route["distance"] is not None
+                    else "Unreachable",
+                    "Direct distance": length(route["direct_distance"])
+                    if route["direct_distance"] is not None
+                    else "Unavailable",
+                    "Detour ratio": number(route["detour_ratio"])
+                    if route["detour_ratio"] is not None
+                    else "Unavailable",
+                    "Route score": number(route["score"]),
+                    "Reason": route["reason"] or "Reachable",
+                }
+                result.append(
+                    Observation(
+                        f"{rule['rule_id']} · {number(score)}",
+                        details,
+                        PASS if route["score"] == 100 else WARN,
+                        room_ids=(source, target),
+                    )
+                )
         return result
     if key == "room_relationship_quality":
         result = []

@@ -26,7 +26,7 @@ from fpg_lab.services.common import (
     seed_namespace_registry,
 )
 
-REVISION = 12
+REVISION = 13
 # Revision 6 enables living room and bedroom quality scoring; DDL is unchanged.
 REVIEWED_SCHEMA_HASH = "26cf6f2e4a498ea86ac7adb6211ccaf13fd024ff6d1eb99c12f0de9f651d955a"
 PREVIOUS_SCHEMA_HASH = "7c271e966b5efc5981e5bc0b0aee9ac880285ff3634306424d81cd5bc52c47f5"
@@ -487,7 +487,9 @@ def _migration(connection, session, report, *, dry_run):
     proposals = []
     for row in rows:
         try:
-            expected_version = 8 if revision >= 11 else 7 if revision >= 10 else 6
+            expected_version = (
+                9 if revision >= 12 else 8 if revision >= 11 else 7 if revision >= 10 else 6
+            )
             profile_version = row.configuration_data.get("schema_version")
             if row.schema_version != str(profile_version) or profile_version not in (
                 expected_version,
@@ -613,6 +615,18 @@ def _migration(connection, session, report, *, dry_run):
                     for route in data["candidate_circulation"]["route_rules"]:
                         route.pop("distance_policy", None)
                     data["schema_version"] = 9
+                if revision < 13:
+                    rules = data["floor_plan_scoring"]["evaluators"]
+                    if not any(rule["key"] == "floor_traffic_quality" for rule in rules):
+                        rules.append(
+                            deepcopy(
+                                next(
+                                    rule
+                                    for rule in baseline.payload["floor_plan_scoring"]["evaluators"]
+                                    if rule["key"] == "floor_traffic_quality"
+                                )
+                            )
+                        )
                 validated = codec.validate_payload(data)
             values = SystemConfigurationService.configuration_values(validated)
             if any(getattr(row, key) != value for key, value in values.items()):
