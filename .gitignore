@@ -13,6 +13,7 @@ dist/
 venv/
 .env
 .env.*
+!.env.example
 .idea/
 .vscode/
 .DS_Store
@@ -22,6 +23,4 @@ AI_CONTEXT.md
 project_structure.md
 project_structure.txt
 
-# Manual flow outputs
-custom_test/outputs/*
-!custom_test/outputs/.gitignore
+.playwright-mcp

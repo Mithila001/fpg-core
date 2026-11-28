@@ -7,8 +7,6 @@ from types import MappingProxyType
 from typing import Any
 
 from ..domain import (
-    CirculationRouteRule,
-    GridRoutingCostProfile,
     LandSide,
     RoomType,
 )
@@ -16,21 +14,26 @@ from .types import EvaluatorCategory, EvaluatorKey
 
 DEFAULT_VALID_ZONES: Mapping[RoomType, tuple[tuple[int, int], ...]] = MappingProxyType(
     {
-        RoomType.VERANDA: ((1, 1), (2, 1), (3, 1)),
-        RoomType.GARAGE: ((1, 1), (3, 1)),
-        RoomType.KITCHEN: (
+        RoomType.BEDROOM: (
             (1, 1),
             (2, 1),
             (3, 1),
+            (1, 2),
+            (2, 2),
+            (3, 2),
+            (1, 3),
+            (2, 3),
+            (3, 3),
+        ),
+        RoomType.BATHROOM: (
             (1, 2),
             (3, 2),
             (1, 3),
             (2, 3),
             (3, 3),
         ),
-        RoomType.HALLWAY: (
+        RoomType.ATTACHED_BATHROOM: (
             (1, 2),
-            (2, 2),
             (3, 2),
             (1, 3),
             (2, 3),
@@ -44,15 +47,38 @@ DEFAULT_VALID_ZONES: Mapping[RoomType, tuple[tuple[int, int], ...]] = MappingPro
             (2, 2),
             (3, 2),
         ),
-        RoomType.BATHROOM: (
-            (1, 1),
-            (2, 1),
-            (3, 1),
+        RoomType.KITCHEN: (
             (1, 2),
+            (2, 2),
             (3, 2),
             (1, 3),
             (2, 3),
             (3, 3),
+        ),
+        RoomType.DINING_ROOM: (
+            (1, 2),
+            (2, 2),
+            (3, 2),
+            (1, 3),
+            (2, 3),
+            (3, 3),
+        ),
+        RoomType.HALLWAY: (
+            (1, 2),
+            (2, 2),
+            (3, 2),
+            (1, 3),
+            (2, 3),
+            (3, 3),
+        ),
+        RoomType.VERANDA: (
+            (1, 1),
+            (2, 1),
+            (3, 1),
+        ),
+        RoomType.GARAGE: (
+            (1, 1),
+            (3, 1),
         ),
     }
 )
@@ -77,7 +103,9 @@ class ZoneSuitabilityConfig:
     )
 
     def __post_init__(self) -> None:
-        if isinstance(self.zone_count_per_axis, bool) or not isinstance(self.zone_count_per_axis, int):
+        if isinstance(self.zone_count_per_axis, bool) or not isinstance(
+            self.zone_count_per_axis, int
+        ):
             raise TypeError("zone_count_per_axis must be an integer.")
         if self.zone_count_per_axis <= 0:
             raise ValueError("zone_count_per_axis must be greater than zero.")
@@ -128,7 +156,10 @@ class ZoneSuitabilityConfig:
                     raise TypeError(
                         f"Zone cell for '{room_type.value}' must use integer coordinates."
                     )
-                if not 1 <= cell_x <= self.zone_count_per_axis or not 1 <= cell_y <= self.zone_count_per_axis:
+                if (
+                    not 1 <= cell_x <= self.zone_count_per_axis
+                    or not 1 <= cell_y <= self.zone_count_per_axis
+                ):
                     raise ValueError(
                         f"Zone cell {(cell_x, cell_y)} for '{room_type.value}' "
                         f"is outside the 1..{self.zone_count_per_axis} grid."
@@ -144,7 +175,6 @@ class ZoneSuitabilityConfig:
         object.__setattr__(self, "falloff_multiplier", falloff_multiplier)
         object.__setattr__(self, "valid_zones", MappingProxyType(normalized))
 
-
     @property
     def grid_size(self) -> int:
         """Deprecated read-only alias for zone_count_per_axis."""
@@ -156,9 +186,9 @@ class ZoneSuitabilityConfig:
 class ExteriorClearanceRule:
     """One global-direction clearance requirement for selected room types.
 
-    A source room qualifies when at least one of its hint points has no other
-    room hint point inside the configured corridor. Multiple hallway hints are
-    therefore still counted as one room.
+    The legacy ``clearance_width`` is retained for input compatibility; the
+    evaluator projects the source footprint's diameter instead. Multiple
+    hallway hints still count as one room.
     """
 
     room_types: tuple[RoomType, ...]
@@ -202,43 +232,6 @@ class ExteriorClearanceRule:
 
 
 @dataclass(frozen=True, slots=True)
-class RelationshipQualityConfig:
-    """Typed single-pass routing configuration for relationship scoring."""
-
-    costs: GridRoutingCostProfile
-    route_rules: tuple[CirculationRouteRule, ...]
-    always_traversable_room_types: tuple[RoomType, ...] = (RoomType.HALLWAY,)
-
-    def __post_init__(self) -> None:
-        if not isinstance(self.costs, GridRoutingCostProfile):
-            raise TypeError("costs must be a GridRoutingCostProfile instance.")
-
-        route_rules = tuple(self.route_rules)
-        if not route_rules:
-            raise ValueError("At least one relationship route rule is required.")
-        if any(not isinstance(rule, CirculationRouteRule) for rule in route_rules):
-            raise TypeError("Every route rule must be a CirculationRouteRule.")
-        rule_ids = [rule.id for rule in route_rules]
-        if len(rule_ids) != len(set(rule_ids)):
-            raise ValueError("Relationship route rule IDs must be unique.")
-
-        always_traversable = tuple(self.always_traversable_room_types)
-        if any(not isinstance(room_type, RoomType) for room_type in always_traversable):
-            raise TypeError(
-                "Every always_traversable_room_type must be a RoomType member."
-            )
-        if len(always_traversable) != len(set(always_traversable)):
-            raise ValueError("always_traversable_room_types must be unique.")
-
-        object.__setattr__(self, "route_rules", route_rules)
-        object.__setattr__(
-            self,
-            "always_traversable_room_types",
-            always_traversable,
-        )
-
-
-@dataclass(frozen=True, slots=True)
 class EvaluatorRule:
     """Manager-owned configuration for one registered evaluator."""
 
@@ -260,5 +253,3 @@ class ScoringConfig:
 
     evaluator_rules: tuple[EvaluatorRule, ...]
     fail_fast_on_critical_failure: bool = True
-    not_applicable_quality_contributes: bool = False
-    raise_on_evaluator_error: bool = False

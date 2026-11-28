@@ -5,8 +5,10 @@ from dataclasses import dataclass
 from ..domain import (
     CandidateMap,
     CandidatePoint,
+    FinalCirculation,
     HallwayClassification,
     ResolvedCandidateGrid,
+    RoomRelationSpec,
 )
 from .config import CandidateCirculationConfig
 from .domain import (
@@ -23,12 +25,20 @@ class CandidateCirculationInput:
 
     candidate: CandidateMap
     config: CandidateCirculationConfig
+    room_relations: tuple[RoomRelationSpec, ...] | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.candidate, CandidateMap):
             raise TypeError("candidate must be a CandidateMap instance.")
         if not isinstance(self.config, CandidateCirculationConfig):
             raise TypeError("config must be a CandidateCirculationConfig instance.")
+        if self.room_relations is not None:
+            relations = tuple(self.room_relations)
+            if any(
+                not isinstance(relation, RoomRelationSpec) for relation in relations
+            ):
+                raise TypeError("room_relations must contain RoomRelationSpec values.")
+            object.__setattr__(self, "room_relations", relations)
 
     @property
     def points(self) -> tuple[CandidatePoint, ...]:
@@ -45,16 +55,18 @@ class CandidateCirculationResult:
 
     candidate: CandidateMap
     hallway_classifications: tuple[HallwayClassification, ...] = ()
+    final_circulation: FinalCirculation | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.candidate, CandidateMap):
             raise TypeError("candidate must be a CandidateMap instance.")
 
         classifications = tuple(self.hallway_classifications)
-        if any(
-            not isinstance(item, HallwayClassification)
-            for item in classifications
+        if self.final_circulation is not None and not isinstance(
+            self.final_circulation, FinalCirculation
         ):
+            raise TypeError("final_circulation must be a FinalCirculation instance.")
+        if any(not isinstance(item, HallwayClassification) for item in classifications):
             raise TypeError(
                 "Every hallway classification must be a HallwayClassification."
             )

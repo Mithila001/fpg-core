@@ -1,65 +1,58 @@
-# FPG Core Agent Workflow
+# FPG repository instructions
 
-This file is the repository-level change router for coding agents. It tells an agent what must be kept in sync. Detailed engineering rules live in normal developer documentation under `docs/development/`.
+Core is the reusable library in `src/fpg_core/`; `fpg-lab/` is its experimental
+consumer. Imports flow **Lab -> public Core APIs**, never Core -> Lab. Core must
+install, test, and build without Lab, its dependencies, data, or environment.
 
-`AI_CONTEXT.md`, `project_structure.md`, and `project_structure.txt` are local/generated context artifacts when present. They are not authoritative project files and must not be used as the source of repository rules.
+## Start with the affected area
 
-## Source of truth order
+- Core task: inspect the feature's public exports, callers, and focused docs below.
+  Review Lab only when the changed contract or observable behavior may affect it.
+- Lab task: follow [Lab instructions](fpg-lab/AGENTS.md). Consult Core's consumer
+  documentation and exports first; inspect internals when evidence requires it.
+- Search narrowly and expand as needed. Do not load every document or scan both
+  projects by default. Code and verified behavior take precedence over prose;
+  correct stale guidance in the same change.
 
-When sources disagree, use this order:
+## Boundaries and project conventions
 
-1. active code and public exports under `src/fpg_core/`;
-2. tests that verify current runtime contracts;
-3. `docs/PACKAGE_FEATURE_REFERENCE.md` for consumer-facing documentation;
-4. feature README/design/history documents for explanation only.
+- Features expose supported operations through `__init__.py` / `api.py`.
+  Cross-feature data belongs in `fpg_core.domain`; avoid private sibling imports.
+- HTTP, UI, persistence, workers, file formats, and application orchestration belong
+  to consumers. Do not move them into Core for Lab's convenience.
+- Preserve room identities, enum semantics, hard constraints, and seeded behavior.
+  Examples use 10 units per metre; consumers own consistent unit conversion.
+- Public contract changes are deliberate migrations with updated docs and tests.
+  Avoid speculative abstractions, dependencies, and compatibility layers.
+- Root `.venv` is for Core; `fpg-lab/.venv` installs Lab and this checkout's Core.
 
-Never preserve stale behavior only because an old Markdown file says it exists.
+## Read by task
 
-## Before changing code
+| Task | Relevant documentation |
+| --- | --- |
+| Use or change a public feature | [Consumer guide](docs/API_GUIDE.md), affected [feature contract](docs/reference/README.md) |
+| Ownership and hand-offs | [Pipeline](docs/architecture/pipeline.md), [contracts](docs/architecture/contracts.md) |
+| Algorithm invariants and rationale | Relevant [internal feature note](docs/README.md#internal-architecture-and-feature-notes) |
+| Create or reshape a feature | [Feature development](docs/development/FEATURE_GUIDE.md) |
+| Choose checks | [Verification](docs/development/verification.md) |
+| Update documentation | [Maintenance](docs/development/documentation-maintenance.md) |
 
-1. Identify the affected feature(s), shared domain contracts, and public exports.
-2. Read `docs/development/FEATURE_GUIDE.md` for feature/boundary rules.
-3. Read `docs/development/TESTING_GUIDE.md` and identify the affected tests/flows.
-4. If consumer-visible behavior may change, read `docs/development/PACKAGE_DOCUMENTATION_GUIDE.md` before editing documentation.
+## Change completion
 
-## Required synchronization
+Assess documentation for every implementation change; update affected canonical
+docs alongside code, or explain why no update is needed. Use the repository-local
+`fpg-docs-maintenance` skill for synchronization or an explicitly requested audit.
+Its [instructions](.agents/skills/fpg-docs-maintenance/SKILL.md) are readable by any
+agent; skill tooling is optional.
 
-| Change | General tests | Targeted flow | Consumer reference |
-|---|---|---|---|
-| Internal refactor with identical behavior | update only if needed | run affected flow | no |
-| Algorithm/validation behavior | yes | update/run affected flow | yes when observable |
-| Config/default/profile change | yes | update/run affected flow | yes |
-| Public signature/type/enum/status/exception change | yes | update/run affected flow | required |
-| Shared `fpg_core.domain` contract change | yes | run every affected flow | required |
-| New/removed public feature | yes | add/update relevant flow | required |
-| Documentation-only correction | documentation checks | no unless example behavior changed | update directly |
+Run focused checks proportional to impact. A Core change does not require running
+Lab experiments automatically. Public consumer changes warrant affected caller
+review, the cheap Lab verifier, and relevant regression checks. Long experiments
+are research tools, selected when their results matter.
 
-When a feature already participates in a flow test, keep that flow test synchronized with the feature change. Do not create a second overlapping flow unless it verifies a genuinely different boundary.
+Before finishing, run `python tools/check_docs.py` and
+`python tools/generate_public_api_manifest.py --check`. Regenerate the manifest
+when exports or package metadata change. Record breaking changes in the
+[changelog](docs/history/CHANGELOG.md). Report checks and remaining gaps accurately.
 
-## Before finishing
-
-Run the smallest relevant checks first, then the full normal suite when practical:
-
-```bash
-python tools/generate_public_api_manifest.py --check
-python -m pytest tests/contracts tests/architecture
-python -m pytest tests/flows/<affected-flow>.py
-python -m pytest
-```
-
-Also run lint/type checks when the development environment provides them:
-
-```bash
-python -m ruff check src tests custom_test tools
-python -m mypy src/fpg_core
-```
-
-If public exports changed, regenerate the manifest before final verification:
-
-```bash
-python tools/generate_public_api_manifest.py
-```
-
-If consumer-visible behavior changed, update `docs/PACKAGE_FEATURE_REFERENCE.md` using the documentation guide and include migration notes for breaking changes.
-
-Remove temporary implementation notes, generated context files, debug dumps, and one-off artifacts before finishing. Do not add application/server/database/HTTP concerns to `fpg-core`.
+`docs/personal/` is user-owned scratch space, never project authority.

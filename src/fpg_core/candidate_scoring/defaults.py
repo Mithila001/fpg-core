@@ -8,12 +8,17 @@ from .config import (
     ZoneSuitabilityConfig,
 )
 from .evaluators import (
+    CIRCULATION_QUALITY_KEY,
     EXTERIOR_CLEARANCE_KEY,
+    FUNCTIONAL_GROUP_PURITY_KEY,
     SPATIAL_DISTRIBUTION_KEY,
+    SPATIAL_OCCUPANCY_KEY,
     ZONE_SUITABILITY_KEY,
+    CirculationQualityEvaluator,
     ExteriorClearanceEvaluator,
-    RelationshipQualityEvaluator,
+    FunctionalGroupPurityEvaluator,
     SpatialDistributionEvaluator,
+    SpatialOccupancyEvaluator,
     ZoneSuitabilityEvaluator,
 )
 from .registry import EvaluatorRegistry
@@ -25,8 +30,10 @@ def create_default_registry() -> EvaluatorRegistry:
         (
             ZoneSuitabilityEvaluator(),
             ExteriorClearanceEvaluator(),
-            RelationshipQualityEvaluator(),
+            CirculationQualityEvaluator(),
+            FunctionalGroupPurityEvaluator(),
             SpatialDistributionEvaluator(),
+            SpatialOccupancyEvaluator(),
         )
     )
 
@@ -42,14 +49,14 @@ def create_default_config(
             EvaluatorRule(
                 key=ZONE_SUITABILITY_KEY,
                 category=EvaluatorCategory.QUALITY,
-                weight=20.0,
+                weight=1.0,
                 order=10,
                 settings={"zone_config": zone_config},
             ),
             EvaluatorRule(
                 key=EXTERIOR_CLEARANCE_KEY,
                 category=EvaluatorCategory.QUALITY,
-                weight=20.0,
+                weight=1.0,
                 order=20,
                 settings={
                     "rules": (
@@ -75,9 +82,28 @@ def create_default_config(
                 },
             ),
             EvaluatorRule(
+                key=CIRCULATION_QUALITY_KEY,
+                category=EvaluatorCategory.QUALITY,
+                weight=1.0,
+                order=30,
+            ),
+            EvaluatorRule(
+                key=FUNCTIONAL_GROUP_PURITY_KEY,
+                category=EvaluatorCategory.QUALITY,
+                weight=1.0,
+                order=50,
+            ),
+            EvaluatorRule(
                 key=SPATIAL_DISTRIBUTION_KEY,
                 category=EvaluatorCategory.QUALITY,
-                weight=25.0,
+                enabled=False,
+                weight=1.0,
+                order=40,
+            ),
+            EvaluatorRule(
+                key=SPATIAL_OCCUPANCY_KEY,
+                category=EvaluatorCategory.QUALITY,
+                weight=1.0,
                 order=40,
             ),
         )

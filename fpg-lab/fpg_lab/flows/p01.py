@@ -1,0 +1,382 @@
+from __future__ import annotations
+
+from collections.abc import Callable
+from time import perf_counter
+from typing import Any, cast
+
+from sqlalchemy import select, update
+from sqlalchemy.engine import CursorResult
+from sqlalchemy.orm import Session
+
+from fpg_lab.core.results import error_payload, result_document
+from fpg_lab.core.serialization import to_jsonable
+from fpg_lab.database.models import P01CandidateTrial, P01Experiment
+from fpg_lab.database.models.common import utc_now
+from fpg_lab.database.session import Database
+from fpg_lab.integrations.fpg_core.adapter import FpgCoreAdapter, FpgCoreCandidateRejected
+
+ACTIVE_STATUSES = ("queued", "running", "termination_requested")
+
+
+def score_candidate(adapter, specification, circulation, *, debug):
+    scoring = adapter.score_candidate(specification, circulation, debug=debug)
+    return scoring, adapter.final_score(scoring)
+
+
+def search_trial_document(trial: Any) -> dict[str, Any]:
+    value = {
+        "trial_no": trial.trial_no,
+        "core_trial_no": trial.core_trial_no,
+        "grid": trial.grid,
+        "points": trial.points,
+        "recorded_result": trial.result,
+    }
+    return result_document(value)
+
+
+def recover_interrupted_experiments(session: Session) -> int:
+    from fpg_lab.database.models import P01BIteration
+
+    session.execute(
+        update(P01BIteration)
+        .where(P01BIteration.status == "running")
+        .values(
+            status="interrupted",
+            error={"stage": "runtime", "message": "Lab stopped before this iteration finished."},
+        )
+    )
+    result = cast(
+        CursorResult[Any],
+        session.execute(
+            update(P01Experiment)
+            .where(P01Experiment.status.in_(ACTIVE_STATUSES))
+            .values(
+                status="interrupted",
+                stop_reason="lab_restart",
+                finished_at=utc_now(),
+                error_data={
+                    "stage": "runtime",
+                    "source": "lab",
+                    "type": "LabRestart",
+                    "message": "The Lab stopped before this experiment finished.",
+                    "code": "lab_restart",
+                    "details": None,
+                    "cause_type": None,
+                    "rejected": False,
+                },
+            )
+        ),
+    )
+    session.commit()
+    return int(result.rowcount or 0)
+
+
+class PipelineTerminated(RuntimeError):
+    pass
+
+
+class StructuredStageFailure(RuntimeError):
+    def __init__(self, stage: str, code: str, message: str) -> None:
+        self.stage = stage
+        self.code = code
+        super().__init__(message)
+
+
+class P01FlowRunner:
+    def __init__(
+        self,
+        database: Database,
+        config_codec: Any,
+        adapter_factory: Callable[[Any], FpgCoreAdapter] = FpgCoreAdapter,
+    ) -> None:
+        self.database = database
+        self.config_codec = config_codec
+        self.adapter_factory = adapter_factory
+
+    def run(self, experiment_id: int, flow_type: str | None = None) -> None:
+        with self.database.session_factory() as session:
+            experiment = session.get(P01Experiment, experiment_id)
+            if experiment is None or (flow_type is not None and experiment.flow_type != flow_type):
+                return
+            if experiment.status == "termination_requested":
+                self._finish_terminated(session, experiment)
+                return
+            if experiment.status != "queued":
+                return
+            experiment.status = "running"
+            experiment.started_at = utc_now()
+            experiment.stop_reason = None
+            session.commit()
+            if experiment.flow_type in ("p01b", "p01c"):
+                from fpg_lab.flows.p01b import run_p01b
+
+                run_p01b(self, session, experiment)
+            else:
+                self._run_candidate_flow(session, experiment)
+
+    def _initialize(
+        self, session: Session, experiment: P01Experiment
+    ) -> tuple[FpgCoreAdapter, Any, Any]:
+        configuration = self.config_codec.decode_for_flow(
+            experiment.system_configuration_snapshot,
+            experiment.flow_type,
+        )
+        adapter = self.adapter_factory(configuration)
+        execution = adapter.preprocess(
+            experiment.floor_plan_request, debug=experiment.persist_trial_data
+        )
+        if experiment.persist_trial_data:
+            experiment.preprocessing_result = result_document(execution)
+            session.commit()
+        return adapter, execution.result, execution
+
+    def _run_candidate_flow(self, session: Session, experiment: P01Experiment) -> None:
+        try:
+            adapter, prepared, _ = self._initialize(session, experiment)
+            specification = prepared.generation_spec
+            search = adapter.create_candidate_search(
+                prepared, trial_count=experiment.requested_trial_count or 0
+            )
+        except Exception as exc:
+            self._finish_failed(session, experiment, error_payload(exc, stage="preprocessing"))
+            return
+
+        while (
+            experiment.completed_trial_count < (experiment.requested_trial_count or 0)
+            and search.has_remaining_trials
+        ):
+            if self._termination_requested(experiment.id):
+                self._finish_terminated(session, experiment)
+                return
+            started = perf_counter()
+            trial = None
+            candidate_data = circulation_data = scoring_data = None
+            try:
+                trial = search.ask()
+                candidate_data = search_trial_document(trial)
+                if self._termination_requested(experiment.id):
+                    search.fail_pending()
+                    self._store_trial(
+                        session,
+                        experiment,
+                        trial.trial_no,
+                        "terminated",
+                        started,
+                        candidate_data=candidate_data,
+                    )
+                    self._finish_terminated(session, experiment)
+                    return
+                rejection_stage = "candidate_circulation"
+                try:
+                    circulation = adapter.run_circulation(
+                        trial.candidate, prepared=prepared, debug=experiment.persist_trial_data
+                    )
+                    circulation_data = result_document(circulation)
+                    rejection_stage = "candidate_specification"
+                    candidate_specification = adapter.generation_specification_for_candidate(
+                        prepared, circulation.result.candidate
+                    )
+                except FpgCoreCandidateRejected as exc:
+                    search.record_score(trial, 0.0, usable=False)
+                    candidate_data = search_trial_document(trial)
+                    experiment.completed_trial_count += 1
+                    self._store_trial(
+                        session,
+                        experiment,
+                        trial.trial_no,
+                        "rejected",
+                        started,
+                        candidate_data=candidate_data if experiment.persist_trial_data else None,
+                        circulation_data=circulation_data if experiment.persist_trial_data else None,
+                        final_score=0.0,
+                        error=error_payload(exc, stage=rejection_stage, rejected=True),
+                    )
+                    session.commit()
+                    continue
+                if self._termination_requested(experiment.id):
+                    search.fail_pending()
+                    self._store_trial(
+                        session,
+                        experiment,
+                        trial.trial_no,
+                        "terminated",
+                        started,
+                        candidate_data=candidate_data,
+                        circulation_data=circulation_data,
+                    )
+                    self._finish_terminated(session, experiment)
+                    return
+                if experiment.persist_trial_data and experiment.flow_type == "p01a":
+                    # Keep the specification paired with the cleaned candidate, including
+                    # the hallway identities selected by circulation.
+                    circulation_data["lab_generation_specification"] = to_jsonable(
+                        candidate_specification
+                    )
+                scoring, final_score = score_candidate(
+                    adapter, specification, circulation, debug=experiment.persist_trial_data
+                )
+                scoring_data = result_document(scoring)
+                search.record_score(trial, final_score)
+                candidate_data = search_trial_document(trial)
+                self._record_completed_trial(
+                    session,
+                    experiment,
+                    trial.trial_no,
+                    started,
+                    final_score,
+                    candidate_data,
+                    circulation_data,
+                    scoring_data,
+                    None,
+                )
+                if self._termination_requested(experiment.id):
+                    self._finish_terminated(session, experiment)
+                    return
+            except PipelineTerminated:
+                self._finish_terminated(session, experiment)
+                return
+            except Exception as exc:
+                search.fail_pending()
+                experiment.completed_trial_count += 1
+                experiment.failed_trial_count += 1
+                self._store_trial(
+                    session,
+                    experiment,
+                    trial.trial_no if trial else experiment.completed_trial_count,
+                    "failed",
+                    started,
+                    candidate_data=candidate_data if experiment.persist_trial_data else None,
+                    circulation_data=circulation_data if experiment.persist_trial_data else None,
+                    scoring_data=scoring_data if experiment.persist_trial_data else None,
+                    error=error_payload(exc, stage="candidate_trial"),
+                )
+                session.commit()
+
+        if self._termination_requested(experiment.id):
+            self._finish_terminated(session, experiment)
+        elif experiment.successful_trial_count == 0:
+            self._finish_failed(
+                session,
+                experiment,
+                error_payload(
+                    RuntimeError("No usable candidate was found."),
+                    stage="experiment",
+                    code="no_recorded_scores",
+                ),
+                stop_reason="no_recorded_scores",
+            )
+        else:
+            experiment.status = "completed"
+            experiment.stop_reason = (
+                "trial_count_reached"
+                if experiment.completed_trial_count >= (experiment.requested_trial_count or 0)
+                else "candidate_search_exhausted"
+            )
+            experiment.finished_at = utc_now()
+            session.commit()
+
+    def _record_completed_trial(
+        self,
+        session: Session,
+        experiment: P01Experiment,
+        trial_no: int,
+        started: float,
+        final_score: float,
+        candidate_data: dict[str, Any],
+        circulation_data: dict[str, Any] | None,
+        scoring_data: dict[str, Any] | None,
+        error: dict[str, Any] | None,
+    ) -> P01CandidateTrial | None:
+        experiment.completed_trial_count += 1
+        experiment.successful_trial_count += 1
+        if experiment.best_candidate_score is None or final_score > experiment.best_candidate_score:
+            experiment.best_candidate_score = final_score
+            experiment.best_trial_no = trial_no
+        should_store = experiment.persist_trial_data
+        row = None
+        if should_store:
+            row = self._store_trial(
+                session,
+                experiment,
+                trial_no,
+                "completed",
+                started,
+                candidate_data=candidate_data if experiment.persist_trial_data else None,
+                circulation_data=circulation_data if experiment.persist_trial_data else None,
+                scoring_data=scoring_data if experiment.persist_trial_data else None,
+                final_score=final_score,
+                error=error,
+            )
+        session.commit()
+        return row
+
+    def _store_trial(
+        self,
+        session: Session,
+        experiment: P01Experiment,
+        trial_no: int,
+        status: str,
+        started: float,
+        *,
+        candidate_data: dict[str, Any] | None = None,
+        circulation_data: dict[str, Any] | None = None,
+        scoring_data: dict[str, Any] | None = None,
+        final_score: float | None = None,
+        error: dict[str, Any] | None = None,
+    ) -> P01CandidateTrial | None:
+        if (
+            not experiment.persist_trial_data
+            and experiment.flow_type == "p01a"
+            and status not in ("rejected", "failed")
+        ):
+            return None
+        row = P01CandidateTrial(
+            experiment_id=experiment.id,
+            trial_no=trial_no,
+            status=status,
+            candidate_search_data=candidate_data,
+            circulation_data=circulation_data,
+            candidate_scoring_data=scoring_data,
+            final_score=final_score,
+            error_data=error,
+            duration_ms=round((perf_counter() - started) * 1000),
+            finished_at=utc_now(),
+        )
+        session.add(row)
+        session.commit()
+        return row
+
+    def _termination_requested(self, experiment_id: int) -> bool:
+        with self.database.session_factory() as check_session:
+            return (
+                check_session.scalar(
+                    select(P01Experiment.status).where(P01Experiment.id == experiment_id)
+                )
+                == "termination_requested"
+            )
+
+    def _check_termination(self, experiment_id: int) -> None:
+        if self._termination_requested(experiment_id):
+            raise PipelineTerminated()
+
+    @staticmethod
+    def _finish_terminated(session: Session, experiment: P01Experiment) -> None:
+        session.refresh(experiment)
+        experiment.status = "terminated"
+        experiment.stop_reason = "termination_requested"
+        experiment.finished_at = utc_now()
+        session.commit()
+
+    @staticmethod
+    def _finish_failed(
+        session: Session,
+        experiment: P01Experiment,
+        error: dict[str, Any],
+        *,
+        stop_reason: str = "execution_failed",
+    ) -> None:
+        experiment.status = "failed"
+        experiment.stop_reason = stop_reason
+        experiment.error_data = error
+        experiment.finished_at = utc_now()
+        session.commit()

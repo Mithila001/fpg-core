@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from custom_test.full_flow.scenario import (
+from tests.flows.scenario import (
     build_candidate_circulation_config,
     build_candidate_scoring_config,
     build_candidate_search_config,
@@ -12,6 +12,7 @@ from custom_test.full_flow.scenario import (
 
 from fpg_core.candidate_circulation import (
     CandidateCirculationInput,
+    CirculationPathNotFoundError,
     refine_candidate_circulation,
 )
 from fpg_core.candidate_scoring import (
@@ -42,15 +43,25 @@ def test_candidate_flow_public_contracts_connect() -> None:
     assert preprocessing.details is not None
     prepared = preprocessing.result
 
-    search_config = replace(build_candidate_search_config(), trial_count=8)
+    circulation_config = build_candidate_circulation_config()
+
+    def score(candidate):
+        try:
+            cleaned = refine_candidate_circulation(
+                CandidateCirculationInput(candidate, circulation_config)
+            ).result.candidate
+            prepared.generation_spec_for_candidate(cleaned)
+        except (CirculationPathNotFoundError, ValueError):
+            return -1e9
+        return -sum(float(point.x) + float(point.y) for point in candidate.points)
+
+    search_config = replace(build_candidate_search_config(), trial_count=100)
     search = search_candidates(
         CandidateSearchInput(
             targets=build_candidate_search_targets(prepared.generation_spec),
             grid=prepared.candidate_grid,
             hallway_room_count_range=prepared.hallway_room_count_range,
-            evaluator=lambda candidate: -sum(
-                float(point.x) + float(point.y) for point in candidate.points
-            ),
+            evaluator=score,
             config=search_config,
         ),
         mode=ExecutionMode.DEBUG,
@@ -60,7 +71,7 @@ def test_candidate_flow_public_contracts_connect() -> None:
     circulation = refine_candidate_circulation(
         CandidateCirculationInput(
             candidate=search.result.candidate,
-            config=build_candidate_circulation_config(),
+            config=circulation_config,
         ),
         mode=ExecutionMode.DEBUG,
     )

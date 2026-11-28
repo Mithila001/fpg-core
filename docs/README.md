@@ -1,17 +1,21 @@
-# fpg-core documentation
+# Documentation index
 
-## Consumer documentation
+## Get started
 
-The canonical consumer contract is [PACKAGE_FEATURE_REFERENCE.md](PACKAGE_FEATURE_REFERENCE.md). It is source-verified and is intended to let a consuming application integrate supported public features without reading implementation modules.
+Read the [project introduction](../README.md) and [development setup](development/setup.md) to install Core or set up a checkout.
 
-When consumer-visible behavior changes, update that reference using [development/PACKAGE_DOCUMENTATION_GUIDE.md](development/PACKAGE_DOCUMENTATION_GUIDE.md).
+## Integrate Core
 
-`_generated/public_api_manifest.json` is a machine-generated export inventory used to detect public-surface drift. Regenerate it with `python tools/generate_public_api_manifest.py`; do not edit it manually.
+The [consumer guide](API_GUIDE.md) explains imports, units, execution and reusable examples. The [feature reference](reference/README.md) covers each public operation; [shared contracts](reference/shared_contracts.md) covers domain types and exports.
 
-## Developer documentation
+## Understand the pipeline
 
-- [Feature development guide](development/FEATURE_GUIDE.md) - package boundaries, feature shape, public contracts, and extension rules.
-- [Testing guide](development/TESTING_GUIDE.md) - contract tests, targeted flows, and the manual full-flow workbench.
-- [Package documentation guide](development/PACKAGE_DOCUMENTATION_GUIDE.md) - completeness rules and AI/human workflow for maintaining the consumer reference.
+The [pipeline](architecture/pipeline.md) shows how a consumer can compose independent features. [Contracts](architecture/contracts.md) explains ownership and hand-offs.
 
-Historical or migration-specific notes are supporting information only. Active code, exports, tests, and the canonical consumer reference take precedence.
+## Understand the algorithms
+
+Read [land](features/land.md), [preprocessing](features/preprocessing.md), [candidates](features/candidates.md), [solver](features/solver.md), [post-processing](features/post-processing.md), [openings](features/openings.md), and [final scoring](features/final-scoring.md) for behavior and rationale. [Geometry Analysis](reference/geometry_analysis.md) describes shared measurements.
+
+## Develop and maintain Core
+
+Use the [feature guide](development/FEATURE_GUIDE.md), [verification guide](development/verification.md), and [documentation maintenance policy](development/documentation-maintenance.md). The [changelog](history/CHANGELOG.md) records changes and migrations; [agent instructions](../AGENTS.md) describe repository conventions. [Lab](../fpg-lab/README.md) is a separate consumer. [Personal notes](personal/README.md) are user-owned and not authoritative.

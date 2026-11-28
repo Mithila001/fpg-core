@@ -7,6 +7,7 @@ name = "fpg-core"
 version = "0.2.0"
 description = "Reusable floor-plan generation algorithms and domain contracts."
 readme = "README.md"
+license = {file = "LICENSE"}
 requires-python = ">=3.11"
 classifiers = [
     "Development Status :: 3 - Alpha",
@@ -48,6 +49,9 @@ target-version = "py311"
 line-length = 88
 src = ["src", "tests"]
 
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
 ignore = [
@@ -78,4 +82,4 @@ exclude = [
 ]
 extraPaths = ["src"]
 pythonVersion = "3.11"
-typeCheckingMode = "basic"
+typeCheckingMode = "standard"
