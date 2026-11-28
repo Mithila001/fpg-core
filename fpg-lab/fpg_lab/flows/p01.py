@@ -166,9 +166,15 @@ class P01FlowRunner:
                     )
                     self._finish_terminated(session, experiment)
                     return
+                rejection_stage = "candidate_circulation"
                 try:
                     circulation = adapter.run_circulation(
                         trial.candidate, prepared=prepared, debug=experiment.persist_trial_data
+                    )
+                    circulation_data = result_document(circulation)
+                    rejection_stage = "candidate_specification"
+                    candidate_specification = adapter.generation_specification_for_candidate(
+                        prepared, circulation.result.candidate
                     )
                 except FpgCoreCandidateRejected as exc:
                     search.record_score(trial, 0.0, usable=False)
@@ -181,12 +187,12 @@ class P01FlowRunner:
                         "rejected",
                         started,
                         candidate_data=candidate_data if experiment.persist_trial_data else None,
+                        circulation_data=circulation_data if experiment.persist_trial_data else None,
                         final_score=0.0,
-                        error=error_payload(exc, stage="candidate_circulation", rejected=True),
+                        error=error_payload(exc, stage=rejection_stage, rejected=True),
                     )
                     session.commit()
                     continue
-                circulation_data = result_document(circulation)
                 if self._termination_requested(experiment.id):
                     search.fail_pending()
                     self._store_trial(
@@ -203,14 +209,9 @@ class P01FlowRunner:
                 if experiment.persist_trial_data and experiment.flow_type == "p01a":
                     # Keep the specification paired with the cleaned candidate, including
                     # the hallway identities selected by circulation.
-                    try:
-                        circulation_data["lab_generation_specification"] = to_jsonable(
-                            adapter.generation_specification_for_candidate(
-                                prepared, circulation.result.candidate
-                            )
-                        )
-                    except Exception as exc:
-                        circulation_data["lab_generation_specification_error"] = str(exc)
+                    circulation_data["lab_generation_specification"] = to_jsonable(
+                        candidate_specification
+                    )
                 scoring, final_score = score_candidate(
                     adapter, specification, circulation, debug=experiment.persist_trial_data
                 )

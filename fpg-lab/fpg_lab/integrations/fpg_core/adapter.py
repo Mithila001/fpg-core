@@ -323,6 +323,11 @@ class FpgCoreAdapter:
     def generation_specification_for_candidate(prepared: Any, candidate: Any) -> Any:
         try:
             return prepared.generation_spec_for_candidate(candidate)
+        except ValueError as exc:
+            raise FpgCoreCandidateRejected(
+                f"Candidate-specific floor-plan specification failed: {exc}",
+                cause_type=type(exc).__name__,
+            ) from exc
         except Exception as exc:
             raise FpgCoreAdapterError(
                 f"Candidate-specific floor-plan specification failed: {exc}"

@@ -38,9 +38,15 @@ def search_hint_map(adapter, request, configuration, count, threshold, state, ca
                 state.update(status="cancelled", result=None)
                 return
             try:
+                candidate = circulation.result.candidate
+                specification = adapter.generation_specification_for_candidate(prepared, candidate)
                 _, score = score_candidate(
                     adapter, prepared.generation_spec, circulation, debug=False
                 )
+            except FpgCoreCandidateRejected:
+                search.record_score(trial, 0.0, usable=False)
+                state["completed"] += 1
+                continue
             except Exception:
                 search.fail_pending()
                 raise
@@ -51,13 +57,10 @@ def search_hint_map(adapter, request, configuration, count, threshold, state, ca
             search.record_score(trial, score)
             state["completed"] += 1
             if score is not None and (best is None or score > best):
-                candidate = circulation.result.candidate
                 document = {
                     "version": 1,
                     "candidate": to_jsonable(candidate),
-                    "specification": to_jsonable(
-                        adapter.generation_specification_for_candidate(prepared, candidate)
-                    ),
+                    "specification": to_jsonable(specification),
                     "request": request,
                     "project_units_per_meter": configuration["project_units_per_meter"],
                 }

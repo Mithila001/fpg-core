@@ -264,8 +264,63 @@ def test_rejected_candidate(tmp_path: Path) -> None:
     ) as runtime:
         create_profile(runtime)
         result = wait(runtime, "p01a", runtime.start_experiment("p01a", payload("p01a")))
-        assert result["experiment"]["best_candidate_score"] == 0
+        assert result["experiment"]["best_candidate_score"] is None
+        assert result["experiment"]["best_trial_no"] is None
         assert all(t["error_data"]["rejected"] and t["final_score"] == 0 for t in result["trials"])
+
+
+@pytest.mark.parametrize("debug", [True, False])
+@pytest.mark.parametrize("invalid_count", [1, 2])
+def test_p01a_rejects_invalid_cleaned_candidate(
+    tmp_path: Path, debug: bool, invalid_count: int
+) -> None:
+    from fpg_core.domain import CandidateMap, RoomType
+
+    class Adapter(RecordingAdapter):
+        def run_circulation(self, candidate: Any, *, prepared: Any = None, debug: bool) -> Any:
+            execution = super().run_circulation(candidate, prepared=prepared, debug=debug)
+            assert prepared.hallway_room_count_range.minimum > 0
+            if self.calls.count("circulation") <= invalid_count:
+                execution.result.candidate = CandidateMap(
+                    grid=candidate.grid,
+                    points=tuple(
+                        point for point in candidate.points if point.room_type is not RoomType.HALLWAY
+                    ),
+                )
+            return execution
+
+        def score_candidate(self, specification: Any, circulation_execution: Any, *, debug: bool) -> Any:
+            assert any(
+                point.room_type is RoomType.HALLWAY
+                for point in circulation_execution.result.candidate.points
+            )
+            return super().score_candidate(specification, circulation_execution, debug=debug)
+
+    with initialized_runtime(
+        database_url=f"sqlite:///{tmp_path / 'lab.db'}", adapter_factory=Adapter
+    ) as runtime:
+        create_profile(runtime)
+        result = wait(
+            runtime, "p01a", runtime.start_experiment("p01a", payload("p01a", debug=debug))
+        )
+        experiment = result["experiment"]
+        assert experiment["completed_trial_count"] == 2
+        assert experiment["successful_trial_count"] == 2 - invalid_count
+        assert experiment["failed_trial_count"] == 0
+        assert experiment["status"] == ("completed" if invalid_count == 1 else "failed")
+        assert experiment["best_trial_no"] == (2 if invalid_count == 1 else None)
+        assert experiment["best_candidate_score"] == (80 if invalid_count == 1 else None)
+        rejected = [trial for trial in result["trials"] if trial["status"] == "rejected"]
+        assert len(rejected) == invalid_count
+        for trial in rejected:
+            assert trial["final_score"] == 0
+            assert trial["error_data"]["stage"] == "candidate_specification"
+            assert trial["error_data"]["rejected"]
+            assert "hallway room count" in trial["error_data"]["message"]
+            assert trial["candidate_scoring_data"] is None
+            if debug:
+                assert not trial["candidate_search_data"]["recorded_result"]["usable"]
+                assert trial["circulation_data"] is not None
 
 
 def test_submission_failure_and_invalid_input(tmp_path: Path) -> None:

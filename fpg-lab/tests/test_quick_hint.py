@@ -87,6 +87,29 @@ def test_quick_search_selects_best(monkeypatch, scores, threshold, expected, com
     assert state["result"]["specification"] == {"candidate": expected}
 
 
+def test_quick_search_rejects_invalid_cleaned_candidate(monkeypatch):
+    monkeypatch.setattr("fpg_lab.flows.quick_hint.validate_export", lambda data: None)
+
+    class InvalidFirstAdapter(Adapter):
+        def generation_specification_for_candidate(self, prepared, candidate):
+            if candidate == 90:
+                raise FpgCoreCandidateRejected("invalid specification", cause_type="ValueError")
+            return super().generation_specification_for_candidate(prepared, candidate)
+
+        def score_candidate(self, specification, circulation, *, debug):
+            assert circulation.result.candidate != 90
+            return super().score_candidate(specification, circulation, debug=debug)
+
+    adapter = InvalidFirstAdapter([90, 60])
+    state = {"completed": 0}
+    search_hint_map(adapter, {}, {"project_units_per_meter": 10}, 2, 80, state, Event())
+    assert state["status"] == "completed"
+    assert state["completed"] == 2
+    assert state["best_score"] == 60
+    assert state["result"]["candidate"] == 60
+    assert adapter.search.recorded == [(0.0, False), (60, True)]
+
+
 def test_no_candidate_and_cancel(monkeypatch):
     monkeypatch.setattr("fpg_lab.flows.quick_hint.validate_export", lambda data: None)
     state = {"completed": 0}
