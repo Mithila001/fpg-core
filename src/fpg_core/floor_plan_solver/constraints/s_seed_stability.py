@@ -71,13 +71,13 @@ class SeedStabilityConstraint:
             context.model.AddAbsEquality(
                 x_delta,
                 2 * variables.x + variables.width - 2 * room_seed.center_x
-                if centered
+                if room_seed.center_x is not None and room_seed.center_y is not None
                 else variables.x - room_seed.x,
             )
             context.model.AddAbsEquality(
                 y_delta,
                 2 * variables.y + variables.length - 2 * room_seed.center_y
-                if centered
+                if room_seed.center_x is not None and room_seed.center_y is not None
                 else variables.y - room_seed.y,
             )
 

@@ -220,7 +220,7 @@ def observations(key, evaluation, plan):
                 "Weight": number(rule["weight"]),
             }
             if measured["kind"] == "proximity":
-                room_ids = []
+                room_ids: list[str] = []
                 for pair in measured["pairs"]:
                     source, target = pair["source_id"], pair["target_id"]
                     details[names.get(source, source)] = (

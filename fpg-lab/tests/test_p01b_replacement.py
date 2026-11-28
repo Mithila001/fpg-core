@@ -285,16 +285,16 @@ def test_saved_profile_migration_preserves_run_snapshot(tmp_path):
         with runtime.database.session_factory() as session:
             config = session.get(SystemConfiguration, 42)
             old = deepcopy(config.configuration_data)
+            old["experiments"]["e03a"] = codec.default_configuration().payload["experiments"]["e03a"]
             old["schema_version"] = 6
             config.schema_version = "6"
-            old["preprocessing"]["hallway_min_width"] = 8
+            old["preprocessing"]["hallway_min_width"] = 10
             old["openings"]["dimensions"]["door_width"] = 8
-            old["experiments"]["p01c"] = {"floor_plan_generation_score_threshold": 80}
             for stage in old["floor_plan_solver"].values():
                 if isinstance(stage, dict):
                     for constraint in stage.get("hard_constraints", []):
                         if constraint["key"] == "hallway_dimensions":
-                            constraint["settings"]["minimum_width"] = 8
+                            constraint["settings"]["minimum_width"] = 10
             old["experiments"]["p01b_refinement"] = deepcopy(
                 old["floor_plan_solver"]["refinement_a"]
             )
@@ -312,15 +312,25 @@ def test_saved_profile_migration_preserves_run_snapshot(tmp_path):
             session.add(experiment)
             session.commit()
             config_id, experiment_id = config.id, experiment.id
+            primary = session.get(SystemConfiguration, 31)
+            data = deepcopy(primary.configuration_data)
+            data["experiments"]["e03a"] = codec.default_configuration().payload["experiments"]["e03a"]
+            primary.configuration_data = data
+            session.commit()
         with runtime.database.engine.begin() as connection:
+            connection.exec_driver_sql("DROP TABLE fpg_p01_floor_plan_run")
+            from fpg_lab.database.base import Base
+
+            Base.metadata.tables["fpg_e02c_run"].create(connection)
             connection.exec_driver_sql("PRAGMA user_version = 9")
         with pytest.raises(ValueError, match="lab_db.* migrate"):
             runtime.start()
-        assert migrate(runtime.database)["applied"]
+        report = migrate(runtime.database)
+        assert report["applied"], report
         runtime.start()
         with runtime.database.session_factory() as session:
             migrated = session.get(SystemConfiguration, config_id)
-            assert migrated.configuration_data["preprocessing"]["hallway_min_width"] == 8
+            assert migrated.configuration_data["preprocessing"]["hallway_min_width"] == 10
             assert migrated.configuration_data["openings"]["dimensions"]["door_width"] == 8
             scoring = migrated.configuration_data["candidate_scoring"]
             assert {item["key"] for item in scoring["evaluator_rules"]} == {
@@ -329,6 +339,7 @@ def test_saved_profile_migration_preserves_run_snapshot(tmp_path):
                 "circulation_quality",
                 "spatial_distribution",
                 "functional_group_purity",
+                "spatial_occupancy",
             }
             assert all(item["weight"] == 1.0 for item in scoring["evaluator_rules"])
             assert "p01c" not in migrated.configuration_data["experiments"]

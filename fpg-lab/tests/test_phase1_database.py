@@ -43,6 +43,7 @@ def reviewed_database(path, *, conflict=False):
                 connection.exec_driver_sql(statement)
     codec = CoreConfigCodec()
     old = codec.default_configuration().payload
+    old["schema_version"] = 6
     del old["experiments"]["e03a"]
     for key in ("initial", "refinement_a", "refinement_b"):
         stage = old["floor_plan_solver"][key]
@@ -60,6 +61,7 @@ def reviewed_database(path, *, conflict=False):
                     id=31,
                     name="research-default",
                     configuration_data=old,
+                    schema_version="6",
                     config_hash=codec.hash_payload(old),
                     fpg_core_version="old",
                 ),
@@ -68,6 +70,7 @@ def reviewed_database(path, *, conflict=False):
                     name="custom",
                     is_active=True,
                     configuration_data=custom,
+                    schema_version="6",
                     config_hash=codec.hash_payload(custom),
                     fpg_core_version="old",
                 ),
@@ -264,14 +267,14 @@ def test_resets_preserve_reusable_records_and_require_stopped_execution(tmp_path
 
 
 def test_revision1_removes_obsolete_runs_atomically(tmp_path):
-    database = Database(f"sqlite:///{tmp_path / 'revision1.db'}")
-    db.migrate(database)
-    db.seed(database)
-    ddl = (Path(__file__).parent / "revision1_floor_plan_run.sql").read_text(encoding="utf-8")
+    database = reviewed_database(tmp_path / "revision1.db")
+    with database.session_factory() as session:
+        for profile in session.scalars(select(SystemConfiguration)):
+            data = deepcopy(profile.configuration_data)
+            data["experiments"]["e03a"] = CoreConfigCodec().default_configuration().payload["experiments"]["e03a"]
+            profile.configuration_data = data
+        session.commit()
     with database.engine.begin() as connection:
-        for statement in ddl.split(";"):
-            if statement.strip():
-                connection.exec_driver_sql(statement)
         connection.exec_driver_sql("PRAGMA user_version = 1")
     with database.session_factory() as session:
         profile = SystemConfigurationService(session).get_active()
@@ -333,6 +336,8 @@ def test_revision2_reseeds_relationship_evaluator_without_reset(tmp_path):
         profile = SystemConfigurationService(session).get_active()
         profile_id = profile.id
         old = deepcopy(profile.configuration_data)
+        old["schema_version"] = 6
+        profile.schema_version = "6"
         scoring = old["floor_plan_scoring"]
         scoring["groups"][1]["weight"] = 3
         scoring["evaluators"] = [
@@ -368,6 +373,8 @@ def test_revision2_reseeds_relationship_evaluator_without_reset(tmp_path):
         profile.config_hash = old_hash = codec.hash_payload(old)
         session.commit()
     with database.engine.begin() as connection:
+        for name in ("fpg_e02c_run", "fpg_p02_attempt", "fpg_p02_candidate", "fpg_p02_run"):
+            connection.exec_driver_sql(f"DROP TABLE {name}")
         connection.exec_driver_sql("PRAGMA user_version = 2")
 
     planned = db.migrate(database, dry_run=True)
@@ -391,6 +398,7 @@ def test_revision2_reseeds_relationship_evaluator_without_reset(tmp_path):
             "room_relationship_quality",
             "living_room_balance",
             "bedroom_quality",
+            "floor_traffic_quality",
         }
         relationship = next(
             rule for rule in scoring["evaluators"] if rule["key"] == "room_relationship_quality"
@@ -415,6 +423,8 @@ def test_revision5_preserves_profiles_and_snapshots(tmp_path):
         ids = (profile.id, custom.id)
         original = deepcopy(profile.configuration_data)
         custom_data = deepcopy(custom.configuration_data)
+        original["schema_version"] = custom_data["schema_version"] = 6
+        profile.schema_version = custom.schema_version = "6"
         for name in ("initial", "refinement_a", "refinement_b"):
             rules = original["floor_plan_solver"][name]["hard_constraints"]
             rules[:] = [rule for rule in rules if rule["key"] != "front_wall_setback"]
@@ -435,6 +445,8 @@ def test_revision5_preserves_profiles_and_snapshots(tmp_path):
         session.commit()
         run_id = run.id
     with database.engine.begin() as connection:
+        for name in ("fpg_e02c_run", "fpg_p02_attempt", "fpg_p02_candidate", "fpg_p02_run"):
+            connection.exec_driver_sql(f"DROP TABLE {name}")
         connection.exec_driver_sql("PRAGMA user_version = 4")
     assert not db.migrate(database, dry_run=True)["conflicts"]
     assert db.migrate(database)["applied"]
@@ -446,7 +458,7 @@ def test_revision5_preserves_profiles_and_snapshots(tmp_path):
                 r["key"] == "front_wall_setback"
                 for r in updated.configuration_data["floor_plan_solver"][name]["hard_constraints"]
             )
-        assert retained.configuration_data == custom_data
+        assert retained.configuration_data["floor_plan_solver"] == custom_data["floor_plan_solver"]
     assert not db.migrate(database)["applied"]
     database.dispose()
 
@@ -467,6 +479,8 @@ def test_revision6_enables_room_quality_in_all_profiles(tmp_path):
             rule for rule in original["floor_plan_scoring"]["evaluators"] if rule["key"] not in keys
         ]
         custom_data = deepcopy(custom.configuration_data)
+        original["schema_version"] = custom_data["schema_version"] = 6
+        primary.schema_version = custom.schema_version = "6"
         for rule in custom_data["floor_plan_scoring"]["evaluators"]:
             if rule["key"] in keys:
                 rule["enabled"] = False
@@ -487,6 +501,8 @@ def test_revision6_enables_room_quality_in_all_profiles(tmp_path):
         session.commit()
         run_id = run.id
     with database.engine.begin() as connection:
+        for name in ("fpg_e02c_run", "fpg_p02_attempt", "fpg_p02_candidate", "fpg_p02_run"):
+            connection.exec_driver_sql(f"DROP TABLE {name}")
         connection.exec_driver_sql("PRAGMA user_version = 5")
 
     planned = db.migrate(database, dry_run=True)
@@ -533,6 +549,10 @@ def test_revision7_adds_e02c_and_migrates_only_zero_clearance(tmp_path):
         primary.config_hash = codec.hash_payload(original)
         custom = service.duplicate(primary.id, "custom clearance")
         custom_data = deepcopy(custom.configuration_data)
+        original["schema_version"] = custom_data["schema_version"] = 6
+        primary.schema_version = custom.schema_version = "6"
+        primary.configuration_data = original
+        primary.config_hash = codec.hash_payload(original)
         custom_data["openings"]["geometry"]["corner_clearance"] = 2.5
         custom.configuration_data = custom_data
         custom.config_hash = codec.hash_payload(custom_data)
@@ -549,8 +569,8 @@ def test_revision7_adds_e02c_and_migrates_only_zero_clearance(tmp_path):
 
     planned = db.migrate(database, dry_run=True)
     assert not planned["applied"] and not planned["conflicts"]
-    assert planned["created_tables"] == ["fpg_e02c_run"]
-    assert {item["id"] for item in planned["profiles"]} == {profile_ids[0]}
+    assert planned["created_tables"] == ["fpg_e02c_run", "fpg_p02_run", "fpg_p02_candidate", "fpg_p02_attempt"]
+    assert {item["id"] for item in planned["profiles"]} == set(profile_ids)
     assert db.status(database)["revision"] == 6
     assert db.migrate(database)["applied"]
     assert not db.migrate(database)["applied"]

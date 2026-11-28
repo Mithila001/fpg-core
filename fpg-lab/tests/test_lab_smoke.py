@@ -67,15 +67,25 @@ def test_real_e02a_solver_case(tmp_path, monkeypatch):
 def test_real_p01_generation(tmp_path, flow):
     from fpg_lab.database.models import P01Experiment
 
+    preset = json.loads(
+        (Path(__file__).parent / "fixtures/small_hint_map.json").read_text(encoding="utf-8")
+    )
+    if flow == "p01c":
+        preset["candidate"]["grid"]["x_positions"] = [0, 10, 20, 30, 40]
+        preset["candidate"]["points"].append(
+            {"room_id": "kitchen", "x": 30, "y": 10, "room_type": "kitchen", "hint_index": 1}
+        )
+        preset["specification"]["floor"]["width"] = 40
+        room = deepcopy(preset["specification"]["rooms"][0])
+        room.update(id="kitchen", room_type="kitchen", name="Kitchen")
+        preset["specification"]["rooms"].append(room)
+        preset["request"]["floor_limits"]["max_width"] = 40
+        preset["request"]["rooms"].append({"id": "kitchen", "room_type": "kitchen", "name": "Kitchen"})
     with runtime_for(tmp_path / f"{flow}.db", small=True) as runtime:
         run_id = runtime.start_experiment(
             flow,
             {
-                "preset_data": json.loads(
-                    (Path(__file__).parent / "fixtures/small_hint_map.json").read_text(
-                        encoding="utf-8"
-                    )
-                ),
+                "preset_data": preset,
                 "iterations": 1,
                 "refinement_rounds": 1,
                 "initial_time_limit": 2,

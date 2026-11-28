@@ -101,17 +101,17 @@ class CirculationQualityEvaluator(CandidateEvaluator):
             for f in context.derived["footprints"].values()
             if f.point.room_type.value != "hallway"
         }
-        relationships = {}
+        relationships: dict[tuple[str, ...], dict[str, Any]] = {}
         for route in circulation.routes:
-            key = tuple(sorted((route.source_room_id, route.destination_room_id)))
-            if key in relationships:
-                relationships[key]["weight"] = max(
-                    relationships[key]["weight"], route.importance_weight
+            room_pair = tuple(sorted((route.source_room_id, route.destination_room_id)))
+            if room_pair in relationships:
+                relationships[room_pair]["weight"] = max(
+                    relationships[room_pair]["weight"], route.importance_weight
                 )
                 continue
-            if any(room_id not in footprints for room_id in key):
+            if any(room_id not in footprints for room_id in room_pair):
                 continue
-            a, b = (footprints[room_id] for room_id in key)
+            a, b = (footprints[room_id] for room_id in room_pair)
             type_key = ":".join(
                 sorted((a.point.room_type.value, b.point.room_type.value))
             )
@@ -126,8 +126,8 @@ class CirculationQualityEvaluator(CandidateEvaluator):
             else:
                 preferred, zero = preference
             distance = boundary_distance(a, b)
-            relationships[key] = {
-                "room_ids": key,
+            relationships[room_pair] = {
+                "room_ids": room_pair,
                 "distance": distance,
                 "score": proximity_score(distance, float(preferred), float(zero)),
                 "weight": route.importance_weight,

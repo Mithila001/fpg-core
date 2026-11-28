@@ -271,6 +271,8 @@ async def _config_editor(runtime, profile, area, feedback, save, validate, disca
                 feedback.set_text(str(exc))
 
     async def check():
+        if loaded is None:
+            return
         try:
             payload = {**loaded[2], "openings": await editor_value(editor)}
             await run.io_bound(runtime.codec.validate_for_flow, payload, "e02c")

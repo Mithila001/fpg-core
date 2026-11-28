@@ -237,7 +237,7 @@ async def candidate_replay(
             replay.add_group_overlay(canvas.figure, frame)
         if is_occupancy:
             evaluations = (frame.get("candidate_scoring_data") or {}).get("evaluator_results", [])
-            occupancy = next(
+            occupancy: dict = next(
                 (e for e in evaluations if e.get("evaluator_key") == "spatial_occupancy"), {}
             )
             for room in (occupancy.get("details") or {}).get("rooms", []):

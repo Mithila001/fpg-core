@@ -2,6 +2,7 @@
 
 import json
 from datetime import UTC, datetime
+from typing import Any
 
 from nicegui import run, ui
 from sqlalchemy import select
@@ -147,7 +148,7 @@ async def run_page(runtime, run_id):
         for name in ("Canvas", "Candidates", "Attempts", "Scoring", "Traffic", "Diagnostics")
     }
     areas["Canvas"].classes("lab-replay-pane")
-    data = {"run": None, "candidates": [], "attempts": [], "snapshot": None}
+    data: dict[str, Any] = {"run": None, "candidates": [], "attempts": [], "snapshot": None}
 
     async def refresh():
         try:

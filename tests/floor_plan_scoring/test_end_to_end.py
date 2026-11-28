@@ -1,10 +1,20 @@
 from __future__ import annotations
 
 import copy
+from dataclasses import replace
 
 import pytest
 
-from fpg_core.domain import ExecutionMode, FloorPlan, FloorPlanGenerationSpec
+from fpg_core.domain import (
+    ExecutionMode,
+    FloorPlan,
+    FloorPlanGenerationSpec,
+    FloorSpec,
+    RoomId,
+    RoomSizeSpec,
+    RoomSpec,
+    RoomType,
+)
 from fpg_core.floor_plan_scoring import EvaluatorKey
 from fpg_core.floor_plan_scoring.api import (
     FloorPlanScoringDetails,
@@ -12,6 +22,17 @@ from fpg_core.floor_plan_scoring.api import (
     create_default_profile,
     score_floor_plan,
 )
+
+
+@pytest.fixture
+def generation_spec(generation_spec: FloorPlanGenerationSpec) -> FloorPlanGenerationSpec:
+    return replace(
+        generation_spec,
+        floor=FloorSpec(width=60, length=20),
+        rooms=(*generation_spec.rooms, RoomSpec(
+            RoomId("kitchen"), RoomType.KITCHEN, "Kitchen", RoomSizeSpec(5, 20, 40, 400)
+        )),
+    )
 
 
 def test_production_and_debug_execution(

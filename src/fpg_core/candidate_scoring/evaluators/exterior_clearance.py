@@ -31,7 +31,7 @@ class ExteriorClearanceEvaluator(CandidateEvaluator):
         circles = context.derived["circles"]
         results = []
         for index, rule in enumerate(rules):
-            rooms = {}
+            rooms: dict[str, Any] = {}
             assessments = []
             for key, footprint in footprints.items():
                 point, radius = footprint.point, footprint.radius
@@ -70,7 +70,7 @@ class ExteriorClearanceEvaluator(CandidateEvaluator):
                         {"point_id": other_key, "room_id": other.point.source_room_id}
                     )
                 intervals.sort()
-                merged = []
+                merged: list[tuple[float, float]] = []
                 for start, end in intervals:
                     if merged and start <= merged[-1][1]:
                         merged[-1] = (merged[-1][0], max(merged[-1][1], end))

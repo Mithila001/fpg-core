@@ -45,6 +45,11 @@ def compute(connection, request, settings, snapshot, deadline, adapter_factory=F
 
     try:
         config = CoreConfigCodec().decode_for_flow(snapshot, "p02a")
+        if any(section is None for section in (
+            config.preprocessing, config.floor_plan_scoring, config.floor_plan_solver, config.openings
+        )):
+            raise ValueError("P02A configuration is missing a required section")
+        assert config.preprocessing is not None
         # Preserve explicitly requested sizes instead of applying the profile's
         # majority-size normalization to those room types.
         exclusions = set(config.preprocessing.size_normalization_exclusions)
@@ -60,6 +65,10 @@ def compute(connection, request, settings, snapshot, deadline, adapter_factory=F
                 ),
             ),
         )
+        assert config.floor_plan_scoring is not None
+        assert config.floor_plan_solver is not None
+        assert config.openings is not None
+        opening = config.openings
         scoring = config.floor_plan_scoring
         traffic = [r for r in scoring.evaluators if r.key == "floor_traffic_quality"]
         if len(traffic) != 1:
@@ -79,6 +88,7 @@ def compute(connection, request, settings, snapshot, deadline, adapter_factory=F
         )
         config = replace(config, floor_plan_scoring=scoring)
         adapter = adapter_factory(config)
+        assert config.floor_plan_solver is not None
         initial = config.floor_plan_solver.initial
         initial = replace(
             initial,
@@ -213,7 +223,6 @@ def compute(connection, request, settings, snapshot, deadline, adapter_factory=F
                         raise RuntimeError(str(execution.result.failure))
                     plan = execution.result.floor_plan
                     left = remaining("openings")
-                    opening = config.openings
                     adapter.core_config = replace(
                         adapter.core_config,
                         openings=replace(
@@ -337,6 +346,8 @@ def compute(connection, request, settings, snapshot, deadline, adapter_factory=F
                 search.fail_pending()
                 raise
             except FpgCoreCandidateRejected as exc:
+                if trial is None:
+                    raise
                 search.record_score(trial, 0.0, usable=False)
                 emit(
                     "candidate",

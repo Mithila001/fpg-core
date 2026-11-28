@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from dataclasses import replace
+
 from fpg_core.domain import (
     ExecutionMode,
     FloorPlanGenerationSpec,
@@ -57,7 +59,14 @@ def _single_room_specification() -> FloorPlanGenerationSpec:
 
 
 def test_plan_flow_public_contracts_connect() -> None:
-    specification = _single_room_specification()
+    specification = replace(
+        _single_room_specification(),
+        floor=FloorSpec(40, 20),
+        rooms=(
+            *_single_room_specification().rooms,
+            RoomSpec(RoomId("kitchen"), RoomType.KITCHEN, "Kitchen", RoomSizeSpec(20, 20, 400, 400)),
+        ),
+    )
     solver_config = FloorPlanSolverConfig(
         name="targeted_flow",
         hard_constraints=(),
