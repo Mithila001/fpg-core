@@ -19,6 +19,13 @@ input and detailed measurements, E03A for tab-local analysis, or P01 for a
 queued integrated workflow. Each pattern serves its own research workflow.
 Use [architecture](ARCHITECTURE.md) for the shared configuration and snapshot policy.
 
+## T-series trials
+
+Optional T trials are discovered from `fpg_lab/t_series/` and appear alongside E
+and P on the Lab home page. T01A (when present) is the planning-stage
+Quality-Diversity Candidate Search placeholder; it does not execute a search yet.
+See the [T-series policy](experiments/t.md) for development, discovery and removal.
+
 ## Reference patterns
 
 - **Transient analysis - E01A.** `/experiments/e01a` selects a prepared plan

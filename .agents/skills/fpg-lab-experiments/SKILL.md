@@ -21,7 +21,13 @@ belongs there; introduce a new family and document only when behavior warrants i
 Avoid a generic framework or new shared layer for hypothetical future experiments.
 
 Use this checkout's Core through supported exports, consulting its public docs.
-Generation algorithms stay in Core; Lab owns experiment policy and orchestration.
+Generation algorithms stay in Core for E/P; Lab owns experiment policy and
+orchestration. T trials may hold unproven algorithms locally until promotion.
+For T, follow the [isolation policy](../../../fpg-lab/docs/experiments/t.md):
+keep all trial-specific code, dependencies, settings, tests and results together;
+reuse shared UI and public Core APIs without introducing reverse dependencies.
+Use optional trial registration instead of adding T to the E/P runtime,
+shared schema, or headless runner. Do not promote a trial without approval.
 Reuse applicable input validation, session ownership, queue, snapshot/provenance,
 error recording, serialization and visualization patterns. Keep workers independent
 of UI elements and configuration drafts separate from immutable saved run snapshots.
@@ -36,6 +42,7 @@ changes and choose bounded verification from the
 nested branch failures, and reserve costly real experiments for relevant changes.
 Report the experiment behavior, documentation changes and actual verification.
 
-When a significant feature changes, synchronize its schema, seed assets and
+When a significant shared feature changes, synchronize its schema, seed assets and
 current DB profiles through maintenance, and remove superseded callers and docs.
+For T-only changes, maintain the trial's own settings and data instead.
 Use the catalogue patterns as adaptable examples, not mandatory lifecycles.

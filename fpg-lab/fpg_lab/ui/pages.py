@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from copy import deepcopy
+from importlib import import_module
 from typing import Any
 
 from nicegui import run, ui
@@ -50,17 +51,31 @@ EXPERIMENTS = {
 }
 
 
+def _register_trial_pages(runtime: LabRuntime) -> dict[str, tuple[str, str]]:
+    """Register optional trials without requiring the T-series package."""
+    try:
+        trials = import_module("fpg_lab.t_series")
+    except ModuleNotFoundError as exc:
+        if exc.name != "fpg_lab.t_series":
+            raise
+        return {}
+    return trials.register_trials(runtime)
+
+
 def register_pages(runtime: LabRuntime) -> None:
+    # Register exact trial routes before the existing parameterized experiment routes.
+    experiments = {**EXPERIMENTS, **_register_trial_pages(runtime)}
+
     @ui.page("/")
     async def home() -> None:
         shell(None)
         # Family grouping is display-only; experiment keys and route paths stay unchanged.
-        categories = {flow[0].lower() for flow in EXPERIMENTS}
-        order: list[str] = [code for code in ("e", "p") if code in categories]
-        order.extend(sorted(categories - {"e", "p"}))
+        categories = {flow[0].lower() for flow in experiments}
+        order: list[str] = [code for code in ("e", "p", "t") if code in categories]
+        order.extend(sorted(categories - {"e", "p", "t"}))
         for index, prefix in enumerate(order):
             group = [
-                (flow, entry) for flow, entry in EXPERIMENTS.items() if flow.startswith(prefix)
+                (flow, entry) for flow, entry in experiments.items() if flow.startswith(prefix)
             ]
             if index:
                 ui.separator().classes("w-full my-4")

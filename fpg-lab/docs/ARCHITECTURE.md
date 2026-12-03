@@ -26,9 +26,14 @@ result compatibility are unnecessary for developing current research flows.
 Profiles, templates, saved P01B presets and E02B plans remain useful across
 runs. See [maintenance and run retention](adr/0002-maintenance.md).
 
-E and P describe research scope. Choose useful views, stages, storage and
-execution mechanisms for each question. Use [existing patterns](EXPERIMENTS.md)
-when they fit.
+E and P describe research scope. T (Trial) describes a removable experimental
+implementation boundary. T trials may consume public Core APIs and shared Lab
+infrastructure; Core, shared Lab services and E/P experiments must never require
+a T trial. The optional UI registration is the only shared integration point.
+Keep trial algorithms, dependencies, settings, execution and data local to the
+trial. See [T-series policy](experiments/t.md) for removal and promotion rules.
+Choose useful views, stages, storage and execution mechanisms for each question.
+Use [existing patterns](EXPERIMENTS.md) when they fit.
 
 P02A supervises its Core computation in a dedicated process while its Lab worker
 owns database sessions and commits observations. It maintains its own run,
