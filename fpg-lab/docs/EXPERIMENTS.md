@@ -22,8 +22,7 @@ Use [architecture](ARCHITECTURE.md) for the shared configuration and snapshot po
 ## T-series trials
 
 Optional T trials are discovered from `fpg_lab/t_series/` and appear alongside E
-and P on the Lab home page. T01A (when present) is the planning-stage
-Quality-Diversity Candidate Search placeholder; it does not execute a search yet.
+and P on the Lab home page. [T01A](../fpg_lab/t_series/t01a/README.md) (when present) compares MAP-Elites candidate search with Optuna.
 See the [T-series policy](experiments/t.md) for development, discovery and removal.
 
 ## Reference patterns
