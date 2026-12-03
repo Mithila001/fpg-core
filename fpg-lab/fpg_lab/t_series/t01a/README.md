@@ -12,13 +12,12 @@ until evidence justifies adoption into Core. Reuse existing preprocessing,
 circulation, candidate scoring and CP-SAT contracts. Compare against P01A and
 the existing generation workflow using equivalent inputs, settings and budgets.
 
-## Open design decisions
+## Implementation plan
 
-- Fixed-size coordinate encoding, optional hallway slots and deterministic decoding.
-- Architectural diversity characteristics, archive dimensions and subdivisions.
-- Evaluation/rejection contract and refined-map retention.
-- Initialization, mutation, candidate selection, and experimental measurements.
-- UI, headless execution, local configuration and result recording.
+The [two-phase implementation plan](implementation/README.md) records the
+agreed search, diversity and UI design, proposed initial defaults, and focused
+validation. Implement Phase 1 in full, then execute Phase 2 once.
+Architectural effectiveness and parameter tuning remain experimental.
 
 The proposed library is `pyribs` (GridArchive, GaussianEmitter, Scheduler).
 No dependency, algorithm, configuration defaults, or evaluation result has been
