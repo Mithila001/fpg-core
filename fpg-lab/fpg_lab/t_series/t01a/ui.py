@@ -18,8 +18,9 @@ from fpg_lab.ui.result_layout import ResultWorkspace
 from fpg_lab.visualization.figures import candidate_map, figure
 
 from . import storage
+from .archive_canvas import ArchiveCanvas, install_canvas_script
 from .config import Settings
-from .ui_visuals import archive_legend, lineage_figure, render_layers, render_lifecycle
+from .ui_visuals import lineage_figure, render_lifecycle
 
 
 def _score(value):
@@ -55,29 +56,30 @@ def _styles():
         .t01a-split { display: grid; width: 100%; min-width: 0;
             grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 12px; align-items: stretch; }
         .t01a-plot { width: 100%; min-width: 0; height: clamp(380px, 54vh, 620px); }
-        .t01a-archive-plot { width: 100%; min-width: 0; height: clamp(310px, 42vh, 480px); }
         .t01a-history { width: 100%; min-width: 0; height: 260px; }
         .t01a-run-row { width: 100%; padding: 8px 10px; border-bottom: 1px solid #3c3c3c;
             gap: 8px; align-items: center; justify-content: space-between; }
         .t01a-run-row:hover { background: #303030; }
-        .t01a-cell { min-width: 0; min-height: 35px; font-variant-numeric: tabular-nums;
-            border: 1px solid #4a4a4a; border-radius: 4px; }
-        .t01a-cell.q-btn--disabled { opacity: 1 !important; }
-        .t01a-cell-selected { outline: 2px solid #e2e8f0; outline-offset: -3px; }
-        .t01a-matrix { display: grid; width: 100%; gap: 4px; }
-        .t01a-matrix-label { color: #aaa; font-size: 11px; line-height: 1.2; text-align: center;
-            align-self: center; overflow-wrap: anywhere; }
-        .t01a-layers { display:grid; width:100%; min-width:0; gap:9px;
-            grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr)); }
-        .t01a-layer { min-width:0; width:100%; padding:9px; gap:6px; border-radius:5px;
-            border:1px solid #414141; background:#252526; }
-        .t01a-cell-new { border-color:#75beff !important; animation:t01a-new 1.1s ease-out; }
-        .t01a-cell-replaced { border-color:#e9b96e !important; animation:t01a-replaced 1.1s ease-out; }
-        @keyframes t01a-new { 0% { box-shadow:inset 0 0 0 3px #75beff; } 100% { box-shadow:none; } }
-        @keyframes t01a-replaced { 0% { box-shadow:inset 0 0 0 3px #e9b96e; } 100% { box-shadow:none; } }
-        @media (prefers-reduced-motion:reduce) {
-            .t01a-cell-new, .t01a-cell-replaced { animation:none; }
-        }
+        .t01a-view.t01a-wide .lab-result-grid { grid-template-columns:minmax(0,1fr); }
+        .t01a-view.t01a-wide .lab-result-sidebar { display:none; }
+        .t01a-canvas-pane { height:100%; min-height:0; overflow:hidden; }
+        .t01a-canvas-shell { position:relative; width:100%; flex:1 1 0; min-height:160px;
+            overflow:hidden; background:#153f77; border:1px solid #434c59; border-radius:6px; }
+        .t01a-native-canvas { position:absolute; inset:0; display:block; width:100%; height:100%;
+            cursor:grab; touch-action:none; outline:none; }
+        .t01a-native-canvas:active { cursor:grabbing; }
+        .t01a-native-canvas:focus-visible { outline:2px solid #75beff; outline-offset:-2px; }
+        .t01a-canvas-tooltip { display:none; pointer-events:none; position:absolute; z-index:3;
+            white-space:pre-line; max-width:calc(100% - 12px); padding:8px 11px;
+            font-size:12px; line-height:1.5; background:#20262f; color:#f0f2f6;
+            border:1px solid #64748b; border-radius:5px; box-shadow:0 4px 14px #0007; }
+        .t01a-canvas-hud { position:absolute; bottom:7px; left:8px; pointer-events:none;
+            padding:4px 8px; background:#191b20e8; color:#c7d1df; font-size:11px;
+            border-radius:4px; max-width:calc(100% - 16px); }
+        .t01a-score-gradient { width:150px; height:9px; border-radius:3px;
+            background:linear-gradient(90deg,#2c68da,#2fb1dc,#41bf84,#f4c740,#e03d3d); }
+        .t01a-empty-swatch { width:12px; height:12px; border:1px solid #7186a5;
+            border-radius:2px; background:#153f77; }
         .t01a-work-grid { display:grid; width:100%; min-width:0; align-items:start; gap:12px;
             grid-template-columns:minmax(0,1.25fr) minmax(0,1fr); }
         @media (max-width: 1280px) { .t01a-work-grid { grid-template-columns:1fr; } }
@@ -301,18 +303,21 @@ async def result_page(run_id):
         return
 
     _styles()
+    install_canvas_script()
     workspace = ResultWorkspace(
         f"T01A · {run_id[:8]}",
         back_link="/experiments/t01a",
-        views=("Live", "Archive", "Replay", "Statistics"),
-        default="Live" if manifest["status"] == "running" else "Archive",
+        views=("Heatmap", "Parallel", "Details"),
+        default="Heatmap",
     )
-    ui.query(".nicegui-content").classes("t01a-view")
+    root = ui.query(".nicegui-content")
+    root.classes("t01a-view t01a-wide")
     state = {
         "manifest": manifest, "selected": None, "last_key": None,
         "last_current": None, "playing": False, "replay_max": 0,
         "cancel_requested": False, "replay_record": None,
     }
+    cancel_buttons = []
     with workspace.controls:
         ui.label("Run overview").classes("t01a-section")
         status = ui.label().classes("font-semibold")
@@ -335,7 +340,8 @@ async def result_page(run_id):
 
             if cancel_worker(path):
                 state["cancel_requested"] = True
-                cancel_button.disable()
+                for button in cancel_buttons:
+                    button.disable()
                 ui.notify("Cancellation requested; the current Core call may finish first")
             else:
                 ui.notify("This run is no longer active")
@@ -343,24 +349,102 @@ async def result_page(run_id):
         cancel_button = action_button("Cancel run", role="danger", on_click=cancel).props(
             "outline no-caps"
         ).classes("w-full")
+        cancel_buttons.append(cancel_button)
 
-    with workspace.main("Live"):
+    canvases = {}
+    canvas_status = {}
+    canvas_selection = {}
+    canvas_inspect = {}
+
+    def canvas_view(name, mode):
+        pane = workspace.main(name).classes("t01a-canvas-pane")
+        with pane:
+            with ui.row().classes("w-full items-center justify-between gap-2"):
+                with ui.column().classes("gap-0 grow min-w-0"):
+                    ui.label("Archive heatmap" if mode == "heatmap" else "Parallel coordinates").classes("t01a-section")
+                    canvas_status[name] = ui.label("Preparing search…").classes("text-sm lab-muted")
+                with ui.row().classes("items-center gap-1"):
+                    ui.button(icon="remove", on_click=lambda: visual.camera("out")).props("flat dense").tooltip("Zoom out")
+                    ui.button(icon="add", on_click=lambda: visual.camera("in")).props("flat dense").tooltip("Zoom in")
+                    ui.button("Fit", icon="fit_screen", on_click=lambda: visual.camera("fit")).props("flat dense no-caps").tooltip("Reset the camera")
+                    canvas_inspect[name] = action_button(
+                        "Inspect selected", role="general", on_click=lambda: inspect_selected()
+                    ).props("outline no-caps")
+                    canvas_inspect[name].disable()
+                    button = action_button("Cancel", role="danger", on_click=cancel).props("outline no-caps")
+                    cancel_buttons.append(button)
+            with ui.row().classes("w-full items-center justify-between gap-2 flex-wrap"):
+                with ui.row().classes("items-center gap-2"):
+                    if mode == "heatmap":
+                        ui.element("span").classes("t01a-empty-swatch")
+                        ui.label("Empty").classes("t01a-note")
+                        ui.separator().props("vertical")
+                    ui.label("0").classes("t01a-note")
+                    ui.element("span").classes("t01a-score-gradient")
+                    ui.label("100").classes("t01a-note")
+                    ui.label("Score").classes("t01a-note")
+                ui.label(
+                    "Wheel: zoom · drag: pan · click an occupied cell"
+                    if mode == "heatmap" else
+                    "Wheel: zoom · drag: pan · hover or click a candidate line"
+                ).classes("t01a-note")
+                canvas_selection[name] = ui.label("No elite selected").classes("text-sm lab-muted")
+            visual = ArchiveCanvas(mode, select_cell)
+            canvases[name] = visual
+            ui.label(
+                "Flat addresses preserve all descriptor combinations. At coarse zoom, a tile shows the maximum occupied score."
+                if mode == "heatmap" else
+                "One line per retained elite. Axes show actual descriptor values; line color represents its score."
+            ).classes("t01a-note")
+
+    # These callbacks are resolved when the browser interacts, after page setup.
+    def inspect_selected():
+        if selected_elite() is None:
+            return
+        details_switch.set_value("Candidates")
+        workspace.select_view("Details")
+        render_selected()
+
+    # Canvas event handlers can be registered before the remaining widgets exist.
+    def select_cell(cell):
+        if not any(tuple(e["cell"]) == cell for e in state["manifest"].get("elites", [])):
+            return
+        state["selected"] = cell
+        if workspace.active_view in canvases:
+            render_canvas(workspace.active_view, state["manifest"])
+        else:
+            render_selected()
+
+    canvas_view("Heatmap", "heatmap")
+    canvas_view("Parallel", "parallel")
+
+    with workspace.main("Details"):
         with ui.row().classes("w-full items-center justify-between"):
-            ui.label("Live search").classes("t01a-section")
-            live_batch = ui.label().classes("text-sm lab-muted")
+            ui.label("Search details").classes("t01a-section")
+            details_switch = ui.toggle(["Candidates", "Replay", "Statistics"], value="Candidates").props("dense no-caps")
+        detail_panes = {
+            name: ui.column().classes("w-full min-w-0 gap-3")
+            for name in ("Candidates", "Replay", "Statistics")
+        }
+        detail_panes["Replay"].set_visibility(False)
+        detail_panes["Statistics"].set_visibility(False)
+
+    with detail_panes["Candidates"]:
         with ui.element("div").classes("t01a-work-grid"):
-            with ui.column().classes("t01a-panel"):
-                ui.label("Archive evolution").classes("font-semibold")
-                archive_legend(live=True)
-                live_layers = ui.column().classes("w-full")
-                ui.label("Colors highlight the latest committed batch. Click an occupied cell to inspect it.").classes("t01a-note")
             with ui.column().classes("t01a-panel"):
                 with ui.row().classes("w-full items-center justify-between gap-1"):
                     ui.label("Current hint map").classes("font-semibold")
                     live_mode = ui.toggle(["Refined", "Raw"], value="Refined").props("dense no-caps")
                 live_routes = ui.checkbox("Show routes").props("dense")
                 live_info = ui.label("Waiting for the first evaluation").classes("text-sm lab-muted")
-                live_plot = ui.plotly(candidate_map(None)).classes("w-full").style("height:400px")
+                live_plot = ui.plotly(candidate_map(None)).classes("t01a-plot")
+            with ui.column().classes("t01a-panel"):
+                with ui.row().classes("w-full items-center justify-between gap-1"):
+                    ui.label("Selected elite").classes("font-semibold")
+                    archive_mode = ui.toggle(["Refined", "Raw"], value="Refined").props("dense no-caps")
+                archive_routes = ui.checkbox("Show routes").props("dense")
+                archive_map = ui.plotly(candidate_map(None)).classes("t01a-plot")
+                ui.label("Room hints · front is Y = 0 · dimensions in project units").classes("t01a-note")
         with ui.element("div").classes("t01a-split"):
             with ui.column().classes("t01a-panel"):
                 ui.label("Candidate lifecycle").classes("font-semibold")
@@ -370,34 +454,24 @@ async def result_page(run_id):
                 lineage_info = ui.label().classes("t01a-note")
                 lineage_plot = ui.plotly(lineage_figure([])).classes("w-full").style("height:380px")
                 ui.label("Parent elites → offspring · blue: new cell · amber: replacement · grey: no improvement").classes("t01a-note")
-        with ui.element("div").classes("t01a-split"):
-            with ui.column().classes("t01a-panel"):
-                ui.label("Best candidate score").classes("font-semibold")
-                live_history = ui.plotly(_chart("Best score")).classes("t01a-history")
-            with ui.column().classes("t01a-panel"):
-                ui.label("Archive coverage").classes("font-semibold")
-                live_coverage = ui.plotly(_chart("Coverage")).classes("t01a-history")
 
-    with workspace.main("Archive"):
-        with ui.row().classes("w-full items-center justify-between"):
-            ui.label("Candidate archive").classes("t01a-section")
-            archive_count = ui.label().classes("text-sm lab-muted")
-        ui.label("All hallway layers belong to the same archive. Select any occupied cell to inspect its retained candidate.").classes("t01a-note")
-        with ui.element("div").classes("t01a-work-grid"):
-            with ui.column().classes("t01a-panel"):
-                archive_legend()
-                archive_layers = ui.column().classes("w-full")
-            with ui.column().classes("t01a-panel"):
-                with ui.row().classes("w-full items-center justify-between gap-1"):
-                    ui.label("Selected hint map").classes("font-semibold")
-                    archive_mode = ui.toggle(["Refined", "Raw"], value="Refined").props("dense no-caps")
-                archive_routes = ui.checkbox("Show routes").props("dense")
-                archive_map = ui.plotly(candidate_map(None)).classes("t01a-plot")
-                ui.label("Room hints · front is Y = 0 · dimensions in project units").classes("t01a-note")
-    with workspace.context("Archive"):
+    with workspace.context("Details"):
         ui.label("Selected elite").classes("t01a-section")
         selected_context = ui.label("No elite selected").classes("text-sm whitespace-pre-line")
         archive_info = ui.column().classes("w-full gap-2")
+        with ui.row().classes("w-full items-center gap-1"):
+            elite_id = ui.number("Evaluation ID", min=1, precision=0).props("outlined dense").classes("grow min-w-0")
+
+            def inspect_id():
+                elite = next((e for e in state["manifest"].get("elites", [])
+                              if e["evaluation_id"] == elite_id.value), None)
+                if elite is None:
+                    ui.notify("No retained elite with that evaluation ID", type="warning")
+                else:
+                    select_cell(tuple(elite["cell"]))
+                    details_switch.set_value("Candidates")
+
+            ui.button(icon="search", on_click=inspect_id).props("flat dense").tooltip("Inspect a retained evaluation by ID")
 
         def download():
             try:
@@ -416,7 +490,7 @@ async def result_page(run_id):
         ).classes("w-full")
         export_button.disable()
 
-    with workspace.main("Replay"):
+    with detail_panes["Replay"]:
         ui.label("Evaluation replay").classes("t01a-section")
         replay_info = ui.label("No committed evaluations yet").classes("text-sm whitespace-pre-line")
         replay_slider = ui.slider(min=0, max=1, value=0, step=1).classes("w-full")
@@ -437,7 +511,7 @@ async def result_page(run_id):
                 replay_origin = ui.label().classes("t01a-note whitespace-pre-line")
                 replay_lineage = ui.plotly(lineage_figure([])).classes("w-full").style("height:200px")
 
-    with workspace.main("Statistics"):
+    with detail_panes["Statistics"]:
         ui.label("Search evolution").classes("t01a-section")
         with ui.element("div").classes("t01a-split"):
             with ui.column().classes("t01a-panel"):
@@ -529,13 +603,6 @@ async def result_page(run_id):
             elites = state["manifest"].get("elites", [])
             state["selected"] = tuple(elites[0]["cell"]) if elites else None
 
-    def select_cell(cell):
-        state["selected"] = cell
-        if workspace.active_view == "Archive":
-            render_archive()
-        else:
-            workspace.select_view("Archive")
-
     def render_selected():
         elite = selected_elite()
         data = state["manifest"]
@@ -568,15 +635,15 @@ async def result_page(run_id):
                             ui.label(_score(ev.get("raw_score"))).classes("text-xs tabular-nums")
         update_plot(archive_map, map_figure(record, archive_mode.value, archive_routes.value, title="Selected elite"))
 
-    def render_archive():
+    def render_canvas(name, data):
         ensure_selection()
-        data = state["manifest"]
-        archive_count.set_text(
-            f"{len(data.get('elites', []))} / {data['capacity']} occupied"
-            if data.get("capacity") else "Awaiting preprocessing"
+        elite = selected_elite()
+        canvas_inspect[name].set_enabled(elite is not None)
+        canvas_selection[name].set_text(
+            f"Selected #{elite['evaluation_id']} · Score {_score(elite['score'])}"
+            if elite else "No elite selected"
         )
-        render_layers(archive_layers, data, state["selected"], select_cell)
-        render_selected()
+        canvases[name].update(data, state["selected"])
 
     def render_live_candidate(current, *, force=False):
         data = state["manifest"]
@@ -616,13 +683,9 @@ async def result_page(run_id):
         )
         update_plot(live_plot, map_figure(row, live_mode.value, live_routes.value, title="Current candidate"))
 
-    def render_live(data, *, highlight=False):
+    def render_live(data):
         ensure_selection()
-        render_layers(live_layers, data, state["selected"], select_cell, highlight=highlight)
-        live_batch.set_text(
-            f"Batch {data.get('batch_count', '—')} · {len(data.get('elites', []))} / "
-            f"{data.get('capacity', '—')} occupied"
-        )
+        render_selected()
         render_lifecycle(lifecycle, data)
         rows = data.get("last_batch", [])
         lineage_info.set_text(
@@ -631,9 +694,6 @@ async def result_page(run_id):
         )
         lineage_plot.style(f"height:{max(180, min(650, len(rows) * 23 + 35))}px")
         update_plot(lineage_plot, lineage_figure(rows))
-        history = data.get("history", [])
-        update_plot(live_history, _history_chart(history, ("best_score",), score=True))
-        update_plot(live_coverage, _history_chart(history, ("coverage",), coverage=True))
 
     def render_replay(*, reload=False):
         count = state["manifest"].get("evaluated", 0)
@@ -705,10 +765,11 @@ async def result_page(run_id):
                             "interrupted": "text-orange-300"}.get(data["status"], "lab-muted"))
         stop_reason.set_text(_title(data.get("stop_reason")) or
                              ("Preparing search" if not data.get("capacity") else ""))
-        cancel_button.set_visibility(active)
-        cancel_button.set_enabled(active and not state["cancel_requested"])
+        for button in cancel_buttons:
+            button.set_visibility(active)
+            button.set_enabled(active and not state["cancel_requested"])
         current = None
-        if active or workspace.active_view == "Live":
+        if active or (workspace.active_view == "Details" and details_switch.value == "Candidates"):
             try:
                 current = storage.read(path, name="current")
             except (OSError, ValueError, KeyError):
@@ -734,27 +795,37 @@ async def result_page(run_id):
         )
         key = (data.get("evaluated"), data.get("status"), data.get("batch_count"), data.get("capacity"))
         changed = key != state["last_key"]
-        new_batch = changed and state["last_key"] is not None and key[0] > state["last_key"][0]
         state["last_key"] = key
         view = workspace.active_view
-        if view == "Live":
-            render_live_candidate(current, force=force)
+        if view in canvases:
+            canvas_status[view].set_text(
+                f"{_title(data['status'])} · {live['evaluated']:,}/{budget:,} evaluations · "
+                f"{len(data.get('elites', []))}/{data.get('capacity', '—')} occupied · "
+                f"Best {_score(data.get('best_score'))} · {elapsed:.1f}s"
+                + (f" · {_title(data.get('stop_reason'))}" if data.get("stop_reason") else "")
+            )
             if changed or force:
-                render_live(data, highlight=new_batch)
-        elif changed or force:
-            if view == "Archive":
-                render_archive()
-            elif view == "Replay":
-                render_replay(reload=True)
-            elif view == "Statistics":
-                render_statistics(data)
+                render_canvas(view, data)
+        elif view == "Details":
+            subview = details_switch.value
+            if subview == "Candidates":
+                render_live_candidate(current, force=force)
+                if changed or force:
+                    render_live(data)
+            elif changed or force:
+                ensure_selection()
+                render_selected()
+                if subview == "Replay":
+                    render_replay(reload=True)
+                else:
+                    render_statistics(data)
 
     def toggle_play():
         state["playing"] = not state["playing"]
         play_button.set_text("Pause" if state["playing"] else "Play")
 
     def playback():
-        if not state["playing"] or workspace.active_view != "Replay":
+        if not state["playing"] or workspace.active_view != "Details" or details_switch.value != "Replay":
             return
         tick["elapsed"] += .25 * speed.value
         if tick["elapsed"] >= 1:
@@ -765,12 +836,27 @@ async def result_page(run_id):
             else:
                 replay_slider.set_value(min(state["replay_max"], replay_slider.value + 1))
 
-    def view_changed(_):
+    def view_changed(name):
         state["playing"] = False
         play_button.set_text("Play")
+        if name in canvases:
+            root.classes(add="t01a-wide")
+        else:
+            root.classes(remove="t01a-wide")
         refresh(force=True)
 
+    def detail_changed(event):
+        state["playing"] = False
+        play_button.set_text("Play")
+        for name, pane in detail_panes.items():
+            pane.set_visibility(name == event.value)
+        if workspace.active_view == "Details":
+            if ui.context.client.has_socket_connection:
+                ui.run_javascript("window.dispatchEvent(new Event('resize'))")
+            refresh(force=True)
+
     workspace.on_view_change = view_changed
+    details_switch.on_value_change(detail_changed)
     live_mode.on_value_change(lambda _: refresh(force=True))
     live_routes.on_value_change(lambda _: refresh(force=True))
     archive_mode.on_value_change(lambda _: render_selected())
