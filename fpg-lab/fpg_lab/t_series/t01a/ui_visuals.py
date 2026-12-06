@@ -167,7 +167,7 @@ def render_lifecycle(container, data):
         counts = data.get("lifecycle")
         if counts is None:
             ui.label("Source and outcome totals were not recorded for this run."
-                     if data.get("version", 1) < 2 else "Waiting for search initialization.").classes("t01a-note")
+                     if data.get("version", 1) < 2 else "No batch telemetry recorded yet.").classes("t01a-note")
             return
         evaluated = counts["random_evaluated"] + counts["mutation_evaluated"]
         proposed = counts["random_generated"] + counts["mutation_generated"]
