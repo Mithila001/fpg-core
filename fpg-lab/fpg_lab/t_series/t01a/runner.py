@@ -53,7 +53,6 @@ def _record_batch(manifest, path, batch, winners, *, committed=True):
     manifest["last_batch"] = lineage
 
 
-
 def run(
     request, profile, settings: Settings, *, path=None, cancel=None, provenance=None, progress=None
 ):
@@ -195,6 +194,7 @@ def _run(
         # pyribs requires strict bounds; fixed coordinates are held by zero sigma and decoding.
         emitter_bounds = [(low, high if high > low else high + 1e-9) for low, high in bounds]
         manifest["preparation_seconds"] = monotonic() - started
+        storage.snapshot(path, manifest)
         search_started = monotonic()
         records = {}
         scheduler = None
