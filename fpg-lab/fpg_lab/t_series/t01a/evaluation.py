@@ -1,4 +1,4 @@
-"""Shared candidate evaluation for both search engines."""
+"""Candidate evaluation for the MAP-Elites trial."""
 
 from dataclasses import dataclass, field
 from time import monotonic
