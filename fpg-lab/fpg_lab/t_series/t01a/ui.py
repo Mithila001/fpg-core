@@ -68,7 +68,7 @@ def _styles():
         .t01a-matrix-label { color: #aaa; font-size: 11px; line-height: 1.2; text-align: center;
             align-self: center; overflow-wrap: anywhere; }
         .t01a-layers { display:grid; width:100%; min-width:0; gap:9px;
-            grid-template-columns: repeat(auto-fit, minmax(min(100%, 205px), 1fr)); }
+            grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr)); }
         .t01a-layer { min-width:0; width:100%; padding:9px; gap:6px; border-radius:5px;
             border:1px solid #414141; background:#252526; }
         .t01a-cell-new { border-color:#75beff !important; animation:t01a-new 1.1s ease-out; }
@@ -580,13 +580,18 @@ async def result_page(run_id):
 
     def render_live_candidate(current, *, force=False):
         data = state["manifest"]
-        if current and current.get("evaluated", 0) >= data.get("evaluated", 0):
+        if data["status"] == "running" and current and current.get("evaluated", 0) >= data.get("evaluated", 0):
             row = current["record"]
         else:
             fallback_key = (data.get("evaluated"), data.get("status"))
             if force or state.get("fallback_key") != fallback_key:
                 state["fallback_key"] = fallback_key
-                state["fallback_record"] = next(iter(deque(storage.observations(path), maxlen=1)), None)
+                try:
+                    state["fallback_record"] = next(iter(deque(
+                        islice(storage.observations(path), data.get("evaluated", 0)), maxlen=1
+                    )), None)
+                except (OSError, ValueError):
+                    state["fallback_record"] = None
             row = state.get("fallback_record")
         if not row:
             return
@@ -602,8 +607,12 @@ async def result_page(run_id):
             outcome = "pending archive"
         if not outcome:
             outcome = row.get("archive_event") or "evaluated"
+        parent = row.get("parent_evaluation_id")
+        origin = ("Random initialization" if row.get("source") == "random" else
+                  f"Mutation from #{parent}" if parent is not None else "")
         live_info.set_text(
             f"#{row['evaluation_id']} · Score {_score(row.get('score'))} · {_title(outcome)}"
+            + (f" · {origin}" if origin else "")
         )
         update_plot(live_plot, map_figure(row, live_mode.value, live_routes.value, title="Current candidate"))
 
@@ -636,7 +645,10 @@ async def result_page(run_id):
             return
         index = min(int(replay_slider.value), count - 1)
         if reload or state.get("replay_index") != index:
-            state["replay_record"] = next(islice(storage.observations(path), index, None), None)
+            try:
+                state["replay_record"] = next(islice(storage.observations(path), index, None), None)
+            except (OSError, ValueError):
+                state["replay_record"] = None
             state["replay_index"] = index
         row = state["replay_record"]
         if row is None:
