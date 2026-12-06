@@ -23,9 +23,6 @@ def main():
     parser.add_argument("--profile-id", type=int)
     parser.add_argument("--template-id", type=int)
     parser.add_argument("--database-url")
-    parser.add_argument(
-        "--engine", choices=("map_elites", "optuna", "compare"), default="map_elites"
-    )
     for name, typ, default in (
         ("evaluations", int, 1000),
         ("seconds", float, 60),
@@ -35,9 +32,6 @@ def main():
         ("hallway-sigma", float, 1),
         ("horizontal-bins", int, 3),
         ("vertical-bins", int, 3),
-        ("elite-count", int, 5),
-        ("solver-attempts", int, 0),
-        ("solver-seconds", float, 60),
     ):
         parser.add_argument("--" + name, type=typ, default=default)
     parser.add_argument("--diagnostics", action="store_true")
@@ -62,52 +56,29 @@ def main():
                     provenance.update(template_id=template.id, template_name=template.name)
         request = request.get("template_data", request)
         profile = profile.get("configuration_data", profile)
-        options = {
-            name: getattr(args, name) for name in Settings.__dataclass_fields__ if name != "engine"
-        }
+        options = {name: getattr(args, name) for name in Settings.__dataclass_fields__}
         from .runner import run
 
-        engines = ("map_elites", "optuna") if args.engine == "compare" else (args.engine,)
-        outcomes = []
         cancel = Event()
         previous_handler = signal.signal(signal.SIGINT, lambda *_: cancel.set())
-        for engine in engines:
-            if cancel.is_set():
-                break
+        try:
             path = create(args.output)
             result = run(
-                request,
-                profile,
-                Settings(engine=engine, **options),
-                path=path,
-                provenance=provenance,
-                cancel=cancel,
+                request, profile, Settings(**options), path=path,
+                provenance=provenance, cancel=cancel,
             )
-            print(
-                json.dumps(
-                    {
-                        key: result.get(key)
-                        for key in (
-                            "run_id",
-                            "status",
-                            "stop_reason",
-                            "evaluated",
-                            "usable",
-                            "coverage",
-                            "best_score",
-                            "elapsed",
-                            "error",
-                        )
-                    },
-                    ensure_ascii=False,
-                )
-            )
-            print(f"Results: {path}")
-            outcomes.append(result["status"])
-        signal.signal(signal.SIGINT, previous_handler)
+        finally:
+            signal.signal(signal.SIGINT, previous_handler)
+        print(json.dumps(
+            {key: result.get(key) for key in (
+                "run_id", "status", "stop_reason", "evaluated", "usable", "coverage",
+                "best_score", "elapsed", "lifecycle", "error",
+            )}, ensure_ascii=False,
+        ))
+        print(f"Results: {path}")
         if cancel.is_set():
             return 130
-        return 1 if any(status in ("failed", "no_usable_candidate") for status in outcomes) else 0
+        return 1 if result["status"] in ("failed", "no_usable_candidate") else 0
     except KeyboardInterrupt:
         print("Interrupted", file=sys.stderr)
         return 130
