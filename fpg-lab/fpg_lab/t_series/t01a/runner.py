@@ -1,10 +1,10 @@
-"""Bounded MAP-Elites and Optuna trial lifecycle."""
+"""Bounded MAP-Elites trial lifecycle with observed mutation lineage."""
 
 from __future__ import annotations
 
 import os
 import platform
-from dataclasses import asdict, replace
+from dataclasses import asdict
 from importlib.metadata import version
 from time import monotonic
 
@@ -20,6 +20,38 @@ from . import storage
 from .config import PRIVATE, PUBLIC, Settings
 from .encoding import Encoding
 from .evaluation import evaluate
+
+
+def _lifecycle():
+    return dict(random_generated=0, mutation_generated=0, random_evaluated=0,
+                mutation_evaluated=0, new=0, replaced=0, no_improvement=0,
+                uncommitted=0)
+
+
+def _record_batch(manifest, path, batch, winners, *, committed=True):
+    """Record actual batch winners (not provisional per-candidate insert statuses)."""
+    lineage = []
+    for doc in batch:
+        item = winners.get(doc["evaluation_id"])
+        event = item[1] if item else "none" if committed else "uncommitted"
+        doc["archive_event"] = event
+        doc["cell_index"] = item[0] if item else None
+        if doc.get("usable"):
+            outcome = event if event != "none" else "no_improvement"
+            manifest["lifecycle"][outcome] += 1
+        else:
+            error = doc.get("error") or {}
+            outcome = "rejected" if error.get("rejected") else (
+                "interrupted" if error.get("interrupted") else "failed"
+            )
+        doc["outcome"] = outcome
+        storage.append(path, doc)
+        lineage.append({key: doc.get(key) for key in (
+            "evaluation_id", "batch_id", "source", "parent_evaluation_id",
+            "parent_score", "score", "outcome",
+        )})
+    manifest["last_batch"] = lineage
+
 
 
 def run(
@@ -42,7 +74,7 @@ def run(
             data = storage.read(path)
         except (OSError, ValueError):
             data = {
-                "version": 1,
+                "version": 2,
                 "run_id": path.name,
                 "request": request,
                 "profile": profile,
@@ -55,7 +87,9 @@ def run(
                 "skipped": 0,
                 "elites": [],
                 "history": [],
-                "solver": [],
+                "lifecycle": _lifecycle(),
+                "batch_count": 0,
+                "last_batch": [],
             }
         data.update(
             status="failed",
@@ -73,10 +107,21 @@ def _run(
     from ribs.emitters import GaussianEmitter
     from ribs.schedulers import Scheduler
 
+    class ObservedArchive(GridArchive):
+        # GaussianEmitter.ask samples its parents through this public method in
+        # pyribs 0.12.0. Observe the actual sample, never draw extra random values.
+        def sample_elites(self, n, replace=True):
+            sample = super().sample_elites(n, replace=replace)
+            self.parent_samples.extend(
+                (int(eid), float(score)) for eid, score in
+                zip(sample["evaluation_id"], sample["objective"], strict=True)
+            )
+            return sample
+
     path = path or storage.create()
     started = monotonic()
     manifest = {
-        "version": 1,
+        "version": 2,
         "run_id": path.name,
         "status": "running",
         "process_id": os.getpid(),
@@ -105,7 +150,9 @@ def _run(
         "elites": [],
         "history": [],
         "stage_timings": {},
-        "solver": [],
+        "lifecycle": _lifecycle(),
+        "batch_count": 0,
+        "last_batch": [],
     }
     storage.snapshot(path, manifest)
     stage = "preparation"
@@ -128,7 +175,7 @@ def _run(
         init_seed, archive_seed, emitter_seed = seed_seq.spawn(3)
         rng = np.random.default_rng(init_seed)
         emitter_rng = np.random.default_rng(emitter_seed)
-        archive = GridArchive(
+        archive = ObservedArchive(
             solution_dim=2 * len(encoding.slots) + 1,
             dims=dims,
             ranges=ranges,
@@ -147,17 +194,6 @@ def _run(
         sigma += [settings.hallway_sigma if bounds[-1][0] != bounds[-1][1] else 0.0]
         # pyribs requires strict bounds; fixed coordinates are held by zero sigma and decoding.
         emitter_bounds = [(low, high if high > low else high + 1e-9) for low, high in bounds]
-        search = None
-        if settings.engine == "optuna":
-            config = replace(
-                validated.config,
-                candidate_search=replace(
-                    validated.config.candidate_search, random_seed=settings.seed
-                ),
-            )
-            search = FpgCoreAdapter(config).create_candidate_search(
-                prepared, trial_count=settings.evaluations
-            )
         manifest["preparation_seconds"] = monotonic() - started
         search_started = monotonic()
         records = {}
@@ -170,29 +206,28 @@ def _run(
             if monotonic() - search_started >= settings.seconds:
                 manifest["stop_reason"] = "time_budget"
                 break
-            size = (
-                min(settings.batch_size, settings.evaluations - manifest["evaluated"])
-                if search is None
-                else 1
-            )
-            if search is None:
-                if scheduler is None or archive.empty or size != previous_size:
-                    if scheduler is not None and archive.empty:
-                        manifest["empty_retries"] += 1
-                    emitter = GaussianEmitter(
-                        archive,
-                        sigma=sigma,
-                        bounds=emitter_bounds,
-                        batch_size=size,
-                        initial_solutions=encoding.initialize(rng, size),
-                        seed=int(emitter_rng.integers(0, 2**32, dtype=np.uint32)),
-                    )
-                    scheduler = Scheduler(archive, [emitter])
-                    previous_size = size
-                proposals = scheduler.ask()
-            else:
-                trial = search.ask()
-                proposals = [None]
+            size = min(settings.batch_size, settings.evaluations - manifest["evaluated"])
+            if scheduler is None or archive.empty or size != previous_size:
+                if scheduler is not None and archive.empty:
+                    manifest["empty_retries"] += 1
+                emitter = GaussianEmitter(
+                    archive,
+                    sigma=sigma,
+                    bounds=emitter_bounds,
+                    batch_size=size,
+                    initial_solutions=encoding.initialize(rng, size),
+                    seed=int(emitter_rng.integers(0, 2**32, dtype=np.uint32)),
+                )
+                scheduler = Scheduler(archive, [emitter])
+                previous_size = size
+            source = "random" if archive.empty else "mutation"
+            archive.parent_samples = []
+            proposals = scheduler.ask()
+            parents = archive.parent_samples
+            if source == "mutation" and len(parents) != len(proposals):
+                raise RuntimeError("Mutation parent tracking does not match emitted candidates")
+            manifest["batch_count"] += 1
+            manifest["lifecycle"][f"{source}_generated"] += len(proposals)
             before_data = archive.data(["index", "evaluation_id"], return_type="dict")
             before = dict(
                 zip(
@@ -213,18 +248,24 @@ def _run(
                     break
                 manifest["evaluated"] += 1
                 number = manifest["evaluated"]
+                manifest["lifecycle"][f"{source}_evaluated"] += 1
+                parent_id, parent_score = parents[i] if source == "mutation" else (None, None)
+                origin = {
+                    "batch_id": manifest["batch_count"],
+                    "source": source,
+                    "parent_evaluation_id": parent_id,
+                    "parent_score": parent_score,
+                }
                 try:
                     stage = "decoding"
-                    raw, repairs = (
-                        encoding.decode(vector) if search is None else (trial.candidate, 0)
-                    )
+                    raw, repairs = encoding.decode(vector)
                     stage = "evaluation"
                     record = evaluate(
                         adapter,
                         prepared,
                         raw,
                         number,
-                        vector=vector.tolist() if vector is not None else None,
+                        vector=vector.tolist(),
                         repairs=repairs,
                         debug=settings.diagnostics,
                         stop=lambda: (
@@ -238,6 +279,7 @@ def _run(
                         ),
                     )
                     doc = to_jsonable(record)
+                    doc.update(origin)
                     if record.usable:
                         manifest["usable"] += 1
                         objectives[i] = record.score
@@ -255,15 +297,6 @@ def _run(
                     else:
                         manifest["failed"] += 1
                         manifest["error"] = record.error
-                    if search is not None:
-                        if record.error and not record.error.get("rejected"):
-                            search.fail_pending()
-                        else:
-                            search.record_score(
-                                trial,
-                                record.score if record.score is not None else 0.0,
-                                usable=record.usable,
-                            )
                     for key, duration in record.timings.items():
                         manifest["stage_timings"][key] = (
                             manifest["stage_timings"].get(key, 0) + duration
@@ -286,30 +319,18 @@ def _run(
                         manifest["skipped"] += size - i - 1
                         break
                 except Exception as exc:
-                    if search is not None:
-                        search.fail_pending()
                     manifest["failed"] += 1
                     manifest["error"] = error_payload(exc, stage=stage)
                     batch.append(
-                        {"evaluation_id": number, "usable": False, "error": manifest["error"]}
+                        {"evaluation_id": number, "usable": False, "error": manifest["error"], **origin}
                     )
                     manifest["skipped"] += size - i - 1
                     break
-            if search is not None and not batch:
-                search.fail_pending()
             stage = "archive"
             try:
-                if search is None:
-                    scheduler.tell(objectives, measures, evaluation_id=ids)
-                elif objectives[0] >= 0:
-                    # The baseline archive observes candidates and never influences Optuna.
-                    archive.add(
-                        np.zeros((1, archive.solution_dim)), objectives, measures, evaluation_id=ids
-                    )
+                scheduler.tell(objectives, measures, evaluation_id=ids)
             except Exception:
-                for doc in batch:
-                    doc["archive_event"] = "uncommitted"
-                    storage.append(path, doc)
+                _record_batch(manifest, path, batch, {}, committed=False)
                 raise
             data = archive.data(
                 ["index", "evaluation_id", "objective", "measures"], return_type="dict"
@@ -324,11 +345,7 @@ def _run(
                 {"evaluation_id": eid, "index": cell, "event": event}
                 for eid, (cell, event) in winners.items()
             ]
-            for doc in batch:
-                item = winners.get(doc["evaluation_id"])
-                doc["archive_event"] = item[1] if item else "none"
-                doc["cell_index"] = item[0] if item else None
-                storage.append(path, doc)
+            _record_batch(manifest, path, batch, winners)
             elites = []
             for index, eid, score, vals in zip(
                 data["index"],
@@ -350,9 +367,6 @@ def _run(
                 )
             elites.sort(key=lambda item: (-item["score"], item["index"]))
             manifest["elites"] = elites
-            manifest["selected_elite_ids"] = [
-                e["evaluation_id"] for e in elites[: settings.elite_count]
-            ]
             records = {e["evaluation_id"]: e["record"] for e in elites}
             manifest["elapsed"] = monotonic() - search_started
             manifest["occupied"] = len(elites)
@@ -410,29 +424,6 @@ def _run(
         manifest["stop_reason"] = "execution_error"
         manifest["error"] = error_payload(exc, stage=stage)
     manifest["elapsed"] = monotonic() - locals().get("search_started", started)
-    if manifest["status"] == "completed" and settings.solver_attempts:
-        from .solver import solve
-
-        solver_started = monotonic()
-        manifest["status"] = "solving"
-        storage.snapshot(path, manifest)
-        for elite in manifest["elites"][: min(settings.elite_count, settings.solver_attempts)]:
-            remaining = settings.solver_seconds - (monotonic() - solver_started)
-            if remaining <= 0 or (cancel is not None and cancel.is_set()):
-                break
-            attempt = solve(manifest, elite, remaining)
-            manifest["solver"].append(attempt)
-            result = (attempt.get("result") or {}).get("result") or {}
-            if (
-                result.get("status") in ("feasible", "optimal")
-                and manifest.get("time_to_first_feasible") is None
-            ):
-                manifest["time_to_first_feasible"] = (
-                    manifest["elapsed"] + monotonic() - solver_started
-                )
-            storage.snapshot(path, manifest)
-        manifest["solver_elapsed"] = monotonic() - solver_started
-        manifest["status"] = "cancelled" if cancel is not None and cancel.is_set() else "completed"
     storage.snapshot(path, manifest)
     if progress:
         progress(manifest)
