@@ -22,7 +22,7 @@ Use [architecture](ARCHITECTURE.md) for the shared configuration and snapshot po
 ## T-series trials
 
 Optional T trials are discovered from `fpg_lab/t_series/` and appear alongside E
-and P on the Lab home page. [T01A](../fpg_lab/t_series/t01a/README.md) (when present) compares MAP-Elites candidate search with Optuna.
+and P on the Lab home page. [T01A](../fpg_lab/t_series/t01a/README.md) (when present) explores diverse hint maps with MAP-Elites and Gaussian mutation.
 See the [T-series policy](experiments/t.md) for development, discovery and removal.
 
 ## Reference patterns
