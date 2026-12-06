@@ -130,15 +130,16 @@ def hint_payload(record, *, raw=False, refined=True, routes=False, grid=True,
     raw_points = before.get("points", [])
     refined_points = after.get("points", [])
     retained = {key(p) for p in refined_points}
-    removed_points = [point(p) for p in raw_points if key(p) not in retained] if after else []
+    removed_keys = {key(p) for p in raw_points if key(p) not in retained} if after else set()
+    removed_points = [point(p) for p in raw_points if key(p) in removed_keys]
     circulation = ((record.get("circulation") or {}).get("result") or {})
     final_routes = (circulation.get("final_circulation") or {}).get("routes") or []
     return {
         "dimensions": bounds, "bounds": bounds, "capacity": 0, "axes": [], "elites": [],
         "selected": None, "grid": {"x": xs, "y": ys}, "show_grid": grid,
-        "raw": [point(p) for p in raw_points] if raw else [],
+        "raw": [point(p) for p in raw_points if not removed or key(p) not in removed_keys] if raw else [],
         "refined": [point(p) for p in refined_points] if refined else [],
-        "removed": removed_points if removed and not raw else [],
+        "removed": removed_points if removed else [],
         "routes": [
             {"nodes": route.get("nodes", []), "traffic": route.get("traffic_class", "")}
             for route in final_routes
@@ -334,8 +335,10 @@ _SCRIPT = r"""
     c.fillStyle='#222932';c.fillRect(left,top,right-left,bottom-top);
     if(d.show_grid) {
       c.strokeStyle='#36404c';c.lineWidth=.7;c.beginPath();
-      for(const x of d.grid.x){c.moveTo(px(x),top);c.lineTo(px(x),bottom);}
-      for(const y of d.grid.y){c.moveTo(left,py(y));c.lineTo(right,py(y));}
+      let last=-Infinity;
+      for(const x of d.grid.x){const v=px(x);if(v<0||v>s.w||v-last<3)continue;c.moveTo(v,top);c.lineTo(v,bottom);last=v;}
+      last=Infinity;
+      for(const y of d.grid.y){const v=py(y);if(v<0||v>s.h||last-v<3)continue;c.moveTo(left,v);c.lineTo(right,v);last=v;}
       c.stroke();
     }
     c.strokeStyle='#9ba8b8';c.lineWidth=1.6;c.strokeRect(left,top,right-left,bottom-top);
