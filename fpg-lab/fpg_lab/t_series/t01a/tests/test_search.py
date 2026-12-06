@@ -40,6 +40,7 @@ def test_archive_sentinel_zero_replacement_and_identity():
 
 def test_retries_budget_and_cancellation(monkeypatch, tmp_path):
     source = prepared()
+    monkeypatch.setattr(runner.storage, "ROOT", tmp_path)
     monkeypatch.setattr(runner.FloorPlanRequest, "model_validate", lambda _: None)
 
     class Codec:
@@ -66,7 +67,7 @@ def test_retries_budget_and_cancellation(monkeypatch, tmp_path):
             result.error = {"stage": "scoring", "rejected": True, "message": "test"}
         else:
             result.usable = True
-            result.score = 0.0
+            result.score = 0.0 if number < 5 else float(number)
             result.measures = Measures(0.0, 0.0, 1, True)
             result.refined = raw
         return result
@@ -80,6 +81,32 @@ def test_retries_budget_and_cancellation(monkeypatch, tmp_path):
     assert result["elites"][0]["evaluation_id"] == 3
     assert result["elites"][0]["score"] == 0
     assert seen[0] != seen[2]
+    assert result["lifecycle"] == {
+        "random_generated": 3, "mutation_generated": 0,
+        "random_evaluated": 3, "mutation_evaluated": 0,
+        "new": 1, "replaced": 0, "no_improvement": 0, "uncommitted": 0,
+    }
+
+    # One failed initialization batch, one successful random batch, then
+    # mutations of the only retained elite. Winners are counted per batch.
+    tracked = tmp_path / "tracked"
+    tracked.mkdir()
+    result = runner.run({}, {}, Settings(evaluations=6, batch_size=2), path=tracked)
+    rows = list(runner.storage.observations(tracked))
+    assert result["lifecycle"] == {
+        "random_generated": 4, "mutation_generated": 2,
+        "random_evaluated": 4, "mutation_evaluated": 2,
+        "new": 1, "replaced": 1, "no_improvement": 2, "uncommitted": 0,
+    }
+    assert [r["source"] for r in rows] == ["random"] * 4 + ["mutation"] * 2
+    assert [r["parent_evaluation_id"] for r in rows] == [None] * 4 + [3, 3]
+    assert [r["parent_score"] for r in rows[-2:]] == [0, 0]
+    assert [r["batch_id"] for r in rows] == [1, 1, 2, 2, 3, 3]
+    assert [r["outcome"] for r in rows] == [
+        "rejected", "rejected", "new", "no_improvement", "no_improvement", "replaced"
+    ]
+    assert result["elites"][0]["evaluation_id"] == 6
+    assert [r["evaluation_id"] for r in result["last_batch"]] == [5, 6]
     cancelled = Event()
     cancelled.set()
     path = tmp_path / "cancelled"
