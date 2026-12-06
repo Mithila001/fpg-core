@@ -76,15 +76,27 @@ not improve the archive, rejected, failed, interrupted and uncommitted
 candidates. In-batch competitors that lose to a higher-scoring candidate
 are not counted as replacements. Skipped proposals are counted separately.
 
-The workspace has four views:
+The workspace has three main views:
 
-- Live: all hallway layers, current hint map, committed lifecycle, latest
-  batch lineage, quality and coverage. New cells and replacements are
-  highlighted on real batch updates.
-- Archive: all hallway heatmaps with occupied-cell selection, raw/refined
-  hint maps, routes, scores and portable hint-map export.
-- Replay: each recorded evaluation, its hint map, actual parent and outcome.
-- Statistics: quality, coverage, QD score, stage timings and lifecycle totals.
+- Heatmap (default): one flattened archive with stable mixed-radix cell
+  addresses (last descriptor varies fastest). Unoccupied cells are dark blue;
+  occupied cells use a blue-to-red score scale. At coarse zoom, a visible
+  tile displays the maximum occupied score in its underlying cells. Zoom
+  with the mouse wheel, pan by dragging, or reset with Fit. At readable zoom
+  levels hover shows the cell address, descriptor ranges, and retained elite
+  score. Click an occupied cell to select it.
+- Parallel: one colored line per retained elite, using actual descriptor
+  values on the axes. Wheel zoom and drag pan work here too; hover or click
+  a line to inspect its candidate. Both canvases preserve the camera across
+  committed live archive updates, and share the selected archive cell.
+- Details: current and selected candidate hint maps, routes, scores,
+  portable hint-map export, lifecycle, and latest-batch mutation lineage.
+  Replay and Statistics are available as subviews.
+
+The heatmap is a display projection, not a new search algorithm. Nearby
+pixels need not represent similar candidates. Flattened padding cells are
+not part of the archive. The existing 10,000-cell search safeguard and
+three descriptor definitions are unchanged.
 
 The live lineage graph displays up to 24 evaluations from the latest batch;
 all evaluated parent links are saved for individual replay. Older runs can
