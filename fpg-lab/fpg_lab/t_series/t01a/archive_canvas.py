@@ -7,6 +7,8 @@ import math
 
 from nicegui import ui
 
+from fpg_lab.visualization.figures import ROOM_COLORS
+
 
 def flat_index(cell, dimensions):
     """Mixed-radix address, with the last descriptor varying fastest."""
@@ -20,7 +22,7 @@ def flat_index(cell, dimensions):
     return index
 
 
-def canvas_payload(data, selected=None):
+def canvas_payload(data, selected=None, *, isolate=False):
     dimensions = list(data.get("dimensions") or [])
     capacity = math.prod(dimensions) if dimensions else 0
     columns = min(capacity, math.ceil(math.sqrt(capacity * 1.6))) if capacity else 0
@@ -63,17 +65,18 @@ def canvas_payload(data, selected=None):
     return {
         "dimensions": dimensions, "capacity": capacity, "columns": columns, "rows": rows,
         "axes": axes, "elites": elites, "selected": list(selected) if selected is not None else None,
+        "isolate": isolate,
     }
 
 
 class ArchiveCanvas:
     """A persistent canvas that keeps the camera on live data updates."""
 
-    def __init__(self, mode, on_select):
+    def __init__(self, mode, on_select=None):
         self.mode = mode
         with ui.element("div").classes("t01a-canvas-shell"):
             self.canvas = ui.element("canvas").classes("t01a-native-canvas").props(
-                'tabindex=0 aria-label="Interactive archive visualization; wheel to zoom, drag to pan"'
+                'tabindex=0 aria-label="Interactive visualization; wheel to zoom, drag to pan"'
             )
             self.tooltip = ui.element("div").classes("t01a-canvas-tooltip")
             self.hud = ui.label().classes("t01a-canvas-hud")
@@ -85,10 +88,14 @@ class ArchiveCanvas:
             if isinstance(cell, list) and all(type(v) is int for v in cell):
                 on_select(tuple(cell))
 
-        ui.on(self.event_name, select)
+        if on_select is not None:
+            ui.on(self.event_name, select)
 
-    def update(self, data, selected):
-        payload = json.dumps(canvas_payload(data, selected), allow_nan=False, separators=(",", ":"))
+    def update(self, data, selected, *, isolate=False):
+        self.send(canvas_payload(data, selected, isolate=isolate))
+
+    def send(self, data):
+        payload = json.dumps(data, allow_nan=False, separators=(",", ":"))
         ui.run_javascript(
             f"window.t01aArchive.receive(getHtmlElement({self.canvas.id}),"
             f"getHtmlElement({self.tooltip.id}),getHtmlElement({self.hud.id}),"
@@ -99,6 +106,48 @@ class ArchiveCanvas:
         ui.run_javascript(
             f"window.t01aArchive.camera(getHtmlElement({self.canvas.id}),{json.dumps(action)})"
         )
+
+
+def hint_payload(record, *, raw=False, refined=True, routes=False, grid=True,
+                 labels=True, removed=False):
+    """Project stored hint-map layers without rerunning refinement or scoring."""
+    record = record or {}
+    before, after = record.get("raw") or {}, record.get("refined") or {}
+    candidate_grid = (after.get("grid") or before.get("grid") or {})
+    xs, ys = candidate_grid.get("x_positions") or [], candidate_grid.get("y_positions") or []
+    bounds = [min(xs), min(ys), max(xs), max(ys)] if xs and ys else []
+
+    def key(p):
+        return (p.get("room_id"), p.get("hint_index", 0))
+
+    def point(p):
+        return {
+            "x": p["x"], "y": p["y"],
+            "label": str(p.get("room_id", "Hint")).replace("_", " ").title(),
+            "color": ROOM_COLORS.get(str(p.get("room_type", "")), "#b0b0b0"),
+        }
+
+    raw_points = before.get("points", [])
+    refined_points = after.get("points", [])
+    retained = {key(p) for p in refined_points}
+    removed_points = [point(p) for p in raw_points if key(p) not in retained] if after else []
+    circulation = ((record.get("circulation") or {}).get("result") or {})
+    final_routes = (circulation.get("final_circulation") or {}).get("routes") or []
+    return {
+        "dimensions": bounds, "bounds": bounds, "capacity": 0, "axes": [], "elites": [],
+        "selected": None, "grid": {"x": xs, "y": ys}, "show_grid": grid,
+        "raw": [point(p) for p in raw_points] if raw else [],
+        "refined": [point(p) for p in refined_points] if refined else [],
+        "removed": removed_points if removed and not raw else [],
+        "routes": [
+            {"nodes": route.get("nodes", []), "traffic": route.get("traffic_class", "")}
+            for route in final_routes
+        ] if routes else [],
+        "labels": labels, "raw_available": bool(before), "refined_available": bool(after),
+        "raw_visible": raw, "refined_visible": refined, "routes_visible": routes,
+        "routes_available": bool(final_routes), "evaluation_id": record.get("evaluation_id"),
+        "available": bool(bounds),
+    }
 
 
 def install_canvas_script():
@@ -137,6 +186,12 @@ _SCRIPT = r"""
   }
   function world(s) {
     if(s.mode==='heatmap') return [s.data.columns||1,s.data.rows||1];
+    if(s.mode==='hints') {
+      const b=s.data.bounds||[];
+      if(!b.length)return [1,1];
+      const width=Math.max(1,b[2]-b[0]),height=Math.max(1,b[3]-b[1]),pad=Math.max(width,height)*.075;
+      return [width+2*pad,height+2*pad];
+    }
     return [Math.max(920,s.data.axes.length*170),520];
   }
   function resize(s) {
@@ -196,7 +251,7 @@ _SCRIPT = r"""
     if(!s.initialized || !s.w || !s.h) return;
     const ctx=s.ctx;
     ctx.fillStyle=background; ctx.fillRect(0,0,s.w,s.h);
-    if(s.mode==='heatmap') drawHeatmap(s); else drawParallel(s);
+    if(s.mode==='heatmap') drawHeatmap(s); else if(s.mode==='hints') drawHints(s); else drawParallel(s);
   }
   function drawHeatmap(s) {
     const {ctx:c,data:d,zoom:z,x,y,w,h}=s;
@@ -265,6 +320,63 @@ _SCRIPT = r"""
     s.hud.textContent=d.columns+' × '+d.rows+' map · '+(block===1?'1 cell / tile':'up to '+block*block+' cells / tile · max score')
       +' · '+Math.round(100*z/s.fit)+'% zoom'+(block!==1||z<18?' · zoom in for cell details':'');
   }
+  function drawHints(s) {
+    const c=s.ctx,d=s.data;
+    if(!d.available) {
+      c.fillStyle='#aeb9c9';c.textAlign='center';c.textBaseline='middle';c.font='15px sans-serif';
+      c.fillText(d.evaluation_id?'No hint geometry recorded for this evaluation':'Waiting for recorded hint maps',s.w/2,s.h/2);
+      s.hud.textContent='No hint geometry';return;
+    }
+    const [minX,minY,maxX,maxY]=d.bounds;
+    const width=Math.max(1,maxX-minX),height=Math.max(1,maxY-minY),pad=Math.max(width,height)*.075;
+    const px=x=>s.x+(x-minX+pad)*s.zoom, py=y=>s.y+(maxY-y+pad)*s.zoom;
+    const left=px(minX),right=px(maxX),top=py(maxY),bottom=py(minY);
+    c.fillStyle='#222932';c.fillRect(left,top,right-left,bottom-top);
+    if(d.show_grid) {
+      c.strokeStyle='#36404c';c.lineWidth=.7;c.beginPath();
+      for(const x of d.grid.x){c.moveTo(px(x),top);c.lineTo(px(x),bottom);}
+      for(const y of d.grid.y){c.moveTo(left,py(y));c.lineTo(right,py(y));}
+      c.stroke();
+    }
+    c.strokeStyle='#9ba8b8';c.lineWidth=1.6;c.strokeRect(left,top,right-left,bottom-top);
+    c.fillStyle='#aeb9c9';c.textAlign='center';c.textBaseline='top';c.font='12px sans-serif';
+    c.fillText('FRONT · Y = '+minY,(left+right)/2,bottom+7);
+    for(const route of d.routes) {
+      if(route.nodes.length<2)continue;
+      c.beginPath();
+      route.nodes.forEach((p,i)=>{if(i)c.lineTo(px(p.x),py(p.y));else c.moveTo(px(p.x),py(p.y));});
+      c.strokeStyle=route.traffic==='public'?'#75beff':route.traffic==='private'?'#d99dc2':'#b7c8db';
+      c.lineWidth=2.2;c.globalAlpha=.65;c.stroke();c.globalAlpha=1;
+    }
+    const refinedAt=new Set(d.refined.map(p=>p.x+','+p.y));
+    function marker(p,kind) {
+      const x=px(p.x),y=py(p.y),ghost=kind!=='refined';
+      if(x<-25||x>s.w+25||y<-25||y>s.h+25)return;
+      const overlap=kind==='raw'&&refinedAt.has(p.x+','+p.y);
+      c.beginPath();c.arc(x,y,ghost?8:6,0,2*Math.PI);
+      if(ghost) {
+        c.strokeStyle=kind==='removed'?'#e9b96e':p.color;
+        c.lineWidth=1.8;c.setLineDash(kind==='removed'?[3,3]:[]);c.stroke();c.setLineDash([]);
+      } else {
+        c.fillStyle=p.color;c.fill();c.strokeStyle='#191b20';c.lineWidth=1.2;c.stroke();
+      }
+      if(d.labels&&!overlap) {
+        c.font='12px sans-serif';c.textAlign='center';c.textBaseline='bottom';
+        c.strokeStyle='#191b20';c.lineWidth=3;c.strokeText(p.label,x,y-10);
+        c.fillStyle=kind==='removed'?'#e9b96e':p.color;c.fillText(p.label,x,y-10);
+      }
+    }
+    for(const p of d.raw)marker(p,'raw');
+    for(const p of d.removed)marker(p,'removed');
+    for(const p of d.refined)marker(p,'refined');
+    const notes=[];
+    if(d.raw_visible&&!d.raw_available)notes.push('Raw unavailable');
+    if(d.refined_visible&&!d.refined_available)notes.push('Refined unavailable');
+    if(d.routes_visible&&!d.routes_available)notes.push('No recorded final routes');
+    if(!d.raw_visible&&!d.refined_visible)notes.push('Hint layers hidden');
+    s.hud.textContent='Evaluation #'+d.evaluation_id+' · '+Math.round(100*s.zoom/s.fit)+'% zoom · project units'
+      +(notes.length?' · '+notes.join(' · '):'');
+  }
   function axisPoint(s,i,value) {
     const [ww,wh]=world(s), a=s.data.axes[i], top=62, bottom=wh-52;
     const ratio=a.max===a.min?.5:clamp((value-a.min)/(a.max-a.min),0,1);
@@ -301,10 +413,15 @@ _SCRIPT = r"""
         c.fillStyle='#aeb9c9';c.fillText(a.kind==='na'?'N/A':String(tick),xx-8,yy);
       }
     });
-    for(const e of s.sorted) drawLine(s,e,alpha,1.5);
     const selected=d.elites.find(e=>same(e.cell,d.selected)), hovered=s.byIndex.get(s.hover);
-    if(selected) drawLine(s,selected,1,3.5);
-    if(hovered&&hovered!==selected) drawLine(s,hovered,1,3);
+    if(!d.isolate||!selected)for(const e of s.sorted) drawLine(s,e,alpha,1.5);
+    if(selected) {
+      // A bright halo separates the chosen line from overlapping elites.
+      c.beginPath();selected.values.forEach((v,i)=>{const p=axisPoint(s,i,v);if(i)c.lineTo(...p);else c.moveTo(...p);});
+      c.strokeStyle='#f0f3f8';c.lineWidth=6;c.globalAlpha=.8;c.stroke();c.globalAlpha=1;
+      drawLine(s,selected,1,3.5);
+    }
+    if(hovered&&hovered!==selected&&!d.isolate) drawLine(s,hovered,1,3);
     if(!d.elites.length) {
       c.fillStyle='#aeb9c9';c.textAlign='center';c.font='15px sans-serif';
       c.fillText('No occupied archive cells yet',s.w/2,s.h/2);
@@ -320,6 +437,7 @@ _SCRIPT = r"""
     }
     let nearest=null, best=8**2;
     for(const e of s.sorted) {
+      if(s.data.isolate&&!same(e.cell,s.data.selected))continue;
       const pts=e.values.map((v,i)=>axisPoint(s,i,v));
       if(pts.length===1) pts.push(pts[0]);
       for(let i=1;i<pts.length;i++) {
@@ -391,6 +509,10 @@ _SCRIPT = r"""
     receive(canvas,tooltip,hud,mode,eventName,data) {
       if(!canvas||!tooltip||!hud)return;
       const s=canvas._t01a||mount(canvas,tooltip,hud,mode,eventName);
+      // An evaluation without geometry does not reset a previously positioned hint camera.
+      if(mode==='hints'&&!data.available&&s.data.bounds?.length) {
+        data.bounds=s.data.bounds;data.dimensions=s.data.dimensions;
+      }
       const changed=!same(s.data.dimensions,data.dimensions);
       s.data=data;s.byIndex=new Map(data.elites.map(e=>[e.index,e]));
       s.sorted=[...data.elites].sort((a,b)=>a.score-b.score);
