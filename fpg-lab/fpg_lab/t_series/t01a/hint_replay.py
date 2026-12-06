@@ -32,8 +32,9 @@ class ObservationIndex:
                         break
                     if line.strip():
                         record = json.loads(line)
+                        evaluation_id = record["evaluation_id"]
                         self.offsets.append(offset)
-                        self.positions[record["evaluation_id"]] = len(self.offsets)
+                        self.positions[evaluation_id] = len(self.offsets)
                     self.end = stream.tell()
         except (OSError, ValueError, KeyError):
             # The previous committed prefix remains readable.
@@ -103,14 +104,13 @@ class HintReplay:
                 with ui.row().classes("w-full items-center justify-between gap-1"):
                     self.first = ui.button(icon="first_page", on_click=lambda: self.seek(1)).props("flat dense")
                     self.first.tooltip("First evaluation")
-                    self.previous = ui.button(icon="skip_previous", on_click=lambda: self.seek(self.position - 1)).props("flat dense")
+                    self.previous = ui.button(icon="skip_previous", on_click=lambda: self.seek(self.position if self.preview else self.position - 1)).props("flat dense")
                     self.previous.tooltip("Previous evaluation")
                     self.play = action_button("Play", icon="play_arrow", on_click=self.toggle_play).props("dense no-caps")
                     self.next = ui.button(icon="skip_next", on_click=lambda: self.seek(self.position + 1)).props("flat dense")
                     self.next.tooltip("Next evaluation")
                     self.last = ui.button(icon="last_page", on_click=lambda: self.seek(len(self.index.offsets))).props("flat dense")
                     self.last.tooltip("Latest committed evaluation")
-                self.play_controls = [self.first, self.previous, self.play, self.next, self.last]
                 with ui.row().classes("w-full items-center justify-between gap-2"):
                     self.follow = ui.checkbox("Follow latest", value=running).props("dense")
                     self.speed = ui.select({.5: "0.5×", 1: "1×", 2: "2×", 4: "4×"}, value=1, label="Speed").props(
@@ -128,8 +128,8 @@ class HintReplay:
                 with ui.grid(columns=2).classes("w-full gap-x-2 gap-y-0"):
                     self.raw = ui.checkbox("Raw hints", value=False).props("dense")
                     self.refined = ui.checkbox("Refined hints", value=True).props("dense")
-                    self.routes = ui.checkbox("Final routes", value=False).props("dense")
-                    self.removed = ui.checkbox("Removed hints", value=False).props("dense")
+                    self.routes = ui.checkbox("Final routes", value=False).props("dense").tooltip("Show routes recorded after circulation refinement.")
+                    self.removed = ui.checkbox("Removed hints", value=False).props("dense").tooltip("Highlight raw hints removed by refinement.")
                     self.grid = ui.checkbox("Grid", value=True).props("dense")
                     self.labels = ui.checkbox("Room labels", value=True).props("dense")
                 ui.label("Display only. Routes and scores are recorded refinement results.").classes("t01a-note")
@@ -238,12 +238,13 @@ class HintReplay:
         self.index.sync(data.get("evaluated", 0))
         count = len(self.index.offsets)
         if self.follow.value:
+            previous_position = self.position
             self.position = max(1, count)
             # Only the newest uncommitted evaluation is available as a live preview.
             row = (current or {}).get("record")
             if data.get("status") == "running" and row and row["evaluation_id"] not in self.index.positions:
                 self._show(row, preview=True)
-            else:
+            elif self.record is None or self.preview or previous_position != self.position:
                 self._show(self.index.read(self.position), preview=False)
         elif self.record is None and count:
             self._show(self.index.read(self.position), preview=False)
