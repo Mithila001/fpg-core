@@ -17,7 +17,7 @@ from fpg_lab.integrations.fpg_core.adapter import FpgCoreAdapter
 from fpg_lab.integrations.fpg_core.config_codec import CoreConfigCodec
 
 from . import storage
-from .config import PRIVATE, PUBLIC, Settings
+from .config import MANIFEST_VERSION, PRIVATE, PUBLIC, Settings
 from .encoding import Encoding
 from .evaluation import evaluate
 
@@ -73,7 +73,7 @@ def run(
             data = storage.read(path)
         except (OSError, ValueError):
             data = {
-                "version": 2,
+                "version": MANIFEST_VERSION,
                 "run_id": path.name,
                 "request": request,
                 "profile": profile,
@@ -120,7 +120,7 @@ def _run(
     path = path or storage.create()
     started = monotonic()
     manifest = {
-        "version": 2,
+        "version": MANIFEST_VERSION,
         "run_id": path.name,
         "status": "running",
         "process_id": os.getpid(),
@@ -162,11 +162,13 @@ def _run(
         adapter = FpgCoreAdapter(validated.config)
         prepared = adapter.preprocess(request, debug=settings.diagnostics).result
         encoding = Encoding(prepared)
-        dims = settings.dimensions(prepared)
-        ranges = [(-1.0, 1.0), (-1.0, 1.0), (-0.5, dims[2] - 0.5)]
+        axes = settings.axes(prepared)
+        dims = tuple(axis["bins"] for axis in axes)
+        ranges = [axis["range"] for axis in axes]
         types = {room.room_type for room in prepared.generation_spec.rooms}
         manifest.update(
             dimensions=dims,
+            axes=axes,
             capacity=int(np.prod(dims)),
             relative_applicable=bool(types & PUBLIC) and bool(types & PRIVATE),
         )
@@ -237,7 +239,7 @@ def _run(
                 )
             )
             objectives = np.full(size, -1.0)
-            measures = np.zeros((size, 3))
+            measures = np.zeros((size, len(dims)))
             ids = np.full(size, -1, dtype=np.int64)
             batch = []
             for i, vector in enumerate(proposals):
@@ -283,11 +285,7 @@ def _run(
                     if record.usable:
                         manifest["usable"] += 1
                         objectives[i] = record.score
-                        measures[i] = [
-                            record.measures.horizontal,
-                            record.measures.vertical,
-                            record.measures.hallway_count,
-                        ]
+                        measures[i] = record.measures.archive_values()
                         ids[i] = number
                     elif record.error and record.error.get("rejected"):
                         manifest["rejected"] += 1

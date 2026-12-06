@@ -28,8 +28,8 @@ def canvas_payload(data, selected=None, *, isolate=False):
     columns = min(capacity, math.ceil(math.sqrt(capacity * 1.6))) if capacity else 0
     rows = math.ceil(capacity / columns) if columns else 0
     applicable = data.get("relative_applicable", True)
-    axes = []
-    for i, size in enumerate(dimensions):
+    axes = list(data.get("axes") or [])
+    for i, size in enumerate(dimensions if not axes else []):
         if i < 2:
             name = ("Relative X", "Relative Y")[i]
             axes.append({
@@ -58,6 +58,10 @@ def canvas_payload(data, selected=None, *, isolate=False):
             cell[i] if axis["kind"] == "bin" or i >= len(measures) else measures[i]
             for i, axis in enumerate(axes)
         ]
+        # Undefined hallway spread is encoded as zero only for archive indexing.
+        for i, axis in enumerate(axes):
+            if axis.get("key") == "hallway_spread" and axis["kind"] != "na" and measures[2] < 2:
+                values[i] = None
         elites.append({
             "index": flat_index(cell, dimensions), "cell": cell,
             "values": values, "score": elite["score"], "id": elite["evaluation_id"],
@@ -176,9 +180,15 @@ _SCRIPT = r"""
     s.data.axes.forEach((a,i) => {
       let value = cell[i];
       if(a.kind==='position') {
-        const lo=-1+2*value/a.bins, hi=-1+2*(value+1)/a.bins;
-        value=lo.toFixed(2)+' to '+hi.toFixed(2);
-        if(elite) value+=' · actual '+Number(elite.values[i]).toFixed(3);
+        if(a.key==='hallway_spread' && cell[2]<2) {
+          value=value===0?'Not applicable':'Unreachable (fewer than 2 hallways)';
+        } else {
+          const [min,max]=a.range||[a.min,a.max];
+          const lo=value===0?a.min:min+(max-min)*value/a.bins;
+          const hi=value===a.bins-1?a.max:min+(max-min)*(value+1)/a.bins;
+          value=lo.toFixed(2)+' to '+hi.toFixed(2);
+          if(elite&&elite.values[i]!==null) value+=' · actual '+Number(elite.values[i]).toFixed(3);
+        }
       } else if(a.kind==='na') value='Not applicable';
       lines.push(a.name+': '+value);
     });
@@ -388,7 +398,7 @@ _SCRIPT = r"""
   }
   function drawLine(s,e,alpha,width) {
     const c=s.ctx; c.beginPath();
-    e.values.forEach((v,i)=>{const p=axisPoint(s,i,v);if(i)c.lineTo(...p);else c.moveTo(...p);});
+    e.values.forEach((v,i)=>{if(v===null)return;const p=axisPoint(s,i,v);if(i)c.lineTo(...p);else c.moveTo(...p);});
     c.strokeStyle=color(e.score); c.lineWidth=width;c.globalAlpha=alpha;c.stroke();c.globalAlpha=1;
     if(e.values.length===1) {const p=axisPoint(s,0,e.values[0]);c.fillStyle=color(e.score);c.beginPath();c.arc(...p,3,0,Math.PI*2);c.fill();}
   }
@@ -409,7 +419,8 @@ _SCRIPT = r"""
       c.fillText(a.name,xx,s.y+32*s.zoom);
       c.font=fs+'px sans-serif';c.textAlign='right';
       let ticks=a.kind==='na'?[0]:a.kind==='count'||a.kind==='bin'?
-        Array.from({length:Math.min(6,a.max+1)},(_,j)=>Math.round(j*a.max/Math.max(1,Math.min(6,a.max+1)-1))):[-1,-.5,0,.5,1];
+        Array.from({length:Math.min(6,a.max+1)},(_,j)=>Math.round(j*a.max/Math.max(1,Math.min(6,a.max+1)-1))):
+        Array.from({length:5},(_,j)=>Number((a.min+(a.max-a.min)*j/4).toFixed(3)));
       for(const tick of ticks) {
         const [,yy]=axisPoint(s,i,tick);
         c.strokeStyle='#78879b';c.beginPath();c.moveTo(xx-4,yy);c.lineTo(xx+4,yy);c.stroke();
@@ -420,7 +431,7 @@ _SCRIPT = r"""
     if(!d.isolate||!selected)for(const e of s.sorted) drawLine(s,e,alpha,1.5);
     if(selected) {
       // A bright halo separates the chosen line from overlapping elites.
-      c.beginPath();selected.values.forEach((v,i)=>{const p=axisPoint(s,i,v);if(i)c.lineTo(...p);else c.moveTo(...p);});
+      c.beginPath();selected.values.forEach((v,i)=>{if(v===null)return;const p=axisPoint(s,i,v);if(i)c.lineTo(...p);else c.moveTo(...p);});
       c.strokeStyle='#f0f3f8';c.lineWidth=6;c.globalAlpha=.8;c.stroke();c.globalAlpha=1;
       drawLine(s,selected,1,3.5);
     }
@@ -441,7 +452,7 @@ _SCRIPT = r"""
     let nearest=null, best=8**2;
     for(const e of s.sorted) {
       if(s.data.isolate&&!same(e.cell,s.data.selected))continue;
-      const pts=e.values.map((v,i)=>axisPoint(s,i,v));
+      const pts=e.values.flatMap((v,i)=>v===null?[]:[axisPoint(s,i,v)]);
       if(pts.length===1) pts.push(pts[0]);
       for(let i=1;i<pts.length;i++) {
         const [ax,ay]=pts[i-1], [bx,by]=pts[i], dx=bx-ax,dy=by-ay;

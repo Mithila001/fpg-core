@@ -50,6 +50,10 @@ def test_encoding_and_descriptors():
     assert (candidate.points[-1].x, candidate.points[-1].y) == (2, 4)
     result = measure(source, candidate)
     assert (result.horizontal, result.vertical, result.hallway_count) == (0.5, 0.5, 1)
+    assert result.room_spread == pytest.approx(0.5)
+    assert result.garage_x is None and result.veranda_x is None
+    assert result.hallway_spread is None
+    assert result.archive_values() == pytest.approx([0.5, 0.5, 1, 0, 0, 0.5, 0])
     with pytest.raises(ValueError):
         encoding.decode([float("nan")] * len(vector))
 
@@ -79,3 +83,45 @@ def test_mirrored_and_missing_groups():
     source = prepared()
     with pytest.raises(ValueError, match="disappeared"):
         measure(source, CandidateMap(source.candidate_grid, points))
+
+
+def test_expanded_axes_and_mirrored_positions():
+    from dataclasses import replace
+    from math import hypot
+
+    from fpg_core.domain import CandidateMap, CandidatePoint
+    from fpg_lab.t_series.t01a.config import Settings
+
+    source = prepared()
+    size = source.generation_spec.rooms[0].size
+    source.generation_spec = replace(
+        source.generation_spec,
+        rooms=source.generation_spec.rooms + (
+            RoomSpec(RoomId("garage"), RoomType.GARAGE, "Garage", size),
+            RoomSpec(RoomId("veranda"), RoomType.VERANDA, "Veranda", size),
+        ),
+    )
+    coords = ((2, 2), (6, 6), (2, 4), (6, 4), (2, 6), (6, 2))
+
+    def candidate(mirror=False):
+        return CandidateMap(source.candidate_grid, tuple(
+            CandidatePoint(room_id=room.id, room_type=room.room_type,
+                           x=8-x if mirror else x, y=y)
+            for room, (x, y) in zip(source.generation_spec.rooms, coords, strict=True)
+        ))
+
+    a, b = measure(source, candidate()), measure(source, candidate(True))
+    assert (a.garage_x, a.veranda_x) == (0.25, 0.75)
+    assert (b.garage_x, b.veranda_x) == (0.75, 0.25)
+    assert a.hallway_count == 2
+    assert a.hallway_spread == pytest.approx(4 / hypot(8, 8))
+    assert a.room_spread == pytest.approx(b.room_spread)
+    assert a.hallway_spread == pytest.approx(b.hallway_spread)
+    settings = Settings()
+    axes = settings.axes(source)
+    assert settings.dimensions(source) == (3, 3, 3, 3, 3, 3, 3)
+    assert axes[0]["range"] == (-0.5, 0.5)
+    assert axes[0]["min"] == -1
+    assert Settings().dimensions(prepared()) == (3, 3, 3, 1, 1, 3, 3)
+    with pytest.raises(ValueError, match="10,000"):
+        Settings(room_spread_bins=100).axes(source)

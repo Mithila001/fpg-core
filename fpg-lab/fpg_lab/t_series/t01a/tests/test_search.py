@@ -80,6 +80,9 @@ def test_retries_budget_and_cancellation(monkeypatch, tmp_path):
     assert result["empty_retries"] == 1
     assert result["elites"][0]["evaluation_id"] == 3
     assert result["elites"][0]["score"] == 0
+    assert result["version"] == 3
+    assert len(result["axes"]) == len(result["dimensions"]) == 7
+    assert len(result["elites"][0]["cell"]) == len(result["elites"][0]["measures"]) == 7
     assert seen[0] != seen[2]
     assert result["lifecycle"] == {
         "random_generated": 3, "mutation_generated": 0,

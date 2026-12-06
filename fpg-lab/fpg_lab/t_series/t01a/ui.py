@@ -17,7 +17,7 @@ from fpg_lab.visualization.figures import figure
 
 from . import storage
 from .archive_canvas import ArchiveCanvas, install_canvas_script
-from .config import Settings
+from .config import Settings, descriptor_text
 from .hint_replay import HintReplay
 from .ui_visuals import lineage_figure, render_lifecycle
 
@@ -221,7 +221,17 @@ async def setup_page(runtime):
                         "Number of bins across the normalized left-to-right private/public relative position.")
                     vbins = _field(ui.number("Vertical bins", value=3, min=1, precision=0),
                         "Number of bins across the normalized front-to-rear private/public relative position.")
-                ui.label("Hallway layers are determined from preprocessing.").classes("t01a-note")
+                    gbins = _field(ui.number("Garage bins", value=3, min=1, precision=0),
+                        "Normalized horizontal garage position, left to right.")
+                    verbins = _field(ui.number("Veranda bins", value=3, min=1, precision=0),
+                        "Normalized horizontal veranda position, left to right.")
+                    rbins = _field(ui.number("Room spread bins", value=3, min=1, precision=0),
+                        "Mean pairwise distance between non-hallway room centroids, divided by the floor diagonal.")
+                    sbins = _field(ui.number("Hallway spread bins", value=3, min=1, precision=0),
+                        "Mean pairwise distance between retained hallway centroids, divided by the floor diagonal.")
+                ui.label("Relative X/Y archive range: -0.5 to 0.5 (outer bins include tails). "
+                         "New spatial ranges: 0 to 1. Hallway count layers are determined by preprocessing. "
+                         "Unavailable dimensions collapse to one bin; archive limit: 10,000 cells.").classes("t01a-note")
                 ui.label("Generation & mutation").classes("font-semibold text-sm mt-2")
                 batch = _field(ui.number("Batch size", value=16, min=1, precision=0),
                     "Number of candidates proposed together before the archive is updated. Evaluations remain sequential.")
@@ -250,6 +260,10 @@ async def setup_page(runtime):
                         seed=int(seed.value),
                         horizontal_bins=int(hbins.value),
                         vertical_bins=int(vbins.value),
+                        garage_bins=int(gbins.value),
+                        veranda_bins=int(verbins.value),
+                        room_spread_bins=int(rbins.value),
+                        hallway_spread_bins=int(sbins.value),
                         coordinate_sigma=float(csigma.value),
                         hallway_sigma=float(hsigma.value),
                         diagnostics=bool(diagnostics.value),
@@ -522,16 +536,17 @@ async def result_page(run_id):
             selected_labels[name].set_text("No retained candidate yet")
         else:
             record = elite["record"]
-            measures = elite["measures"]
-            position = (f"Relative X: {measures[0]:+.3f} · Y: {measures[1]:+.3f}"
-                        if data.get("relative_applicable", True) else "Relative position: N/A")
+            measures = record.get("measures") or {
+                **dict(zip(("horizontal", "vertical", "hallway_count"), elite["measures"])),
+                "relative_applicable": data.get("relative_applicable", True),
+            }
+            descriptors = "\n".join(f"{label}: {value}" for label, value in descriptor_text(measures))
             source = _title(record.get("source")) or "Source not recorded"
             if record.get("parent_evaluation_id") is not None:
                 source += f" · Parent #{record['parent_evaluation_id']}"
             selected_labels[name].set_text(
                 f"Evaluation #{value} · Score {_score(elite['score'])}\n"
-                f"{_cell_label(elite['cell'])}\n{position}\n"
-                f"Retained hallways: {int(measures[2])}\n{source}"
+                f"{_cell_label(elite['cell'])}\n{descriptors}\n{source}"
             )
         canvases[name].update(
             data, state["selected"],

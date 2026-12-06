@@ -8,6 +8,7 @@ from nicegui import ui
 from fpg_lab.ui.components import action_button
 
 from .archive_canvas import ArchiveCanvas, hint_payload
+from .config import descriptor_text
 
 
 class ObservationIndex:
@@ -302,6 +303,14 @@ class HintReplay:
                     "text-xs text-orange-300"
                 )
             ui.separator()
+            measures = row.get("measures")
+            if measures:
+                ui.label("Diversity descriptors").classes("font-semibold text-sm")
+                for label, value in descriptor_text(measures):
+                    with ui.row().classes("w-full items-center justify-between gap-2"):
+                        ui.label(label).classes("text-sm grow")
+                        ui.label(value).classes("font-semibold tabular-nums")
+                ui.separator()
             ui.label("Evaluator breakdown").classes("font-semibold text-sm")
             evaluators = scoring.get("evaluator_results") or []
             if not evaluators:

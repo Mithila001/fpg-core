@@ -6,6 +6,7 @@ from dataclasses import asdict
 from threading import Event, Lock, Thread
 
 from . import storage
+from .config import MANIFEST_VERSION
 from .runner import run
 
 _lock = Lock()
@@ -24,7 +25,7 @@ def start(request, profile, settings, provenance):
         storage.snapshot(
             _active_path,
             {
-                "version": 2,
+                "version": MANIFEST_VERSION,
                 "run_id": _active_path.name,
                 "status": "running",
                 "process_id": os.getpid(),

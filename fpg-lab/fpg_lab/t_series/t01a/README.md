@@ -26,8 +26,8 @@ parent directory for result folders. A seed asset wrapper or the inner document
 is accepted.
 
 Defaults: 1,000 evaluations, 60 search seconds, batches of 16, seed 42,
-coordinate sigma 1.5 grid-index steps, hallway sigma 1.0 and 3 x 3 spatial
-bins. Hallway layers are determined by preprocessing. Detailed diagnostics
+coordinate sigma 1.5 grid-index steps, hallway sigma 1.0 and three bins per
+applicable continuous descriptor. Hallway layers are determined by preprocessing. Detailed diagnostics
 are off. The archive is capped at 10,000 cells. No candidate score cutoff is
 applied beyond configured critical checks; zero is eligible. Deadlines and
 cancellation are cooperative: the current Core call may finish before
@@ -43,15 +43,34 @@ rounded up. Collisions are repaired in room order using the closest available
 interior node in physical coordinates, with index order breaking ties. The
 proposal is retained unchanged.
 
-The archive uses (private centroid - public centroid) / floor size on x and
-y, and the number of distinct retained hallway IDs. Public rooms are living,
-dining and kitchen; private rooms are bedroom and attached bathroom. Centroids
-weight room identities equally and omit other room types. Front is y=0.
-The two position ranges are [-1, 1], while hallway cells represent integers
-from zero through the prepared maximum. When either group is absent, the two
-position dimensions each have one N/A cell. Coverage uses theoretical
-capacity; some cells may be unreachable. Each cell preserves its highest
-usable score. Diversity outside these measures is not guaranteed.
+The archive measures seven descriptors after Core circulation refinement.
+Public rooms are living, dining and kitchen; private rooms are bedroom and
+attached bathroom. Each room identity contributes one centroid. Front is y=0.
+
+| Descriptor | Archive range | Default bins |
+| --- | --- | --- |
+| Horizontal private-public centroid difference / floor width | -0.5 to 0.5 | 3 |
+| Vertical private-public centroid difference / floor length | -0.5 to 0.5 | 3 |
+| Distinct retained hallway IDs | 0 to prepared maximum | One per count |
+| Garage centroid X / floor width | 0 to 1 | 3 |
+| Veranda centroid X / floor width | 0 to 1 | 3 |
+| Non-hallway mean pairwise centroid distance / floor diagonal | 0 to 1 | 3 |
+| Retained hallway mean pairwise centroid distance / floor diagonal | 0 to 1 | 3 |
+
+Relative position values retain their physical range [-1, 1]; pyribs assigns
+values outside the effective archive range to the outer bins. Missing groups,
+garage, veranda, fewer than two non-hallway rooms, or a prepared hallway
+maximum below two collapse the affected dimensions to one N/A bin. With
+fewer than two retained hallways, spread is recorded as null and uses zero
+only as an archive coordinate; other spread bins in those layers are unreachable.
+Multiple garage or veranda room identities contribute equally to their
+respective centroid. These are diversity descriptors, not scoring rules.
+Coverage uses theoretical capacity; some cells may be unreachable. With
+four hallway count layers and all descriptors applicable, the defaults give
+2,916 cells. The 10,000-cell safeguard is retained; reduce configurable bin
+counts if necessary. Spread ranges are provisional pending observed distributions.
+Each cell preserves its highest usable score. Diversity outside these measures
+is not guaranteed.
 
 The first batch is randomly initialized. Empty archives retry random
 initialization; populated archives use mutations of uniformly sampled
@@ -61,9 +80,10 @@ winning candidate per cell.
 ## Recorded results and visualization
 
 Each run is saved under `fpg_lab/t_series/t01a/results/<run_id>/` unless an
-alternate output parent is supplied. The version 2 manifest contains
-effective inputs, provenance, settings, progress, archive, batch summaries
-and lifecycle counts. `observations.jsonl` records individual evaluations
+alternate output parent is supplied. The version 3 manifest contains
+effective inputs, provenance, settings, archive axis metadata, progress, archive,
+batch summaries and lifecycle counts. Earlier manifests retain their original
+three-axis ranges and are still viewable. `observations.jsonl` records individual evaluations
 with source (random or mutation), batch ID, sampled parent evaluation ID
 and parent score, and actual committed outcome. Parent sampling is observed
 at the public pyribs archive API without additional random draws.
@@ -100,8 +120,9 @@ The workspace has four main views:
 
 The heatmap is a display projection, not a new search algorithm. Nearby
 pixels need not represent similar candidates. Flattened padding cells are
-not part of the archive. The existing 10,000-cell search safeguard and
-three descriptor definitions are unchanged.
+not part of the archive. The existing 10,000-cell search safeguard remains in place. Both archive views
+use the recorded axis definitions and show actual descriptor values; the parallel
+view omits the undefined hallway-spread segment for candidates with fewer than two halls.
 
 The live lineage graph displays up to 24 evaluations from the latest batch;
 all evaluated parent links are saved for individual replay. Older runs can

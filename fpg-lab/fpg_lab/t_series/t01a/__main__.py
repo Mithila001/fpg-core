@@ -32,6 +32,10 @@ def main():
         ("hallway-sigma", float, 1),
         ("horizontal-bins", int, 3),
         ("vertical-bins", int, 3),
+        ("garage-bins", int, 3),
+        ("veranda-bins", int, 3),
+        ("room-spread-bins", int, 3),
+        ("hallway-spread-bins", int, 3),
     ):
         parser.add_argument("--" + name, type=typ, default=default)
     parser.add_argument("--diagnostics", action="store_true")
