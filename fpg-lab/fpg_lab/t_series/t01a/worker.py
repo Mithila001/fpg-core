@@ -3,7 +3,6 @@
 import os
 from copy import deepcopy
 from dataclasses import asdict
-from math import isfinite
 from threading import Event, Lock, Thread
 
 from . import storage
@@ -25,7 +24,7 @@ def start(request, profile, settings, provenance):
         storage.snapshot(
             _active_path,
             {
-                "version": 1,
+                "version": 2,
                 "run_id": _active_path.name,
                 "status": "running",
                 "process_id": os.getpid(),
@@ -40,7 +39,6 @@ def start(request, profile, settings, provenance):
                 "skipped": 0,
                 "elites": [],
                 "history": [],
-                "solver": [],
             },
         )
         _thread = Thread(
@@ -69,41 +67,3 @@ def shutdown():
             _cancel.set()
     if thread is not None:
         thread.join()
-
-
-def start_solve(path, evaluation_id, seconds):
-    """Run one explicit solve without racing a search or another solve."""
-    global _thread, _cancel, _active_path
-    from .solver import solve
-
-    with _lock:
-        if _thread is not None and _thread.is_alive():
-            raise RuntimeError("A T01A operation is already active")
-        manifest = storage.read(path)
-        elite = next(
-            (e for e in manifest.get("elites", []) if e["evaluation_id"] == evaluation_id), None
-        )
-        if elite is None:
-            raise ValueError("Select a current elite")
-        if not isfinite(seconds) or seconds <= 0:
-            raise ValueError("Solver seconds must be positive")
-        _active_path = path
-        _cancel = Event()
-
-        claim = storage.claim()
-        claim.__enter__()
-
-        def execute():
-            try:
-                result = solve(manifest, elite, seconds)
-                manifest.setdefault("solver", []).append(result)
-                storage.snapshot(path, manifest)
-            finally:
-                claim.__exit__(None, None, None)
-
-        _thread = Thread(target=execute, name="t01a-solver", daemon=False)
-        try:
-            _thread.start()
-        except Exception:
-            claim.__exit__(None, None, None)
-            raise
