@@ -39,4 +39,4 @@ def register_pages(runtime: "LabRuntime") -> tuple[str, str]:
 
     app.on_startup(recover_runs)
     app.on_shutdown(shutdown)
-    return "Quality-Diversity Candidate Search", "MAP-Elites and Optuna candidate search"
+    return "Quality-Diversity Candidate Search", "MAP-Elites hint map exploration"
