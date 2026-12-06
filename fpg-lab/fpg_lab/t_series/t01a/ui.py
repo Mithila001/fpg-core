@@ -5,9 +5,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import re
-from collections import deque
 from copy import deepcopy
-from itertools import islice
 
 from nicegui import ui
 
@@ -15,11 +13,12 @@ from fpg_lab.database.serialization import row_document
 from fpg_lab.services.common import FloorPlanTemplateService, SystemConfigurationService
 from fpg_lab.ui.components import action_button, db_call, shell
 from fpg_lab.ui.result_layout import ResultWorkspace
-from fpg_lab.visualization.figures import candidate_map, figure
+from fpg_lab.visualization.figures import figure
 
 from . import storage
 from .archive_canvas import ArchiveCanvas, install_canvas_script
 from .config import Settings
+from .hint_replay import HintReplay
 from .ui_visuals import lineage_figure, render_lifecycle
 
 
@@ -55,14 +54,30 @@ def _styles():
             border-radius: 6px; padding: 12px; min-width: 0; gap: 8px; }
         .t01a-split { display: grid; width: 100%; min-width: 0;
             grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 12px; align-items: stretch; }
-        .t01a-plot { width: 100%; min-width: 0; height: clamp(380px, 54vh, 620px); }
         .t01a-history { width: 100%; min-width: 0; height: 260px; }
         .t01a-run-row { width: 100%; padding: 8px 10px; border-bottom: 1px solid #3c3c3c;
             gap: 8px; align-items: center; justify-content: space-between; }
         .t01a-run-row:hover { background: #303030; }
         .t01a-view.t01a-wide .lab-result-grid { grid-template-columns:minmax(0,1fr); }
         .t01a-view.t01a-wide .lab-result-sidebar { display:none; }
-        .t01a-canvas-pane { height:100%; min-height:0; overflow:hidden; }
+        .t01a-view.t01a-wide .lab-result-main { overflow:hidden; scrollbar-gutter:auto; }
+        .t01a-view .t01a-canvas-pane { height:100%; min-height:0; overflow:hidden; }
+        .t01a-view .t01a-hint-pane { height:100%; min-height:0; overflow:hidden; gap:8px; }
+        .t01a-replay-timeline { width:100%; flex:0 0 auto; min-height:28px; padding:0 8px;
+            align-items:center; gap:12px; flex-wrap:nowrap; background:#202124;
+            border:1px solid #414141; border-radius:5px; }
+        .t01a-replay-timeline .q-slider { min-height:24px; margin:0; }
+        .t01a-hint-layout { display:grid; grid-template-columns:minmax(0,1fr) clamp(290px,26vw,390px);
+            width:100%; min-height:0; min-width:0; flex:1 1 0; gap:12px; }
+        .t01a-hint-canvas, .t01a-hint-sidebar { min-width:0; min-height:0; height:100%;
+            width:100%; padding:10px; border:1px solid #414141; border-radius:5px; background:#252526; }
+        .t01a-hint-canvas { gap:8px; overflow:hidden; }
+        .t01a-hint-sidebar { gap:8px; overflow-y:auto; overscroll-behavior:contain; flex-wrap:nowrap; }
+        .t01a-hint-sidebar > * { flex-shrink:0; }
+        .t01a-elite-summary { background:#202124; border:1px solid #414141; border-radius:5px;
+            padding:10px; width:100%; gap:4px; }
+        .t01a-view .lab-result-sidebar .lab-result-controls { gap:7px; }
+        .t01a-view .lab-result-sidebar .lab-result-context { gap:8px; }
         .t01a-canvas-shell { position:relative; width:100%; flex:1 1 0; min-height:160px;
             overflow:hidden; background:#153f77; border:1px solid #434c59; border-radius:6px; }
         .t01a-native-canvas { position:absolute; inset:0; display:block; width:100%; height:100%;
@@ -80,9 +95,6 @@ def _styles():
             background:linear-gradient(90deg,#2c68da,#2fb1dc,#41bf84,#f4c740,#e03d3d); }
         .t01a-empty-swatch { width:12px; height:12px; border:1px solid #7186a5;
             border-radius:2px; background:#153f77; }
-        .t01a-work-grid { display:grid; width:100%; min-width:0; align-items:start; gap:12px;
-            grid-template-columns:minmax(0,1.25fr) minmax(0,1fr); }
-        @media (max-width: 1280px) { .t01a-work-grid { grid-template-columns:1fr; } }
         .t01a-view .lab-result-view-switch .q-btn { padding: 7px 12px; }
         .t01a-view .lab-result-sidebar { gap: 12px; }
         .t01a-view .lab-result-pane { gap: 12px; padding: 12px; }
@@ -307,15 +319,14 @@ async def result_page(run_id):
     workspace = ResultWorkspace(
         f"T01A · {run_id[:8]}",
         back_link="/experiments/t01a",
-        views=("Heatmap", "Parallel", "Details"),
+        views=("Heatmap", "Parallel", "Hint Maps", "Details"),
         default="Heatmap",
     )
     root = ui.query(".nicegui-content")
-    root.classes("t01a-view t01a-wide")
+    root.classes("t01a-view")
     state = {
         "manifest": manifest, "selected": None, "last_key": None,
-        "last_current": None, "playing": False, "replay_max": 0,
-        "cancel_requested": False, "replay_record": None,
+        "cancel_requested": False, "sync_choice": False,
     }
     cancel_buttons = []
     with workspace.controls:
@@ -353,8 +364,11 @@ async def result_page(run_id):
 
     canvases = {}
     canvas_status = {}
-    canvas_selection = {}
-    canvas_inspect = {}
+    choices = {}
+    choice_options = {}
+    selected_labels = {}
+    inspect_buttons = {}
+    best_buttons = {}
 
     def canvas_view(name, mode):
         pane = workspace.main(name).classes("t01a-canvas-pane")
@@ -362,17 +376,11 @@ async def result_page(run_id):
             with ui.row().classes("w-full items-center justify-between gap-2"):
                 with ui.column().classes("gap-0 grow min-w-0"):
                     ui.label("Archive heatmap" if mode == "heatmap" else "Parallel coordinates").classes("t01a-section")
-                    canvas_status[name] = ui.label("Preparing search…").classes("text-sm lab-muted")
+                    canvas_status[name] = ui.label("Preparing archive…").classes("text-sm lab-muted")
                 with ui.row().classes("items-center gap-1"):
                     ui.button(icon="remove", on_click=lambda: visual.camera("out")).props("flat dense").tooltip("Zoom out")
                     ui.button(icon="add", on_click=lambda: visual.camera("in")).props("flat dense").tooltip("Zoom in")
                     ui.button("Fit", icon="fit_screen", on_click=lambda: visual.camera("fit")).props("flat dense no-caps").tooltip("Reset the camera")
-                    canvas_inspect[name] = action_button(
-                        "Inspect selected", role="general", on_click=lambda: inspect_selected()
-                    ).props("outline no-caps")
-                    canvas_inspect[name].disable()
-                    button = action_button("Cancel", role="danger", on_click=cancel).props("outline no-caps")
-                    cancel_buttons.append(button)
             with ui.row().classes("w-full items-center justify-between gap-2 flex-wrap"):
                 with ui.row().classes("items-center gap-2"):
                     if mode == "heatmap":
@@ -383,135 +391,91 @@ async def result_page(run_id):
                     ui.element("span").classes("t01a-score-gradient")
                     ui.label("100").classes("t01a-note")
                     ui.label("Score").classes("t01a-note")
-                ui.label(
-                    "Wheel: zoom · drag: pan · click an occupied cell"
-                    if mode == "heatmap" else
-                    "Wheel: zoom · drag: pan · hover or click a candidate line"
-                ).classes("t01a-note")
-                canvas_selection[name] = ui.label("No elite selected").classes("text-sm lab-muted")
+                ui.label("Wheel: zoom · drag: pan · click to select").classes("t01a-note")
             visual = ArchiveCanvas(mode, select_cell)
             canvases[name] = visual
             ui.label(
-                "Flat addresses preserve all descriptor combinations. At coarse zoom, a tile shows the maximum occupied score."
+                "All archive addresses. Coarse tiles show the maximum occupied score."
                 if mode == "heatmap" else
-                "One line per retained elite. Axes show actual descriptor values; line color represents its score."
+                "One line per retained elite, positioned by actual diversity values."
             ).classes("t01a-note")
+        with workspace.context(name):
+            ui.label("Retained candidates").classes("t01a-section")
+            choices[name] = ui.select({}, label="Search evaluation ID or score", with_input=True).props(
+                "outlined dense"
+            ).classes("w-full")
+            choice_options[name] = {}
+            choices[name].on_value_change(lambda event, view=name: choose_elite(event.value, view))
+            with ui.row().classes("w-full gap-2"):
+                best_buttons[name] = action_button("Best elite", icon="star", role="general", on_click=select_best).props(
+                    "outline dense no-caps"
+                ).classes("grow")
+                inspect_buttons[name] = action_button("Open hint map", icon="open_in_new", role="main", on_click=inspect_selected).props(
+                    "dense no-caps"
+                ).classes("grow")
+            with ui.column().classes("t01a-elite-summary"):
+                selected_labels[name] = ui.label("No elite selected").classes("text-sm whitespace-pre-line")
+            if mode == "parallel":
+                isolate = ui.checkbox("Isolate selected line", value=False).props("dense")
+                isolate.tooltip("Hide other lines while inspecting the selected elite.")
+                isolate.on_value_change(lambda _: render_canvas(name, state["manifest"]))
+                return isolate
+            ui.label("Zoom in to inspect individual archive cells and descriptor ranges.").classes("t01a-note")
+            return None
 
-    # These callbacks are resolved when the browser interacts, after page setup.
-    def inspect_selected():
+    def selected_elite():
+        return next((e for e in state["manifest"].get("elites", [])
+                     if tuple(e["cell"]) == state["selected"]), None)
+
+    def ensure_selection():
         if selected_elite() is None:
-            return
-        details_switch.set_value("Candidates")
-        workspace.select_view("Details")
-        render_selected()
+            elites = state["manifest"].get("elites", [])
+            state["selected"] = tuple(elites[0]["cell"]) if elites else None
 
-    # Canvas event handlers can be registered before the remaining widgets exist.
     def select_cell(cell):
         if not any(tuple(e["cell"]) == cell for e in state["manifest"].get("elites", [])):
             return
         state["selected"] = cell
         if workspace.active_view in canvases:
             render_canvas(workspace.active_view, state["manifest"])
-        else:
-            render_selected()
+
+    def choose_elite(evaluation_id, view):
+        if state["sync_choice"] or workspace.active_view != view:
+            return
+        elite = next((e for e in state["manifest"].get("elites", [])
+                      if e["evaluation_id"] == evaluation_id), None)
+        if elite:
+            select_cell(tuple(elite["cell"]))
+
+    def select_best():
+        elites = state["manifest"].get("elites") or []
+        if elites:
+            select_cell(tuple(max(elites, key=lambda e: e["score"])["cell"]))
+
+    def inspect_selected():
+        elite = selected_elite()
+        if elite:
+            workspace.select_view("Hint Maps")
+            hint_replay.jump(elite["evaluation_id"])
 
     canvas_view("Heatmap", "heatmap")
-    canvas_view("Parallel", "parallel")
+    isolate_parallel = canvas_view("Parallel", "parallel")
+
+    with workspace.main("Hint Maps").classes("t01a-hint-pane"):
+        hint_replay = HintReplay(path, running=manifest["status"] == "running", on_cancel=cancel)
+        cancel_buttons.append(hint_replay.cancel)
 
     with workspace.main("Details"):
-        with ui.row().classes("w-full items-center justify-between"):
-            ui.label("Search details").classes("t01a-section")
-            details_switch = ui.toggle(["Candidates", "Replay", "Statistics"], value="Candidates").props("dense no-caps")
-        detail_panes = {
-            name: ui.column().classes("w-full min-w-0 gap-3")
-            for name in ("Candidates", "Replay", "Statistics")
-        }
-        detail_panes["Replay"].set_visibility(False)
-        detail_panes["Statistics"].set_visibility(False)
-
-    with detail_panes["Candidates"]:
-        with ui.element("div").classes("t01a-work-grid"):
-            with ui.column().classes("t01a-panel"):
-                with ui.row().classes("w-full items-center justify-between gap-1"):
-                    ui.label("Current hint map").classes("font-semibold")
-                    live_mode = ui.toggle(["Refined", "Raw"], value="Refined").props("dense no-caps")
-                live_routes = ui.checkbox("Show routes").props("dense")
-                live_info = ui.label("Waiting for the first evaluation").classes("text-sm lab-muted")
-                live_plot = ui.plotly(candidate_map(None)).classes("t01a-plot")
-            with ui.column().classes("t01a-panel"):
-                with ui.row().classes("w-full items-center justify-between gap-1"):
-                    ui.label("Selected elite").classes("font-semibold")
-                    archive_mode = ui.toggle(["Refined", "Raw"], value="Refined").props("dense no-caps")
-                archive_routes = ui.checkbox("Show routes").props("dense")
-                archive_map = ui.plotly(candidate_map(None)).classes("t01a-plot")
-                ui.label("Room hints · front is Y = 0 · dimensions in project units").classes("t01a-note")
+        ui.label("Search activity").classes("t01a-section")
         with ui.element("div").classes("t01a-split"):
             with ui.column().classes("t01a-panel"):
                 ui.label("Candidate lifecycle").classes("font-semibold")
-                lifecycle = ui.column().classes("w-full gap-2")
+                final_lifecycle = ui.column().classes("w-full gap-2")
             with ui.column().classes("t01a-panel"):
                 ui.label("Mutation lineage · latest committed batch").classes("font-semibold")
                 lineage_info = ui.label().classes("t01a-note")
                 lineage_plot = ui.plotly(lineage_figure([])).classes("w-full").style("height:380px")
                 ui.label("Parent elites → offspring · blue: new cell · amber: replacement · grey: no improvement").classes("t01a-note")
-
-    with workspace.context("Details"):
-        ui.label("Selected elite").classes("t01a-section")
-        selected_context = ui.label("No elite selected").classes("text-sm whitespace-pre-line")
-        archive_info = ui.column().classes("w-full gap-2")
-        with ui.row().classes("w-full items-center gap-1"):
-            elite_id = ui.number("Evaluation ID", min=1, precision=0).props("outlined dense").classes("grow min-w-0")
-
-            def inspect_id():
-                elite = next((e for e in state["manifest"].get("elites", [])
-                              if e["evaluation_id"] == elite_id.value), None)
-                if elite is None:
-                    ui.notify("No retained elite with that evaluation ID", type="warning")
-                else:
-                    select_cell(tuple(elite["cell"]))
-                    details_switch.set_value("Candidates")
-
-            ui.button(icon="search", on_click=inspect_id).props("flat dense").tooltip("Inspect a retained evaluation by ID")
-
-        def download():
-            try:
-                from .export import export
-
-                elite = selected_elite()
-                if elite is None:
-                    return
-                ui.download(json.dumps(export(state["manifest"], elite), indent=2).encode(),
-                            f"t01a-{elite['evaluation_id']}.json")
-            except Exception as exc:
-                ui.notify(str(exc), type="negative")
-
-        export_button = action_button("Export hint map", icon="download", on_click=download).props(
-            "outline no-caps"
-        ).classes("w-full")
-        export_button.disable()
-
-    with detail_panes["Replay"]:
-        ui.label("Evaluation replay").classes("t01a-section")
-        replay_info = ui.label("No committed evaluations yet").classes("text-sm whitespace-pre-line")
-        replay_slider = ui.slider(min=0, max=1, value=0, step=1).classes("w-full")
-        with ui.row().classes("w-full items-center gap-2"):
-            action_button("Previous", on_click=lambda: replay_slider.set_value(max(0, replay_slider.value - 1))).props("no-caps")
-            play_button = action_button("Play", icon="play_arrow", on_click=lambda: toggle_play()).props("no-caps")
-            action_button("Next", on_click=lambda: replay_slider.set_value(min(state["replay_max"], replay_slider.value + 1))).props("no-caps")
-            speed = ui.select([0.5, 1, 2, 4], value=1, label="Speed").props("dense outlined").classes("w-24")
-        with ui.element("div").classes("t01a-work-grid"):
-            with ui.column().classes("t01a-panel"):
-                with ui.row().classes("w-full items-center justify-between"):
-                    ui.label("Hint map").classes("font-semibold")
-                    replay_mode = ui.toggle(["Refined", "Raw"], value="Refined").props("dense no-caps")
-                replay_routes = ui.checkbox("Show routes").props("dense")
-                replay_plot = ui.plotly(candidate_map(None)).classes("t01a-plot")
-            with ui.column().classes("t01a-panel"):
-                ui.label("Mutation origin & outcome").classes("font-semibold")
-                replay_origin = ui.label().classes("t01a-note whitespace-pre-line")
-                replay_lineage = ui.plotly(lineage_figure([])).classes("w-full").style("height:200px")
-
-    with detail_panes["Statistics"]:
         ui.label("Search evolution").classes("t01a-section")
         with ui.element("div").classes("t01a-split"):
             with ui.column().classes("t01a-panel"):
@@ -526,207 +490,53 @@ async def result_page(run_id):
             with ui.column().classes("t01a-panel"):
                 ui.label("Evaluation stage timings").classes("font-semibold")
                 timings_plot = ui.plotly(_chart("Stage timings")).classes("t01a-history")
-        with ui.element("div").classes("t01a-split"):
-            with ui.column().classes("t01a-panel"):
-                ui.label("Candidate lifecycle").classes("font-semibold")
-                final_lifecycle = ui.column().classes("w-full gap-2")
-            with ui.column().classes("t01a-panel"):
-                ui.label("Run results").classes("font-semibold")
-                summary = ui.label().classes("whitespace-pre-line text-sm")
+        with ui.column().classes("t01a-panel w-full"):
+            ui.label("Run results").classes("font-semibold")
+            summary = ui.label().classes("whitespace-pre-line text-sm")
 
     def update_plot(widget, fig):
         widget.figure = fig
         widget.update()
 
-    def map_figure(record, mode, routes=False, title="Candidate"):
-        raw = record.get("raw") or {}
-        refined = record.get("refined") or {}
-        candidate = raw if mode == "Raw" else refined
-        fig = candidate_map(candidate, title=title)
-        fig.update_layout(
-            title=None, paper_bgcolor="#202020", plot_bgcolor="#191919",
-            margin=dict(l=42, r=18, t=18, b=42), showlegend=False,
-            uirevision=f"{title}-{mode}",
-        )
-        grid = candidate.get("grid") or {}
-        xs, ys = grid.get("x_positions") or [], grid.get("y_positions") or []
-        if xs and ys:
-            pad = max(max(xs) - min(xs), max(ys) - min(ys)) * .04 or 1
-            fig.update_xaxes(range=[min(xs) - pad, max(xs) + pad], constrain="domain",
-                             title="X · units", showgrid=False)
-            fig.update_yaxes(range=[min(ys) - pad, max(ys) + pad], constrain="domain",
-                             title="Y · units", showgrid=False)
-        for trace in fig.data:
-            if trace.mode == "markers+text":
-                trace.text = [str(trace.name).replace("attached_bathroom", "Attached bath").replace(
-                    "living_room", "Living").replace("dining_room", "Dining").replace("_", " ").title()]
-                trace.textfont = dict(size=11)
-                trace.marker.size = 10
-        if not candidate:
-            fig.add_annotation(text=f"No {mode.lower()} hints recorded", x=.5, y=.5,
-                               xref="paper", yref="paper", showarrow=False)
-        if mode == "Refined" and raw and refined:
-            kept = {(p["room_id"], p["hint_index"]) for p in refined.get("points", [])}
-            removed = [
-                p for p in raw.get("points", []) if (p["room_id"], p["hint_index"]) not in kept
-            ]
-            if removed:
-                fig.add_scatter(
-                    x=[p["x"] for p in removed],
-                    y=[p["y"] for p in removed],
-                    mode="markers",
-                    name="Removed hints",
-                    marker=dict(symbol="circle-open", size=14, color="#aeb9c4"),
-                )
-        if routes:
-            result = (record.get("circulation") or {}).get("result") or {}
-            for route in (result.get("final_circulation") or {}).get("routes", []):
-                nodes = route.get("nodes", [])
-                fig.add_scatter(
-                    x=[p["x"] for p in nodes],
-                    y=[p["y"] for p in nodes],
-                    mode="lines",
-                    name=route.get("rule_name", "Route"),
-                    opacity=0.6,
-                )
-        return fig
-
-    def selected_elite():
-        return next(
-            (e for e in state["manifest"].get("elites", [])
-             if tuple(e["cell"]) == state["selected"]),
-            None,
-        )
-
-    def ensure_selection():
-        if selected_elite() is None:
-            elites = state["manifest"].get("elites", [])
-            state["selected"] = tuple(elites[0]["cell"]) if elites else None
-
-    def render_selected():
-        elite = selected_elite()
-        data = state["manifest"]
-        export_button.set_enabled(elite is not None)
-        archive_info.clear()
-        if elite is None:
-            selected_context.set_text("No elite selected")
-            update_plot(archive_map, map_figure({}, archive_mode.value, title="Selected elite"))
-            return
-        record = elite["record"]
-        selected_context.set_text(
-            f"Evaluation #{elite['evaluation_id']}\n{_cell_label(elite['cell'])}\n"
-            f"Score {_score(elite['score'])} / 100"
-        )
-        with archive_info:
-            m = elite["measures"]
-            ui.label(f"Relative X: {m[0]:+.3f} · Y: {m[1]:+.3f}"
-                     if data.get("relative_applicable", True) else "Relative position: N/A").classes("t01a-note")
-            ui.label(f"Retained hallways: {int(m[2])}").classes("t01a-note")
-            if record.get("source"):
-                ui.label(f"Origin: {_title(record['source'])} · Batch {record.get('batch_id', '—')}").classes("t01a-note")
-                if record.get("parent_evaluation_id") is not None:
-                    ui.label(f"Parent: #{record['parent_evaluation_id']} · {_score(record.get('parent_score'))}").classes("t01a-note")
-            evaluators = (record.get("scoring") or {}).get("evaluator_results", [])
-            if evaluators:
-                with ui.expansion("Evaluator scores").classes("w-full"):
-                    for ev in evaluators:
-                        with ui.row().classes("w-full items-center justify-between gap-2"):
-                            ui.label(_title(ev["evaluator_key"])).classes("text-xs lab-muted")
-                            ui.label(_score(ev.get("raw_score"))).classes("text-xs tabular-nums")
-        update_plot(archive_map, map_figure(record, archive_mode.value, archive_routes.value, title="Selected elite"))
-
     def render_canvas(name, data):
         ensure_selection()
         elite = selected_elite()
-        canvas_inspect[name].set_enabled(elite is not None)
-        canvas_selection[name].set_text(
-            f"Selected #{elite['evaluation_id']} · Score {_score(elite['score'])}"
-            if elite else "No elite selected"
-        )
-        canvases[name].update(data, state["selected"])
-
-    def render_live_candidate(current, *, force=False):
-        data = state["manifest"]
-        if data["status"] == "running" and current and current.get("evaluated", 0) >= data.get("evaluated", 0):
-            row = current["record"]
+        options = {
+            e["evaluation_id"]: f"#{e['evaluation_id']} · {e['score']:.2f}"
+            for e in sorted(data.get("elites", []), key=lambda e: (-e["score"], e["evaluation_id"]))
+        }
+        value = elite["evaluation_id"] if elite else None
+        state["sync_choice"] = True
+        try:
+            if choice_options[name] != options:
+                choices[name].set_options(options, value=value)
+                choice_options[name] = options
+            elif choices[name].value != value:
+                choices[name].set_value(value)
+        finally:
+            state["sync_choice"] = False
+        choices[name].set_enabled(bool(options))
+        inspect_buttons[name].set_enabled(elite is not None)
+        best_buttons[name].set_enabled(bool(options))
+        if elite is None:
+            selected_labels[name].set_text("No retained candidate yet")
         else:
-            fallback_key = (data.get("evaluated"), data.get("status"))
-            if force or state.get("fallback_key") != fallback_key:
-                state["fallback_key"] = fallback_key
-                try:
-                    state["fallback_record"] = next(iter(deque(
-                        islice(storage.observations(path), data.get("evaluated", 0)), maxlen=1
-                    )), None)
-                except (OSError, ValueError):
-                    state["fallback_record"] = None
-            row = state.get("fallback_record")
-        if not row:
-            return
-        key = (row["evaluation_id"], data.get("evaluated"), data.get("status"),
-               live_mode.value, live_routes.value)
-        if not force and key == state.get("last_current"):
-            return
-        state["last_current"] = key
-        batch_item = next((v for v in data.get("last_batch", [])
-                           if v["evaluation_id"] == row["evaluation_id"]), None)
-        outcome = (batch_item or row).get("outcome")
-        if not outcome and row["evaluation_id"] > data.get("evaluated", 0):
-            outcome = "pending archive"
-        if not outcome:
-            outcome = row.get("archive_event") or "evaluated"
-        parent = row.get("parent_evaluation_id")
-        origin = ("Random initialization" if row.get("source") == "random" else
-                  f"Mutation from #{parent}" if parent is not None else "")
-        live_info.set_text(
-            f"#{row['evaluation_id']} · Score {_score(row.get('score'))} · {_title(outcome)}"
-            + (f" · {origin}" if origin else "")
-        )
-        update_plot(live_plot, map_figure(row, live_mode.value, live_routes.value, title="Current candidate"))
-
-    def render_live(data):
-        ensure_selection()
-        render_selected()
-        render_lifecycle(lifecycle, data)
-        rows = data.get("last_batch", [])
-        lineage_info.set_text(
-            f"Showing {min(len(rows), 24)} of {len(rows)} evaluated offspring / proposals"
-            if rows else "Parent links are available for newly recorded batches."
-        )
-        lineage_plot.style(f"height:{max(180, min(650, len(rows) * 23 + 35))}px")
-        update_plot(lineage_plot, lineage_figure(rows))
-
-    def render_replay(*, reload=False):
-        count = state["manifest"].get("evaluated", 0)
-        state["replay_max"] = max(0, count - 1)
-        replay_slider.props(f"max={max(1, state['replay_max'])}")
-        replay_slider.set_enabled(count > 1)
-        if not count:
-            replay_info.set_text("No committed evaluations yet")
-            return
-        index = min(int(replay_slider.value), count - 1)
-        if reload or state.get("replay_index") != index:
-            try:
-                state["replay_record"] = next(islice(storage.observations(path), index, None), None)
-            except (OSError, ValueError):
-                state["replay_record"] = None
-            state["replay_index"] = index
-        row = state["replay_record"]
-        if row is None:
-            replay_info.set_text("Evaluation record is not available yet")
-            return
-        outcome = row.get("outcome") or row.get("archive_event") or "unknown"
-        replay_info.set_text(f"Evaluation #{row['evaluation_id']} · Score {_score(row.get('score'))} · {_title(outcome)}")
-        if row.get("source"):
-            parent = row.get("parent_evaluation_id")
-            replay_origin.set_text(
-                f"Batch {row.get('batch_id')} · {_title(row['source'])}\n"
-                + (f"Parent #{parent} · Score {_score(row.get('parent_score'))}\n" if parent is not None else "")
-                + f"Outcome: {_title(outcome)}"
+            record = elite["record"]
+            measures = elite["measures"]
+            position = (f"Relative X: {measures[0]:+.3f} · Y: {measures[1]:+.3f}"
+                        if data.get("relative_applicable", True) else "Relative position: N/A")
+            source = _title(record.get("source")) or "Source not recorded"
+            if record.get("parent_evaluation_id") is not None:
+                source += f" · Parent #{record['parent_evaluation_id']}"
+            selected_labels[name].set_text(
+                f"Evaluation #{value} · Score {_score(elite['score'])}\n"
+                f"{_cell_label(elite['cell'])}\n{position}\n"
+                f"Retained hallways: {int(measures[2])}\n{source}"
             )
-        else:
-            replay_origin.set_text("Generation source and parent were not recorded in this older run.")
-        update_plot(replay_plot, map_figure(row, replay_mode.value, replay_routes.value, title="Replay"))
-        update_plot(replay_lineage, lineage_figure([row]))
+        canvases[name].update(
+            data, state["selected"],
+            isolate=bool(name == "Parallel" and isolate_parallel.value),
+        )
 
     def render_statistics(data):
         history = data.get("history", [])
@@ -742,6 +552,13 @@ async def result_page(run_id):
         timing_fig.update_layout(margin=dict(l=100))
         update_plot(timings_plot, timing_fig)
         render_lifecycle(final_lifecycle, data)
+        rows = data.get("last_batch", [])
+        lineage_info.set_text(
+            f"Showing {min(len(rows), 24)} of {len(rows)} evaluated proposals"
+            if rows else "Parent links are available for newly recorded batches."
+        )
+        lineage_plot.style(f"height:{max(180, min(650, len(rows) * 23 + 35))}px")
+        update_plot(lineage_plot, lineage_figure(rows))
         summary.set_text(
             f"Evaluated: {data['evaluated']:,} · Usable: {data['usable']:,}\n"
             f"Rejected: {data['rejected']:,} · Failed: {data.get('failed', 0)}\n"
@@ -769,7 +586,7 @@ async def result_page(run_id):
             button.set_visibility(active)
             button.set_enabled(active and not state["cancel_requested"])
         current = None
-        if active or (workspace.active_view == "Details" and details_switch.value == "Candidates"):
+        if active:
             try:
                 current = storage.read(path, name="current")
             except (OSError, ValueError, KeyError):
@@ -798,73 +615,32 @@ async def result_page(run_id):
         state["last_key"] = key
         view = workspace.active_view
         if view in canvases:
+            dims = data.get("dimensions") or []
             canvas_status[view].set_text(
-                f"{_title(data['status'])} · {live['evaluated']:,}/{budget:,} evaluations · "
-                f"{len(data.get('elites', []))}/{data.get('capacity', '—')} occupied · "
-                f"Best {_score(data.get('best_score'))} · {elapsed:.1f}s"
-                + (f" · {_title(data.get('stop_reason'))}" if data.get("stop_reason") else "")
+                f"{len(dims)} dimensions · {' × '.join(map(str, dims))} bins · "
+                f"{len(data.get('elites', [])):,}/{data.get('capacity', '—')} occupied"
+                if dims else "Preparing archive…"
             )
             if changed or force:
                 render_canvas(view, data)
-        elif view == "Details":
-            subview = details_switch.value
-            if subview == "Candidates":
-                render_live_candidate(current, force=force)
-                if changed or force:
-                    render_live(data)
-            elif changed or force:
-                ensure_selection()
-                render_selected()
-                if subview == "Replay":
-                    render_replay(reload=True)
-                else:
-                    render_statistics(data)
-
-    def toggle_play():
-        state["playing"] = not state["playing"]
-        play_button.set_text("Pause" if state["playing"] else "Play")
+        elif view == "Hint Maps":
+            hint_replay.refresh(data, current)
+        elif changed or force:
+            render_statistics(data)
 
     def playback():
-        if not state["playing"] or workspace.active_view != "Details" or details_switch.value != "Replay":
-            return
-        tick["elapsed"] += .25 * speed.value
-        if tick["elapsed"] >= 1:
-            tick["elapsed"] -= 1
-            if replay_slider.value >= state["replay_max"]:
-                state["playing"] = False
-                play_button.set_text("Play")
-            else:
-                replay_slider.set_value(min(state["replay_max"], replay_slider.value + 1))
+        if workspace.active_view == "Hint Maps":
+            hint_replay.tick()
 
     def view_changed(name):
-        state["playing"] = False
-        play_button.set_text("Play")
-        if name in canvases:
+        if name == "Hint Maps":
             root.classes(add="t01a-wide")
         else:
             root.classes(remove="t01a-wide")
+            hint_replay.pause()
         refresh(force=True)
 
-    def detail_changed(event):
-        state["playing"] = False
-        play_button.set_text("Play")
-        for name, pane in detail_panes.items():
-            pane.set_visibility(name == event.value)
-        if workspace.active_view == "Details":
-            if ui.context.client.has_socket_connection:
-                ui.run_javascript("window.dispatchEvent(new Event('resize'))")
-            refresh(force=True)
-
     workspace.on_view_change = view_changed
-    details_switch.on_value_change(detail_changed)
-    live_mode.on_value_change(lambda _: refresh(force=True))
-    live_routes.on_value_change(lambda _: refresh(force=True))
-    archive_mode.on_value_change(lambda _: render_selected())
-    archive_routes.on_value_change(lambda _: render_selected())
-    replay_slider.on_value_change(lambda _: render_replay())
-    replay_mode.on_value_change(lambda _: render_replay())
-    replay_routes.on_value_change(lambda _: render_replay())
-    tick = {"elapsed": 0.0}
     ui.timer(.25, playback)
     ui.timer(1.0, refresh)
     refresh(force=True)
