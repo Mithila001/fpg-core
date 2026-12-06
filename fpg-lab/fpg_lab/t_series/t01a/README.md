@@ -1,9 +1,9 @@
-﻿# T01A - Quality-Diversity Candidate Search
+# T01A - Quality-Diversity Candidate Search
 
-T01A explores MAP-Elites and Gaussian mutation against the existing Optuna
-candidate search. Its measures describe spatial arrangement; the existing Core
-candidate scoring ranks candidates within each cell. CP-SAT is a separate,
-optional evaluation. This is a research trial: no improvement has been established.
+T01A is a removable research trial for MAP-Elites hint map search with Gaussian
+mutation. It uses Core preprocessing, circulation refinement and candidate
+scoring, but does not run an alternative search engine or the floor-plan solver.
+It is not yet a replacement for Core candidate search.
 
 ## Install and run
 
@@ -13,79 +13,95 @@ From `fpg-lab/` with the Lab virtual environment active:
 python -m pip install -r fpg_lab/t_series/t01a/requirements.txt
 python -m fpg_lab.t_series.t01a --help
 python -m fpg_lab.t_series.t01a --request seed/floor_plan_template.minimal.json --profile seed/system_configuration.default.json --evaluations 32 --seconds 60
-python -m fpg_lab.t_series.t01a --request seed/floor_plan_template.minimal.json --profile seed/system_configuration.default.json --engine compare --evaluations 32 --seconds 60 --solver-attempts 1 --solver-seconds 5
+python -m pytest fpg_lab/t_series/t01a/tests -q
 ```
 
-The trial pins `ribs==0.12.0` and declares NumPy locally; neither is a new
-normal Lab dependency. Restart Lab after installing. The setup page is
+The trial pins pyribs 0.12.0 and declares NumPy locally; neither is a new normal
+Lab dependency. Restart Lab after installing. The setup page is
 `/experiments/t01a`; it reads existing Lab profiles and templates and edits a
 run-local request. The CLI accepts standalone request/profile JSON or
-`--template-id` and `--profile-id` from a Lab database (active profile by default).
-`--database-url` selects a database and `--output` selects the parent directory
-for result folders. A seed asset wrapper or the inner document is accepted.
-The `compare` engine runs both searches with the same configured inputs and
-budgets; actual counts and times must be compared independently.
+`--template-id` and `--profile-id` from a Lab database (active profile by
+default). Use `--database-url` and `--output` to select the database and
+parent directory for result folders. A seed asset wrapper or the inner document
+is accepted.
 
-Defaults are 1,000 evaluations, 60 search seconds, batches of 16, seed 42,
-coordinate sigma 1.5 grid-index steps, hallway sigma 1.0, 3 x 3 spatial bins,
-five selected elites, no automatic solves and a 60-second separate solver
-budget when enabled. Use `--help` for overrides. Detailed diagnostics are off.
-The archive is capped at 10,000 cells. No candidate score cutoff is applied
-beyond the configured critical checks; zero is eligible. Deadlines and
-cancellation are cooperative: the current Core call may finish before stopping.
-Started evaluations consume the count budget; skipped batch rows do not.
+Defaults: 1,000 evaluations, 60 search seconds, batches of 16, seed 42,
+coordinate sigma 1.5 grid-index steps, hallway sigma 1.0 and 3 x 3 spatial
+bins. Hallway layers are determined by preprocessing. Detailed diagnostics
+are off. The archive is capped at 10,000 cells. No candidate score cutoff is
+applied beyond configured critical checks; zero is eligible. Deadlines and
+cancellation are cooperative: the current Core call may finish before
+stopping. Started evaluations consume the count budget; skipped proposals do
+not. Evaluation is sequential, not parallel.
 
-## Measures and output
+## Measures and archive
 
-The prepared grid and stable room IDs define a fixed vector of x/y grid indexes
-for every room and reserved hallway, followed by hallway count. Finite proposals
-are clamped and rounded to the nearest integer with halves rounded up. Collisions
-are repaired in room order using the closest available interior node in physical
-coordinates, with index order breaking ties. The proposal is retained unchanged.
+The prepared grid and stable room IDs define a fixed vector of x/y grid
+indexes for every room and reserved hallway, followed by hallway count.
+Finite proposals are clamped and rounded to the nearest integer with halves
+rounded up. Collisions are repaired in room order using the closest available
+interior node in physical coordinates, with index order breaking ties. The
+proposal is retained unchanged.
 
-The archive uses `(private centroid - public centroid) / floor size` on x and y,
-and the number of distinct retained hallway IDs. Public rooms are living,
+The archive uses (private centroid - public centroid) / floor size on x and
+y, and the number of distinct retained hallway IDs. Public rooms are living,
 dining and kitchen; private rooms are bedroom and attached bathroom. Centroids
-weight room identities equally and omit the other room types. Front is y=0.
+weight room identities equally and omit other room types. Front is y=0.
 The two position ranges are [-1, 1], while hallway cells represent integers
 from zero through the prepared maximum. When either group is absent, the two
-position dimensions each have one N/A cell. Coverage uses theoretical capacity;
-some cells may be unreachable. A cell preserves its highest usable score.
-The archive does not guarantee diversity outside these measures.
+position dimensions each have one N/A cell. Coverage uses theoretical
+capacity; some cells may be unreachable. Each cell preserves its highest
+usable score. Diversity outside these measures is not guaranteed.
+
+The first batch is randomly initialized. Empty archives retry random
+initialization; populated archives use mutations of uniformly sampled
+elites. The archive is updated after a batch, retaining only the actual
+winning candidate per cell.
+
+## Recorded results and visualization
 
 Each run is saved under `fpg_lab/t_series/t01a/results/<run_id>/` unless an
-alternate output parent is supplied. `manifest.json` contains effective inputs,
-provenance, settings, progress and elite records; `observations.jsonl` contains
-evaluations and archive outcomes; `history.jsonl` holds batch statistics. `current.json` is a bounded live snapshot.
-Files are local and ignored by Git. The workspace offers live maps, archive
-slices, replay, comparison, statistics, portable hint-map export and bounded
-initial solver attempts. A saved elite pairs the refined map and its matching
-candidate-specific specification; export validates through the shared hint-map
-contract. Solver status is the actual returned status, including unknown and
-infeasible, and geometry is shown only when returned. Search and solver budgets
-are separate. A stopped or failed run retains committed observations and elites.
+alternate output parent is supplied. The version 2 manifest contains
+effective inputs, provenance, settings, progress, archive, batch summaries
+and lifecycle counts. `observations.jsonl` records individual evaluations
+with source (random or mutation), batch ID, sampled parent evaluation ID
+and parent score, and actual committed outcome. Parent sampling is observed
+at the public pyribs archive API without additional random draws.
+`history.jsonl` holds batch statistics; `current.json` is a bounded live
+snapshot, possibly ahead of the last committed archive.
 
-## Research state and limitations
+Lifecycle counts distinguish generated proposals from started evaluations.
+Outcomes distinguish new cells, replacements, usable candidates that did
+not improve the archive, rejected, failed, interrupted and uncommitted
+candidates. In-batch competitors that lose to a higher-scoring candidate
+are not counted as replacements. Skipped proposals are counted separately.
 
-Phase 2 smoke validation used the seeded minimal template/profile, 32 evaluations,
-60-second cooperative search limits and one solver attempt per engine. MAP-Elites
-recorded 21 usable and 11 rejected candidates, 25% coverage and a best score of
-82.16; Optuna recorded 22 usable and 10 rejected, 16.7% coverage and a best score
-of 73.72. Both produced a feasible initial solver result. These are execution
-checks from one seed, not evidence of quality improvement. Next, compare repeatable
-runs across representative requests and equal candidate-count and elapsed-time
-budgets, including solver outcomes. First-run library compilation can materially
-affect elapsed time.
+The workspace has four views:
 
-The first implementation uses sequential candidate evaluation, a single local
-worker, and recorded batch outcomes. The archive view highlights observed batch changes but does not animate parent
-lineage or interpolate mutations. Live and
-replay views show routes and removed hints; approximate room footprints are not
-invented. The comparison selector lists up to 100 recent elite choices; the
-archive heatmap permits inspection of other cells. Result data is intended for
-local research, not a stable interchange format; export a hint map when needed.
+- Live: all hallway layers, current hint map, committed lifecycle, latest
+  batch lineage, quality and coverage. New cells and replacements are
+  highlighted on real batch updates.
+- Archive: all hallway heatmaps with occupied-cell selection, raw/refined
+  hint maps, routes, scores and portable hint-map export.
+- Replay: each recorded evaluation, its hint map, actual parent and outcome.
+- Statistics: quality, coverage, QD score, stage timings and lifecycle totals.
+
+The live lineage graph displays up to 24 evaluations from the latest batch;
+all evaluated parent links are saved for individual replay. Older runs can
+still be inspected, but unavailable historical source and lineage are not
+inferred. Legacy runs from the removed alternate engine are labelled as
+such. Saved observations are not rewritten. Hint-map exports include the
+refined candidate and matching specification; there is no solve action in
+this trial. Use the relevant E/P experiments to evaluate solver feasibility.
+
+## Research limits
+
+First-run library compilation can materially affect elapsed time. Coverage
+and scoring are not evidence of improved floor-plan feasibility. Evaluate
+candidate search behavior and costs before adopting the trial. The original
+two-engine smoke comparison does not establish quality improvement.
 
 To remove the trial, stop Lab and any headless run, export any results worth
-keeping, and delete this package. Its optional catalogue entry and routes then
-disappear on restart; Core, E/P experiments, profiles and database schema do not
-require it. Follow the [T-series policy](../../../docs/experiments/t.md).
+keeping, and delete this package. Its optional catalogue entry and routes
+then disappear on restart. Core, E/P experiments, profiles and database
+schema do not require it. Follow the [T-series policy](../../../docs/experiments/t.md).
