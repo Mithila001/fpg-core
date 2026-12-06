@@ -76,22 +76,27 @@ not improve the archive, rejected, failed, interrupted and uncommitted
 candidates. In-batch competitors that lose to a higher-scoring candidate
 are not counted as replacements. Skipped proposals are counted separately.
 
-The workspace has three main views:
+The workspace has four main views:
 
-- Heatmap (default): one flattened archive with stable mixed-radix cell
-  addresses (last descriptor varies fastest). Unoccupied cells are dark blue;
-  occupied cells use a blue-to-red score scale. At coarse zoom, a visible
-  tile displays the maximum occupied score in its underlying cells. Zoom
-  with the mouse wheel, pan by dragging, or reset with Fit. At readable zoom
-  levels hover shows the cell address, descriptor ranges, and retained elite
-  score. Click an occupied cell to select it.
-- Parallel: one colored line per retained elite, using actual descriptor
-  values on the axes. Wheel zoom and drag pan work here too; hover or click
-  a line to inspect its candidate. Both canvases preserve the camera across
-  committed live archive updates, and share the selected archive cell.
-- Details: current and selected candidate hint maps, routes, scores,
-  portable hint-map export, lifecycle, and latest-batch mutation lineage.
-  Replay and Statistics are available as subviews.
+- Heatmap (default): a flattened archive with stable mixed-radix cell
+  addresses. Dark blue indicates empty cells; occupied cells use a blue-to-red
+  score scale. Coarse tiles show the maximum occupied score. Wheel to zoom,
+  drag to pan, hover at readable zoom, and click to select an elite.
+- Parallel: one colored line per retained elite using actual diversity
+  descriptor values. Both archive views have a shared selection, run overview,
+  searchable score-ranked candidate selector, best-elite shortcut and a
+  shortcut to open the selected evaluation in Hint Maps. Parallel can isolate
+  the selected line. Both preserve the viewport across live batch updates.
+- Hint Maps: a discrete full-width timeline above a large pan/zoom canvas
+  and playback/scoring inspector. Step through committed observations, play at
+  configurable speeds, follow the latest result or jump to the best usable
+  candidate. Raw/refined hints, removed hints, final routes, grid and labels
+  are display layers; they never rerun or modify evaluation. Follow mode can
+  show the newest uncommitted evaluation as a clearly labeled live preview.
+  Only committed usable records can be exported. The replay index caches file
+  offsets instead of loading or repeatedly scanning the entire observation log.
+- Details: lifecycle, latest-batch mutation lineage, score/coverage/QD charts,
+  stage timings and run totals.
 
 The heatmap is a display projection, not a new search algorithm. Nearby
 pixels need not represent similar candidates. Flattened padding cells are
