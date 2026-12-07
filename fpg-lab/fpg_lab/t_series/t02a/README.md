@@ -66,6 +66,20 @@ route and hint map, are recorded in results/<run_id>/ (ignored by Git).
   values (including edited request/configuration JSON) persist until reset or
   the browser session ends. Existing run records remain inspectable; room-size
   limits are recorded in manifests of new runs.
+- Evaluation view selects one of all seven evaluators and displays the recorded
+  score, weighted contribution, component values, detailed measurements and
+  geometric overlays. Circulation shows each recorded route request, including
+  unreachable pairs; the default entrance filter includes every non-hallway
+  room. Dashed red links are diagnostic endpoint links, not travel paths.
+  No evaluator score is changed by opening the inspector. Older runs retain
+  their original scores; per-room/group geometry is reconstructed from saved
+  inputs, and legacy relationship details use current Core preprocessing.
+- Candidate list filters switch between all retained elites, passing elites,
+  and all historically passing evaluations (including replaced candidates).
+  Scores determine the ranking, independent of replay order. New manifests
+  store passing observations and prepared room relations. Legacy passing
+  candidates are indexed from committed observations when a run is opened.
+  Best follows the global best; manual navigation pauses that follow mode.
 
 ## Limitations
 

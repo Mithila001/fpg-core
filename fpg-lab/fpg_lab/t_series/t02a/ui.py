@@ -121,12 +121,28 @@ async def result_page(run_id):
     from . import worker
     from .canvas import Canvas, archive_payload, geometry_payload, install
     from .inspection import inspect_sequence,pair_relation
+    from .evaluation_inspection import prepared_relations, circulation_items, overlays
+    from .evaluation_ui import EvaluationInspector
+    from .candidate_selection import ranked_candidates
     from .visuals import progress_figure
+    from nicegui import run as nicegui_run
+    legacy_passing=[]
+    if "passing_candidates" not in data:
+        legacy_passing=await nicegui_run.io_bound(storage.passing_index,path,data)
+    relations=None
+    if data.get("floor"):
+        try:
+            relations=await nicegui_run.io_bound(prepared_relations,data)
+        except Exception:
+            # Historical aggregate scores remain available even if current Core
+            # cannot reconstruct their original prepared relations.
+            pass
     install()
     workspace=ResultWorkspace("T-02-A · "+run_id[:8],back_link="/experiments/t02a",
-        views=("Archive","Parallel","Sequence Pair","Decoded layout","Hint map","Progress"),default="Archive")
+        views=("Archive","Parallel","Sequence Pair","Decoded layout","Hint map","Evaluation","Progress"),default="Archive")
     state={"data":data,"selected":None,"record":None,"key":None,"playing":False,
-           "sync":False,"room":None,"other":None,"inspection":None,"clock":0.}
+           "sync":False,"room":None,"other":None,"inspection":None,"clock":0.,
+           "filter_explicit":False,"choices":{},"relations":relations}
     canvases={}
     timelines={}
     timeline_labels={}
@@ -137,7 +153,7 @@ async def result_page(run_id):
             timeline_labels[name]=ui.label("0 / 0").classes("text-xs tabular-nums")
             slider=ui.slider(min=1,max=max(2,data["evaluated"]),value=1,step=1).props("dense").classes("grow min-w-0")
             timelines[name]=slider
-            slider.on_value_change(lambda e:choose(int(e.value)))
+            slider.on_value_change(lambda e:choose(int(e.value)) if e.value==slider.value else None)
     def canvas_view(name,mode,title,description,*,timeline_visible=False):
         with workspace.main(name).classes("t02a-pane"):
             if timeline_visible:
@@ -205,10 +221,16 @@ async def result_page(run_id):
         ui.separator()
         ui.label("Candidate selection").classes("font-semibold")
         follow=ui.checkbox("Follow best candidate",value=True).props("dense")
-        select=field(ui.select({},label="Archive elite",with_input=True))
+        candidate_filter=field(ui.select({"archive":"All archive elites","passing_archive":"Passing archive elites",
+            "passing_all":"All passing evaluations"},value="passing_all" if data["passed"] else "archive",label="Candidate list"))
+        select=field(ui.select({},label="Ranked candidate",with_input=True))
+        with ui.row().classes("w-full items-center justify-between gap-1"):
+            previous_rank=button("chevron_left",lambda:step_rank(-1),"Previous ranked candidate")
+            rank_label=ui.label("—").classes("text-xs tabular-nums")
+            next_rank=button("chevron_right",lambda:step_rank(1),"Next ranked candidate")
         with ui.row().classes("w-full gap-2"):
             action_button("Best",icon="star",role="general",on_click=lambda:jump_best()).props("dense no-caps").classes("grow")
-            action_button("Inspect",icon="open_in_new",role="main",on_click=lambda:workspace.select_view("Sequence Pair")).props("dense no-caps").classes("grow")
+            action_button("Evaluate",icon="open_in_new",role="main",on_click=lambda:workspace.select_view("Evaluation")).props("dense no-caps").classes("grow")
         ui.label("Replay").classes("text-xs font-semibold")
         with ui.row().classes("w-full items-center justify-between gap-0"):
             button("first_page",lambda:choose(1),"First evaluation")
@@ -228,6 +250,9 @@ async def result_page(run_id):
             ui.label("Sequence Pair → decoder").classes("text-base font-semibold")
             button("open_in_new",lambda:workspace.select_view("Decoded layout"),"Inspect decoded rectangles")
         seq_content=ui.column().classes("w-full gap-3")
+    with workspace.main("Evaluation").classes("t02a-pane"):
+        timeline("Evaluation")
+        evaluator=EvaluationInspector()
     with workspace.main("Progress"):
         progress_plot=ui.plotly(progress_figure(data)).classes("w-full").style("height:350px")
         progress_detail=ui.column().classes("w-full gap-2")
@@ -271,6 +296,8 @@ async def result_page(run_id):
             if r:
                 ui.download(json.dumps(r["hint_map"],indent=2).encode(),f't02a-{r["evaluation_id"]}.json')
         action_button("Export recorded hints",role="general",icon="download",on_click=download).props("dense no-caps").classes("w-full")
+    with workspace.context("Evaluation"):
+        ui.label("Recorded scores are preserved. Select an evaluator and inspect its contributing measurements.").classes("text-xs lab-muted")
     with workspace.context("Progress"):
         ui.label("Coverage includes provisional and passing cells. Search speed excludes preprocessing.").classes("text-xs lab-muted")
     def render_score(r):
@@ -394,10 +421,13 @@ async def result_page(run_id):
             room_select.set_options(options,value=state["room"])
             other_select.set_options(options,value=state["other"])
             parent_button.set_enabled(parent is not None)
-            elites={e["evaluation_id"] for e in d["elites"]}
-            select.set_value(number if number in elites else None)
+            select.set_value(number if number in state["choices"] else None)
+            update_rank()
             routes=(r["scores"].get("circulation") or {}).get("routes",[])
-            route_select.set_options({i:f'{v["source"]} → {v["target"]}'+("" if v["reachable"] else " · unreachable") for i,v in enumerate(routes)},value=0 if routes else None)
+            route_options={i:f'{v["source"]} → {v["target"]}'+("" if v["reachable"] else " · unreachable") for i,v in enumerate(routes)}
+            if routes:
+                route_options={-1:"All entrance routes",-2:"All evaluated routes",**route_options}
+            route_select.set_options(route_options,value=-1 if routes else None)
             sync_timeline()
         finally:
             state["sync"]=False
@@ -411,20 +441,58 @@ async def result_page(run_id):
             f'Collision repairs: {sum(v["collision_repaired"] for v in p)}\n'
             +"\n".join(f'{v["room_id"]}: {v["distance"]:.2f}' for v in p))
         selected_room_text()
+    def update_rank():
+        ids=list(state["choices"])
+        selected=state["selected"]
+        rank=ids.index(selected) if selected in ids else -1
+        rank_label.set_text(f'{rank+1} / {len(ids)}' if rank>=0 else f'— / {len(ids)}')
+        previous_rank.set_enabled(bool(ids) and rank!=0)
+        next_rank.set_enabled(bool(ids) and rank<len(ids)-1)
+
+    def update_choices():
+        d=state["data"]
+        old=state["sync"]
+        state["sync"]=True
+        try:
+            if not state["filter_explicit"]:
+                candidate_filter.set_value("passing_all" if d["passed"] else "archive")
+            rows=ranked_candidates(d,candidate_filter.value,legacy_passing)
+            retained={e["evaluation_id"] for e in d["elites"]}
+            choices={r["evaluation_id"]:f'#{r["evaluation_id"]} · {r["score"]:.3f} · '+
+                     ("pass" if r["passed"] else "provisional")+
+                     (" · elite" if r["evaluation_id"] in retained else "")
+                     for r in rows}
+            state["choices"]=choices
+            select.set_options(choices,value=state["selected"] if state["selected"] in choices else None)
+            update_rank()
+        finally:
+            state["sync"]=old
+
     def choose(number):
-        if state["sync"] or not number:
+        if state["sync"] or not number or int(number)==state["selected"]:
             return
         follow.set_value(False)
-        if number==state["selected"]:
-            return
         state["playing"]=False
         play.set_text("Play")
         inspect(int(number))
         render()
+
+    def step_rank(delta):
+        ids=list(state["choices"])
+        if not ids:
+            return
+        rank=ids.index(state["selected"]) if state["selected"] in ids else -1
+        target=0 if rank<0 else max(0,min(len(ids)-1,rank+delta))
+        choose(ids[target])
+
     def jump_best():
         elites=state["data"]["elites"]
         if elites:
-            choose(elites[0]["evaluation_id"])
+            state["playing"]=False
+            play.set_text("Play")
+            follow.set_value(True)
+            inspect(elites[0]["evaluation_id"])
+            render()
     def toggle_play():
         state["playing"]=not state["playing"]
         state["clock"]=0.
@@ -458,18 +526,35 @@ async def result_page(run_id):
         elif view=="Decoded layout":
             routes=((r or {}).get("scores",{}).get("circulation") or {}).get("routes",[])
             idx=route_select.value if isinstance(route_select.value,int) else None
-            route=routes[idx] if idx is not None and idx<len(routes) else None
-            route_detail.set_text((" → ".join(route["rooms"])+f'\nDistance: {route["distance"]:.1f} units\nCost: {route["cost"]:.1f}') if route and route["reachable"] else "Unreachable" if route else "Not evaluated")
+            route=routes[idx] if idx is not None and 0<=idx<len(routes) else None
+            route_overlay={}
+            if r and routes and idx in (-1,-2):
+                from .geometry import Rectangle
+                rooms={v["room_id"]:Rectangle(**v) for v in r["rectangles"]}
+                circ=r["scores"]["circulation"]
+                group="entrance access" if idx==-1 else "all"
+                items=circulation_items(circ,rooms,group)
+                route_overlay=overlays(items)
+                route_detail.set_text(f'{sum(v["value"]!="Unreachable" for v in items)}/{len(items)} reachable\nGreen: paths · dashed red: unreachable endpoints')
+            else:
+                route_detail.set_text((" → ".join(route["rooms"])+f'\nDistance: {route["distance"]:.1f} units\nCost: {route["cost"]:.1f}') if route and route["reachable"] else "Unreachable · dashed link is not a path" if route else "Not evaluated")
+                if route and not route["reachable"]:
+                    from .geometry import Rectangle
+                    rooms={v["room_id"]:Rectangle(**v) for v in r["rectangles"]}
+                    items=circulation_items({"routes":[route]},rooms,"all")
+                    route_overlay=overlays(items)
             if r:
                 fw,fh=d["floor"]["width"],d["floor"]["length"]
                 overflow_x=max(0,max(v["x"]+v["width"] for v in r["rectangles"])-fw)
                 overflow_y=max(0,max(v["y"]+v["length"] for v in r["rectangles"])-fh)
                 layout_detail.set_text(f"Right overflow: {overflow_x:g} units\nRear overflow: {overflow_y:g} units")
             canvases[view].send(geometry_payload(d,r,grid=layout_grid.value,labels=layout_labels.value,
-                centers=layout_centers.value,contacts=layout_contacts.value,route_index=idx,room=state["room"],other=state["other"]))
+                centers=layout_centers.value,contacts=layout_contacts.value,route_index=idx,room=state["room"],other=state["other"],overlays=route_overlay))
         elif view=="Hint map":
             canvases[view].send(geometry_payload(d,r,rectangles=hint_rects.value,centers=hint_centers.value,
                 snapped=hint_snapped.value,grid=hint_grid.value,labels=hint_labels.value,contacts=False))
+        elif view=="Evaluation":
+            evaluator.show(d,r,state["relations"])
         else:
             progress_plot.figure=progress_figure(d)
             progress_plot.update()
@@ -492,12 +577,22 @@ async def result_page(run_id):
             render()
     room_select.on_value_change(lambda e:set_pair("room",e.value))
     other_select.on_value_change(lambda e:set_pair("other",e.value))
-    select.on_value_change(lambda e:choose(e.value))
+    select.on_value_change(lambda e:choose(e.value) if e.value==select.value else None)
+    def change_candidate_filter(e):
+        if state["sync"] or e.value!=candidate_filter.value:
+            return
+        state["filter_explicit"]=True
+        update_choices()
+        if state["choices"] and state["selected"] not in state["choices"]:
+            choose(next(iter(state["choices"])))
+    candidate_filter.on_value_change(change_candidate_filter)
     for widget in (isolate,layout_grid,layout_labels,layout_centers,layout_contacts,route_select,
                    hint_centers,hint_snapped,hint_rects,hint_grid,hint_labels):
         widget.on_value_change(lambda _:render() if not state["sync"] else None)
     def follow_changed(e):
         if not state["sync"] and e.value and state["data"]["elites"]:
+            state["playing"]=False
+            play.set_text("Play")
             inspect(state["data"]["elites"][0]["evaluation_id"])
             render()
     follow.on_value_change(follow_changed)
@@ -526,12 +621,9 @@ async def result_page(run_id):
             summary.set_text(f'{len(d["elites"]):,} / {d["capacity"]:,} cells · {d["passing_cells"]} passing\n'
                 f'Provisional: {d["provisional"]:,} · {d.get("stop_reason") or d["stage"]}'
                 +(f'\n{d["error"]}' if d["error"] else ""))
-            state["sync"]=True
-            try:
-                choices={e["evaluation_id"]:f'#{e["evaluation_id"]} · {e["score"]:.3f} · '+("pass" if e["passed"] else "provisional") for e in d["elites"]}
-                select.set_options(choices,value=state["selected"] if state["selected"] in choices else None)
-            finally:
-                state["sync"]=False
+            if "room_relations" in d:
+                state["relations"]=(d["room_relations"],"Recorded prepared relationships")
+            update_choices()
             if follow.value and d["elites"]:
                 inspect(d["elites"][0]["evaluation_id"])
             elif state["selected"] is None and d["evaluated"]:

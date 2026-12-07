@@ -24,7 +24,7 @@ def new_manifest(path, request, config, settings, provenance=None):
             "request":request,"configuration":config,"provenance":provenance or {},
             "configuration_hash":sha256(json.dumps(config,sort_keys=True,allow_nan=False).encode()).hexdigest(),
             "evaluated":0,"passed":0,"provisional":0,"elapsed":0.,"capacity":0,
-            "coverage":0.,"passing_cells":0,"best_score":None,"elites":[],"offsets":[],
+            "coverage":0.,"passing_cells":0,"best_score":None,"elites":[],"offsets":[],"passing_candidates":[],
             "history":[],"stage_timings":{},"lifecycle":{"random":0,"mutation":0,"new":0,
                 "replaced":0,"not_improved":0},"error":None}
 
@@ -60,6 +60,7 @@ def run(request, config, settings, *, path, cancel=None, provenance=None, manife
                           "y_positions":list(encoding.grid.y_positions)},
                     room_slots=[{"room_id":str(r.id),"room_type":r.room_type.value,
                                  "size":to_jsonable(r.size)} for r in encoding.slots],
+                    room_relations=to_jsonable(prepared.generation_spec.room_relations),
                     core_version=core.fpg_core_version,preparation_seconds=monotonic()-begun,
                     stage="search")
         storage.snapshot(path,data)
@@ -113,6 +114,9 @@ def run(request, config, settings, *, path, cancel=None, provenance=None, manife
             data["offsets"].append(offset)
             data["evaluated"] = number
             data["passed" if score["passed"] else "provisional"] += 1
+            if score["passed"]:
+                data["passing_candidates"].append({"evaluation_id":number,"score":score["score"],
+                    "passed":True,"cell":index,"offset":offset})
             data["lifecycle"][outcome] += 1
             if outcome != "not_improved":
                 elites[index] = {"evaluation_id":number,"cell":index,"score":score["score"],

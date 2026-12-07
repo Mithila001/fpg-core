@@ -66,3 +66,21 @@ def runs():
         except (OSError,ValueError):
             continue
     return sorted(records,key=lambda item:item[1].get("created_at",""),reverse=True)
+
+
+def passing_index(path, data, *, start=0):
+    """Read only committed observations; legacy manifests have no passing index."""
+    if "passing_candidates" in data:
+        return data["passing_candidates"][start:]
+    offsets = data.get("offsets", [])
+    if not offsets or start >= len(offsets):
+        return []
+    result = []
+    with (path/"observations.jsonl").open("rb") as stream:
+        for offset in offsets[start:]:
+            stream.seek(offset)
+            r = json.loads(stream.readline())
+            if r["scores"]["passed"]:
+                result.append({"evaluation_id":r["evaluation_id"],"score":r["scores"]["score"],
+                               "passed":True,"cell":r["cell"],"offset":offset})
+    return result

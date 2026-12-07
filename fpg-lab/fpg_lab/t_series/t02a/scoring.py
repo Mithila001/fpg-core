@@ -97,7 +97,7 @@ def zone_score(rectangles, width, length, settings):
     return mean(scores)
 
 
-def group_score(rectangles, groups):
+def group_score(rectangles, groups, *, diagnostics=None):
     """Compactness via a rectangle-gap MST, purity via intruding rectangle area."""
     scores = []
     for group in groups:
@@ -120,10 +120,14 @@ def group_score(rectangles, groups):
                         for r in rectangles if r.room_type not in allowed)
         purity = clamp(1-intruding/max(1,(right-x)*(back-y)))
         scores.append((compact+purity)/2)
+        if diagnostics is not None:
+            diagnostics.append({"name":group["name"],"members":[r.room_id for r in members],
+                "bounds":[x,y,right,back],"gaps":edges,"compactness":compact,
+                "purity":purity,"intruding_area":intruding,"score":scores[-1]})
     return mean(scores)
 
 
-def spatial_score(rectangles, width, length, weights):
+def spatial_score(rectangles, width, length, weights, *, diagnostics=None):
     # Coordinate compression and exterior flood-fill distinguish enclosed
     # voids from open concavities. No raster resolution dependency.
     xs = sorted({v for r in rectangles for v in (r.x,r.right)})
@@ -149,6 +153,11 @@ def spatial_score(rectangles, width, length, weights):
     envelope = (xs[-1]-xs[0])*(ys[-1]-ys[0])
     detail = {"compactness":area/envelope,"dead_space":1-dead/envelope,
               "coverage":clamp(area/(width*length))}
+    if diagnostics is not None:
+        diagnostics.update(envelope=[xs[0],ys[0],xs[-1],ys[-1]],
+            occupied_area=area,envelope_area=envelope,
+            gaps=[[xs[i],ys[j],xs[i+1],ys[j+1]] for i in range(nx) for j in range(ny)
+                  if (i,j) not in occupied and (i,j) not in outside])
     return weighted(detail,weights), {**detail,"enclosed_gap_area":dead}
 
 

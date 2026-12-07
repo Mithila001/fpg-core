@@ -45,7 +45,7 @@ def archive_payload(data, selected=None, *, isolate=False):
 
 def geometry_payload(data, record, *, rectangles=True, centers=False, snapped=False,
                      grid=True, labels=True, contacts=True, route_index=None,
-                     room=None, other=None):
+                     room=None, other=None, overlays=None):
     floor = data.get("floor")
     record = record or {}
     rs = record.get("rectangles") or []
@@ -73,7 +73,7 @@ def geometry_payload(data, record, *, rectangles=True, centers=False, snapped=Fa
             "show_grid":grid,"show_rectangles":rectangles,"show_centers":centers,
             "show_snapped":snapped,"show_contacts":contacts,"labels":labels,
             "contacts":[p["point"] for p in circ.get("contacts",[])],
-            "route":route,"room":room,"other":other}
+            "route":route,"room":room,"other":other,"overlays":overlays or {}}
 
 
 class Canvas:
@@ -108,6 +108,11 @@ def install():
     .t02a-native-canvas:focus-visible {outline:2px solid #75beff;outline-offset:-2px;}
     .t02a-canvas-tooltip {display:none;position:absolute;pointer-events:none;z-index:3;white-space:pre-line;padding:8px 10px;background:#20262f;color:#edf2f7;border:1px solid #64748b;border-radius:5px;font-size:12px;line-height:1.4;max-width:calc(100% - 12px);}
     .t02a-canvas-hud {position:absolute;bottom:7px;left:8px;pointer-events:none;background:#191b20e8;color:#c7d1df;font-size:11px;padding:4px 8px;border-radius:4px;}
+    .t02a-eval-split {display:grid;grid-template-columns:minmax(0,1.08fr) minmax(320px,1fr);gap:10px;width:100%;min-height:0;flex:1 1 0;overflow:hidden;}
+    .t02a-eval-panel {min-height:0;min-width:0;height:100%;overflow-y:auto;overflow-x:hidden;flex-wrap:nowrap;}
+    .t02a-eval-panel > * {flex-shrink:0;}
+    .t02a-eval-split .t02a-canvas-shell {height:100%;min-height:0;}
+    @media(max-width:1100px){.t02a-eval-split {grid-template-columns:1fr;grid-template-rows:minmax(240px,1fr) minmax(200px,1fr);}}
     .t02a-timeline {width:100%;flex:0 0 auto;gap:8px;align-items:center;flex-wrap:nowrap;}
     .t02a-timeline .q-slider {min-height:25px;margin:0;}
     .t02a-score-gradient {width:130px;height:8px;border-radius:3px;background:linear-gradient(90deg,#894d2f,#d18b3e,#4798d3,#3db6ad,#69d57a);}
@@ -311,6 +316,14 @@ _SCRIPT = r"""
       for(const y of d.grid.y) {const v=py(y);c.moveTo(left,v);c.lineTo(right,v);}
       c.stroke();
     }
+    for(const b of (d.overlays?.boxes||[])) {
+      const [x0,y0,x1,y1]=b.bounds;
+      const x=px(x0),y=py(y1),w=(x1-x0)*s.zoom,h=(y1-y0)*s.zoom;
+      c.save();c.fillStyle=b.color;c.strokeStyle=b.color;c.globalAlpha=b.fill??.17;
+      if(b.fill!==0)c.fillRect(x,y,w,h);
+      c.globalAlpha=1;c.lineWidth=1.6;c.setLineDash(b.dash?[5,4]:[]);
+      c.strokeRect(x,y,w,h);c.restore();
+    }
     if(d.show_rectangles) for(const r of d.rectangles) {
       const x=px(r.x),y=py(r.y+r.length),w=r.width*s.zoom,h=r.length*s.zoom;
       c.fillStyle=r.color;c.globalAlpha=.25;c.fillRect(x,y,w,h);c.globalAlpha=1;
@@ -341,6 +354,20 @@ _SCRIPT = r"""
     if(d.route?.length>1) {
       c.beginPath();d.route.forEach((p,i)=>{if(i)c.lineTo(px(p[0]),py(p[1]));else c.moveTo(px(p[0]),py(p[1]));});
       c.strokeStyle='#4ec9b0';c.lineWidth=3;c.stroke();
+    }
+    for(const l of (d.overlays?.lines||[])) {
+      if(l.points.length<2)continue;
+      c.save();c.strokeStyle=l.color;c.lineWidth=l.width||2.5;
+      c.globalAlpha=l.alpha??.9;c.setLineDash(l.dash?[6,5]:[]);
+      c.beginPath();l.points.forEach((p,i)=>{if(i)c.lineTo(px(p[0]),py(p[1]));else c.moveTo(px(p[0]),py(p[1]));});
+      c.stroke();c.restore();
+    }
+    for(const m of (d.overlays?.markers||[])) {
+      c.save();c.strokeStyle=m.color;c.fillStyle=m.color;c.lineWidth=2;
+      const x=px(m.point[0]),y=py(m.point[1]);
+      if(m.cross){c.beginPath();c.moveTo(x-4,y-4);c.lineTo(x+4,y+4);c.moveTo(x+4,y-4);c.lineTo(x-4,y+4);c.stroke();}
+      else {c.beginPath();c.arc(x,y,4,0,Math.PI*2);c.fill();}
+      c.restore();
     }
     function marker(p,x,y,ghost) {
       c.beginPath();c.arc(px(x),py(y),ghost?7:5.5,0,Math.PI*2);
