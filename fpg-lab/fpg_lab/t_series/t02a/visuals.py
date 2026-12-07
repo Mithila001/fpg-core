@@ -111,10 +111,14 @@ def parallel_figure(data):
 def progress_figure(data):
     fig = figure("Search progress")
     history=data.get("history",[])
-    for key,label in (("best_score","Best score"),("coverage","Coverage %")):
-        fig.add_scatter(x=[r["evaluated"] for r in history],
-                        y=[(100*r[key] if key=="coverage" else r[key]) for r in history],
-                        mode="lines+markers",name=label)
+    x=[r["evaluated"] for r in history]
+    fig.add_scatter(x=x,y=[r["best_score"] for r in history],mode="lines",name="Best score")
+    fig.add_scatter(x=x,y=[100*r["coverage"] for r in history],mode="lines",name="Archive coverage (%)")
+    cap=data.get("capacity") or 1
+    fig.add_scatter(x=x,y=[100*r.get("passing_cells",0)/cap for r in history],
+                    mode="lines",name="Passing coverage (%)")
+    fig.add_hline(y=50,line_dash="dash",line_color="#e2a64a",
+                  annotation_text="Critical pass threshold")
     fig.update_yaxes(range=[0,100])
     fig.update_xaxes(title="Evaluations")
     return fig

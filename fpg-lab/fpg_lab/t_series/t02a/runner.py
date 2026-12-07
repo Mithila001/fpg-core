@@ -58,8 +58,8 @@ def run(request, config, settings, *, path, cancel=None, provenance=None, manife
                     floor={"width":encoding.width,"length":encoding.length},
                     grid={"x_positions":list(encoding.grid.x_positions),
                           "y_positions":list(encoding.grid.y_positions)},
-                    room_slots=[{"room_id":str(r.id),"room_type":r.room_type.value}
-                                for r in encoding.slots],
+                    room_slots=[{"room_id":str(r.id),"room_type":r.room_type.value,
+                                 "size":to_jsonable(r.size)} for r in encoding.slots],
                     core_version=core.fpg_core_version,preparation_seconds=monotonic()-begun,
                     stage="search")
         storage.snapshot(path,data)

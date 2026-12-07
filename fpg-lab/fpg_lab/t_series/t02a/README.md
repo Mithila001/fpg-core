@@ -58,8 +58,14 @@ route and hint map, are recorded in results/<run_id>/ (ignored by Git).
   original centers, displacement and collision repairs. Provisional hints are
   diagnostic only, not final passing outputs. Snapping does not change scores.
 - Budget checks between candidates; update interval controls snapshot frequency.
-  UI includes archive heatmap, parallel coordinates, decoded layout and chosen
-  circulation route, snapped hints, replay and search metrics.
+  UI includes a native zoom/pan heatmap, selectable parallel lines, a Sequence
+  Pair inspector with active permutations, rank/size/coordinate table, pairwise
+  precedence, limiting decoder predecessors, layout offset and parent changes,
+  decoded rectangles and recorded circulation routes, layered snapped hints,
+  replay controls, stage timings and search metrics. Session-local browser setup
+  values (including edited request/configuration JSON) persist until reset or
+  the browser session ends. Existing run records remain inspectable; room-size
+  limits are recorded in manifests of new runs.
 
 ## Limitations
 
