@@ -120,7 +120,7 @@ class HintReplay:
                 self.best = action_button("Jump to best candidate", role="general", icon="star", on_click=self.jump_best).props(
                     "outline dense no-caps"
                 ).classes("w-full")
-                self.best.tooltip("Highest-scoring usable candidate currently retained in the archive")
+                self.best.tooltip("Best usable candidate, or the closest rejected candidate when the archive is empty")
                 self.cancel = action_button("Cancel run", role="danger", on_click=on_cancel).props(
                     "outline dense no-caps"
                 ).classes("w-full")
@@ -159,7 +159,10 @@ class HintReplay:
             self.play.set_enabled(count > 1)
             self.next.set_enabled(count > 0 and self.position < count)
             self.last.set_enabled(count > 0 and (self.position < count or self.preview))
-            self.best.set_enabled(bool(self.data.get("elites")))
+            has_elites = bool(self.data.get("elites"))
+            rejected_id = self.data.get("best_rejected_evaluation_id")
+            self.best.set_text("Jump to best candidate" if has_elites else "Inspect best rejected candidate")
+            self.best.set_enabled(has_elites or rejected_id in self.index.positions)
             self.export.set_enabled(bool(self.record and self.record.get("usable") and not self.preview))
             self.cancel.set_visibility(self.data.get("status") == "running")
         finally:
@@ -208,6 +211,8 @@ class HintReplay:
         elites = self.data.get("elites") or []
         if elites:
             self.jump(max(elites, key=lambda e: e["score"])["evaluation_id"])
+        elif self.data.get("best_rejected_evaluation_id") is not None:
+            self.jump(self.data["best_rejected_evaluation_id"])
 
     def toggle_play(self):
         if self.playing:

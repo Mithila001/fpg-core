@@ -3,6 +3,7 @@
 import os
 from copy import deepcopy
 from dataclasses import asdict
+from importlib import import_module
 from threading import Event, Lock, Thread
 
 from . import storage
@@ -20,6 +21,10 @@ def start(request, profile, settings, provenance):
     with _lock:
         if _thread is not None and _thread.is_alive():
             raise RuntimeError("A T01A run is already active")
+        # Plotly's optional pandas lookup can read sys.modules without waiting
+        # for an import in another thread. Finish that import on the UI thread
+        # before starting pyribs or navigating to the chart workspace.
+        import_module("pandas")
         _cancel = Event()
         _active_path = storage.create()
         storage.snapshot(

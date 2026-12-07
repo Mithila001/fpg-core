@@ -143,6 +143,9 @@ def _run(
         "evaluated": 0,
         "usable": 0,
         "rejected": 0,
+        "critical_rejected": 0,
+        "best_rejected_critical_score": None,
+        "best_rejected_evaluation_id": None,
         "failed": 0,
         "skipped": 0,
         "interrupted": 0,
@@ -306,7 +309,8 @@ def _run(
                     elif record.error and record.error.get("rejected"):
                         manifest["rejected"] += 1
                         critical = getattr(record.scoring, "critical_score", None)
-                        if archive.empty and critical is not None and record.score is not None:
+                        if critical is not None and record.score is not None:
+                            manifest["critical_rejected"] += 1
                             rank = (critical, record.score)
                             if near_miss is None or rank > near_miss["rank"]:
                                 near_miss = {"rank": rank, "evaluation_id": number,
@@ -330,6 +334,9 @@ def _run(
                             "evaluated": number,
                             "usable": manifest["usable"],
                             "rejected": manifest["rejected"],
+                            "critical_rejected": manifest["critical_rejected"],
+                            "best_rejected_critical_score": manifest["best_rejected_critical_score"],
+                            "best_rejected_evaluation_id": manifest["best_rejected_evaluation_id"],
                             "stage": "evaluation",
                             "elapsed": monotonic() - search_started,
                         },
@@ -350,7 +357,11 @@ def _run(
                     break
             stage = "archive"
             try:
-                scheduler.tell(objectives, measures, evaluation_id=ids)
+                # No accepted candidates means no insertion can occur. The
+                # empty-archive path recreates the scheduler on the next batch,
+                # so do not submit a batch of rejection sentinels to pyribs.
+                if not archive.empty or np.any(ids >= 0):
+                    scheduler.tell(objectives, measures, evaluation_id=ids)
             except Exception:
                 _record_batch(manifest, path, batch, {}, committed=False)
                 raise

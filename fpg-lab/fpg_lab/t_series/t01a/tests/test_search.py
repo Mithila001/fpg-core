@@ -134,6 +134,27 @@ def test_retries_budget_and_cancellation(monkeypatch, tmp_path):
     assert all(r["parent_score_type"] == "critical" for r in rows[-2:])
     assert all(e["evaluation_id"] > 2 for e in result["elites"])
     assert result["best_rejected_critical_score"] == 52.0
+    assert result["critical_rejected"] == 2
+
+    def reject_all(adapter, prepared, raw, number, **kwargs):
+        result = Evaluation(number, kwargs["vector"], raw)
+        result.scoring = RejectedScore(critical_score=50.0 + number)
+        result.score = 75.0
+        result.error = {"stage": "scoring", "rejected": True, "message": "critical"}
+        return result
+
+    monkeypatch.setattr(runner, "evaluate", reject_all)
+    empty = tmp_path / "all-rejected"
+    empty.mkdir()
+    result = runner.run({}, {}, Settings(evaluations=6, batch_size=2), path=empty)
+    rows = list(runner.storage.observations(empty))
+    assert result["status"] == "no_usable_candidate"
+    assert result["evaluated"] == result["critical_rejected"] == 6
+    assert result["best_rejected_critical_score"] == 56.0
+    assert result["best_rejected_evaluation_id"] == 6
+    assert not result["elites"]
+    assert [r["source"] for r in rows] == ["random", "random", "mutation", "mutation", "random", "random"]
+    assert all(r["outcome"] == "rejected" for r in rows)
 
     cancelled = Event()
     cancelled.set()

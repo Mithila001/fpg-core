@@ -591,6 +591,10 @@ async def result_page(run_id):
             f"Interrupted: {data.get('interrupted', 0)} · Skipped: {data.get('skipped', 0)}\n"
             f"QD score: {_score(data.get('qd_score'))}\n"
             f"Archive capacity: {data.get('capacity', '—')} · Occupied: {len(data.get('elites', []))}"
+            + (f"\nCritical rejections: {data['critical_rejected']:,}"
+               if "critical_rejected" in data else "")
+            + (f"\nBest rejected critical score: {_score(data['best_rejected_critical_score'])}/100"
+               if data.get("best_rejected_critical_score") is not None else "")
             + (f"\nError: {data['error']}" if data.get("error") else "")
         )
 
@@ -605,7 +609,8 @@ async def result_page(run_id):
         status.classes(remove="text-green-300 text-red-300 text-blue-300 text-orange-300 lab-muted")
         status.classes(add={"completed": "text-green-300", "failed": "text-red-300",
                             "running": "text-blue-300", "cancelled": "text-orange-300",
-                            "interrupted": "text-orange-300"}.get(data["status"], "lab-muted"))
+                            "interrupted": "text-orange-300",
+                            "no_usable_candidate": "text-orange-300"}.get(data["status"], "lab-muted"))
         stop_reason.set_text(_title(data.get("stop_reason")) or
                              ("Preparing search" if not data.get("capacity") else ""))
         for button in cancel_buttons:
@@ -631,10 +636,24 @@ async def result_page(run_id):
         usable_metric.set_text(str(live["usable"]))
         rejected_metric.set_text(str(live["rejected"]))
         engine = "Legacy Optuna" if data["settings"].get("engine") == "optuna" else "MAP-Elites"
+        occupied = len(data.get("elites", []))
+        critical_rejected = live.get("critical_rejected", data.get("critical_rejected"))
+        best_rejected = live.get("best_rejected_critical_score", data.get("best_rejected_critical_score"))
+        notes = []
+        if critical_rejected is not None:
+            notes.append(f"Critical rejections: {critical_rejected:,}")
+        if best_rejected is not None:
+            notes.append(f"Best rejected critical score: {_score(best_rejected)} / 100")
+        if not occupied and live["rejected"] and not live["usable"]:
+            notes.append("Searching for a candidate that passes all critical checks."
+                         if active else "No candidate passed all required checks."
+                         if not data.get("error") else "Search stopped with an error.")
+            notes.append("Open Hint Maps to inspect rejected candidates.")
         stats.set_text(
             f"{engine} · Seed {data['settings']['seed']}\n"
             f"{throughput:.1f} evaluations/s · {_title(live.get('stage', data['status']))}\n"
-            f"Archive: {len(data.get('elites', []))} / {data.get('capacity', '—')} cells"
+            f"Archive: {occupied} / {data.get('capacity', '—')} cells"
+            + ("\n" + "\n".join(notes) if notes else "")
         )
         key = (data.get("evaluated"), data.get("status"), data.get("batch_count"), data.get("capacity"))
         changed = key != state["last_key"]

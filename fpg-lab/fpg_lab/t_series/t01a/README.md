@@ -124,7 +124,10 @@ alternate random retries with Gaussian mutations of the best rejected candidate
 bounded, separate fallback parent; rejected candidates never enter the valid
 archive. Once the archive is populated, mutations sample valid elites uniformly.
 The archive is updated after a batch, retaining only the actual winning
-candidate per cell.
+candidate per cell. A fully rejected batch with an empty archive is recorded
+without submitting invalid sentinels to pyribs; the next batch retries normally.
+If the budget expires without passing candidates, the run finishes as
+`no_usable_candidate`, not a runtime failure.
 
 ## Recorded results and visualization
 
@@ -161,7 +164,10 @@ The workspace has four main views:
 - Hint Maps: a discrete full-width timeline above a large pan/zoom canvas
   and playback/scoring inspector. Step through committed observations, play at
   configurable speeds, follow the latest result or jump to the best usable
-  candidate. Raw/refined hints, removed hints, final routes, grid and labels
+  candidate (or inspect the best rejected candidate if the valid archive is
+  empty). The run overview reports critical rejection counts and the best
+  rejected critical score even during live evaluation. Raw/refined hints,
+  removed hints, final routes, grid and labels
   are display layers; they never rerun or modify evaluation. Follow mode can
   show the newest uncommitted evaluation as a clearly labeled live preview.
   Only committed usable records can be exported. The replay index caches file
