@@ -20,6 +20,9 @@ The trial pins pyribs 0.12.0 and declares NumPy locally; neither is a new normal
 Lab dependency. Restart Lab after installing. The setup page is
 `/experiments/t01a`; it reads saved request templates and the dedicated
 `system_configuration.experimental.json` beside this README on each run start.
+The setup page remembers its request, selected template and search settings in
+the current browser tab's session, including when returning from a run. These
+drafts do not change saved templates or the trial profile.
 The CLI uses the same file by default. Use `--profile` or `--profile-id`
 explicitly for a comparison profile and `--request` or `--template-id` for input.
 Use `--database-url` and `--output` to select the database and result folder.

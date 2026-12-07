@@ -232,6 +232,28 @@ async def setup_page(runtime):
                 diagnostics = ui.checkbox("Detailed diagnostics").tooltip(
                     "Collect additional internal evaluation details. This may increase execution time and saved data size."
                 )
+            fields = {
+                "template": template, "request": request, "evaluations": evaluations,
+                "seconds": seconds, "seed": seed, "hbins": hbins, "vbins": vbins,
+                "gbins": gbins, "verbins": verbins, "rbins": rbins, "sbins": sbins,
+                "batch": batch, "csigma": csigma, "hsigma": hsigma,
+                "diagnostics": diagnostics,
+            }
+            try:
+                stored = await ui.run_javascript("JSON.parse(sessionStorage.getItem('fpg_t01a_setup') || '{}')")
+                if isinstance(stored, dict):
+                    for name, field in fields.items():
+                        if name in stored and (name != "template" or stored[name] in field.options):
+                            field.set_value(stored[name])
+            except Exception:
+                pass
+
+            def remember_setup():
+                values = {name: field.value for name, field in fields.items()}
+                ui.run_javascript(f"sessionStorage.setItem('fpg_t01a_setup', {json.dumps(json.dumps(values))})")
+
+            for field in fields.values():
+                field.on_value_change(remember_setup)
             message = ui.label().classes("text-red-300")
 
             async def start():
