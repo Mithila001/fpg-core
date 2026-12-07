@@ -71,7 +71,7 @@ class TrialSpatialOccupancyEvaluator(SpatialOccupancyEvaluator):
         return super().evaluate(local, settings)
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, kw_only=True)
 class TrialScoringResult(ScoringResult):
     critical_score: float | None
     functional_score: float
