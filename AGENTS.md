@@ -21,6 +21,10 @@ install, test, and build without Lab, its dependencies, data, or environment.
 - HTTP, UI, persistence, workers, file formats, and application orchestration belong
   to consumers. Do not move them into Core for Lab's convenience.
 - Preserve room identities, enum semantics, hard constraints, and seeded behavior.
+- In floor-plan visualizations and development diagrams, front is screen bottom,
+  back is screen top, left and right match the screen. Core coordinates remain
+  x increasing rightward and y increasing from front (0) toward back; flip y
+  when drawing, never reinterpret geometry or zone coordinates.
   Examples use 10 units per metre; consumers own consistent unit conversion.
 - Public contract changes are deliberate migrations with updated docs and tests.
   Avoid speculative abstractions, dependencies, and compatibility layers.

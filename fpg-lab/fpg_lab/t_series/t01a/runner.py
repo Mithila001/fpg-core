@@ -13,13 +13,14 @@ import numpy as np
 from fpg_lab.core.results import error_payload
 from fpg_lab.core.serialization import to_jsonable
 from fpg_lab.inputs import FloorPlanRequest
-from fpg_lab.integrations.fpg_core.adapter import FpgCoreAdapter
 from fpg_lab.integrations.fpg_core.config_codec import CoreConfigCodec
 
 from . import storage
 from .config import MANIFEST_VERSION, PRIVATE, PUBLIC, Settings
 from .encoding import Encoding
 from .evaluation import evaluate
+from .scoring import TrialAdapter
+from .trial_profile import profile_hash, split_profile
 
 
 def _lifecycle():
@@ -48,7 +49,7 @@ def _record_batch(manifest, path, batch, winners, *, committed=True):
         storage.append(path, doc)
         lineage.append({key: doc.get(key) for key in (
             "evaluation_id", "batch_id", "source", "parent_evaluation_id",
-            "parent_score", "score", "outcome",
+            "parent_score", "parent_score_type", "score", "outcome",
         )})
     manifest["last_batch"] = lineage
 
@@ -157,9 +158,10 @@ def _run(
     stage = "preparation"
     try:
         FloorPlanRequest.model_validate(request)
-        validated = CoreConfigCodec().validate_payload(profile)
-        manifest["profile_hash"] = validated.config_hash
-        adapter = FpgCoreAdapter(validated.config)
+        core_profile, extras = split_profile(profile)
+        validated = CoreConfigCodec().validate_for_flow(core_profile, "p01a")
+        manifest["profile_hash"] = profile_hash(profile)
+        adapter = TrialAdapter(validated.config, extras)
         prepared = adapter.preprocess(request, debug=settings.diagnostics).result
         encoding = Encoding(prepared)
         axes = settings.axes(prepared)
@@ -201,6 +203,7 @@ def _run(
         records = {}
         scheduler = None
         previous_size = None
+        near_miss = None
         while manifest["evaluated"] < settings.evaluations:
             if cancel is not None and cancel.is_set():
                 manifest["stop_reason"] = "cancelled"
@@ -209,23 +212,34 @@ def _run(
                 manifest["stop_reason"] = "time_budget"
                 break
             size = min(settings.batch_size, settings.evaluations - manifest["evaluated"])
+            fallback_parents = None
             if scheduler is None or archive.empty or size != previous_size:
                 if scheduler is not None and archive.empty:
                     manifest["empty_retries"] += 1
+                initial = encoding.initialize(rng, size)
+                # When strict checks leave the archive empty, alternate fresh
+                # exploration with mutations of the closest rejected candidate.
+                if archive.empty and near_miss and manifest["empty_retries"] % 2 == 1:
+                    vector = np.asarray(near_miss["vector"])
+                    initial = np.clip(
+                        vector + emitter_rng.normal(0, sigma, size=(size, len(vector))),
+                        [low for low, _ in bounds], [high for _, high in bounds],
+                    )
+                    fallback_parents = [(near_miss["evaluation_id"], near_miss["critical_score"])] * size
                 emitter = GaussianEmitter(
                     archive,
                     sigma=sigma,
                     bounds=emitter_bounds,
                     batch_size=size,
-                    initial_solutions=encoding.initialize(rng, size),
+                    initial_solutions=initial,
                     seed=int(emitter_rng.integers(0, 2**32, dtype=np.uint32)),
                 )
                 scheduler = Scheduler(archive, [emitter])
                 previous_size = size
-            source = "random" if archive.empty else "mutation"
+            source = "random" if archive.empty and not fallback_parents else "mutation"
             archive.parent_samples = []
             proposals = scheduler.ask()
-            parents = archive.parent_samples
+            parents = fallback_parents or archive.parent_samples
             if source == "mutation" and len(parents) != len(proposals):
                 raise RuntimeError("Mutation parent tracking does not match emitted candidates")
             manifest["batch_count"] += 1
@@ -257,6 +271,8 @@ def _run(
                     "source": source,
                     "parent_evaluation_id": parent_id,
                     "parent_score": parent_score,
+                    "parent_score_type": ("critical" if fallback_parents else "functional")
+                    if parent_id is not None else None,
                 }
                 try:
                     stage = "decoding"
@@ -289,6 +305,14 @@ def _run(
                         ids[i] = number
                     elif record.error and record.error.get("rejected"):
                         manifest["rejected"] += 1
+                        critical = getattr(record.scoring, "critical_score", None)
+                        if archive.empty and critical is not None and record.score is not None:
+                            rank = (critical, record.score)
+                            if near_miss is None or rank > near_miss["rank"]:
+                                near_miss = {"rank": rank, "evaluation_id": number,
+                                             "vector": record.vector, "critical_score": critical}
+                                manifest["best_rejected_critical_score"] = critical
+                                manifest["best_rejected_evaluation_id"] = number
                     elif record.error and record.error.get("interrupted"):
                         manifest["interrupted"] += 1
                         manifest["stop_reason"] = record.error["message"]

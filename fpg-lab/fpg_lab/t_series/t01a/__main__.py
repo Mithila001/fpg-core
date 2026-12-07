@@ -14,13 +14,15 @@ from fpg_lab.services.common import FloorPlanTemplateService, SystemConfiguratio
 
 from .config import Settings
 from .storage import create
+from .trial_profile import PROFILE_PATH, read_profile
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--request", type=Path)
-    parser.add_argument("--profile", type=Path)
-    parser.add_argument("--profile-id", type=int)
+    profiles = parser.add_mutually_exclusive_group()
+    profiles.add_argument("--profile", type=Path, help="Explicit comparison profile JSON")
+    profiles.add_argument("--profile-id", type=int, help="Explicit comparison Lab profile")
     parser.add_argument("--template-id", type=int)
     parser.add_argument("--database-url")
     for name, typ, default in (
@@ -43,8 +45,9 @@ def main():
     args = parser.parse_args()
     try:
         request = json.loads(args.request.read_text(encoding="utf-8-sig")) if args.request else None
-        profile = json.loads(args.profile.read_text(encoding="utf-8-sig")) if args.profile else None
-        provenance = {}
+        profile_path = args.profile or (PROFILE_PATH if args.profile_id is None else None)
+        profile = read_profile(profile_path) if profile_path is not None else None
+        provenance = {"profile_file": str(profile_path)} if profile_path is not None else {}
         if request is None or profile is None:
             database = Database(args.database_url or get_settings().database_url)
             with database.session_factory() as session:

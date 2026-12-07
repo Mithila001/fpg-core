@@ -26,7 +26,7 @@ def render_lifecycle(container, data):
         evaluated = counts["random_evaluated"] + counts["mutation_evaluated"]
         proposed = counts["random_generated"] + counts["mutation_generated"]
         with ui.grid(columns=2).classes("w-full gap-2"):
-            for label, key in (("Random initialization", "random"), ("Elite mutations", "mutation")):
+            for label, key in (("Random initialization", "random"), ("Candidate mutations", "mutation")):
                 with ui.column().classes("t01a-metric"):
                     ui.label(label).classes("t01a-note")
                     ui.label(f"{counts[key + '_evaluated']:,}").classes("text-xl font-semibold tabular-nums")
@@ -91,7 +91,9 @@ def lineage_figure(records):
             parent_labels.append("Random initialization")
         else:
             score = next(r.get("parent_score") for r in rows if r.get("parent_evaluation_id") == p)
-            parent_labels.append(f"#{p}" + (f" · {score:.1f}" if score is not None else ""))
+            score_type = next((r.get("parent_score_type") for r in rows if r.get("parent_evaluation_id") == p), None)
+            parent_labels.append(f"#{p}" + (f" · {score:.1f}" if score is not None else "")
+                                 + (" critical" if score_type == "critical" else ""))
     fig.add_scatter(
         x=[0] * len(parents), y=[parent_y[p] for p in parents],
         mode="markers+text", text=parent_labels, textposition="top right",

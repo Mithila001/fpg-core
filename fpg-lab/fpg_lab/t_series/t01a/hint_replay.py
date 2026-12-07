@@ -280,8 +280,10 @@ class HintReplay:
         self.record_status.set_text("Live preview · awaiting archive commit" if self.preview else _title(outcome or "Recorded"))
         scoring = row.get("scoring") or {}
         with self.scoring:
-            ui.label("Candidate score").classes("t01a-note")
+            ui.label("Functional score" if "functional_score" in scoring else "Candidate score").classes("t01a-note")
             ui.label(f"{_score(row.get('score'))} / 100").classes("text-2xl font-semibold tabular-nums")
+            if "critical_score" in scoring:
+                ui.label(f"Critical score: {_score(scoring['critical_score'])} / 100").classes("font-semibold tabular-nums")
             critical = scoring.get("passed_critical_checks")
             if critical is not None:
                 ui.label("Critical checks passed" if critical else "Critical checks failed").classes(
@@ -294,6 +296,8 @@ class HintReplay:
             origin = _title(row.get("source")) or "Source not recorded"
             if row.get("parent_evaluation_id") is not None:
                 origin += f" · Parent #{row['parent_evaluation_id']}"
+                if row.get("parent_score_type") == "critical":
+                    origin += " (critical-score mutation)"
             if row.get("batch_id") is not None:
                 origin += f" · Batch {row['batch_id']}"
             ui.label(origin).classes("t01a-note")
@@ -317,7 +321,10 @@ class HintReplay:
                 ui.label("No evaluator scores recorded").classes("t01a-note")
             for item in evaluators:
                 with ui.row().classes("w-full items-center justify-between gap-2"):
-                    ui.label(_title(item.get("evaluator_key"))).classes("text-sm grow")
+                    label = _title(item.get("evaluator_key"))
+                    if item.get("category") == "critical":
+                        label += " · Critical"
+                    ui.label(label).classes("text-sm grow")
                     ui.label(_score(item.get("raw_score"))).classes("font-semibold tabular-nums")
                 parts = []
                 if item.get("normalized_weight") is not None:
@@ -326,8 +333,13 @@ class HintReplay:
                     parts.append(f"Contribution {_score(item['contribution'])}")
                 if item.get("status"):
                     parts.append(_title(item["status"]))
+                if item.get("passed_threshold") is not None:
+                    parts.append("Passed" if item["passed_threshold"] else "Failed")
                 if parts:
                     ui.label(" · ".join(parts)).classes("t01a-note")
+                for finding in item.get("findings") or []:
+                    if finding.get("code") == "CLEARANCE_RULE_RESULT":
+                        ui.label(finding["message"]).classes("t01a-note")
             if row.get("timings"):
                 with ui.expansion("Stage timings").classes("w-full"):
                     for key, value in row["timings"].items():

@@ -1,8 +1,8 @@
 # T01A - Quality-Diversity Candidate Search
 
 T01A is a removable research trial for MAP-Elites hint map search with Gaussian
-mutation. It uses Core preprocessing, circulation refinement and candidate
-scoring, but does not run an alternative search engine or the floor-plan solver.
+mutation. It uses Core preprocessing, circulation refinement and evaluator
+contracts with trial-local scoring policies. It does not run the floor-plan solver.
 It is not yet a replacement for Core candidate search.
 
 ## Install and run
@@ -12,18 +12,18 @@ From `fpg-lab/` with the Lab virtual environment active:
 ```powershell
 python -m pip install -r fpg_lab/t_series/t01a/requirements.txt
 python -m fpg_lab.t_series.t01a --help
-python -m fpg_lab.t_series.t01a --request seed/floor_plan_template.minimal.json --profile seed/system_configuration.default.json --evaluations 32 --seconds 60
+python -m fpg_lab.t_series.t01a --request seed/floor_plan_template.minimal.json --evaluations 32 --seconds 60
 python -m pytest fpg_lab/t_series/t01a/tests -q
 ```
 
 The trial pins pyribs 0.12.0 and declares NumPy locally; neither is a new normal
 Lab dependency. Restart Lab after installing. The setup page is
-`/experiments/t01a`; it reads existing Lab profiles and templates and edits a
-run-local request. The CLI accepts standalone request/profile JSON or
-`--template-id` and `--profile-id` from a Lab database (active profile by
-default). Use `--database-url` and `--output` to select the database and
-parent directory for result folders. A seed asset wrapper or the inner document
-is accepted.
+`/experiments/t01a`; it reads saved request templates and the dedicated
+`system_configuration.experimental.json` beside this README on each run start.
+The CLI uses the same file by default. Use `--profile` or `--profile-id`
+explicitly for a comparison profile and `--request` or `--template-id` for input.
+Use `--database-url` and `--output` to select the database and result folder.
+A seed asset wrapper or the inner document is accepted.
 
 Defaults: 1,000 evaluations, 60 search seconds, batches of 16, seed 42,
 coordinate sigma 1.5 grid-index steps, hallway sigma 1.0 and three bins per
@@ -33,6 +33,49 @@ applied beyond configured critical checks; zero is eligible. Deadlines and
 cancellation are cooperative: the current Core call may finish before
 stopping. Started evaluations consume the count budget; skipped proposals do
 not. Evaluation is sequential, not parallel.
+
+## Experimental configuration and scoring
+
+The local file copies the main configuration structure for Phase 1 only:
+preprocessing, candidate search (baseline reference), candidate circulation and
+candidate scoring. It is a separate experimental configuration, not a database
+profile or a file to import into the shared profile editor. The Core codec
+validates shared Phase 1 sections; T01A validates and applies its local settings.
+Changes apply on the next run; saved runs retain their effective JSON and hash.
+The main seed, Core and E/P behavior are unchanged. Compare the two JSON files
+before any deliberate promotion.
+
+- Critical and functional (shared schema category `quality`) scores are separate.
+  All applicable critical evaluators must pass; their normalized weighted score
+  describes proximity to passing but cannot compensate for a failed check.
+  All enabled functional evaluators are still scored for diagnostics; this trial
+  does not short-circuit on critical failure. Only
+  passing candidates enter the valid archive, ranked by functional score.
+- Exterior clearance is critical at 100. Every applicable rule must be fully
+  unobstructed: veranda front, garage front, at least one kitchen or hallway
+  rear. Absent room types make a rule inapplicable. The original projection
+  diameter and obstruction logic remain; no exterior distance penalty or
+  clearance_width setting is introduced. The shared Core constructor's legacy
+  argument remains outside this trial.
+- Spatial occupancy uses existing allocated room areas and hallway widths.
+  `footprint_area_scale` is an area fraction in (0, 1], default 1.0.
+  `scaling_exempt_room_types` defaults to hallway; these rooms still participate
+  in overlap/overflow scoring. Only the occupancy circles are scaled (radius
+  multiplied by the square root); other evaluators use their original footprints.
+- Functional group purity retains MST/hull and compactness calculations. Groups:
+  private (bedroom, attached bathroom; accepts bathroom/hallway), daily living
+  (kitchen, dining, living; accepts bathroom/hallway/garage), and entrance
+  (veranda, garage, living; accepts hallway). Acceptable intruders do not
+  participate in the group's MST or intrusion penalty. Missing types are
+  optional; fewer than two actual members makes a group inapplicable.
+- Zone suitability and circulation quality remain functional and unchanged.
+  Spatial distribution remains disabled.
+
+**Orientation convention:** All floor-plan and hint-map visualizations and
+development diagrams place the front at the screen bottom, back at the screen
+top, left at screen left, and right at screen right. Core coordinates remain
+x increasing rightward, y increasing from front (0) toward back; screen
+rendering reverses the y axis. Zone row 1 is the front/bottom row.
 
 ## Measures and archive
 
@@ -72,10 +115,13 @@ counts if necessary. Spread ranges are provisional pending observed distribution
 Each cell preserves its highest usable score. Diversity outside these measures
 is not guaranteed.
 
-The first batch is randomly initialized. Empty archives retry random
-initialization; populated archives use mutations of uniformly sampled
-elites. The archive is updated after a batch, retaining only the actual
-winning candidate per cell.
+The first batch is randomly initialized. While the valid archive is empty,
+alternate random retries with Gaussian mutations of the best rejected candidate
+(highest critical score, then functional score), when one exists. This is a
+bounded, separate fallback parent; rejected candidates never enter the valid
+archive. Once the archive is populated, mutations sample valid elites uniformly.
+The archive is updated after a batch, retaining only the actual winning
+candidate per cell.
 
 ## Recorded results and visualization
 
@@ -85,8 +131,10 @@ effective inputs, provenance, settings, archive axis metadata, progress, archive
 batch summaries and lifecycle counts. Earlier manifests retain their original
 three-axis ranges and are still viewable. `observations.jsonl` records individual evaluations
 with source (random or mutation), batch ID, sampled parent evaluation ID
-and parent score, and actual committed outcome. Parent sampling is observed
-at the public pyribs archive API without additional random draws.
+and parent score/type, and actual committed outcome. Rejected fallback parents
+are identified by the critical score type. Both score categories and each
+clearance rule outcome are recorded in the scoring result and replay inspector.
+Valid elite sampling is observed at the public pyribs archive API.
 `history.jsonl` holds batch statistics; `current.json` is a bounded live
 snapshot, possibly ahead of the last committed archive.
 

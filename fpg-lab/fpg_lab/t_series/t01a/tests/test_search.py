@@ -1,5 +1,6 @@
 """Checks for archive identity, rejection, retries and bounded batches."""
 
+from dataclasses import dataclass
 from threading import Event
 from types import SimpleNamespace
 
@@ -46,18 +47,19 @@ def test_retries_budget_and_cancellation(monkeypatch, tmp_path):
     class Codec:
         fpg_core_version = "test"
 
-        def validate_payload(self, _):
+        def validate_for_flow(self, _, flow):
+            assert flow == "p01a"
             return SimpleNamespace(config_hash="hash", config=None)
 
     class Adapter:
-        def __init__(self, _):
+        def __init__(self, _, extras):
             pass
 
         def preprocess(self, *_args, **_kwargs):
             return SimpleNamespace(result=source)
 
     monkeypatch.setattr(runner, "CoreConfigCodec", Codec)
-    monkeypatch.setattr(runner, "FpgCoreAdapter", Adapter)
+    monkeypatch.setattr(runner, "TrialAdapter", Adapter)
     seen = []
 
     def evaluate(_adapter, _prepared, raw, number, **kwargs):
@@ -110,6 +112,29 @@ def test_retries_budget_and_cancellation(monkeypatch, tmp_path):
     ]
     assert result["elites"][0]["evaluation_id"] == 6
     assert [r["evaluation_id"] for r in result["last_batch"]] == [5, 6]
+    # Rejected candidates can guide the empty-archive search without entering it.
+    @dataclass
+    class RejectedScore:
+        critical_score: float
+
+    def near_miss(adapter, prepared, raw, number, **kwargs):
+        result = evaluate(adapter, prepared, raw, number, **kwargs)
+        if number <= 2:
+            result.scoring = RejectedScore(critical_score=50.0 + number)
+            result.score = 75.0
+        return result
+
+    monkeypatch.setattr(runner, "evaluate", near_miss)
+    fallback = tmp_path / "fallback"
+    fallback.mkdir()
+    result = runner.run({}, {}, Settings(evaluations=4, batch_size=2), path=fallback)
+    rows = list(runner.storage.observations(fallback))
+    assert [r["source"] for r in rows] == ["random", "random", "mutation", "mutation"]
+    assert [r["parent_evaluation_id"] for r in rows[-2:]] == [2, 2]
+    assert all(r["parent_score_type"] == "critical" for r in rows[-2:])
+    assert all(e["evaluation_id"] > 2 for e in result["elites"])
+    assert result["best_rejected_critical_score"] == 52.0
+
     cancelled = Event()
     cancelled.set()
     path = tmp_path / "cancelled"

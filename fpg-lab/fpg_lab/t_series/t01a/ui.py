@@ -5,12 +5,11 @@ from __future__ import annotations
 import importlib.util
 import json
 import re
-from copy import deepcopy
 
 from nicegui import ui
 
 from fpg_lab.database.serialization import row_document
-from fpg_lab.services.common import FloorPlanTemplateService, SystemConfigurationService
+from fpg_lab.services.common import FloorPlanTemplateService
 from fpg_lab.ui.components import action_button, db_call, shell
 from fpg_lab.ui.result_layout import ResultWorkspace
 from fpg_lab.visualization.figures import figure
@@ -19,6 +18,7 @@ from . import storage
 from .archive_canvas import ArchiveCanvas, install_canvas_script
 from .config import Settings, descriptor_text
 from .hint_replay import HintReplay
+from .trial_profile import PROFILE_PATH, read_profile, split_profile
 from .ui_visuals import lineage_figure, render_lifecycle
 
 
@@ -153,20 +153,12 @@ async def setup_page(runtime):
             "Install the trial dependencies: python -m pip install -r fpg_lab/t_series/t01a/requirements.txt"
         ).classes("text-orange-300")
     try:
-        profiles, templates = await db_call(
+        templates = await db_call(
             runtime,
-            lambda session: (
-                [
-                    row_document(r)
-                    for r in SystemConfigurationService(session, runtime.codec).list(
-                        limit=500, offset=0
-                    )[0]
-                ],
-                [
-                    row_document(r)
-                    for r in FloorPlanTemplateService(session).list(limit=500, offset=0)[0]
-                ],
-            ),
+            lambda session: [
+                row_document(r)
+                for r in FloorPlanTemplateService(session).list(limit=500, offset=0)[0]
+            ],
         )
     except Exception as exc:
         ui.label(str(exc)).classes("text-red-300")
@@ -174,12 +166,9 @@ async def setup_page(runtime):
     with ui.element("div").classes("lab-setup-grid t01a-setup"):
         with ui.column().classes("lab-setup-main"):
             ui.label("Experiment input").classes("t01a-section")
-            ui.label("Select a saved configuration and template. Edits apply only to this run.").classes("t01a-note")
-            profile = _field(ui.select(
-                {r["id"]: r["name"] for r in profiles},
-                value=next((r["id"] for r in profiles if r["is_active"]), None),
-                label="Configuration profile",
-            ), "Saved preprocessing, circulation and scoring rules used by this run.")
+            ui.label("Select a request template. T01A reads its own configuration at run start.").classes("t01a-note")
+            ui.label(PROFILE_PATH.name).classes("font-mono text-sm")
+            ui.label("Trial-local Phase 1 profile · shared Lab configurations are unchanged.").classes("t01a-note")
             default = next(
                 (r for r in templates if r["name"] == "Full Template (Default)"),
                 templates[0] if templates else None,
@@ -249,7 +238,9 @@ async def setup_page(runtime):
                 try:
                     from .worker import start as start_worker
 
-                    selected_profile = next(r for r in profiles if r["id"] == profile.value)
+                    profile = read_profile()
+                    core_profile, _ = split_profile(profile)
+                    runtime.codec.validate_for_flow(core_profile, "p01a")
                     selected_template = next(
                         (r for r in templates if r["id"] == template.value), None
                     )
@@ -269,19 +260,17 @@ async def setup_page(runtime):
                         diagnostics=bool(diagnostics.value),
                     )
                     payload = json.loads(request.value)
-                    runtime.codec.validate_payload(selected_profile["configuration_data"])
                     from fpg_lab.inputs import FloorPlanRequest
 
                     FloorPlanRequest.model_validate(payload)
                     provenance = {
-                        "profile_id": selected_profile["id"],
-                        "profile_hash": selected_profile["config_hash"],
+                        "profile_file": PROFILE_PATH.name,
                         "template_id": template.value,
                         "template_name": selected_template["name"] if selected_template else None,
                     }
                     path = start_worker(
                         payload,
-                        deepcopy(selected_profile["configuration_data"]),
+                        profile,
                         settings,
                         provenance,
                     )
@@ -290,7 +279,7 @@ async def setup_page(runtime):
                     message.set_text(str(exc))
 
             button = action_button("Start search", role="main", icon="play_arrow", on_click=start).classes("w-full").props("no-caps")
-            if not available or not profiles or not templates:
+            if not available or not templates:
                 button.disable()
             ui.separator()
             ui.label("Recent runs").classes("t01a-section")
@@ -489,7 +478,7 @@ async def result_page(run_id):
                 ui.label("Mutation lineage · latest committed batch").classes("font-semibold")
                 lineage_info = ui.label().classes("t01a-note")
                 lineage_plot = ui.plotly(lineage_figure([])).classes("w-full").style("height:380px")
-                ui.label("Parent elites → offspring · blue: new cell · amber: replacement · grey: no improvement").classes("t01a-note")
+                ui.label("Parents → offspring · blue: new cell · amber: replacement · grey: no improvement").classes("t01a-note")
         ui.label("Search evolution").classes("t01a-section")
         with ui.element("div").classes("t01a-split"):
             with ui.column().classes("t01a-panel"):
