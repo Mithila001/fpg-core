@@ -15,6 +15,11 @@ Stop Lab and headless execution before migration or reset. Runtime and maintenan
 use a local advisory execution lock. Stop older Lab processes manually before
 upgrading from revision 0.
 
+Revision 15 adds the E02A saved hint-map library without changing profiles or
+run history. Stop Lab, review `migrate --dry-run --json`, then run
+`migrate --json`. Run-only reset preserves the library. Legacy file-backed
+hint maps are not automatically imported or deleted.
+
 Revision 14 adds P02A run, candidate and attempt tables without changing saved
 profiles or P01 history. Stop Lab, review `migrate --dry-run --json`, then run
 `migrate --json`. Run-only reset includes P02A records. Startup recovery marks

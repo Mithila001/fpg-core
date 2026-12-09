@@ -11,6 +11,7 @@ from sqlalchemy import select
 from fpg_lab.database.maintenance import migrate, seed
 from fpg_lab.database.models import E02Run, P01BIteration
 from fpg_lab.flows import e02a
+from fpg_lab.integrations.fpg_core.e02a_input import import_hint_map
 from fpg_lab.runtime import LabRuntime
 from fpg_lab.services.common import SystemConfigurationService
 from scripts.run_experiment import sample_request
@@ -48,13 +49,13 @@ def wait_for(runtime, model, run_id, timeout=60):
     raise AssertionError(f"{model.__name__} exceeded {timeout} seconds")
 
 
-def test_real_e02a_solver_case(tmp_path, monkeypatch):
+def test_real_e02a_solver_case(tmp_path):
     document = json.loads(
         (Path(__file__).parent / "fixtures/small_hint_map.json").read_text(encoding="utf-8")
     )
-    monkeypatch.setattr(e02a, "load_hint_maps", lambda: {"small": document})
     with runtime_for(tmp_path / "e02a.db", small=True) as runtime:
-        run_id = e02a.start(runtime, "small", 0, None, 2, 42)
+        name = import_hint_map(runtime, document)
+        run_id = e02a.start(runtime, name, 0, None, 2, 42)
         row = wait_for(runtime, E02Run, run_id)
         assert row.status == "completed", row.error
         case = row.cases[0]

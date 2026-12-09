@@ -10,6 +10,7 @@ from fpg_lab.core.exceptions import ConflictError, InvalidInputError, NotFoundEr
 from fpg_lab.database import maintenance as db
 from fpg_lab.database.base import Base
 from fpg_lab.database.models import (
+    E02ASavedHintMap,
     E02BRun,
     E02BSavedPlan,
     E02CRun,
@@ -34,7 +35,7 @@ def reviewed_database(path, *, conflict=False):
     Base.metadata.create_all(database.engine)
     with database.engine.begin() as connection:
         connection.exec_driver_sql("DROP TABLE fpg_e02c_run")
-        for name in ("fpg_p02_attempt", "fpg_p02_candidate", "fpg_p02_run"):
+        for name in ("fpg_e02a_hint_map", "fpg_p02_attempt", "fpg_p02_candidate", "fpg_p02_run"):
             connection.exec_driver_sql(f"DROP TABLE {name}")
     ddl = (Path(__file__).parent / "revision1_floor_plan_run.sql").read_text(encoding="utf-8")
     with database.engine.begin() as connection:
@@ -243,6 +244,7 @@ def test_resets_preserve_reusable_records_and_require_stopped_execution(tmp_path
                 P01BIteration(experiment_id=experiment.id, number=1, status="completed"),
                 P01BPreset(name="retain preset", data={"fixture": True}),
                 E02BSavedPlan(name="retain plan", document={"fixture": True}),
+                E02ASavedHintMap(document={"fixture": True}),
             ]
         )
         session.commit()
@@ -261,6 +263,7 @@ def test_resets_preserve_reusable_records_and_require_stopped_execution(tmp_path
     assert db.reset(database, scope="all")["seeded"]["profiles"]
     final = db.status(database)["counts"]
     assert final["fpg_e02b_saved_plan"] == final["fpg_p01b_preset"] == 0
+    assert final["fpg_e02a_hint_map"] == 0
     assert final[PROFILE] == 1
     assert final[FloorPlanTemplate.__tablename__] == 5
     database.dispose()
@@ -373,7 +376,7 @@ def test_revision2_reseeds_relationship_evaluator_without_reset(tmp_path):
         profile.config_hash = old_hash = codec.hash_payload(old)
         session.commit()
     with database.engine.begin() as connection:
-        for name in ("fpg_e02c_run", "fpg_p02_attempt", "fpg_p02_candidate", "fpg_p02_run"):
+        for name in ("fpg_e02a_hint_map", "fpg_e02c_run", "fpg_p02_attempt", "fpg_p02_candidate", "fpg_p02_run"):
             connection.exec_driver_sql(f"DROP TABLE {name}")
         connection.exec_driver_sql("PRAGMA user_version = 2")
 
@@ -445,7 +448,7 @@ def test_revision5_preserves_profiles_and_snapshots(tmp_path):
         session.commit()
         run_id = run.id
     with database.engine.begin() as connection:
-        for name in ("fpg_e02c_run", "fpg_p02_attempt", "fpg_p02_candidate", "fpg_p02_run"):
+        for name in ("fpg_e02a_hint_map", "fpg_e02c_run", "fpg_p02_attempt", "fpg_p02_candidate", "fpg_p02_run"):
             connection.exec_driver_sql(f"DROP TABLE {name}")
         connection.exec_driver_sql("PRAGMA user_version = 4")
     assert not db.migrate(database, dry_run=True)["conflicts"]
@@ -501,7 +504,7 @@ def test_revision6_enables_room_quality_in_all_profiles(tmp_path):
         session.commit()
         run_id = run.id
     with database.engine.begin() as connection:
-        for name in ("fpg_e02c_run", "fpg_p02_attempt", "fpg_p02_candidate", "fpg_p02_run"):
+        for name in ("fpg_e02a_hint_map", "fpg_e02c_run", "fpg_p02_attempt", "fpg_p02_candidate", "fpg_p02_run"):
             connection.exec_driver_sql(f"DROP TABLE {name}")
         connection.exec_driver_sql("PRAGMA user_version = 5")
 
@@ -563,13 +566,16 @@ def test_revision7_adds_e02c_and_migrates_only_zero_clearance(tmp_path):
         profile_ids, saved_id, history_id = (primary.id, custom.id), saved.id, history.id
     with database.engine.begin() as connection:
         connection.exec_driver_sql("DROP TABLE fpg_e02c_run")
-        for name in ("fpg_p02_attempt", "fpg_p02_candidate", "fpg_p02_run"):
+        for name in ("fpg_e02a_hint_map", "fpg_p02_attempt", "fpg_p02_candidate", "fpg_p02_run"):
             connection.exec_driver_sql(f"DROP TABLE {name}")
         connection.exec_driver_sql("PRAGMA user_version = 6")
 
     planned = db.migrate(database, dry_run=True)
     assert not planned["applied"] and not planned["conflicts"]
-    assert planned["created_tables"] == ["fpg_e02c_run", "fpg_p02_run", "fpg_p02_candidate", "fpg_p02_attempt"]
+    assert planned["created_tables"] == [
+        "fpg_e02c_run", "fpg_p02_run", "fpg_p02_candidate", "fpg_p02_attempt",
+        "fpg_e02a_hint_map",
+    ]
     assert {item["id"] for item in planned["profiles"]} == set(profile_ids)
     assert db.status(database)["revision"] == 6
     assert db.migrate(database)["applied"]
@@ -601,14 +607,44 @@ def test_revision14_adds_p02_tables_without_profile_changes(tmp_path):
         profile = SystemConfigurationService(session).get_active()
         profile_id, snapshot = profile.id, deepcopy(profile.configuration_data)
     with database.engine.begin() as connection:
-        for name in ("fpg_p02_attempt", "fpg_p02_candidate", "fpg_p02_run"):
+        for name in ("fpg_e02a_hint_map", "fpg_p02_attempt", "fpg_p02_candidate", "fpg_p02_run"):
             connection.exec_driver_sql(f"DROP TABLE {name}")
         connection.exec_driver_sql("PRAGMA user_version = 13")
     planned = db.migrate(database, dry_run=True)
-    assert planned["created_tables"] == ["fpg_p02_run", "fpg_p02_candidate", "fpg_p02_attempt"]
+    assert planned["created_tables"] == [
+        "fpg_p02_run", "fpg_p02_candidate", "fpg_p02_attempt", "fpg_e02a_hint_map",
+    ]
     assert not planned["conflicts"] and not planned["applied"]
     assert db.migrate(database)["applied"]
-    assert db.status(database)["revision"] == 14
+    assert db.status(database)["revision"] == db.REVISION
     with database.session_factory() as session:
         assert session.get(SystemConfiguration, profile_id).configuration_data == snapshot
+    database.dispose()
+
+
+
+def test_revision15_adds_hint_library_without_changing_saved_data(tmp_path):
+    database = Database(f"sqlite:///{tmp_path / 'revision14.db'}")
+    db.migrate(database)
+    db.seed(database)
+    with database.session_factory() as session:
+        profile = SystemConfigurationService(session).get_active()
+        profile_id, snapshot = profile.id, deepcopy(profile.configuration_data)
+        record = E02Run(status="completed", snapshot={"fixture": True}, cases=[])
+        session.add(record)
+        session.commit()
+        run_id = record.id
+    with database.engine.begin() as connection:
+        connection.exec_driver_sql("DROP TABLE fpg_e02a_hint_map")
+        connection.exec_driver_sql("PRAGMA user_version = 14")
+    planned = db.migrate(database, dry_run=True)
+    assert planned["created_tables"] == ["fpg_e02a_hint_map"]
+    assert not planned["conflicts"] and not planned["applied"]
+    assert db.status(database)["revision"] == 14
+    assert db.migrate(database)["applied"]
+    assert db.status(database)["revision"] == db.REVISION
+    with database.session_factory() as session:
+        assert session.get(SystemConfiguration, profile_id).configuration_data == snapshot
+        assert session.get(E02Run, run_id).snapshot == {"fixture": True}
+        assert session.scalar(select(E02ASavedHintMap)) is None
     database.dispose()

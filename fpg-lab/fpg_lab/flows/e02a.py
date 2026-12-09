@@ -81,7 +81,7 @@ def prepare(
             configuration_id, "e02a"
         )
         profile_id, profile_hash = record.id, record.config_hash
-    maps = select_hint_maps(load_hint_maps(), selection)
+    maps = select_hint_maps(load_hint_maps(runtime), selection)
     for name, value in maps.items():
         if value["project_units_per_meter"] != config.payload["project_units_per_meter"]:
             raise ValueError(f"Hint map {name!r} uses different project units")

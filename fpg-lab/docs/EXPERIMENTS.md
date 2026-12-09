@@ -3,7 +3,7 @@
 | Experiment | Question or workflow | Reference |
 | --- | --- | --- |
 | E01A | Explore walking routes and traffic on prepared plans. | [E01](experiments/e01.md) |
-| E02A | Inspect solve, optional refinement, post-processing and scoring on prepared hint maps. | [E02](experiments/e02.md) |
+| E02A | Edit and compare saved portable hint maps; inspect solve, refinement, post-processing and scoring. | [E02](experiments/e02.md) |
 | E02C | Generate and inspect openings on a portable floor plan. | [E02](experiments/e02.md#e02c-floor-plan-opening-generation) |
 | E02B | Compare official scoring and independent evaluator diagnostics on a supplied plan. | [E02](experiments/e02.md#e02b-final-floor-plan-evaluation-inspector) |
 | E03A | Explore feasible integer room dimensions under analytical area rules. | [E03](experiments/e03.md) |
@@ -31,7 +31,7 @@ See the [T-series policy](experiments/t.md) for development, discovery and remov
   and runs `flows.e01a.simulate`; its result is tab-local. Use this pattern for
   input-driven analyses that do not need profiles or recorded runs. Its routing,
   traffic model and plan preparation are specific to E01A.
-- **Profile-based solver cases - E02A.** The setup loads portable hint maps,
+- **Profile-based solver cases - E02A.** The setup imports and edits saved portable hint maps,
   resolves a selected or active profile and snapshots effective settings; the
   background flow stores each case and stage in an E02 run. Use it for comparing
   independent prepared inputs, retaining failed case details and successful

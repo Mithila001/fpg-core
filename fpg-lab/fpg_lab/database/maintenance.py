@@ -10,8 +10,10 @@ from copy import deepcopy
 from pathlib import Path
 
 from sqlalchemy import delete, func, select
+from sqlalchemy.dialects import sqlite
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
+from sqlalchemy.schema import CreateTable
 
 from fpg_lab.core.exceptions import AppError, ConflictError
 from fpg_lab.core.settings import ROOT
@@ -26,11 +28,11 @@ from fpg_lab.services.common import (
     seed_namespace_registry,
 )
 
-REVISION = 14
+REVISION = 15
 # Revision 6 enables living room and bedroom quality scoring; DDL is unchanged.
 REVIEWED_SCHEMA_HASH = "26cf6f2e4a498ea86ac7adb6211ccaf13fd024ff6d1eb99c12f0de9f651d955a"
 PREVIOUS_SCHEMA_HASH = "7c271e966b5efc5981e5bc0b0aee9ac880285ff3634306424d81cd5bc52c47f5"
-CURRENT_SCHEMA_HASH = "4557c848d4c9722b00d5f20144c2bfcbfb533a5384dd4244b14081596550c7bf"
+REVISION_14_SCHEMA_HASH = "4557c848d4c9722b00d5f20144c2bfcbfb533a5384dd4244b14081596550c7bf"
 REVISION_13_SCHEMA_HASH = "f67dd1c6d91f646cbe8146dbe0be8740707c15214fc9f405b9bf2032d17e4563"
 RUN_TABLES = {
     "fpg_e02_run",
@@ -92,6 +94,19 @@ def _matches_schema(schema, expected):
     return hashlib.sha256(encoded).hexdigest() == expected
 
 
+def _matches_current_schema(schema):
+    # Revision 15 adds only the E02A map library to the reviewed revision 14 schema.
+    table = Base.metadata.tables["fpg_e02a_hint_map"]
+    expected = " ".join(str(CreateTable(table).compile(dialect=sqlite.dialect())).split())
+    return (
+        schema.get(table.name) == expected
+        and _matches_schema(
+            {name: sql for name, sql in schema.items() if name != table.name},
+            REVISION_14_SCHEMA_HASH,
+        )
+    )
+
+
 def _state(connection):
     revision = connection.exec_driver_sql("PRAGMA user_version").scalar_one()
     schema = _schema(connection)
@@ -99,17 +114,19 @@ def _state(connection):
         return revision, "newer"
     if not schema and revision == 0:
         return revision, "empty"
+    if revision == REVISION:
+        return revision, "current" if _matches_current_schema(schema) else "unknown"
     recognized = any(
         _matches_schema(schema, expected)
         for expected in (
-            CURRENT_SCHEMA_HASH,
+            REVISION_14_SCHEMA_HASH,
             REVISION_13_SCHEMA_HASH,
             PREVIOUS_SCHEMA_HASH if revision >= 2 else REVIEWED_SCHEMA_HASH,
         )
     )
     if not recognized:
         return revision, "unknown"
-    return revision, "current" if revision == REVISION else "upgrade_required"
+    return revision, "upgrade_required"
 
 
 def _require(state, database: Database | None = None):
@@ -653,6 +670,7 @@ def _migration(connection, session, report, *, dry_run):
     report["created_tables"] = (
         (["fpg_e02c_run"] if revision < 7 else [])
         + (["fpg_p02_run", "fpg_p02_candidate", "fpg_p02_attempt"] if revision < 14 else [])
+        + (["fpg_e02a_hint_map"] if revision < 15 else [])
         if compatibility == "upgrade_required"
         else []
     )
@@ -674,14 +692,16 @@ def _migration(connection, session, report, *, dry_run):
         )
     if compatibility == "empty":
         Base.metadata.create_all(connection)
-        if not _matches_schema(_schema(connection), CURRENT_SCHEMA_HASH):
+        if not _matches_current_schema(_schema(connection)):
             raise ValueError("Generated schema differs from supported Lab schema.")
     if compatibility == "upgrade_required" and revision < 7:
         Base.metadata.tables["fpg_e02c_run"].create(connection)
     if compatibility == "upgrade_required" and revision < 14:
         for name in ("fpg_p02_run", "fpg_p02_candidate", "fpg_p02_attempt"):
             Base.metadata.tables[name].create(connection)
-        if not _matches_schema(_schema(connection), CURRENT_SCHEMA_HASH):
+    if compatibility == "upgrade_required":
+        Base.metadata.tables["fpg_e02a_hint_map"].create(connection)
+        if not _matches_current_schema(_schema(connection)):
             raise ValueError("Upgraded schema differs from supported Lab schema.")
     for row, values in proposals:
         for key, value in values.items():
@@ -749,7 +769,7 @@ def reset(database: Database, *, scope: str):
                 connection.exec_driver_sql("DROP TABLE fpg_p01_floor_plan_run")
             Base.metadata.drop_all(connection)
             Base.metadata.create_all(connection)
-            if not _matches_schema(_schema(connection), CURRENT_SCHEMA_HASH):
+            if not _matches_current_schema(_schema(connection)):
                 raise ValueError("Generated schema differs from supported Lab schema.")
             result["seeded"] = _seed(session)
             session.flush()

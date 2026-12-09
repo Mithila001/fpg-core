@@ -6,6 +6,15 @@ from fpg_lab.database.models.common import TimestampMixin
 from fpg_lab.database.types import JSONDocument
 
 
+class E02ASavedHintMap(Base, TimestampMixin):
+    __tablename__ = "fpg_e02a_hint_map"
+    __table_args__ = {"sqlite_autoincrement": True}
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    # Retain lineage even if an incompatible parent is later removed.
+    parent_id: Mapped[int | None] = mapped_column(Integer)
+    document: Mapped[dict] = mapped_column(JSONDocument, nullable=False)
+
+
 class E02Run(Base, TimestampMixin):
     __tablename__ = "fpg_e02_run"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)

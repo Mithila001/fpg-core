@@ -23,8 +23,8 @@ its typed portion of a profile. See [configuration ownership](adr/0001-profile-a
 Runs are local research observations. Keep current results readable and export
 selected records when a particular observation matters. Historical execution and
 result compatibility are unnecessary for developing current research flows.
-Profiles, templates, saved P01B presets and E02B plans remain useful across
-runs. See [maintenance and run retention](adr/0002-maintenance.md).
+Profiles, templates, saved P01B presets, E02A hint maps and E02B plans remain
+useful across runs. See [maintenance and run retention](adr/0002-maintenance.md).
 
 E and P describe research scope. T (Trial) describes a removable experimental
 implementation boundary. T trials may consume public Core APIs and shared Lab

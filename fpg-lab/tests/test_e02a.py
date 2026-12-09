@@ -1,5 +1,7 @@
 import json
 import time
+from copy import deepcopy
+from pathlib import Path
 
 import pytest
 from sqlalchemy import func, select
@@ -17,6 +19,12 @@ from test_lab import (
 from fpg_lab.database.models import P01BPreset, SystemConfiguration
 from fpg_lab.database.models.e02 import E02Run
 from fpg_lab.flows import e02a
+from fpg_lab.integrations.fpg_core.e02a_input import (
+    import_hint_map,
+    load_hint_maps,
+    moved_document,
+    save_variant,
+)
 from fpg_lab.integrations.fpg_core.p01b_input import export_trial
 from fpg_lab.services.common import SystemConfigurationService
 
@@ -28,26 +36,21 @@ def test_prepared_maps_and_selected_profile_snapshot(tmp_path, monkeypatch):
         "generate_floor_plan",
         lambda request, *, mode: calls.append(request) or Execution(Solve(PLAN)),
     )
-    maps_path = tmp_path / "maps.json"
-    monkeypatch.setattr("fpg_lab.integrations.fpg_core.e02a_input.HINT_MAPS_PATH", maps_path)
-    monkeypatch.setattr(e02a, "load_hint_maps", lambda: json.loads(maps_path.read_text()))
     with initialized_runtime(
         database_url=f"sqlite:///{tmp_path / 'lab.db'}", adapter_factory=RecordingAdapter
     ) as runtime:
         profile_id = create_profile(runtime)
         source = wait(runtime, "p01a", runtime.start_experiment("p01a", payload("p01a")))
         document = export_trial(source["experiment"], source["trials"][0])
-        maps_path.write_text(
-            json.dumps({"one": document, "two": document, "three": document, "four": document})
-        )
+        names = [import_hint_map(runtime, document) for _ in range(4)]
         with runtime.database.session_factory() as session:
             profiles = session.scalar(select(func.count()).select_from(SystemConfiguration))
             presets = session.scalar(select(func.count()).select_from(P01BPreset))
-        snapshot = e02a.prepare(runtime, "one", configuration_id=profile_id)
+        snapshot = e02a.prepare(runtime, names[0], configuration_id=profile_id)
         assert snapshot["configuration_id"] == profile_id
-        assert list(snapshot["maps"]) == ["one"]
+        assert list(snapshot["maps"]) == [names[0]]
         assert len(e02a.prepare(runtime, None)["maps"]) == 4
-        run_id = e02a.start(runtime, "one", initial_time_limit=1, random_seed=19)
+        run_id = e02a.start(runtime, names[0], initial_time_limit=1, random_seed=19)
         deadline = time.monotonic() + 15
         while time.monotonic() < deadline:
             with runtime.database.session_factory() as session:
@@ -66,8 +69,14 @@ def test_prepared_maps_and_selected_profile_snapshot(tmp_path, monkeypatch):
         with runtime.database.session_factory() as session:
             assert profiles == session.scalar(select(func.count()).select_from(SystemConfiguration))
             assert presets == session.scalar(select(func.count()).select_from(P01BPreset))
-        maps_path.write_text("{}")
-        with pytest.raises(ValueError, match="exactly four"):
+        from fpg_lab.database.models.e02 import E02ASavedHintMap
+
+        with runtime.database.session_factory() as session:
+            for saved in session.scalars(select(E02ASavedHintMap)):
+                session.delete(saved)
+            session.commit()
+        assert e02a.retry(runtime, run_id)
+        with pytest.raises(ValueError, match="No saved hint maps"):
             e02a.prepare(runtime, None)
 
 
@@ -81,7 +90,7 @@ def test_invalid_config_and_independent_failures(tmp_path, monkeypatch):
         create_profile(runtime)
         source = wait(runtime, "p01a", runtime.start_experiment("p01a", payload("p01a")))
         document = export_trial(source["experiment"], source["trials"][0])
-        monkeypatch.setattr(e02a, "load_hint_maps", lambda: {str(i): document for i in range(4)})
+        names = [import_hint_map(runtime, document) for _ in range(4)]
         with runtime.database.session_factory() as session:
             profile = SystemConfigurationService(session, runtime.codec).get_active()
             original = profile.configuration_data
@@ -93,7 +102,7 @@ def test_invalid_config_and_independent_failures(tmp_path, monkeypatch):
             profile.config_hash = runtime.codec.hash_payload(invalid)
             session.commit()
             with pytest.raises(Exception, match="unexpected_field"):
-                e02a.prepare(runtime, "0")
+                e02a.prepare(runtime, names[0])
             profile.configuration_data = original
             profile.config_hash = runtime.codec.hash_payload(original)
             session.commit()
@@ -140,12 +149,12 @@ def test_retry_initial_solve_and_attempt_limit(tmp_path, monkeypatch):
         create_profile(runtime)
         source = wait(runtime, "p01a", runtime.start_experiment("p01a", payload("p01a")))
         document = export_trial(source["experiment"], source["trials"][0])
-        monkeypatch.setattr(e02a, "load_hint_maps", lambda: {"one": document})
+        name = import_hint_map(runtime, document)
         with pytest.raises(ValueError, match="Maximum attempts"):
-            e02a.prepare(runtime, "one", retry_until_feasible=True, maximum_attempts=0)
+            e02a.prepare(runtime, name, retry_until_feasible=True, maximum_attempts=0)
         run_id = e02a.start(
             runtime,
-            "one",
+            name,
             initial_time_limit=2,
             random_seed=19,
             retry_until_feasible=True,
@@ -169,7 +178,7 @@ def test_retry_initial_solve_and_attempt_limit(tmp_path, monkeypatch):
             "generate_floor_plan",
             lambda request, *, mode: calls.append(request) or Execution(Solve(PLAN, solved=False)),
         )
-        run_id = e02a.start(runtime, "one", retry_until_feasible=True, maximum_attempts=3)
+        run_id = e02a.start(runtime, name, retry_until_feasible=True, maximum_attempts=3)
         deadline = time.monotonic() + 15
         while time.monotonic() < deadline:
             with runtime.database.session_factory() as session:
@@ -345,3 +354,55 @@ def test_fully_shared_wall_rules_map_for_all_e02a_profiles():
         CoreConfigurationError, match=r"fully_shared_wall\.rules\[1\]\.when\.exists"
     ):
         codec.validate_payload(payload)
+
+
+
+def test_hint_map_library_preserves_original_and_prepared_specification(tmp_path):
+    document = json.loads(
+        (Path(__file__).parent / "fixtures/small_hint_map.json").read_text(encoding="utf-8")
+    )
+    document["specification"]["floor"].update(width=40, length=40)
+    document["request"]["floor_limits"].update(max_width=40, max_length=40)
+    document["candidate"]["grid"] = {
+        "x_positions": [0, 10, 20, 30, 40],
+        "y_positions": [0, 10, 20, 30, 40],
+    }
+    for section in ("specification", "request"):
+        kitchen = deepcopy(document[section]["rooms"][0])
+        kitchen.update(id="kitchen", name="Kitchen", room_type="kitchen")
+        document[section]["rooms"].append(kitchen)
+    document["candidate"]["points"].append(
+        {"room_id": "kitchen", "room_type": "kitchen", "x": 20, "y": 20, "hint_index": 1}
+    )
+    original = deepcopy(document)
+    good = {"living": [30, 10], "kitchen": [20, 20]}
+    for invalid in (
+        {"living": [0, 10], "kitchen": [20, 20]},
+        {"living": [25, 10], "kitchen": [20, 20]},
+        {"living": [20, 20], "kitchen": [20, 20]},
+        {"living": [10, 10], "kitchen": [20, 20]},
+        {"living": [30, 10]},
+        {"living": [True, 10], "kitchen": [20, 20]},
+    ):
+        with pytest.raises(ValueError):
+            moved_document(document, invalid)
+    with initialized_runtime(
+        database_url=f"sqlite:///{tmp_path / 'library.db'}", adapter_factory=RecordingAdapter
+    ) as runtime:
+        create_profile(runtime)
+        imported = import_hint_map(runtime, document)
+        variant = save_variant(runtime, imported, good)
+        assert imported.startswith("Imported-")
+        assert variant.startswith("E02A-Variant-")
+        saved = load_hint_maps(runtime)
+        assert document == original == saved[imported]
+        assert saved[variant]["e02a_variant"] == {"parent_map": imported}
+        assert saved[variant]["candidate"]["points"][0]["x"] == 30
+        assert saved[variant]["candidate"]["grid"] == original["candidate"]["grid"]
+        assert saved[variant]["specification"] == original["specification"]
+        assert saved[variant]["request"] == original["request"]
+        assert list(e02a.prepare(runtime, variant)["maps"]) == [variant]
+        assert len(e02a.prepare(runtime, None)["maps"]) == 2
+        with pytest.raises(ValueError):
+            save_variant(runtime, variant, good)
+        assert len(load_hint_maps(runtime)) == 2
