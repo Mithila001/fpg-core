@@ -28,7 +28,7 @@ from fpg_lab.services.common import (
     seed_namespace_registry,
 )
 
-REVISION = 15
+REVISION = 16
 # Revision 6 enables living room and bedroom quality scoring; DDL is unchanged.
 REVIEWED_SCHEMA_HASH = "26cf6f2e4a498ea86ac7adb6211ccaf13fd024ff6d1eb99c12f0de9f651d955a"
 PREVIOUS_SCHEMA_HASH = "7c271e966b5efc5981e5bc0b0aee9ac880285ff3634306424d81cd5bc52c47f5"
@@ -116,6 +116,8 @@ def _state(connection):
         return revision, "empty"
     if revision == REVISION:
         return revision, "current" if _matches_current_schema(schema) else "unknown"
+    if revision == 15:
+        return revision, "upgrade_required" if _matches_current_schema(schema) else "unknown"
     recognized = any(
         _matches_schema(schema, expected)
         for expected in (
@@ -491,6 +493,32 @@ def _upgrade_opening_quality(data):
     return data
 
 
+def _upgrade_room_size_preferences(data, baseline):
+    """Promote the committed E03A sizing policy without changing other settings."""
+    for name in ("initial", "refinement_a", "refinement_b"):
+        stage = data["floor_plan_solver"][name]
+        default = next(
+            rule
+            for rule in baseline["floor_plan_solver"][name]["soft_constraints"]
+            if rule["key"] == "room_size_relations"
+        )
+        for rule in stage["soft_constraints"]:
+            if rule["key"] == "room_size_relations":
+                for key in ("cross_type_rules", "same_type_rules"):
+                    rule["settings"][key] = deepcopy(default["settings"][key])
+
+    default = next(
+        rule
+        for rule in baseline["floor_plan_scoring"]["evaluators"]
+        if rule["key"] == "room_size_consistency"
+    )
+    for rule in data["floor_plan_scoring"]["evaluators"]:
+        if rule["key"] == "room_size_consistency":
+            for key in ("relation_rules", "consistency_rules"):
+                rule["settings"][key] = deepcopy(default["settings"][key])
+    return data
+
+
 def _migration(connection, session, report, *, dry_run):
     revision, compatibility = _state(connection)
     report.update(from_revision=revision, compatibility=compatibility)
@@ -649,6 +677,8 @@ def _migration(connection, session, report, *, dry_run):
                                 )
                             )
                         )
+                if revision < 16:
+                    data = _upgrade_room_size_preferences(data, baseline.payload)
                 validated = codec.validate_payload(data)
             values = SystemConfigurationService.configuration_values(validated)
             if any(getattr(row, key) != value for key, value in values.items()):
@@ -700,7 +730,8 @@ def _migration(connection, session, report, *, dry_run):
         for name in ("fpg_p02_run", "fpg_p02_candidate", "fpg_p02_attempt"):
             Base.metadata.tables[name].create(connection)
     if compatibility == "upgrade_required":
-        Base.metadata.tables["fpg_e02a_hint_map"].create(connection)
+        if revision < 15:
+            Base.metadata.tables["fpg_e02a_hint_map"].create(connection)
         if not _matches_current_schema(_schema(connection)):
             raise ValueError("Upgraded schema differs from supported Lab schema.")
     for row, values in proposals:

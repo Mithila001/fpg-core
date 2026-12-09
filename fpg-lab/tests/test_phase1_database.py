@@ -648,3 +648,81 @@ def test_revision15_adds_hint_library_without_changing_saved_data(tmp_path):
         assert session.get(E02Run, run_id).snapshot == {"fixture": True}
         assert session.scalar(select(E02ASavedHintMap)) is None
     database.dispose()
+
+def test_revision16_promotes_committed_e03a_room_size_preferences(tmp_path):
+    database = Database(f"sqlite:///{tmp_path / 'revision15.db'}")
+    assert db.migrate(database)["applied"]
+    codec = CoreConfigCodec()
+    with database.session_factory() as session:
+        profile = SystemConfigurationService(session).get_active()
+        expected = deepcopy(profile.configuration_data)
+        analytical = expected["experiments"]["e03a"]
+        bounds = {}
+        for rule in analytical["cross_type_rules"]:
+            compared, reference = rule["compared_type"], rule["reference_type"]
+            for key, upper in (
+                ((compared, reference), rule["max_ratio"]),
+                (
+                    (reference, compared),
+                    None if rule["min_ratio"] is None else 1 / float(rule["min_ratio"]),
+                ),
+            ):
+                if upper is not None:
+                    bounds[key] = min(bounds.get(key, float("inf")), float(upper))
+        scoring = next(
+            r for r in expected["floor_plan_scoring"]["evaluators"]
+            if r["key"] == "room_size_consistency"
+        )
+        assert {
+            (r["compared_type"], r["reference_type"]): r["max_ratio"]
+            for r in scoring["settings"]["relation_rules"]
+        } == bounds
+        assert all(
+            r["min_ratio"] is None
+            and r["compared_aggregation"] == "max"
+            and r["reference_aggregation"] == "min"
+            for r in scoring["settings"]["relation_rules"]
+        )
+        assert {
+            r["room_type"]: r["maximum_spread_ratio"]
+            for r in scoring["settings"]["consistency_rules"]
+        } == {r["room_type"]: float(r["maximum_spread_ratio"]) for r in analytical["same_type_rules"]}
+        old = deepcopy(expected)
+        for stage in old["floor_plan_solver"].values():
+            rule = next(r for r in stage["soft_constraints"] if r["key"] == "room_size_relations")
+            rule["settings"]["cross_type_rules"][0]["max_ratio"] = 1
+            rule["settings"]["same_type_rules"][0]["maximum_spread_ratio"] = 0.25
+        old_scoring = next(
+            r for r in old["floor_plan_scoring"]["evaluators"] if r["key"] == "room_size_consistency"
+        )
+        old_scoring["settings"]["relation_rules"][0]["max_ratio"] = 1
+        old_scoring["settings"]["consistency_rules"][0]["maximum_spread_ratio"] = 0.25
+        old["floor_plan_solver"]["initial"]["solver"]["max_time_seconds"] = 17
+        expected["floor_plan_solver"]["initial"]["solver"]["max_time_seconds"] = 17
+        for data in (old, expected):
+            data["experiments"]["e03a"]["same_type_rules"][0]["maximum_spread_ratio"] = "0.30"
+        old = codec.validate_payload(old).payload
+        expected = codec.validate_payload(expected).payload
+        profile.configuration_data = old
+        profile.config_hash = codec.hash_payload(old)
+        record = E02Run(status="completed", snapshot={"historical": True}, cases=[])
+        session.add(record)
+        session.commit()
+        profile_id, run_id = profile.id, record.id
+
+    with database.engine.begin() as connection:
+        connection.exec_driver_sql("PRAGMA user_version = 15")
+    planned = db.migrate(database, dry_run=True)
+    assert not planned["conflicts"] and not planned["applied"]
+    assert planned["created_tables"] == []
+    assert db.status(database)["revision"] == 15
+    assert db.record(database, PROFILE, profile_id)["configuration_data"] == old
+    assert db.migrate(database)["applied"]
+    assert db.status(database)["revision"] == 16
+    with database.session_factory() as session:
+        updated = session.get(SystemConfiguration, profile_id)
+        assert updated.configuration_data == expected
+        assert updated.config_hash == codec.hash_payload(expected)
+        assert session.get(E02Run, run_id).snapshot == {"historical": True}
+    assert not db.migrate(database)["applied"]
+    database.dispose()

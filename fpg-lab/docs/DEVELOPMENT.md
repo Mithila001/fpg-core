@@ -15,6 +15,16 @@ Stop Lab and headless execution before migration or reset. Runtime and maintenan
 use a local advisory execution lock. Stop older Lab processes manually before
 upgrading from revision 0.
 
+Revision 16 promotes the committed E03A room-area relationships into the shared
+initial, refinement A and refinement B solver soft constraints and final
+room-size consistency evaluator. It replaces their rule lists in saved profiles
+where these features are configured; other settings, the E03A analytical drafts,
+explicit P01B refinement overrides and historical runs remain unchanged. It
+does not add tables or change profile schema version 9. Stop Lab, back up the
+SQLite file, review `migrate --dry-run --json`, then run `migrate --json` and
+`profiles validate --all --json`. Review any customized sizing rules before
+applying this migration; the committed defaults, not local E03A edits, are used.
+
 Revision 15 adds the E02A saved hint-map library without changing profiles or
 run history. Stop Lab, review `migrate --dry-run --json`, then run
 `migrate --json`. Run-only reset preserves the library. Legacy file-backed
