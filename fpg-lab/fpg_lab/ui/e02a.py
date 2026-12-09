@@ -9,7 +9,14 @@ from fpg_lab.database.models.e02 import E02Run
 from fpg_lab.database.serialization import row_document
 from fpg_lab.flows.e02a import prepare, retry, start
 from fpg_lab.integrations.fpg_core.e02a_export import export_stage
-from fpg_lab.integrations.fpg_core.e02a_input import import_hint_map, load_hint_maps, save_variant, validate_editor_document
+from fpg_lab.integrations.fpg_core.e02a_input import (
+    delete_hint_map,
+    import_hint_map,
+    load_hint_maps,
+    save_variant,
+    update_hint_map,
+    validate_editor_document,
+)
 from fpg_lab.ui.components import (
     action_button,
     db_call,
@@ -18,7 +25,7 @@ from fpg_lab.ui.components import (
     profile_picker,
     shell,
 )
-from fpg_lab.ui.e02a_canvas import HintCanvas, install
+from fpg_lab.ui.e02a_canvas import HintCanvas, ResultCanvas, install
 from fpg_lab.ui.result_layout import ResultWorkspace
 from fpg_lab.visualization import figures
 
@@ -92,8 +99,12 @@ async def main_page(runtime):
                     title = ui.label("Hint map editor").classes("text-base font-semibold")
                     metadata = ui.label().classes("text-xs lab-muted")
                 with ui.row().classes("items-center gap-2"):
+                    remove = action_button("Delete", role="danger", icon="delete_outline").props(
+                        "dense flat"
+                    )
                     discard = action_button("Discard edits", role="subtle").props("dense")
-                    save = action_button("Save as new", role="main", icon="save").props("dense")
+                    save = action_button("Save as new", icon="content_copy").props("dense outline")
+                    update = action_button("Update", role="main", icon="save").props("dense")
             with ui.row().classes("w-full items-center gap-2"):
                 room_picker = ui.select({}, label="Room", clearable=True).props(
                     "dense outlined"
@@ -134,6 +145,13 @@ async def main_page(runtime):
             action_button("Cancel", role="subtle", on_click=import_dialog.close)
             import_button = action_button("Import", role="main")
 
+    with ui.dialog() as delete_dialog, ui.card().classes("w-[28rem] max-w-full"):
+        ui.label("Delete hint map?").classes("text-lg font-semibold")
+        delete_message = ui.label().classes("text-sm whitespace-pre-wrap")
+        with ui.row().classes("w-full justify-end"):
+            action_button("Cancel", role="subtle", on_click=delete_dialog.close)
+            confirm_delete = action_button("Delete", role="danger")
+
     with ui.dialog() as history_dialog, ui.card().classes("w-[32rem] max-h-[80vh] overflow-auto"):
         ui.label("Recent runs").classes("text-lg font-semibold")
         records = await db_call(
@@ -158,13 +176,15 @@ async def main_page(runtime):
         launch.set_enabled(state["valid"] and not editing and not busy)
         validate_button.set_enabled(state["valid"] and not editing and not busy)
         save.set_enabled(editing and not busy)
+        update.set_enabled(editing and not busy)
+        remove.set_enabled(state["name"] in maps and not busy)
         discard.set_enabled(editing and not busy)
         room_picker.set_enabled(bool(state["original"]) and not busy)
         for button in moves:
             button.set_enabled(state["room"] is not None and not busy)
         empty.set_visibility(not maps)
         draft_status.set_text(
-            "Unsaved edits · Save as new or discard" if editing
+            "Unsaved edits · Update, save as new or discard" if editing
             else "Grid snap enabled" if state["original"] else ""
         )
         draft_status.classes(
@@ -246,6 +266,8 @@ async def main_page(runtime):
         saved_maps = await run.io_bound(load_hint_maps, runtime)
         maps.clear()
         maps.update(saved_maps)
+        if name not in options():
+            name = next(iter(maps), None)
         show_selection(name, force=True)
         picker.set_options(options(), value=name)
 
@@ -271,16 +293,46 @@ async def main_page(runtime):
             import_button.enable()
             set_busy(False)
 
-    async def save_edits():
+    async def save_edits(operation):
         if not dirty() or state["busy"]:
             return
         set_busy(True)
         try:
             name = await run.io_bound(
-                save_variant, runtime, state["name"], state["positions"]
+                operation, runtime, state["name"], state["positions"], maps[state["name"]]
             )
             await reload_maps(name)
-            ui.notify(f"Saved {name}")
+            ui.notify(f"Saved {name}", type="positive")
+        except Exception as exc:
+            feedback.set_text(str(exc))
+        finally:
+            set_busy(False)
+
+    async def save_as_new():
+        await save_edits(save_variant)
+
+    async def update_existing():
+        await save_edits(update_hint_map)
+
+    def request_delete():
+        if state["busy"] or state["name"] not in maps:
+            return
+        delete_message.set_text(
+            f"Delete {state['name']}? Saved runs and other hint maps will not be affected."
+            + (" Unsaved edits will be discarded." if dirty() else "")
+        )
+        delete_dialog.open()
+
+    async def do_delete():
+        name = state["name"]
+        if state["busy"] or name not in maps:
+            return
+        delete_dialog.close()
+        set_busy(True)
+        try:
+            await run.io_bound(delete_hint_map, runtime, name, maps[name])
+            await reload_maps(None)
+            ui.notify(f"Deleted {name}")
         except Exception as exc:
             feedback.set_text(str(exc))
         finally:
@@ -338,7 +390,10 @@ async def main_page(runtime):
         element.on_value_change(lambda event, key=key: app.storage.tab.update({key: event.value}))
     add_map.on_click(import_dialog.open)
     import_button.on_click(do_import)
-    save.on_click(save_edits)
+    save.on_click(save_as_new)
+    update.on_click(update_existing)
+    remove.on_click(request_delete)
+    confirm_delete.on_click(do_delete)
     discard.on_click(discard_edits)
     picker.on_value_change(pick)
     room_picker.on_value_change(select_room)
@@ -355,8 +410,28 @@ async def run_page(runtime, experiment_id):
         back_link="/experiments/e02a",
         views=("Canvas", "Scores", "Diagnostics"),
     )
-    with workspace.main("Canvas"):
-        chart = ui.plotly(figures.floor_plan(None)).classes("lab-primary-plot")
+    install()
+    with workspace.main("Canvas").classes("e02a-result-pane"):
+        with ui.row().classes("w-full items-center justify-between gap-2"):
+            with ui.column().classes("gap-0"):
+                canvas_title = ui.label("Floor plan").classes("text-base font-semibold")
+                canvas_meta = ui.label().classes("text-xs lab-muted")
+            with ui.row().classes("items-center gap-2"):
+                grid_toggle = ui.checkbox("Grid", value=True).props("dense")
+                recess_toggle = ui.checkbox("Recesses", value=True).props("dense")
+                recess_toggle.set_visibility(False)
+                for icon, action, label in (
+                    ("remove", "out", "Zoom out"), ("add", "in", "Zoom in"),
+                    ("fit_screen", "fit", "Fit floor"),
+                ):
+                    action_button(
+                        icon=icon, role="subtle",
+                        on_click=lambda action=action: canvas.camera(action),
+                    ).props(f'dense aria-label="{label}"').tooltip(label)
+        canvas = ResultCanvas()
+        with ui.row().classes("w-full items-center justify-between"):
+            ui.label("Hover over a room for details").classes("text-xs lab-muted")
+            ui.label("Wheel to zoom · Drag to pan").classes("text-xs lab-muted")
     with workspace.main("Scores"):
         scores = ui.column().classes("w-full")
     with workspace.main("Diagnostics"):
@@ -365,8 +440,8 @@ async def run_page(runtime, experiment_id):
         status = ui.label("Loading…")
         ui.label("Cases").classes("font-semibold text-sm")
         case_picker = ui.radio({}).props("dense").classes("w-full max-h-48 overflow-auto")
-        stage_picker = ui.radio({}, value=None).props("inline")
         stage_label = ui.label("Stage").classes("font-semibold text-sm")
+        stage_picker = ui.radio({}, value=None).props("dense").classes("w-full")
         copy_button = action_button("Copy floor plan", role="subtle").props("flat dense")
         copy_button.disable()
         terminate = action_button("Terminate run", role="danger").props("outline dense")
@@ -403,19 +478,27 @@ async def run_page(runtime, experiment_id):
         copy_button.set_enabled(bool(plan))
         scoring = (case.get("scoring") or {}) if case else {}
         scoring_details = scoring.get("details") or {}
-        plan_figure = figures.floor_plan(plan)
-        if stage_picker.value == "Post-process":
-            figures.add_inward_recesses(plan_figure, scoring_details)
-        chart.figure = plan_figure
-        chart.update()
+        document = item["snapshot"]["maps"].get(case["name"]) if case else None
+        canvas_title.set_text(stage["name"] if stage else "Floor plan")
+        canvas_meta.set_text(case["name"] if case else "")
+        is_post = bool(plan and stage and stage["name"] == "Post-process")
+        recess_toggle.set_visibility(is_post)
+        canvas.show_plan(
+            plan,
+            document,
+            case["name"] if case else None,
+            scoring_details if is_post else {},
+            message="No floor plan available for this stage" if case else "Waiting for a case",
+        )
         details.clear()
         with details:
             if case:
                 if case["status"] == "running" and case.get("current_attempt"):
                     ui.label(f"Generation attempt {case['current_attempt']}")
                 score = ((case.get("scoring") or {}).get("result") or {}).get("total_score")
+                score_text = f"{score:.2f}" if isinstance(score, (float, int)) else "—"
                 ui.label(
-                    f"{case['status']} · score {score if score is not None else '—'} · {case.get('duration_ms', 0)} ms"
+                    f"{case['status']} · Score {score_text} · {case.get('duration_ms', 0) / 1000:.2f} s"
                 )
                 if case.get("error"):
                     ui.label(f"{case['error']['stage']}: {case['error']['message']}").classes(
@@ -484,10 +567,13 @@ async def run_page(runtime, experiment_id):
         except Exception as exc:
             notify_error(exc)
 
+    grid_toggle.on_value_change(lambda event: canvas.set_layer("grid", event.value))
+    recess_toggle.on_value_change(lambda event: canvas.set_layer("recesses", event.value))
     case_picker.on_value_change(lambda _: render())
     stage_picker.on_value_change(lambda _: render())
     terminate.on_click(stop)
     retry_button.on_click(rerun)
     copy_button.on_click(copy_floor_plan)
+    await ui.context.client.connected()
     timer = ui.timer(1, refresh, immediate=False)
     await refresh()

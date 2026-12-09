@@ -20,10 +20,12 @@ from fpg_lab.database.models import P01BPreset, SystemConfiguration
 from fpg_lab.database.models.e02 import E02Run
 from fpg_lab.flows import e02a
 from fpg_lab.integrations.fpg_core.e02a_input import (
+    delete_hint_map,
     import_hint_map,
     load_hint_maps,
     moved_document,
     save_variant,
+    update_hint_map,
 )
 from fpg_lab.integrations.fpg_core.p01b_input import export_trial
 from fpg_lab.services.common import SystemConfigurationService
@@ -406,3 +408,34 @@ def test_hint_map_library_preserves_original_and_prepared_specification(tmp_path
         with pytest.raises(ValueError):
             save_variant(runtime, variant, good)
         assert len(load_hint_maps(runtime)) == 2
+
+        # Updating an existing map changes neither its identity nor its saved snapshots.
+        before = e02a.prepare(runtime, imported)
+        edited = {"living": [10, 30], "kitchen": [20, 20]}
+        assert update_hint_map(runtime, imported, edited, original) == imported
+        updated = load_hint_maps(runtime)[imported]
+        assert updated["candidate"]["points"][0]["y"] == 30
+        assert updated["specification"] == original["specification"]
+        assert updated["request"] == original["request"]
+        assert before["maps"][imported] == original
+        assert load_hint_maps(runtime)[variant] == saved[variant]
+        with pytest.raises(ValueError, match="has changed"):
+            update_hint_map(runtime, imported, good, original)
+        with pytest.raises(ValueError, match="has changed"):
+            delete_hint_map(runtime, imported, original)
+        with pytest.raises(ValueError, match="has changed"):
+            save_variant(runtime, imported, good, original)
+
+        # Delete a parent without deleting its independently saved variant or run.
+        with runtime.database.session_factory() as session:
+            run = E02Run(status="completed", snapshot=before, cases=[])
+            session.add(run)
+            session.commit()
+            run_id = run.id
+        delete_hint_map(runtime, imported, updated)
+        assert set(load_hint_maps(runtime)) == {variant}
+        assert load_hint_maps(runtime)[variant] == saved[variant]
+        with runtime.database.session_factory() as session:
+            assert session.get(E02Run, run_id).snapshot == before
+        with pytest.raises(ValueError, match="not found"):
+            delete_hint_map(runtime, imported, updated)

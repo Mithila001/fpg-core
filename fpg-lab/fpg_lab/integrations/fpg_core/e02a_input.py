@@ -1,9 +1,9 @@
-"""E02A's persistent library of immutable portable hint maps."""
+"""E02A's persistent library of portable hint maps."""
 
 from copy import deepcopy
 from math import isfinite
 
-from sqlalchemy import select
+from sqlalchemy import delete, select, update
 
 from fpg_lab.database.models.e02 import E02ASavedHintMap
 from fpg_lab.integrations.fpg_core.hint_map import validate_export
@@ -69,21 +69,65 @@ def moved_document(document: dict, positions: dict) -> dict:
     return result
 
 
-def save_variant(runtime, parent_name: str, positions: dict) -> str:
+def _saved_map(session, name, expected_document=None):
+    try:
+        row_id = int(name.rsplit("-", 1)[-1])
+    except (AttributeError, ValueError):
+        row_id = None
+    row = session.get(E02ASavedHintMap, row_id) if row_id is not None else None
+    if row is None or map_name(row) != name:
+        raise ValueError("The saved hint map was not found; reload the page")
+    if expected_document is not None and row.document != expected_document:
+        raise ValueError("This hint map has changed; reload the page before editing")
+    return row
+
+
+def save_variant(runtime, parent_name: str, positions: dict, expected_document=None) -> str:
     with runtime.database.session_factory() as session:
-        try:
-            parent_id = int(parent_name.rsplit("-", 1)[-1])
-        except (AttributeError, ValueError):
-            parent_id = None
-        parent = session.get(E02ASavedHintMap, parent_id) if parent_id is not None else None
-        if parent is None or map_name(parent) != parent_name:
-            raise ValueError("The original hint map was not found")
+        parent = _saved_map(session, parent_name, expected_document)
         document = moved_document(parent.document, positions)
         document["e02a_variant"] = {"parent_map": parent_name}
         row = E02ASavedHintMap(parent_id=parent.id, document=document)
         session.add(row)
         session.commit()
         return map_name(row)
+
+
+def update_hint_map(runtime, name: str, positions: dict, expected_document: dict) -> str:
+    """Update coordinates only. Existing run snapshots are not changed."""
+    with runtime.database.session_factory() as session:
+        row = _saved_map(session, name, expected_document)
+        document = moved_document(row.document, positions)
+        result = session.execute(
+            update(E02ASavedHintMap)
+            .where(
+                E02ASavedHintMap.id == row.id,
+                E02ASavedHintMap.updated_at == row.updated_at,
+            )
+            .values(document=document)
+            .execution_options(synchronize_session=False)
+        )
+        if result.rowcount != 1:
+            raise ValueError("This hint map has changed; reload the page")
+        session.commit()
+        return name
+
+
+def delete_hint_map(runtime, name: str, expected_document: dict) -> None:
+    """Delete only the library row, not variants or historical run inputs."""
+    with runtime.database.session_factory() as session:
+        row = _saved_map(session, name, expected_document)
+        result = session.execute(
+            delete(E02ASavedHintMap)
+            .where(
+                E02ASavedHintMap.id == row.id,
+                E02ASavedHintMap.updated_at == row.updated_at,
+            )
+            .execution_options(synchronize_session=False)
+        )
+        if result.rowcount != 1:
+            raise ValueError("This hint map has changed; reload the page")
+        session.commit()
 
 
 def select_hint_maps(maps: dict, name: str | None) -> dict:

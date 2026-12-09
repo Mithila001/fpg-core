@@ -1,4 +1,4 @@
-"""E02A-only interactive hint-map editor (no dependency on T-series trials)."""
+"""E02A-local native hint-map and result canvases."""
 
 import json
 
@@ -21,6 +21,9 @@ def install():
                 background: #191b20; border: 1px solid #414a57;
                 border-radius: 5px; overflow: hidden;
             }
+            .e02a-result-pane { height: 100%; min-height: 0; flex-wrap: nowrap; }
+            .e02a-result-pane .e02a-canvas-shell { min-height: 240px; }
+            .e02a-result-pane > .nicegui-row { flex-shrink: 0; }
             .e02a-hint-canvas {
                 position: absolute; inset: 0; width: 100%; height: 100%;
                 display: block; touch-action: none; cursor: grab; outline: none;
@@ -40,15 +43,21 @@ def install():
 
 
 class HintCanvas:
-    def __init__(self, on_change):
+    def __init__(self, on_change=None):
+        label = (
+            "Hint map editor. Select a room and use arrow keys to move it; "
+            "wheel zoom; drag the background to pan; Home fits the floor."
+            if on_change is not None else
+            "Floor plan. Drag or use arrow keys to pan; wheel to zoom; Home fits the floor."
+        )
         with ui.element("div").classes("e02a-canvas-shell"):
             self.canvas = ui.element("canvas").classes("e02a-hint-canvas").props(
-                'tabindex=0 aria-label="Hint map editor. Select a room and use arrow keys '
-                'to move it; wheel zoom; drag the background to pan; Home fits the floor."'
+                f'tabindex=0 aria-label="{label}"'
             )
             self.hud = ui.label().classes("e02a-canvas-hud")
         self.event_name = f"e02a_edit_{self.canvas.id}"
-        ui.on(self.event_name, lambda event: on_change(event.args))
+        if on_change is not None:
+            ui.on(self.event_name, lambda event: on_change(event.args))
 
     def _call(self, method, *args):
         parameters = ",".join(json.dumps(arg, allow_nan=False) for arg in args)
@@ -78,6 +87,9 @@ class HintCanvas:
                     for point in candidate["points"]
                 ],
             )
+        self._receive(data)
+
+    def _receive(self, data):
         ui.run_javascript(
             f"window.e02aHintEditor.receive(getHtmlElement({self.canvas.id}),"
             f"getHtmlElement({self.hud.id}),{json.dumps(self.event_name)},"
@@ -97,6 +109,108 @@ class HintCanvas:
         self._call("lock", locked)
 
 
+def result_payload(plan, document, case_name, scoring_details, message):
+    """Keep actual polygon geometry, including post-processing recess diagnostics."""
+    data = {"result": True, "case": case_name, "message": message, "points": []}
+    if not plan:
+        return data
+
+    def polygon(value):
+        return [[p["x"], p["y"]] for p in (value or {}).get("points", [])]
+
+    boundary = polygon(plan.get("boundary"))
+    specification = (document or {}).get("specification", {})
+    floor = specification.get("floor")
+    if not floor and boundary:
+        floor = {"width": max(p[0] for p in boundary), "length": max(p[1] for p in boundary)}
+    if not floor or not floor["width"] or not floor["length"]:
+        return data
+    width, length = floor["width"], floor["length"]
+    rooms = []
+    for room in plan.get("rooms", []):
+        ring = polygon(room.get("boundary"))
+        if len(ring) < 3:
+            continue
+        rooms.append({
+            "id": room["id"],
+            "label": room.get("name") or str(room["id"]),
+            "color": ROOM_COLORS.get(room.get("room_type"), "#b0b0b0"),
+            "ring": ring,
+        })
+    overlays = []
+    payload = next(
+        (item.get("visualization_payload")
+         for item in scoring_details.get("evaluator_results", [])
+         if item.get("evaluator_key") == "inward_recess"),
+        None,
+    )
+    for i, recess in enumerate((payload or {}).get("recesses", []), start=1):
+        region = recess["region"]
+        overlays.append({
+            "ring": recess["entrance"],
+            "color": "#dcdcaa",
+            "dashed": True,
+            "label": f"Recess {i} entrance",
+            "detail": f"Width {region['width']:.3g} u",
+        })
+        for index, section in enumerate((region, *recess["sections"])):
+            codes = section["violation_codes"]
+            if index and not codes:
+                continue
+            detail = (
+                f"Depth {section['depth']:.3g} u · width {section['width']:.3g} u · "
+                f"ratio {section['depth_to_width_ratio']:.3g}"
+            )
+            if codes:
+                detail += " · " + ", ".join(
+                    code.removeprefix("INWARD_RECESS_").replace("_", " ").capitalize()
+                    for code in codes
+                )
+            for rings in section["polygons"]:
+                for ring in rings:
+                    overlays.append({
+                        "ring": ring,
+                        "color": "#f38ba8" if codes else "#dcdcaa",
+                        "dashed": False,
+                        "label": f"Recess {i}" + (f" · Section {index}" if index else ""),
+                        "detail": detail,
+                    })
+    boundary = boundary or [[0, 0], [width, 0], [width, length], [0, length]]
+    all_points = boundary + [point for room in rooms for point in room["ring"]]
+    all_points += [point for overlay in overlays for point in overlay["ring"]]
+    data.update(
+        floor={"width": width, "length": length},
+        boundary=boundary,
+        bounds=[
+            min(0, *(p[0] for p in all_points)),
+            min(0, *(p[1] for p in all_points)),
+            max(width, *(p[0] for p in all_points)),
+            max(length, *(p[1] for p in all_points)),
+        ],
+        grid=((document or {}).get("candidate") or {}).get("grid"),
+        units=(document or {}).get("project_units_per_meter"),
+        rooms=rooms,
+        overlays=overlays,
+        openings=[
+            {
+                "ring": [[opening["start"]["x"], opening["start"]["y"]],
+                         [opening["end"]["x"], opening["end"]["y"]]],
+                "color": "#75beff" if opening["opening_type"] == "window" else "#dcdcaa",
+            }
+            for opening in plan.get("openings", [])
+        ],
+    )
+    return data
+
+
+class ResultCanvas(HintCanvas):
+    def show_plan(self, plan, document, case_name, scoring_details, *, message):
+        self._receive(result_payload(plan, document, case_name, scoring_details, message))
+
+    def set_layer(self, name, visible):
+        self._call("setLayer", name, visible)
+
+
 _SCRIPT = r"""
 (() => {
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -111,21 +225,23 @@ _SCRIPT = r"""
   function schedule(s) {
     if (!s.frame) s.frame=requestAnimationFrame(() => {s.frame=0;draw(s);});
   }
+  const extent = s => s.data.bounds || [0,0,s.data.floor.width,s.data.floor.length];
   function fit(s) {
     if (!s.data.floor || !s.w || !s.h) {schedule(s);return;}
-    const {width,length}=s.data.floor;
+    const [minX,minY,maxX,maxY]=extent(s);
+    const width=maxX-minX,length=maxY-minY;
     s.fit=Math.max(.001, Math.min(Math.max(1,s.w-112)/width, Math.max(1,s.h-104)/length));
     s.scale=s.fit;
-    s.ox=(s.w-width*s.scale)/2;
-    s.oy=(s.h+length*s.scale)/2;
+    s.ox=s.w/2-(minX+maxX)/2*s.scale;
+    s.oy=s.h/2+(minY+maxY)/2*s.scale;
     schedule(s);
   }
   function contain(s) {
     if (!s.data.floor) return;
-    const {width,length}=s.data.floor;
+    const [minX,minY,maxX,maxY]=extent(s);
     const margin=40;
-    s.ox=clamp(s.ox, margin-width*s.scale, Math.max(margin,s.w-margin));
-    s.oy=clamp(s.oy, margin, Math.max(margin,s.h-margin)+length*s.scale);
+    s.ox=clamp(s.ox, margin-maxX*s.scale, Math.max(margin,s.w-margin)-minX*s.scale);
+    s.oy=clamp(s.oy, margin+minY*s.scale, Math.max(margin,s.h-margin)+maxY*s.scale);
   }
   function zoom(s, x, y, factor) {
     if (!s.data.floor || s.drag) return;
@@ -154,6 +270,127 @@ _SCRIPT = r"""
   function line(c,x1,y1,x2,y2) {
     c.beginPath();c.moveTo(x1,y1);c.lineTo(x2,y2);c.stroke();
   }
+  function trace(s,ring,closed=true) {
+    if (!ring.length) return;
+    const c=s.ctx;c.beginPath();
+    ring.forEach(([x,y],i)=>{
+      const [px,py]=screen(s,x,y);
+      if(i===0)c.moveTo(px,py);else c.lineTo(px,py);
+    });
+    if(closed)c.closePath();
+  }
+  function contains(ring,x,y) {
+    let inside=false;
+    for(let i=0,j=ring.length-1;i<ring.length;j=i++) {
+      const [ax,ay]=ring[i],[bx,by]=ring[j];
+      if((ay>y)!==(by>y) && x<(bx-ax)*(y-ay)/(by-ay)+ax) inside=!inside;
+    }
+    return inside;
+  }
+  function segmentDistance(x,y,a,b) {
+    const dx=b[0]-a[0],dy=b[1]-a[1];
+    const t=clamp(((x-a[0])*dx+(y-a[1])*dy)/(dx*dx+dy*dy||1),0,1);
+    return Math.hypot(x-a[0]-dx*t,y-a[1]-dy*t);
+  }
+  function roomBounds(ring) {
+    const xs=ring.map(p=>p[0]),ys=ring.map(p=>p[1]);
+    return [Math.min(...xs),Math.min(...ys),Math.max(...xs),Math.max(...ys)];
+  }
+  function area(ring) {
+    return Math.abs(ring.reduce((sum,p,i)=>{
+      const q=ring[(i+1)%ring.length];return sum+p[0]*q[1]-p[1]*q[0];
+    },0))/2;
+  }
+  function roomLabel(ring) {
+    const [l,b,r,t]=roomBounds(ring);
+    const y=(b+t)/2;
+    // Use the widest interior horizontal span so concave rooms remain labelled inside.
+    const crossings=[];
+    for(let i=0,j=ring.length-1;i<ring.length;j=i++) {
+      const [ax,ay]=ring[i],[bx,by]=ring[j];
+      if((ay>y)!==(by>y))crossings.push(ax+(bx-ax)*(y-ay)/(by-ay));
+    }
+    crossings.sort((a,b)=>a-b);
+    let span=[l,r],best=0;
+    for(let i=0;i+1<crossings.length;i+=2) {
+      if(crossings[i+1]-crossings[i]>best) {
+        span=[crossings[i],crossings[i+1]];best=span[1]-span[0];
+      }
+    }
+    return {x:(span[0]+span[1])/2,y,width:best,height:t-b};
+  }
+  function drawPlan(s) {
+    const c=s.ctx,d=s.data, {width,length}=d.floor;
+    trace(s,d.boundary);c.fillStyle="#20252d";c.fill();
+    const gx=d.grid?.x_positions||[],gy=d.grid?.y_positions||[];
+    if(s.layers.grid && gx.length>1 && gy.length>1 && (gx[1]-gx[0])*s.scale>=5) {
+      c.save();trace(s,d.boundary);c.clip();
+      c.strokeStyle="#414a57";c.lineWidth=.65;
+      const [gl,gb]=screen(s,gx[0],gy[0]),[gr,gt]=screen(s,gx.at(-1),gy.at(-1));
+      for(const x of gx){const [px]=screen(s,x,0);line(c,px,gt,px,gb);}
+      for(const y of gy){const [,py]=screen(s,0,y);line(c,gl,py,gr,py);}
+      c.restore();
+    }
+    for(const room of d.rooms) {
+      trace(s,room.ring);
+      c.fillStyle=room.color+(room.id===s.hover?"85":"45");c.fill();
+      c.strokeStyle=room.color;c.lineWidth=room.id===s.hover?2.5:1.5;c.stroke();
+    }
+    trace(s,d.boundary);c.strokeStyle="#aeb9c4";c.lineWidth=1.4;c.stroke();
+    for(const room of d.rooms) {
+      const label=roomLabel(room.ring),[x,y]=screen(s,label.x,label.y);
+      const available=label.width*s.scale-8;
+      if(available<28||label.height*s.scale<18)continue;
+      c.save();trace(s,room.ring);c.clip();
+      c.textAlign="center";c.fillStyle="#f2f4f7";
+      c.font="12px system-ui, sans-serif";
+      if(c.measureText(room.label).width<=available) c.fillText(room.label,x,y);
+      else {
+        const words=room.label.split(" ");
+        const rows=[];let row="";
+        for(const word of words) {
+          const next=row?row+" "+word:word;
+          if(row&&c.measureText(next).width>available){rows.push(row);row=word;}
+          else row=next;
+        }
+        if(row)rows.push(row);
+        if(rows.length*14<=label.height*s.scale-6) {
+          rows.forEach((text,i)=>c.fillText(text,x,y+(i-(rows.length-1)/2)*14,available));
+        } else c.fillText(room.label,x,y,available);
+      }
+      c.restore();
+    }
+    for(const opening of d.openings) {
+      trace(s,opening.ring,false);c.strokeStyle=opening.color;c.lineWidth=4;c.stroke();
+    }
+    if(s.layers.recesses) {
+      for(const overlay of d.overlays) {
+        trace(s,overlay.ring,!overlay.dashed);
+        c.strokeStyle=overlay.color;c.lineWidth=2;
+        c.setLineDash(overlay.dashed?[6,4]:[]);
+        if(!overlay.dashed){c.fillStyle=overlay.color+"16";c.fill();}
+        c.stroke();c.setLineDash([]);
+      }
+    }
+    const [left,bottom]=screen(s,0,0),[right,top]=screen(s,width,length);
+    c.font="12px system-ui, sans-serif";c.textAlign="center";c.fillStyle="#aeb9c4";
+    c.fillText("BACK",(left+right)/2,top-15);
+    c.fillText("FRONT",(left+right)/2,bottom+15);
+    const room=d.rooms.find(r=>r.id===s.hover);
+    const overlay=s.layers.recesses?d.overlays[s.overlay]:null;
+    const u=d.units;
+    const number=v=>Number(v.toFixed(2));
+    const dimensions=u?number(width/u)+" × "+number(length/u)+" m":width+" × "+length+" u";
+    let detail="";
+    if(room) {
+      const [l,b,r,t]=roomBounds(room.ring);
+      detail=room.label+" · "+(u?number((r-l)/u)+" × "+number((t-b)/u)+" m bounds · "+
+        number(area(room.ring)/(u*u))+" m²":number(area(room.ring))+" u²");
+    }
+    if(overlay)detail=overlay.label+" · "+overlay.detail;
+    s.hud.textContent=[dimensions,d.rooms.length+" rooms",
+      Math.round(100*s.scale/s.fit)+"% zoom",detail].filter(Boolean).join(" · ");
+  }
   function draw(s) {
     const c=s.ctx,d=s.data;
     c.clearRect(0,0,s.w,s.h);
@@ -164,6 +401,7 @@ _SCRIPT = r"""
       c.fillText(d.message||"Select or import a hint map",s.w/2,s.h/2);
       s.hud.textContent="";return;
     }
+    if (d.result) {drawPlan(s);return;}
     const {width,length}=d.floor, gx=d.grid.x_positions, gy=d.grid.y_positions;
     const [left,bottom]=screen(s,0,0), [right,top]=screen(s,width,length);
     c.fillStyle="#20252d";c.fillRect(left,top,right-left,bottom-top);
@@ -259,6 +497,7 @@ _SCRIPT = r"""
       nx>=0&&nx<=width&&ny>=0&&ny<=length&&available(s,room,nx,ny)};
   }
   function nudge(s,dx,dy) {
+    if (s.data.result) return;
     const p=selected(s);
     if (s.locked || s.drag || !p) return;
     const gx=s.data.grid.x_positions,gy=s.data.grid.y_positions;
@@ -278,7 +517,7 @@ _SCRIPT = r"""
   function mount(canvas,hud,eventName) {
     const s={canvas,hud,eventName,ctx:canvas.getContext("2d"),data:{points:[]},
       w:0,h:0,scale:1,fit:1,ox:0,oy:0,frame:0,room:null,hover:null,drag:null,
-      message:"",locked:false};
+      message:"",locked:false,overlay:null,layers:{grid:true,recesses:true}};
     canvas._e02a=s;
     const observer=new ResizeObserver(()=>resize(s));observer.observe(canvas);
     canvas.addEventListener("wheel",e=>{
@@ -288,7 +527,7 @@ _SCRIPT = r"""
     canvas.addEventListener("pointerdown",e=>{
       if (s.locked||!s.data.floor||e.button!==0||s.drag) return;
       canvas.focus({preventScroll:true});
-      const [x,y]=local(s,e), room=hit(s,x,y);
+      const [x,y]=local(s,e), room=s.data.result?null:hit(s,x,y);
       s.message="";
       if (room!==null) {
         s.room=room;
@@ -313,8 +552,22 @@ _SCRIPT = r"""
           s.message=d.target.valid?"":"Choose an unoccupied interior grid node.";
         }
       } else {
-        s.hover=hit(s,x,y);s.message="";
-        canvas.style.cursor=s.hover!==null?"move":"grab";
+        if(s.data.result) {
+          const [wx,wy]=world(s,x,y);
+          s.hover=[...s.data.rooms].reverse().find(r=>contains(r.ring,wx,wy))?.id??null;
+          s.overlay=null;
+          if(s.layers.recesses) {
+            for(let i=s.data.overlays.length-1;i>=0;i--) {
+              const o=s.data.overlays[i];
+              const near=o.ring.some((p,j)=>j>0&&segmentDistance(wx,wy,o.ring[j-1],p)*s.scale<7);
+              if(near||(!o.dashed&&contains(o.ring,wx,wy))){s.overlay=i;break;}
+            }
+          }
+          canvas.style.cursor="grab";
+        } else {
+          s.hover=hit(s,x,y);s.message="";
+          canvas.style.cursor=s.hover!==null?"move":"grab";
+        }
       }
       schedule(s);
     });
@@ -328,14 +581,19 @@ _SCRIPT = r"""
       canvas.style.cursor="grab";schedule(s);
     });
     canvas.addEventListener("pointercancel",()=>{s.drag=null;s.message="";schedule(s);});
-    canvas.addEventListener("pointerleave",()=>{s.hover=null;schedule(s);});
+    canvas.addEventListener("pointerleave",()=>{s.hover=null;s.overlay=null;schedule(s);});
     canvas.addEventListener("keydown",e=>{
       if (e.key==="Home") {e.preventDefault();fit(s);return;}
       if (e.key==="+"||e.key==="="||e.key==="-") {
         e.preventDefault();zoom(s,s.w/2,s.h/2,e.key==="-"?1/1.35:1.35);return;
       }
       const moves={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,1],ArrowDown:[0,-1]};
-      if (moves[e.key]) {e.preventDefault();nudge(s,...moves[e.key]);}
+      if (moves[e.key]) {
+        e.preventDefault();
+        if(s.data.result&&s.data.floor) {
+          const [dx,dy]=moves[e.key];s.ox-=dx*50;s.oy+=dy*50;contain(s);schedule(s);
+        } else nudge(s,...moves[e.key]);
+      }
     });
     return s;
   }
@@ -343,8 +601,16 @@ _SCRIPT = r"""
     receive(canvas,hud,eventName,data) {
       if (!canvas||!hud) return;
       const s=canvas._e02a||mount(canvas,hud,eventName);
-      s.data=data;s.room=null;s.hover=null;s.drag=null;s.message="";
-      if (!s.w) resize(s);else fit(s);
+      const old=s.data;
+      const preserve=data.result&&old.result&&data.floor&&old.floor&&data.case===old.case&&
+        JSON.stringify(data.bounds)===JSON.stringify(old.bounds);
+      s.data=data;s.room=null;s.hover=null;s.overlay=null;s.message="";
+      if(!preserve)s.drag=null;
+      if (!s.w) resize(s);else if(preserve)schedule(s);else fit(s);
+    },
+    setLayer(canvas,name,visible) {
+      const s=canvas?._e02a;
+      if(s&&Object.hasOwn(s.layers,name)){s.layers[name]=!!visible;s.overlay=null;schedule(s);}
     },
     camera(canvas,action) {
       const s=canvas?._e02a;if (!s) return;

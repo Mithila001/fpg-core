@@ -10,7 +10,7 @@ class E02ASavedHintMap(Base, TimestampMixin):
     __tablename__ = "fpg_e02a_hint_map"
     __table_args__ = {"sqlite_autoincrement": True}
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    # Retain lineage even if an incompatible parent is later removed.
+    # Retain lineage even if the parent map is later removed.
     parent_id: Mapped[int | None] = mapped_column(Integer)
     document: Mapped[dict] = mapped_column(JSONDocument, nullable=False)
 
