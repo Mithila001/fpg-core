@@ -19,7 +19,8 @@ from .scoring import evaluate
 
 
 def new_manifest(path, request, config, settings, provenance=None):
-    return {"version":1,"run_id":path.name,"created_at":datetime.now(timezone.utc).isoformat(),
+    return {"version":storage.VERSION,"run_id":path.name,"created_at":datetime.now(timezone.utc).isoformat(),
+            "save_results":not storage.is_temporary(path),
             "status":"running","stage":"preparing","stop_reason":None,"settings":asdict(settings),
             "request":request,"configuration":config,"provenance":provenance or {},
             "configuration_hash":sha256(json.dumps(config,sort_keys=True,allow_nan=False).encode()).hexdigest(),

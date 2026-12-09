@@ -15,8 +15,22 @@ From fpg-lab with its normal virtual environment active:
 
 Restart Lab and open /experiments/t02a. The UI accepts saved request templates
 and run-local configuration edits. The default configuration.json is independent
-of shared profiles. Runs, including every evaluated genome, rectangle, score,
-route and hint map, are recorded in results/<run_id>/ (ignored by Git).
+of shared profiles. Every evaluated genome, rectangle, score, route and hint map
+is retained in both storage modes. The **Save results** switch (on by default)
+controls whether results are kept on disk.
+
+- Saved runs use `results/<run_id>/manifest.json` and `observations.bin` (ignored
+  by Git). Each observation is losslessly compressed with zlib and has its own
+  length-prefixed frame; byte offsets in the manifest allow direct replay and
+  inspection without decompressing the entire run. CLI runs are saved.
+- With saving off, the same compressed observations and manifest stay in server
+  memory, survive browser refresh, and disappear when another T02A run starts
+  or Lab restarts. Only one temporary run is retained. Its compressed
+  observations are capped at 128 MiB; reaching the cap stops the run with an
+  error while preserving the observations already committed.
+- Stop any active run before deleting its entire result folder. No database
+  changes are needed. Result format version 2 replaces the old JSONL format;
+  delete old run directories rather than migrating them.
 
 ## Design
 
@@ -63,22 +77,20 @@ route and hint map, are recorded in results/<run_id>/ (ignored by Git).
   precedence, limiting decoder predecessors, layout offset and parent changes,
   decoded rectangles and recorded circulation routes, layered snapped hints,
   replay controls, stage timings and search metrics. Session-local browser setup
-  values (including edited request/configuration JSON) persist until reset or
-  the browser session ends. Existing run records remain inspectable; room-size
-  limits are recorded in manifests of new runs.
+  values (including edited request/configuration JSON and the save switch)
+  persist until reset or the browser session ends. Room-size limits are recorded
+  in the run manifest.
 - Evaluation view selects one of all seven evaluators and displays the recorded
   score, weighted contribution, component values, detailed measurements and
   geometric overlays. Circulation shows each recorded route request, including
   unreachable pairs; the default entrance filter includes every non-hallway
   room. Dashed red links are diagnostic endpoint links, not travel paths.
-  No evaluator score is changed by opening the inspector. Older runs retain
-  their original scores; per-room/group geometry is reconstructed from saved
-  inputs, and legacy relationship details use current Core preprocessing.
+  No evaluator score is changed by opening the inspector. Original scores are
+  retained; per-room/group geometry is reconstructed from recorded inputs.
 - Candidate list filters switch between all retained elites, passing elites,
   and all historically passing evaluations (including replaced candidates).
-  Scores determine the ranking, independent of replay order. New manifests
-  store passing observations and prepared room relations. Legacy passing
-  candidates are indexed from committed observations when a run is opened.
+  Scores determine the ranking, independent of replay order. Manifests store
+  passing observation indexes and prepared room relations.
   Best follows the global best; manual navigation pauses that follow mode.
 
 ## Limitations

@@ -11,7 +11,7 @@ _cancel = None
 _path = None
 
 
-def start(request, config, settings, provenance=None):
+def start(request, config, settings, provenance=None, *, save_results=True):
     global _thread,_cancel,_path
     from .runner import run,new_manifest
     with _lock:
@@ -22,7 +22,7 @@ def start(request, config, settings, provenance=None):
         import_module("pandas")
         request,config = deepcopy(request),deepcopy(config)
         _cancel = Event()
-        _path = storage.create()
+        _path = storage.create(save_results=save_results)
         manifest = new_manifest(_path,request,config,settings,provenance)
         storage.snapshot(_path,manifest)
         _thread = Thread(target=run,args=(request,config,settings),

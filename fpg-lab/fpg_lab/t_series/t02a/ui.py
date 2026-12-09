@@ -37,7 +37,10 @@ async def setup_page(runtime):
     default=next((r for r in templates if r["name"]=="Full Template (Default)"),templates[0] if templates else None)
     with ui.element("div").classes("lab-setup-grid t02a-setup"):
         with ui.column().classes("lab-setup-main"):
-            ui.label("Experiment input").classes("text-lg font-semibold")
+            with ui.row().classes("w-full items-center justify-between gap-2"):
+                ui.label("Experiment input").classes("text-lg font-semibold")
+                save_results=ui.switch("Save results",value=True).props("dense").classes("text-sm")
+                save_results.tooltip("Off: keep this run in server memory until the next T02A run or Lab restart. Temporary observations are limited to 128 MiB.")
             def choose_template(event):
                 selected=next((r for r in templates if r["id"]==event.value),None)
                 if selected:
@@ -54,14 +57,14 @@ async def setup_page(runtime):
                 count=field(ui.number("Max evaluations",value=1000,min=1,precision=0),"Candidate limit, including provisional layouts.")
                 seconds=field(ui.number("Time limit (s)",value=60,min=.1),"Search time after preprocessing.")
                 seed=field(ui.number("Random seed",value=42,min=0,precision=0),"Controls initial layouts and mutation.")
-                batch=field(ui.number("Update interval",value=16,min=1,precision=0),"Candidates per persisted progress update.")
+                batch=field(ui.number("Update interval",value=16,min=1,precision=0),"Candidates per progress update.")
             ui.label("Stops at either budget. Provisional candidates can evolve; functional scoring runs only after critical checks pass.").classes("text-xs lab-muted")
             defaults=read_config()
             with ui.expansion("Trial configuration",icon="tune").classes("w-full border rounded"):
                 config_text=ui.textarea("Run-local settings",value=json.dumps(defaults,indent=2)).classes("w-full").props(
                     'outlined input-style="font-family:monospace; min-height:320px; max-height:55vh; overflow-y:auto"')
             fields={"template":template,"request":request,"evaluations":count,"seconds":seconds,
-                    "seed":seed,"batch":batch,"configuration":config_text}
+                    "seed":seed,"batch":batch,"configuration":config_text,"save_results":save_results}
             try:
                 stored=await ui.run_javascript("JSON.parse(sessionStorage.getItem('fpg_t02a_setup') || '{}')")
                 if isinstance(stored,dict):
@@ -86,7 +89,7 @@ async def setup_page(runtime):
                     validate_config(cfg)
                     await remember()
                     path=launch(req,cfg,Settings(int(count.value),float(seconds.value),int(seed.value),int(batch.value)),
-                                {"template_id":template.value})
+                                {"template_id":template.value},save_results=bool(save_results.value))
                     ui.navigate.to(f"/experiments/t02a/runs/{path.name}")
                 except Exception as exc:
                     message.set_text(str(exc))
@@ -95,7 +98,7 @@ async def setup_page(runtime):
                 for k,v in {"template":default["id"] if default else None,
                     "request":json.dumps(default["template_data"],indent=2) if default else "{}",
                     "evaluations":1000,"seconds":60,"seed":42,"batch":16,
-                    "configuration":json.dumps(defaults,indent=2)}.items():
+                    "configuration":json.dumps(defaults,indent=2),"save_results":True}.items():
                     fields[k].set_value(v)
                 await remember()
             action_button("Reset setup",role="subtle",on_click=reset).props("dense no-caps").classes("w-full")
@@ -104,7 +107,10 @@ async def setup_page(runtime):
             with ui.column().classes("w-full max-h-64 overflow-y-auto gap-1"):
                 for path,data in storage.runs()[:30]:
                     with ui.row().classes("w-full items-center justify-between border-b border-gray-700 py-2"):
-                        ui.link(data["created_at"][:19].replace("T"," "),f"/experiments/t02a/runs/{path.name}").classes("text-sm")
+                        label=data["created_at"][:19].replace("T"," ")
+                        if not data["save_results"]:
+                            label+=" · Temporary"
+                        ui.link(label,f"/experiments/t02a/runs/{path.name}").classes("text-sm")
                         ui.label(f'{data["evaluated"]} evaluated · {data["passing_cells"]} passing cells').classes("text-xs lab-muted")
 
 
@@ -138,11 +144,12 @@ async def result_page(run_id):
             # cannot reconstruct their original prepared relations.
             pass
     install()
-    workspace=ResultWorkspace("T-02-A · "+run_id[:8],back_link="/experiments/t02a",
+    title="T-02-A · "+run_id[:8]+("" if data["save_results"] else " · Temporary")
+    workspace=ResultWorkspace(title,back_link="/experiments/t02a",
         views=("Archive","Parallel","Sequence Pair","Decoded layout","Hint map","Evaluation","Progress"),default="Archive")
     state={"data":data,"selected":None,"record":None,"key":None,"playing":False,
            "sync":False,"room":None,"other":None,"inspection":None,"clock":0.,
-           "filter_explicit":False,"choices":{},"relations":relations}
+           "filter_explicit":False,"choices":{},"relations":relations,"unavailable":False}
     canvases={}
     timelines={}
     timeline_labels={}
@@ -403,15 +410,28 @@ async def result_page(run_id):
                     ui.label("Added: "+(", ".join(info["added"]) or "—")+" · Removed: "+(", ".join(info["removed"]) or "—")).classes("text-sm")
             else:
                 ui.label("Random initial/exploration candidate; no parent.").classes("text-sm lab-muted")
+    def mark_unavailable():
+        if state["unavailable"]:
+            return
+        state.update(unavailable=True,playing=False)
+        play.set_text("Play")
+        stop.set_visibility(False)
+        status.set_text("Run unavailable")
+        ui.notify("This run is no longer available. Return to experiment setup.",type="warning")
+
     def inspect(number):
         d=state["data"]
-        if not number or not 1<=number<=len(d["offsets"]):
+        if state["unavailable"] or not number or not 1<=number<=len(d["offsets"]):
             return
         if number==state["selected"]:
             return
-        r=storage.observation(path,d["offsets"][number-1])
-        parent_id=r.get("parent_id")
-        parent=storage.observation(path,d["offsets"][parent_id-1]) if parent_id and 1<=parent_id<=len(d["offsets"]) else None
+        try:
+            r=storage.observation(path,d["offsets"][number-1])
+            parent_id=r.get("parent_id")
+            parent=storage.observation(path,d["offsets"][parent_id-1]) if parent_id and 1<=parent_id<=len(d["offsets"]) else None
+        except FileNotFoundError:
+            mark_unavailable()
+            return
         info=inspect_sequence(r,parent)
         state.update(selected=number,record=r,inspection=info,sync=True)
         try:
@@ -494,6 +514,8 @@ async def result_page(run_id):
             inspect(elites[0]["evaluation_id"])
             render()
     def toggle_play():
+        if state["unavailable"]:
+            return
         state["playing"]=not state["playing"]
         state["clock"]=0.
         follow.set_value(False)
@@ -597,6 +619,8 @@ async def result_page(run_id):
             render()
     follow.on_value_change(follow_changed)
     def refresh(force=False):
+        if state["unavailable"]:
+            return
         try:
             d=storage.read(path)
             state["data"]=d
@@ -630,6 +654,8 @@ async def result_page(run_id):
                 inspect(1)
             sync_timeline()
             render()
+        except FileNotFoundError:
+            mark_unavailable()
         except (OSError,ValueError,KeyError,IndexError) as exc:
             ui.notify(str(exc),type="negative")
     workspace.on_view_change=lambda _:render()
