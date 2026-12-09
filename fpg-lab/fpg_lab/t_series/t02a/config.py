@@ -25,14 +25,51 @@ class Settings:
             raise ValueError("Search time must be positive and finite")
 
 
+def with_seeding_defaults(config):
+    """Add independent trial defaults to an older run-local input draft."""
+    if not isinstance(config, dict):
+        raise ValueError("Trial configuration must be an object")
+    if "seeding" in config:
+        return config
+    with CONFIG_PATH.open(encoding="utf-8-sig") as stream:
+        return {**config, "seeding": json.load(stream)["seeding"]}
+
+
+def validate_seeding(settings):
+    if not isinstance(settings, dict):
+        raise ValueError("Seeding settings must be an object")
+    percent = settings.get("guided_percent")
+    count = settings.get("zone_count_per_axis")
+    if type(percent) is not int or not 0 <= percent <= 100:
+        raise ValueError("Guided seeding percentage must be an integer in 0..100")
+    if type(count) is not int or not 1 <= count <= 10:
+        raise ValueError("Seeding grid size must be an integer in 1..10")
+    zones = settings.get("valid_zones")
+    if not isinstance(zones, dict):
+        raise ValueError("Seeding zones must be an object keyed by room type")
+    for room_type, cells in zones.items():
+        if not isinstance(room_type, str) or not room_type or not isinstance(cells, list):
+            raise ValueError("Invalid seeding room type or zone list")
+        seen = set()
+        for cell in cells:
+            if (not isinstance(cell, list) or len(cell) != 2
+                    or any(type(i) is not int or not 1 <= i <= count for i in cell)):
+                raise ValueError(f"Invalid seeding zone for {room_type}: {cell}")
+            key = tuple(cell)
+            if key in seen:
+                raise ValueError(f"Duplicate seeding zone for {room_type}: {cell}")
+            seen.add(key)
+
+
 def read_config(path=CONFIG_PATH):
     with Path(path).open(encoding="utf-8-sig") as stream:
-        config = json.load(stream)
+        config = with_seeding_defaults(json.load(stream))
     validate_config(config)
     return config
 
 
 def validate_config(config):
+    validate_seeding(config["seeding"])
     def weights(mapping, keys):
         if set(mapping) != set(keys) or not all(
             isinstance(v,(int,float)) and not isinstance(v,bool) and isfinite(v) and v>=0

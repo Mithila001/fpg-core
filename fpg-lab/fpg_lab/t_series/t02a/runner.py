@@ -13,12 +13,14 @@ from fpg_lab.integrations.fpg_core.adapter import FpgCoreAdapter
 from fpg_lab.integrations.fpg_core.config_codec import CoreConfigCodec
 
 from . import storage
-from .config import validate_config
+from .config import validate_config, with_seeding_defaults
 from .geometry import Encoding, diversity_axes, measures
 from .scoring import evaluate
+from .seeding import initialize_seed
 
 
 def new_manifest(path, request, config, settings, provenance=None):
+    config = with_seeding_defaults(config)
     return {"version":storage.VERSION,"run_id":path.name,"created_at":datetime.now(timezone.utc).isoformat(),
             "save_results":not storage.is_temporary(path),
             "status":"running","stage":"preparing","stop_reason":None,"settings":asdict(settings),
@@ -26,11 +28,12 @@ def new_manifest(path, request, config, settings, provenance=None):
             "configuration_hash":sha256(json.dumps(config,sort_keys=True,allow_nan=False).encode()).hexdigest(),
             "evaluated":0,"passed":0,"provisional":0,"elapsed":0.,"capacity":0,
             "coverage":0.,"passing_cells":0,"best_score":None,"elites":[],"offsets":[],"passing_candidates":[],
-            "history":[],"stage_timings":{},"lifecycle":{"random":0,"mutation":0,"new":0,
+            "history":[],"stage_timings":{},"lifecycle":{"random":0,"guided_random":0,"mutation":0,"new":0,
                 "replaced":0,"not_improved":0},"error":None}
 
 
 def run(request, config, settings, *, path, cancel=None, provenance=None, manifest=None):
+    config = with_seeding_defaults(config)
     data = manifest if manifest is not None else new_manifest(path,request,config,settings,provenance)
     storage.snapshot(path,data)
     begun = monotonic()
@@ -77,8 +80,10 @@ def run(request, config, settings, *, path, cancel=None, provenance=None, manife
             parent_id = None
             operation = "random"
             if archive.empty or number<=search["initial_seeds"] or rng.random()<search["random_fraction"]:
-                genome = encoding.initialize(rng)
+                genome, operation = initialize_seed(encoding, rng, config["seeding"])
                 data["lifecycle"]["random"] += 1
+                if operation == "guided_random":
+                    data["lifecycle"]["guided_random"] += 1
             else:
                 parent = archive.sample_elites(1)
                 parent_id = int(parent["evaluation_id"][0])

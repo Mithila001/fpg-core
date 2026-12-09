@@ -11,7 +11,8 @@ from fpg_lab.ui.result_layout import ResultWorkspace
 from fpg_lab.visualization.figures import ROOM_COLORS
 
 from . import storage
-from .config import Settings, read_config
+from .config import Settings, read_config, with_seeding_defaults
+from .seeding_ui import seeding_editor
 
 
 def field(widget, hint=None):
@@ -63,6 +64,7 @@ async def setup_page(runtime):
             with ui.expansion("Trial configuration",icon="tune").classes("w-full border rounded"):
                 config_text=ui.textarea("Run-local settings",value=json.dumps(defaults,indent=2)).classes("w-full").props(
                     'outlined input-style="font-family:monospace; min-height:320px; max-height:55vh; overflow-y:auto"')
+            seeding_editor(config_text)
             fields={"template":template,"request":request,"evaluations":count,"seconds":seconds,
                     "seed":seed,"batch":batch,"configuration":config_text,"save_results":save_results}
             try:
@@ -85,8 +87,9 @@ async def setup_page(runtime):
                     from .config import validate_config
                     from fpg_lab.inputs import FloorPlanRequest
                     req=FloorPlanRequest.model_validate(json.loads(request.value)).model_dump(mode="json")
-                    cfg=json.loads(config_text.value)
+                    cfg=with_seeding_defaults(json.loads(config_text.value))
                     validate_config(cfg)
+                    config_text.set_value(json.dumps(cfg,indent=2))
                     await remember()
                     path=launch(req,cfg,Settings(int(count.value),float(seconds.value),int(seed.value),int(batch.value)),
                                 {"template_id":template.value},save_results=bool(save_results.value))

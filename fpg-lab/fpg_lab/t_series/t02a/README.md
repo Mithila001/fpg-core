@@ -46,6 +46,19 @@ controls whether results are kept on disk.
 - pyribs GridArchive retains one best candidate per cell. Custom discrete
   swap/move/resize/rotate/count/offset mutations preserve valid genomes. Defaults
   are 16 random seeds then elite mutation with 10% fresh exploration.
+- **Configure seeding** edits a separate trial-local `seeding` section (not
+  evaluation `zones`). The default 80% guided / 20% unrestricted mix applies
+  to both initial and subsequent fresh seeds, not to elite mutations. The
+  editor selects a room type, toggles preferred cells in a back-to-front grid,
+  and applies the draft to the run-local configuration JSON. Empty cells for
+  a room type mean no preference. Guided seeding samples centers within the
+  selected zones, projects them into the two permutations using x+y and x-y,
+  and fits the decoded layout's global translation to the targets. The decoder
+  still determines actual room positions; preferred zones are not hard
+  constraints. Setting the guided percentage to zero preserves the original
+  random initializer and RNG sequence. The manifest records the effective
+  seeding settings and guided count; replay identifies guided seeds as
+  `guided_random`. No shared profiles or database changes are involved.
 - Overflow and directional clearance are critical, each weighted equally in
   the first 50 points. Failed candidates remain eligible for cells and parents
   but score strictly below 50. Functional scoring is skipped, not silently
