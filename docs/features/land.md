@@ -1,5 +1,7 @@
 # Land preparation: buildable and usable areas
 
+Setbacks produce the buildable polygon; the usable-land stage then searches inside it for a road-aligned rectangle suitable for the floor. The two geometries serve different purposes and need not have equal area.
+
 ## Buildable land (`fpg_core.buildable_land`)
 
 Call `calculate_buildable_land(BuildableLandInput(request=..., config=...), mode=...)`.

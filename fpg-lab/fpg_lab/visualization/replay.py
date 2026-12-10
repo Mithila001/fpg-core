@@ -10,7 +10,7 @@ from typing import Any
 
 import plotly.graph_objects as go
 
-from fpg_lab.visualization.figures import candidate_map
+from fpg_lab.visualization.figures import candidate_map, color
 
 
 def frames(trials: Sequence[dict[str, Any]], *, improvements: bool = False) -> list[dict[str, Any]]:
@@ -18,7 +18,10 @@ def frames(trials: Sequence[dict[str, Any]], *, improvements: bool = False) -> l
     best = previous = None
     for trial in sorted(trials, key=lambda t: t["trial_no"]):
         score = trial.get("final_score")
-        improved = score is not None and (best is None or score > best)
+        usable = trial.get("status") == "completed" and not (trial.get("error_data") or {}).get(
+            "rejected"
+        )
+        improved = usable and score is not None and (best is None or score > best)
         if improved:
             best = score
         frame = dict(
@@ -29,7 +32,7 @@ def frames(trials: Sequence[dict[str, Any]], *, improvements: bool = False) -> l
         )
         if not improvements or improved:
             result.append(frame)
-        if score is not None:
+        if usable and score is not None:
             previous = score
     return result
 
@@ -47,7 +50,7 @@ def room_styles(rooms: Sequence[Mapping[str, Any]]) -> dict[str, dict[str, str]]
     }
     counts: Counter[str] = Counter()
     result = {}
-    for index, room in enumerate(rooms):
+    for room in rooms:
         kind = str(room.get("room_type", "room"))
         prefix = abbreviations.get(kind, kind[:3].upper())
         counts[prefix] += 1
@@ -55,7 +58,7 @@ def room_styles(rooms: Sequence[Mapping[str, Any]]) -> dict[str, dict[str, str]]
         result[key] = {
             "label": f"{prefix}{counts[prefix]}",
             "name": str(room.get("name") or key),
-            "color": f"hsl({index * 137.508 % 360:.3f},70%,68%)",
+            "color": color(kind),
         }
     return result
 
@@ -238,3 +241,80 @@ def replay_map(
                 )
             )
     return result
+
+
+def add_group_overlay(figure, frame):
+    """Draw persisted group diagnostics without recalculating historical scores."""
+    scoring = frame.get("candidate_scoring_data") or {}
+    result = next(
+        (
+            r
+            for r in scoring.get("evaluator_results", [])
+            if r.get("evaluator_key") == "functional_group_purity"
+        ),
+        None,
+    )
+    groups = ((result or {}).get("details") or {}).get("groups")
+    if groups is None:
+        figure.add_annotation(
+            text="Group diagnostics unavailable for this trial",
+            x=0.5,
+            y=1,
+            xref="paper",
+            yref="paper",
+            showarrow=False,
+        )
+        return
+    for group in groups:
+        members = group["members"]
+        figure.add_trace(
+            go.Scatter(
+                x=[p["x"] for p in members],
+                y=[p["y"] for p in members],
+                mode="markers",
+                marker=dict(symbol="circle-open", size=22, color="#a78bfa"),
+                name=f"{group['name']} members",
+                text=[p["room_id"] for p in members],
+                hovertemplate="%{text}<extra></extra>",
+            )
+        )
+        hull = group["hull"]
+        if hull:
+            closed = [*hull, hull[0]]
+            figure.add_trace(
+                go.Scatter(
+                    x=[p["x"] for p in closed],
+                    y=[p["y"] for p in closed],
+                    mode="lines",
+                    fill="toself",
+                    opacity=0.2,
+                    name=f"{group['name']} region",
+                )
+            )
+        for edge in group["edges"]:
+            figure.add_trace(
+                go.Scatter(
+                    x=[p["x"] for p in edge],
+                    y=[p["y"] for p in edge],
+                    mode="lines",
+                    line=dict(color="#a78bfa", dash="dash"),
+                    name=f"{group['name']} connection",
+                    showlegend=False,
+                )
+            )
+        for intrusion in group["intrusions"]:
+            figure.add_trace(
+                go.Scatter(
+                    x=[intrusion["x"]],
+                    y=[intrusion["y"]],
+                    mode="markers",
+                    marker=dict(
+                        symbol="x" if intrusion["kind"] == "direct" else "diamond-open",
+                        size=18,
+                        color="#fb7185",
+                    ),
+                    name=f"{intrusion['kind']} intrusion",
+                    text=f"Penalty {intrusion['penalty']}",
+                    hovertemplate="%{text}<extra></extra>",
+                )
+            )

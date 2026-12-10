@@ -6,15 +6,12 @@ import argparse
 import json
 import math
 import time
-from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
 from fpg_lab.core.settings import ROOT
-from fpg_lab.inputs import SystemConfigurationCreate
-from fpg_lab.integrations.fpg_core.config_models import SystemConfigurationDocument
-from fpg_lab.runtime import FLOW_SERVICES, LabRuntime, row_document
-from fpg_lab.services.common import SystemConfigurationService
+from fpg_lab.database.serialization import row_document
+from fpg_lab.runtime import FLOW_SERVICES, LabRuntime
 from fpg_lab.services.p01_common import TERMINAL_STATUSES
 
 
@@ -56,27 +53,42 @@ def sample_hints() -> dict[str, Any]:
 
 def collect(runtime: LabRuntime, flow: str, experiment_id: int) -> dict[str, Any]:
     with runtime.database.session_factory() as session:
-        from sqlalchemy import select
+        from sqlalchemy import func, select
 
         from fpg_lab.database.models import P01BIteration
 
         service = FLOW_SERVICES[flow](session)
         experiment = service.get_experiment(experiment_id)
-        trials, _ = service.list_trials(experiment_id=experiment_id, limit=100000, offset=0)
-        runs, _ = service.list_floor_plan_runs(experiment_id=experiment_id, limit=100000, offset=0)
+        if flow == "p02a":
+            candidates, attempts = service.observations(experiment_id)
+            return {
+                "experiment": row_document(experiment),
+                "trials": [row_document(x) for x in candidates],
+                "attempts": [row_document(x) for x in attempts],
+            }
+        trials, trial_count = service.list_trials(experiment_id=experiment_id, limit=100, offset=0)
         return {
+            "collection_limit": 100,
+            "trial_count": trial_count,
+            "iteration_count": session.scalar(
+                select(func.count())
+                .select_from(P01BIteration)
+                .where(P01BIteration.experiment_id == experiment_id)
+            )
+            if flow in ("p01b", "p01c")
+            else 0,
             "experiment": row_document(experiment),
-            "trials": [row_document(t) for t, _ in trials],
-            "floor_plan_runs": [row_document(r) for r in runs],
+            "trials": [row_document(t) for t in trials],
             "iterations": [
                 row_document(r)
                 for r in session.scalars(
                     select(P01BIteration)
                     .where(P01BIteration.experiment_id == experiment_id)
                     .order_by(P01BIteration.number)
+                    .limit(100)
                 )
             ]
-            if flow == "p01b"
+            if flow in ("p01b", "p01c")
             else [],
         }
 
@@ -84,21 +96,21 @@ def collect(runtime: LabRuntime, flow: str, experiment_id: int) -> dict[str, Any
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--flow", required=True, choices=tuple(FLOW_SERVICES))
-    parser.add_argument("--trial-count", type=int, default=10)
+    parser.add_argument("--trial-count", type=int)
+    parser.add_argument("--candidate-target", type=float, default=70)
+    parser.add_argument("--floor-plan-target", type=float, default=85)
+    parser.add_argument("--attempts-per-candidate", type=int, default=2)
+    parser.add_argument("--time-limit", type=float, default=120)
     parser.add_argument(
         "--request", type=Path, help="Custom request JSON; otherwise use the research sample"
     )
     parser.add_argument("--preset-id", type=int, help="Saved P01B hint map preset ID")
     parser.add_argument("--iterations", type=int, default=1)
-    parser.add_argument("--refinement-rounds", type=int, default=0)
+    parser.add_argument("--refinement-rounds", type=int)
     parser.add_argument("--initial-time-limit", type=float, default=5)
     parser.add_argument("--disable-hints", action="store_true")
+    parser.add_argument("--random-seed", type=int, help="Override the selected profile solver seed")
     parser.add_argument("--configuration-id", type=int)
-    parser.add_argument(
-        "--threshold",
-        type=float,
-        help="P01C candidate-score threshold for a temporary scenario profile",
-    )
     parser.add_argument(
         "--database-url", help="Override the configured database, useful for isolated smoke runs"
     )
@@ -108,36 +120,11 @@ def main() -> None:
     args = parser.parse_args()
     if not math.isfinite(args.timeout) or args.timeout <= 0:
         parser.error("--timeout must be positive and finite")
-    if args.flow != "p01c" and args.threshold is not None:
-        parser.error("--threshold is only used by P01C")
-    if args.flow == "p01b" and args.preset_id is None:
-        parser.error("--preset-id is required for P01B")
+    if args.flow in ("p01b", "p01c") and args.preset_id is None:
+        parser.error("--preset-id is required for P01B and P01C")
     try:
         with LabRuntime(database_url=args.database_url) as runtime:
             configuration_id = args.configuration_id
-            if configuration_id is None:
-                with runtime.database.session_factory() as session:
-                    service = SystemConfigurationService(session, runtime.codec)
-                    configs, _ = service.list(limit=1, offset=0)
-                    if configs and args.threshold is None:
-                        configuration_id = configs[0].id
-                    else:
-                        data = deepcopy(runtime.codec.default_configuration().payload)
-                        if args.threshold is not None:
-                            data["experiments"]["p01c"]["floor_plan_generation_score_threshold"] = (
-                                args.threshold
-                            )
-                        record = service.create(
-                            SystemConfigurationCreate(
-                                name=f"scenario-{time.time_ns()}",
-                                configuration_data=SystemConfigurationDocument.model_validate(data),
-                            )
-                        )
-                        configuration_id = record.id
-            elif args.threshold is not None:
-                raise ValueError(
-                    "Use either --configuration-id or --threshold; saved profiles are never modified by the runner"
-                )
             request = (
                 json.loads(args.request.read_text(encoding="utf-8"))
                 if args.request
@@ -148,17 +135,31 @@ def main() -> None:
                 "system_configuration_id": configuration_id,
                 "should_save": not args.no_debug,
             }
-            if args.flow == "p01b":
+            if args.flow in ("p01b", "p01c"):
                 payload = {
                     "preset_id": args.preset_id,
                     "system_configuration_id": configuration_id,
                     "iterations": args.iterations,
-                    "refinement_rounds": args.refinement_rounds,
+                    "refinement_rounds": args.refinement_rounds
+                    if args.refinement_rounds is not None
+                    else 0,
                     "initial_time_limit": args.initial_time_limit,
                     "disable_hints": args.disable_hints,
+                    "random_seed": args.random_seed,
                 }
+            elif args.flow == "p02a":
+                payload.update(
+                    trial_count=args.trial_count if args.trial_count is not None else 100,
+                    ideal_candidate_score=args.candidate_target,
+                    ideal_floor_plan_score=args.floor_plan_target,
+                    attempts_per_candidate=args.attempts_per_candidate,
+                    refinement_rounds=args.refinement_rounds
+                    if args.refinement_rounds is not None
+                    else 1,
+                    time_limit_seconds=args.time_limit,
+                )
             else:
-                payload["trial_count"] = args.trial_count
+                payload["trial_count"] = args.trial_count if args.trial_count is not None else 10
             experiment_id = runtime.start_experiment(args.flow, payload)
             deadline = time.monotonic() + args.timeout
             timed_out = False
@@ -190,8 +191,12 @@ def main() -> None:
             )
             print(f"Result: {args.output}")
             if timed_out or experiment["status"] != "completed":
-                if experiment["error_data"]:
-                    print(json.dumps(experiment["error_data"], indent=2))
+                if experiment.get("error_data") or experiment.get("error"):
+                    print(
+                        json.dumps(
+                            experiment.get("error_data") or experiment.get("error"), indent=2
+                        )
+                    )
                 raise SystemExit(1)
     except KeyboardInterrupt:
         raise SystemExit(130) from None

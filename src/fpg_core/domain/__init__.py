@@ -27,13 +27,17 @@ from .candidate_grid import CandidateMap, CandidateSearchSpace, ResolvedCandidat
 from .circulation import (
     CirculationGrid,
     CirculationGridNode,
+    CirculationPathDetails,
     CirculationRouteRule,
     CirculationTrafficClass,
     DestinationSelection,
+    FinalCirculation,
     GridRoutingCostProfile,
     HallwayClassification,
     HallwayTrafficClass,
+    RetainedHallwayTraffic,
     RouteCostBreakdown,
+    RouteDistancePolicy,
 )
 from .execution import ExecutionMetadata, ExecutionMode, FeatureExecution
 from .floor_plan import (
@@ -70,9 +74,13 @@ __all__ = [
     "CandidateMap",
     "CandidatePoint",
     "CandidateSearchSpace",
+    "CirculationPathDetails",
+    "FinalCirculation",
+    "RetainedHallwayTraffic",
     "CirculationGrid",
     "CirculationGridNode",
     "CirculationRouteRule",
+    "RouteDistancePolicy",
     "CirculationTrafficClass",
     "ConstraintStrength",
     "DestinationSelection",

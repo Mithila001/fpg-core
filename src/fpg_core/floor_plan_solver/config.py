@@ -2,11 +2,21 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
+from decimal import ROUND_CEILING, Decimal
 from enum import Enum
 from types import MappingProxyType
 from typing import Any
 
 from .exceptions import InvalidProfileError
+from .exposure_config import validate_exposure_settings
+from .front_wall_setback_config import (
+    FRONT_WALL_SETBACK_KEY,
+    validate_front_wall_setback_settings,
+)
+from .shared_wall_config import (
+    FULLY_SHARED_WALL_KEY,
+    validate_fully_shared_wall_settings,
+)
 
 
 def _freeze(value: Any) -> Any:
@@ -27,7 +37,15 @@ class HardConstraintUse:
     def __post_init__(self) -> None:
         if not self.key.strip():
             raise InvalidProfileError("Hard constraint key cannot be empty")
-        object.__setattr__(self, "settings", _freeze(self.settings))
+        if self.key == FULLY_SHARED_WALL_KEY:
+            validate_fully_shared_wall_settings(self.settings)
+        if self.key == FRONT_WALL_SETBACK_KEY:
+            validate_front_wall_setback_settings(self.settings)
+        object.__setattr__(
+            self,
+            "settings",
+            _freeze(validate_exposure_settings(self.key, self.settings)),
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -35,17 +53,25 @@ class SoftConstraintUse:
     """Configuration for one enabled soft constraint and its objective weight."""
 
     key: str
-    weight: int
+    weight: float
     settings: Mapping[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         if not self.key.strip():
             raise InvalidProfileError("Soft constraint key cannot be empty")
-        if self.weight <= 0:
+        if type(self.weight) not in (int, float) or not 0 <= self.weight <= 10:
             raise InvalidProfileError(
-                f"Soft constraint '{self.key}' must have a positive weight"
+                f"Soft constraint '{self.key}' must have a finite weight in 0..10"
             )
-        object.__setattr__(self, "settings", _freeze(self.settings))
+        weight = Decimal(str(self.weight)).quantize(
+            Decimal("0.1"), rounding=ROUND_CEILING
+        )
+        object.__setattr__(self, "weight", float(weight))
+        object.__setattr__(
+            self,
+            "settings",
+            _freeze(validate_exposure_settings(self.key, self.settings)),
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -153,18 +179,14 @@ class FloorPlanSolverConfig:
             ),
         )
 
-    def with_hard_constraints(
-        self, *uses: HardConstraintUse
-    ) -> FloorPlanSolverConfig:
+    def with_hard_constraints(self, *uses: HardConstraintUse) -> FloorPlanSolverConfig:
         remove_keys = {use.key for use in uses}
         current = tuple(
             use for use in self.hard_constraints if use.key not in remove_keys
         )
         return replace(self, hard_constraints=current + tuple(uses))
 
-    def with_soft_constraints(
-        self, *uses: SoftConstraintUse
-    ) -> FloorPlanSolverConfig:
+    def with_soft_constraints(self, *uses: SoftConstraintUse) -> FloorPlanSolverConfig:
         remove_keys = {use.key for use in uses}
         current = tuple(
             use for use in self.soft_constraints if use.key not in remove_keys

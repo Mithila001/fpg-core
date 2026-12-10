@@ -9,6 +9,12 @@ from .enclosed_voids import (
     EnclosedVoidsEvaluator,
     EnclosedVoidsSettings,
 )
+from .floor_traffic_quality import (
+    FLOOR_TRAFFIC_QUALITY_KEY,
+    FloorTrafficQualityEvaluator,
+    FloorTrafficQualitySettings,
+    FloorTrafficRule,
+)
 from .geometry_integrity import (
     GEOMETRY_INTEGRITY_KEY,
     GeometryIntegrityEvaluator,
@@ -18,21 +24,22 @@ from .inward_recess import (
     INWARD_RECESS_KEY,
     InwardRecessEvaluator,
     InwardRecessSettings,
-)
-from .kitchen_dining import (
-    KITCHEN_DINING_KEY,
-    KitchenDiningEvaluator,
-    KitchenDiningSettings,
+    InwardRecessVisualizationData,
+    RecessRoomBoundary,
+    RecessSectionVisualization,
+    RecessVisualization,
 )
 from .living_room_balance import (
     LIVING_ROOM_BALANCE_KEY,
     LivingRoomBalanceEvaluator,
     LivingRoomBalanceSettings,
 )
-from .required_adjacency import (
-    REQUIRED_ADJACENCY_KEY,
-    RequiredAdjacencyEvaluator,
-    RequiredAdjacencySettings,
+from .room_relationship_quality import (
+    ROOM_RELATIONSHIP_QUALITY_KEY,
+    RoomClusteringRule,
+    RoomProximityRule,
+    RoomRelationshipQualityEvaluator,
+    RoomRelationshipQualitySettings,
 )
 from .room_size_consistency import (
     ROOM_SIZE_CONSISTENCY_KEY,
@@ -44,14 +51,17 @@ from .room_size_consistency import (
 )
 
 __all__ = [
+    "FLOOR_TRAFFIC_QUALITY_KEY",
+    "FloorTrafficQualityEvaluator",
+    "FloorTrafficQualitySettings",
+    "FloorTrafficRule",
     "BEDROOM_QUALITY_KEY",
     "ENCLOSED_VOIDS_KEY",
     "GEOMETRY_INTEGRITY_KEY",
     "INWARD_RECESS_KEY",
-    "KITCHEN_DINING_KEY",
+    "ROOM_RELATIONSHIP_QUALITY_KEY",
     "LIVING_ROOM_BALANCE_KEY",
     "ROOM_SIZE_CONSISTENCY_KEY",
-    "REQUIRED_ADJACENCY_KEY",
     "BedroomQualityEvaluator",
     "BedroomQualitySettings",
     "EnclosedVoidsEvaluator",
@@ -61,8 +71,14 @@ __all__ = [
     "GeometryIntegritySettings",
     "InwardRecessEvaluator",
     "InwardRecessSettings",
-    "KitchenDiningEvaluator",
-    "KitchenDiningSettings",
+    "InwardRecessVisualizationData",
+    "RecessRoomBoundary",
+    "RecessSectionVisualization",
+    "RecessVisualization",
+    "RoomRelationshipQualityEvaluator",
+    "RoomClusteringRule",
+    "RoomProximityRule",
+    "RoomRelationshipQualitySettings",
     "LivingRoomBalanceEvaluator",
     "LivingRoomBalanceSettings",
     "RoomAreaAggregation",
@@ -70,6 +86,4 @@ __all__ = [
     "RoomSizeConsistencySettings",
     "RoomSizeRelationRule",
     "RoomTypeConsistencyRule",
-    "RequiredAdjacencyEvaluator",
-    "RequiredAdjacencySettings",
 ]

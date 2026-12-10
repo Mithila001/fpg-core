@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -37,13 +38,18 @@ def test_consumer_reference_covers_every_public_export() -> None:
             PROJECT_ROOT
             / "docs"
             / (
-                "API_GUIDE.md"
+                "reference/shared_contracts.md"
                 if module_name in {"fpg_core", "fpg_core.domain"}
-                else f"feature_documentations/{module_name.split('.')[-1]}.md"
+                else f"reference/{module_name.split('.')[-1]}.md"
             )
         )
         reference = doc.read_text(encoding="utf-8")
         section = _coverage_section(reference, module_name)
+        heading = section.splitlines()[0]
+        match = re.search(r"exports \((\d+)\)", heading)
+        assert match and int(match.group(1)) == len(module["exports"]), (
+            f"stale export count for {module_name}: {heading}"
+        )
         for export in module["exports"]:
             if f"| `{export}` |" not in section:
                 missing.append(f"{module_name}.{export}")

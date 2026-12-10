@@ -1,0 +1,838 @@
+{
+  "preprocessing_profile": {
+    "schema_version": 9,
+    "project_units_per_meter": 10,
+    "preprocessing": {
+      "room_count_rules": [
+        {
+          "room_type": "bedroom",
+          "minimum": 1,
+          "maximum": 5,
+          "client_selectable": true
+        },
+        {
+          "room_type": "bathroom",
+          "minimum": 1,
+          "maximum": 3,
+          "client_selectable": true
+        },
+        {
+          "room_type": "attached_bathroom",
+          "minimum": 0,
+          "maximum": 5,
+          "client_selectable": true
+        },
+        {
+          "room_type": "living_room",
+          "minimum": 1,
+          "maximum": 1,
+          "client_selectable": true
+        },
+        {
+          "room_type": "kitchen",
+          "minimum": 1,
+          "maximum": 1,
+          "client_selectable": true
+        },
+        {
+          "room_type": "dining_room",
+          "minimum": 0,
+          "maximum": 1,
+          "client_selectable": true
+        },
+        {
+          "room_type": "veranda",
+          "minimum": 0,
+          "maximum": 1,
+          "client_selectable": true
+        },
+        {
+          "room_type": "garage",
+          "minimum": 0,
+          "maximum": 1,
+          "client_selectable": true
+        },
+        {
+          "room_type": "hallway",
+          "minimum": 0,
+          "maximum": 3,
+          "client_selectable": false
+        }
+      ],
+      "supported_aspect_ratios": [
+        {
+          "label": "1:1",
+          "canonical_value": 1
+        },
+        {
+          "label": "4:3",
+          "canonical_value": 1.3333333333333333
+        },
+        {
+          "label": "3:2",
+          "canonical_value": 1.5
+        }
+      ],
+      "room_sizes": [
+        {
+          "room_type": "bedroom",
+          "size": "medium",
+          "min_width": 28,
+          "max_width": 42,
+          "min_area": 900,
+          "max_area": 1800
+        },
+        {
+          "room_type": "bathroom",
+          "size": "medium",
+          "min_width": 16,
+          "max_width": 28,
+          "min_area": 300,
+          "max_area": 700
+        },
+        {
+          "room_type": "attached_bathroom",
+          "size": "medium",
+          "min_width": 14,
+          "max_width": 24,
+          "min_area": 250,
+          "max_area": 500
+        },
+        {
+          "room_type": "living_room",
+          "size": "medium",
+          "min_width": 32,
+          "max_width": 60,
+          "min_area": 1400,
+          "max_area": 3000
+        },
+        {
+          "room_type": "kitchen",
+          "size": "medium",
+          "min_width": 24,
+          "max_width": 45,
+          "min_area": 800,
+          "max_area": 1800
+        },
+        {
+          "room_type": "dining_room",
+          "size": "medium",
+          "min_width": 24,
+          "max_width": 42,
+          "min_area": 800,
+          "max_area": 1600
+        },
+        {
+          "room_type": "veranda",
+          "size": "medium",
+          "min_width": 15,
+          "max_width": 45,
+          "min_area": 400,
+          "max_area": 1200
+        },
+        {
+          "room_type": "garage",
+          "size": "medium",
+          "min_width": 28,
+          "max_width": 45,
+          "min_area": 1600,
+          "max_area": 2600
+        }
+      ],
+      "room_relations": [
+        {
+          "source_room_type": "veranda",
+          "target_room_types": [
+            "living_room"
+          ],
+          "match_policy": "and",
+          "strength": "hard",
+          "required": true
+        },
+        {
+          "source_room_type": "bedroom",
+          "target_room_types": [
+            "hallway",
+            "living_room"
+          ],
+          "match_policy": "or",
+          "strength": "hard",
+          "required": true
+        },
+        {
+          "source_room_type": "kitchen",
+          "target_room_types": [
+            "hallway",
+            "living_room"
+          ],
+          "match_policy": "or",
+          "strength": "hard",
+          "required": true
+        },
+        {
+          "source_room_type": "dining_room",
+          "target_room_types": [
+            "hallway",
+            "living_room"
+          ],
+          "match_policy": "or",
+          "strength": "hard",
+          "required": true
+        },
+        {
+          "source_room_type": "dining_room",
+          "target_room_types": [
+            "kitchen",
+            "hallway"
+          ],
+          "match_policy": "or",
+          "strength": "hard",
+          "required": true
+        },
+        {
+          "source_room_type": "bathroom",
+          "target_room_types": [
+            "hallway"
+          ],
+          "match_policy": "and",
+          "strength": "hard",
+          "required": true
+        },
+        {
+          "source_room_type": "attached_bathroom",
+          "target_room_types": [
+            "bedroom"
+          ],
+          "match_policy": "and",
+          "strength": "hard",
+          "required": true
+        },
+        {
+          "source_room_type": "garage",
+          "target_room_types": [
+            "living_room",
+            "veranda"
+          ],
+          "match_policy": "or",
+          "strength": "hard",
+          "required": true
+        },
+        {
+          "source_room_type": "kitchen",
+          "target_room_types": [
+            "dining_room"
+          ],
+          "match_policy": "or",
+          "strength": "soft",
+          "required": false
+        }
+      ],
+      "mandatory_room_types": [
+        "bedroom",
+        "bathroom",
+        "living_room",
+        "kitchen"
+      ],
+      "floor_area_buffer": 200,
+      "hallway_area_buffer": 120,
+      "max_hallway_room_count": 3,
+      "hallway_min_width": 10,
+      "candidate_search_grid_spacing": 10,
+      "default_room_size": "medium",
+      "max_aspect_residual_units": 20,
+      "min_aspect_ratio": 0.5,
+      "max_aspect_ratio": 2,
+      "room_size_strategy": "majority",
+      "size_normalization_exclusions": [
+        "hallway"
+      ],
+      "excess_attached_bathrooms": "reject"
+    }
+  },
+  "critical_weights": {
+    "boundary": 1,
+    "exterior": 1
+  },
+  "functional_weights": {
+    "circulation": 3,
+    "zone": 1,
+    "group_purity": 1,
+    "spatial_distribution": 1,
+    "relationships": 1
+  },
+  "exterior_rules": [
+    {
+      "room_types": [
+        "veranda"
+      ],
+      "required_clear_room_count": 1,
+      "direction": "front"
+    },
+    {
+      "room_types": [
+        "garage"
+      ],
+      "required_clear_room_count": 1,
+      "direction": "front"
+    },
+    {
+      "room_types": [
+        "kitchen",
+        "hallway"
+      ],
+      "required_clear_room_count": 1,
+      "direction": "back"
+    }
+  ],
+  "zones": {
+    "zone_count_per_axis": 3,
+    "falloff_multiplier": 1.5,
+    "valid_zones": {
+      "bedroom": [
+        [
+          1,
+          1
+        ],
+        [
+          2,
+          1
+        ],
+        [
+          3,
+          1
+        ],
+        [
+          1,
+          2
+        ],
+        [
+          2,
+          2
+        ],
+        [
+          3,
+          2
+        ],
+        [
+          1,
+          3
+        ],
+        [
+          2,
+          3
+        ],
+        [
+          3,
+          3
+        ]
+      ],
+      "bathroom": [
+        [
+          1,
+          2
+        ],
+        [
+          3,
+          2
+        ],
+        [
+          1,
+          3
+        ],
+        [
+          2,
+          3
+        ],
+        [
+          3,
+          3
+        ]
+      ],
+      "attached_bathroom": [
+        [
+          1,
+          2
+        ],
+        [
+          3,
+          2
+        ],
+        [
+          1,
+          3
+        ],
+        [
+          2,
+          3
+        ],
+        [
+          3,
+          3
+        ]
+      ],
+      "living_room": [
+        [
+          1,
+          1
+        ],
+        [
+          2,
+          1
+        ],
+        [
+          3,
+          1
+        ],
+        [
+          1,
+          2
+        ],
+        [
+          2,
+          2
+        ],
+        [
+          3,
+          2
+        ]
+      ],
+      "kitchen": [
+        [
+          1,
+          2
+        ],
+        [
+          2,
+          2
+        ],
+        [
+          3,
+          2
+        ],
+        [
+          1,
+          3
+        ],
+        [
+          2,
+          3
+        ],
+        [
+          3,
+          3
+        ]
+      ],
+      "dining_room": [
+        [
+          1,
+          2
+        ],
+        [
+          2,
+          2
+        ],
+        [
+          3,
+          2
+        ],
+        [
+          1,
+          3
+        ],
+        [
+          2,
+          3
+        ],
+        [
+          3,
+          3
+        ]
+      ],
+      "hallway": [
+        [
+          1,
+          2
+        ],
+        [
+          2,
+          2
+        ],
+        [
+          3,
+          2
+        ],
+        [
+          1,
+          3
+        ],
+        [
+          2,
+          3
+        ],
+        [
+          3,
+          3
+        ]
+      ],
+      "veranda": [
+        [
+          1,
+          1
+        ],
+        [
+          2,
+          1
+        ],
+        [
+          3,
+          1
+        ]
+      ],
+      "garage": [
+        [
+          1,
+          1
+        ],
+        [
+          3,
+          1
+        ]
+      ]
+    }
+  },
+  "groups": [
+    {
+      "name": "private",
+      "room_types": [
+        "bedroom",
+        "attached_bathroom"
+      ],
+      "acceptable_room_types": [
+        "bathroom",
+        "hallway"
+      ]
+    },
+    {
+      "name": "daily_living",
+      "room_types": [
+        "kitchen",
+        "dining_room",
+        "living_room"
+      ],
+      "acceptable_room_types": [
+        "bathroom",
+        "hallway",
+        "garage"
+      ]
+    },
+    {
+      "name": "entrance",
+      "room_types": [
+        "veranda",
+        "garage",
+        "living_room"
+      ],
+      "acceptable_room_types": [
+        "hallway"
+      ]
+    }
+  ],
+  "proximity_preferences": {
+    "attached_bathroom:bedroom": {
+      "preferred_distance": 2,
+      "zero_score_distance": 20
+    },
+    "living_room:veranda": {
+      "preferred_distance": 0,
+      "zero_score_distance": 30
+    },
+    "dining_room:kitchen": {
+      "preferred_distance": 5,
+      "zero_score_distance": 30
+    },
+    "kitchen:living_room": {
+      "preferred_distance": 10,
+      "zero_score_distance": 50
+    },
+    "dining_room:living_room": {
+      "preferred_distance": 5,
+      "zero_score_distance": 35
+    },
+    "bathroom:bedroom": {
+      "preferred_distance": 10,
+      "zero_score_distance": 50
+    },
+    "bedroom:living_room": {
+      "preferred_distance": 10,
+      "zero_score_distance": 60
+    },
+    "bathroom:living_room": {
+      "preferred_distance": 10,
+      "zero_score_distance": 50
+    },
+    "garage:kitchen": {
+      "preferred_distance": 15,
+      "zero_score_distance": 60
+    },
+    "garage:living_room": {
+      "preferred_distance": 5,
+      "zero_score_distance": 40
+    },
+    "garage:veranda": {
+      "preferred_distance": 5,
+      "zero_score_distance": 35
+    }
+  },
+  "circulation": {
+    "minimum_shared_wall": 8,
+    "public_crossing_penalty": 5,
+    "kitchen_crossing_penalty": 15,
+    "hallway_area_target": 0.12,
+    "weights": {
+      "reachability": 0.45,
+      "distance": 0.2,
+      "crossings": 0.1,
+      "suitability": 0.1,
+      "hallway_efficiency": 0.15
+    }
+  },
+  "spatial": {
+    "weights": {
+      "compactness": 0.4,
+      "dead_space": 0.3,
+      "coverage": 0.3
+    }
+  },
+  "seeding": {
+    "guided_percent": 80,
+    "zone_count_per_axis": 3,
+    "valid_zones": {
+      "bedroom": [
+        [
+          1,
+          1
+        ],
+        [
+          2,
+          1
+        ],
+        [
+          3,
+          1
+        ],
+        [
+          1,
+          2
+        ],
+        [
+          2,
+          2
+        ],
+        [
+          3,
+          2
+        ],
+        [
+          1,
+          3
+        ],
+        [
+          2,
+          3
+        ],
+        [
+          3,
+          3
+        ]
+      ],
+      "bathroom": [
+        [
+          1,
+          2
+        ],
+        [
+          3,
+          2
+        ],
+        [
+          1,
+          3
+        ],
+        [
+          2,
+          3
+        ],
+        [
+          3,
+          3
+        ]
+      ],
+      "attached_bathroom": [
+        [
+          1,
+          2
+        ],
+        [
+          3,
+          2
+        ],
+        [
+          1,
+          3
+        ],
+        [
+          2,
+          3
+        ],
+        [
+          3,
+          3
+        ]
+      ],
+      "living_room": [
+        [
+          1,
+          1
+        ],
+        [
+          2,
+          1
+        ],
+        [
+          3,
+          1
+        ],
+        [
+          1,
+          2
+        ],
+        [
+          2,
+          2
+        ],
+        [
+          3,
+          2
+        ]
+      ],
+      "kitchen": [
+        [
+          1,
+          2
+        ],
+        [
+          2,
+          2
+        ],
+        [
+          3,
+          2
+        ],
+        [
+          1,
+          3
+        ],
+        [
+          2,
+          3
+        ],
+        [
+          3,
+          3
+        ]
+      ],
+      "dining_room": [
+        [
+          1,
+          2
+        ],
+        [
+          2,
+          2
+        ],
+        [
+          3,
+          2
+        ],
+        [
+          1,
+          3
+        ],
+        [
+          2,
+          3
+        ],
+        [
+          3,
+          3
+        ]
+      ],
+      "hallway": [
+        [
+          1,
+          2
+        ],
+        [
+          2,
+          2
+        ],
+        [
+          3,
+          2
+        ],
+        [
+          1,
+          3
+        ],
+        [
+          2,
+          3
+        ],
+        [
+          3,
+          3
+        ]
+      ],
+      "veranda": [
+        [
+          1,
+          1
+        ],
+        [
+          2,
+          1
+        ],
+        [
+          3,
+          1
+        ]
+      ],
+      "garage": [
+        [
+          1,
+          1
+        ],
+        [
+          3,
+          1
+        ]
+      ]
+    }
+  },
+  "search": {
+    "initial_seeds": 16,
+    "random_fraction": 0.1,
+    "mutation_weights": {
+      "swap": 3,
+      "move": 2,
+      "resize_room": 3,
+      "rotate_hallway": 1,
+      "resize_hallway": 2,
+      "hallway_count": 2,
+      "shift": 1
+    },
+    "dimension_step": 5,
+    "offset_step": 0.15,
+    "descriptor_bins": 3
+  }
+}

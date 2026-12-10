@@ -146,7 +146,6 @@ def _select_floor(
     return FloorSpec(width=width, length=length), minimum, maximum
 
 
-
 def _build_candidate_grid(
     floor: FloorSpec,
     policy: PreprocessingPolicy,
@@ -178,6 +177,7 @@ def _build_candidate_grid(
             "space with the configured grid spacing."
         ) from exc
 
+
 def _add_hallways(
     request: RuledRequest,
     non_hallways: tuple[RoomSpec, ...],
@@ -197,10 +197,7 @@ def _add_hallways(
                 room_type=RoomType.HALLWAY,
                 name=room.name,
                 size=RoomSizeSpec(
-                    min_width=min(
-                        policy.hallway_min_width,
-                        hallway_min_area / policy.hallway_min_width,
-                    ),
+                    min_width=policy.hallway_min_width,
                     max_width=max(
                         policy.hallway_min_width,
                         hallway_min_area / policy.hallway_min_width,

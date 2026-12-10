@@ -3,12 +3,11 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from test_lab import create_profile, payload
+from test_lab import create_profile, initialized_runtime, payload
 
 from fpg_lab.core.exceptions import NotFoundError
 from fpg_lab.database.models import P01CandidateTrial
 from fpg_lab.inputs import P01AInput
-from fpg_lab.runtime import LabRuntime
 from fpg_lab.services.p01a import P01AService
 from fpg_lab.visualization import figures, replay
 
@@ -28,7 +27,7 @@ def test_single_and_multiple_room_selection() -> None:
 
 def test_frames_and_scores() -> None:
     trials = [
-        dict(trial_no=i + 1, final_score=score)
+        dict(trial_no=i + 1, final_score=score, status="completed")
         for i, score in enumerate([None, 0, 20, 20, None, 10, 30])
     ]
     frames = replay.frames(list(reversed(trials)))
@@ -58,7 +57,8 @@ def test_geometry_identity_and_onion_skins() -> None:
         {"id": f"bed{i}", "room_type": "bedroom", "name": f"Bedroom {i}"} for i in range(8)
     ] + [{"id": "hall", "room_type": "hallway"}]
     styles = replay.room_styles(rooms)
-    assert len({s["color"] for s in styles.values()}) == len(rooms)
+    assert styles["bed0"]["color"] == styles["bed1"]["color"] == figures.color("bedroom")
+    assert styles["hall"]["color"] == figures.color("hallway") != styles["bed0"]["color"]
     assert styles == replay.room_styles(rooms)
     assert styles["bed0"]["label"] == "BED1"
     assert styles["bed1"]["label"] == "BED2"
@@ -180,7 +180,7 @@ def test_dynamic_evaluator_progression() -> None:
     zones = charts["zones"]
     assert list(zones.data[0].y) == [80, None, 30, None]
     assert list(zones.data[1].y) == [80, 80, 80, 80]
-    assert zones.data[0].customdata[0] == ["completed", 20]
+    assert zones.data[0].customdata[0][:2] == ["completed", 20]
     assert zones.data[0].connectgaps is False
     assert list(charts["new_evaluator"].data[1].y) == [None, 10, 10, 10]
     assert list(zones.layout.yaxis.range) == [0, 100]
@@ -188,7 +188,7 @@ def test_dynamic_evaluator_progression() -> None:
 
 
 def test_replay_pages_and_ownership(tmp_path: Path) -> None:
-    with LabRuntime(database_url=f"sqlite:///{tmp_path / 'replay.db'}") as runtime:
+    with initialized_runtime(database_url=f"sqlite:///{tmp_path / 'replay.db'}") as runtime:
         create_profile(runtime)
         with runtime.database.session_factory() as session:
             service = P01AService(session)

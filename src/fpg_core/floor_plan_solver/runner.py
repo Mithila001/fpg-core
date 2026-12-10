@@ -5,6 +5,7 @@ from typing import Any
 from ortools.sat.python import cp_model
 
 from .config import FloorPlanSolverConfig
+from .constraints.base import OBJECTIVE_SCALE
 from .contracts import (
     FloorPlanSolveResult,
     SolverDiagnostics,
@@ -76,12 +77,12 @@ def solve_built_model(
         raw_status=str(raw_status),
         wall_time_seconds=float(solver.WallTime()),
         objective_value=(
-            float(solver.ObjectiveValue())
+            float(solver.ObjectiveValue()) / OBJECTIVE_SCALE
             if has_solution and built.has_objective
             else None
         ),
         best_objective_bound=(
-            float(solver.BestObjectiveBound())
+            float(solver.BestObjectiveBound()) / OBJECTIVE_SCALE
             if has_solution and built.has_objective
             else None
         ),

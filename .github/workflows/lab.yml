@@ -42,7 +42,7 @@ jobs:
             echo "full=$MANUAL_FULL" >> "$GITHUB_OUTPUT"
           elif [ -z "$BASE" ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
             echo "full=true" >> "$GITHUB_OUTPUT"
-          elif git diff --name-only "$BASE" HEAD -- fpg-lab .github/workflows/lab.yml | grep -q .; then
+          elif ! git diff --quiet "$BASE" HEAD -- fpg-lab .github/workflows/lab.yml; then
             echo "full=true" >> "$GITHUB_OUTPUT"
           else
             echo "full=false" >> "$GITHUB_OUTPUT"

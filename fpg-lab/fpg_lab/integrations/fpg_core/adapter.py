@@ -24,6 +24,7 @@ class RecordedSearchResult:
     points: tuple[Any, ...]
     score: float
     completed_trials: int
+    usable: bool = True
 
 
 @dataclass(slots=True)
@@ -66,14 +67,15 @@ class IncrementalCandidateSearch:
             core_trial_no=int(core_trial_no) if core_trial_no is not None else None,
         )
 
-    def record_score(self, trial: SearchTrial, score: float) -> SearchTrial:
-        self._session.record_score(trial.suggestion, score)
+    def record_score(self, trial: SearchTrial, score: float, *, usable: bool = True) -> SearchTrial:
+        self._session.record_score(trial.suggestion, score, usable=usable)
         self._recorded += 1
         trial.result = RecordedSearchResult(
             trial_number=trial.core_trial_no,
             points=trial.points,
             score=float(score),
             completed_trials=self._recorded,
+            usable=usable,
         )
         self._has_pending = False
         return trial
@@ -205,11 +207,12 @@ class FpgCoreAdapter:
         self,
         candidate: Any,
         *,
+        prepared: Any,
         debug: bool,
     ) -> Any:
         from fpg_core.candidate_circulation import (
-            CandidateCirculationError,
             CandidateCirculationInput,
+            CirculationPathNotFoundError,
             refine_candidate_circulation,
         )
 
@@ -218,47 +221,17 @@ class FpgCoreAdapter:
                 CandidateCirculationInput(
                     candidate=candidate,
                     config=self._circulation_config(candidate),
+                    room_relations=prepared.generation_spec.room_relations,
                 ),
                 mode=self.execution_mode(debug=debug),
             )
-        except CandidateCirculationError as exc:
+        except CirculationPathNotFoundError as exc:
             raise FpgCoreCandidateRejected(
                 str(exc),
                 cause_type=type(exc).__name__,
             ) from exc
         except Exception as exc:
             raise FpgCoreAdapterError(f"FPG Core candidate circulation failed: {exc}") from exc
-
-    def final_circulation_routing(self, circulation: Any) -> dict[str, Any]:
-        """Record a Lab diagnostic reroute over the cleaned candidate via public Core APIs."""
-        from fpg_core.candidate_circulation import (
-            CandidateCirculationInput,
-            refine_candidate_circulation,
-        )
-
-        try:
-            config = self._circulation_config(circulation.result.candidate)
-            execution = refine_candidate_circulation(
-                CandidateCirculationInput(
-                    candidate=circulation.result.candidate,
-                    config=replace(
-                        config,
-                        hallway_consolidation=replace(config.hallway_consolidation, enabled=False),
-                    ),
-                ),
-                mode=self.execution_mode(debug=True),
-            )
-            if execution.details is None or not execution.details.passes:
-                return {"source": "lab_diagnostic_reroute", "error": "No routing diagnostics returned"}
-            return {
-                "source": "lab_diagnostic_reroute",
-                "paths": execution.details.passes[-1].paths,
-                "efficiency_score": execution.details.circulation_efficiency_score,
-                "hallway_traffic": execution.details.final_hallway_traffic,
-            }
-        except Exception as exc:
-            # Diagnostic failure must not discard a successfully evaluated candidate.
-            return {"source": "lab_diagnostic_reroute", "error": str(exc)}
 
     def score_candidate(
         self,
@@ -278,6 +251,7 @@ class FpgCoreAdapter:
                 CandidateScoringInput(
                     specification=specification,
                     candidate=circulation_execution.result.candidate,
+                    final_circulation=circulation_execution.result.final_circulation,
                     hallway_classifications=(circulation_execution.result.hallway_classifications),
                 ),
                 registry=create_default_registry(),
@@ -349,6 +323,11 @@ class FpgCoreAdapter:
     def generation_specification_for_candidate(prepared: Any, candidate: Any) -> Any:
         try:
             return prepared.generation_spec_for_candidate(candidate)
+        except ValueError as exc:
+            raise FpgCoreCandidateRejected(
+                f"Candidate-specific floor-plan specification failed: {exc}",
+                cause_type=type(exc).__name__,
+            ) from exc
         except Exception as exc:
             raise FpgCoreAdapterError(
                 f"Candidate-specific floor-plan specification failed: {exc}"
@@ -359,7 +338,9 @@ class FpgCoreAdapter:
         from fpg_core.floor_plan_solver import RoomPlacementHint
 
         return tuple(
-            RoomPlacementHint(room_id=point.room_id, x=point.x, y=point.y)
+            RoomPlacementHint(
+                room_id=point.room_id, x=point.x, y=point.y, position_reference="center"
+            )
             for point in candidate.points
         )
 
@@ -390,7 +371,9 @@ class FpgCoreAdapter:
             mode=self.execution_mode(debug=debug),
         )
 
-    def post_process_floor_plan(self, specification: Any, floor_plan: Any, *, debug: bool) -> Any:
+    def post_process_floor_plan(
+        self, specification: Any, floor_plan: Any, *, solver_config: Any, debug: bool
+    ) -> Any:
         from copy import deepcopy
 
         from fpg_core.floor_plan_post_processing import (
@@ -403,6 +386,7 @@ class FpgCoreAdapter:
                 floor_plan=deepcopy(floor_plan),
                 config=self._required("post_processing"),
                 specification=specification,
+                solver_config=solver_config,
             ),
             mode=self.execution_mode(debug=debug),
         )
@@ -430,11 +414,18 @@ class FpgCoreAdapter:
         )
 
     def _circulation_config(self, candidate: Any) -> Any:
+        from fpg_core.domain import DestinationSelection
+
         config = self._required("candidate_circulation")
         available = {point.room_type for point in candidate.points}
         rules = tuple(
-            rule for rule in config.route_rules
-            if rule.source_room_type in available and rule.destination_room_type in available
+            rule
+            for rule in config.route_rules
+            if rule.source_room_type in available
+            and (
+                rule.destination_room_type in available
+                or rule.destination_selection is DestinationSelection.ASSIGNED_RELATION
+            )
         )
         if not rules:
             raise FpgCoreAdapterError("No circulation route rules match the candidate rooms")

@@ -36,7 +36,7 @@ class DefaultProfileSettings:
     refinement_position_tolerance: float = 10
     refinement_size_tolerance: float = 10
     max_hallway_shared_wall: float = 12.0
-    hallway_efficiency_weight: int = 1
+    hallway_efficiency_weight: float = 1.0
     hallway_area_penalty_multiplier: int = 1
     hallway_preferred_max_length: float | None = 40.0
     hallway_excess_length_penalty_multiplier: int = 5
@@ -67,6 +67,10 @@ def _default_hard_constraints(
     settings: DefaultProfileSettings,
 ) -> tuple[HardConstraintUse, ...]:
     return (
+        HardConstraintUse(
+            "bathroom_hallway_shared_wall",
+            {"maximum_shared_sides": 1, "additional_shared_length": 10.0},
+        ),
         HardConstraintUse(
             "aspect_ratio",
             {
@@ -113,9 +117,15 @@ def _default_hard_constraints(
             "hallway_dimensions",
             {
                 "hallway_room_types": (RoomType.HALLWAY,),
-                "minimum_width": 8,
+                "minimum_width": 10,
                 "maximum_width": 10,
+                "horizontal_span_ratio": 0.5,
+                "vertical_span_ratio": 0.5,
             },
+        ),
+        HardConstraintUse(
+            "hallway_parallel_overlap",
+            {"horizontal_max_overlap": 40.0, "vertical_max_overlap": 30.0},
         ),
         HardConstraintUse(
             "hallway_shared_wall",
@@ -125,42 +135,69 @@ def _default_hard_constraints(
             },
         ),
         HardConstraintUse(
-            "front_anchor",
+            "exterior_wall_exposure",
             {
-                "anchor_room_types": (
-                    RoomType.VERANDA,
-                    RoomType.LIVING_ROOM,
-                    RoomType.BEDROOM,
-                    RoomType.GARAGE,
-                ),
-            },
-        ),
-        HardConstraintUse(
-            "back_exposure",
-            {
-                "room_types": (
-                    RoomType.HALLWAY,
-                    RoomType.KITCHEN,
-                ),
-                "minimum_exposure": 10.0,
-            },
-        ),
-        HardConstraintUse(
-            "garage_placement",
-            {
-                "garage_room_types": (RoomType.GARAGE,),
-            },
-        ),
-        HardConstraintUse(
-            "boundary_placement",
-            {
-                "rules": (
+                "rules": [
                     {
-                        "room_types": (RoomType.VERANDA,),
-                        "side": "front",
-                        "offset": 0.0,
+                        "id": "back_exposure",
+                        "room_types": [RoomType.HALLWAY, RoomType.KITCHEN],
+                        "match": {"policy": "at_least", "count": 1},
+                        "requirement": {
+                            "side": "back",
+                            "coverage": "minimum_continuous_length",
+                            "minimum_length": 10.0,
+                        },
                     },
-                )
+                    {
+                        "id": "garage_placement",
+                        "room_types": [RoomType.GARAGE],
+                        "match": {"policy": "all"},
+                        "requirement": {
+                            "all": [
+                                {"side": "front", "coverage": "full_wall"},
+                                {
+                                    "any": [
+                                        {"side": "left", "coverage": "full_wall"},
+                                        {"side": "right", "coverage": "full_wall"},
+                                    ]
+                                },
+                            ]
+                        },
+                    },
+                    {
+                        "id": "veranda_front",
+                        "room_types": [RoomType.VERANDA],
+                        "match": {"policy": "all"},
+                        "requirement": {"side": "front", "coverage": "full_wall"},
+                    },
+                ]
+            },
+        ),
+        HardConstraintUse(
+            "front_wall_setback",
+            {
+                "rules": [
+                    {"room_types": [RoomType.GARAGE], "maximum_setback": 10},
+                    {"room_types": [RoomType.VERANDA], "maximum_setback": 5},
+                    {
+                        "room_types": [RoomType.LIVING_ROOM],
+                        "maximum_setback": 10,
+                        "when": {"room_type": RoomType.VERANDA, "exists": False},
+                    },
+                ]
+            },
+        ),
+        HardConstraintUse(
+            "living_room_front",
+            {
+                "rules": [
+                    {
+                        "id": "living_room_front",
+                        "room_types": [RoomType.LIVING_ROOM],
+                        "match": {"policy": "all"},
+                        "requirement": {"side": "front", "coverage": "full_wall"},
+                    }
+                ]
             },
         ),
     )
@@ -173,10 +210,6 @@ def _hallway_efficiency_use(settings: DefaultProfileSettings) -> SoftConstraintU
         settings={
             "hallway_room_types": (RoomType.HALLWAY,),
             "area_penalty_multiplier": settings.hallway_area_penalty_multiplier,
-            "preferred_max_length": settings.hallway_preferred_max_length,
-            "excess_length_penalty_multiplier": (
-                settings.hallway_excess_length_penalty_multiplier
-            ),
         },
     )
 
@@ -187,32 +220,47 @@ def build_default_profiles(
     cfg = settings or DefaultProfileSettings()
     preparation = PreparationConfig(coordinate_scale=cfg.coordinate_scale)
     hard = _default_hard_constraints(cfg)
+    kitchen_exposure = SoftConstraintUse(
+        "exterior_wall_exposure",
+        weight=1.0,
+        settings={
+            "rules": [
+                {
+                    "id": "kitchen_back_exposure",
+                    "room_types": [RoomType.KITCHEN],
+                    "match": {"policy": "at_least", "count": 1},
+                    "requirement": {
+                        "side": "back",
+                        "coverage": "minimum_continuous_length",
+                        "minimum_length": 10.0,
+                    },
+                }
+            ]
+        },
+    )
 
     initial = GenerationProfile(
         name="initial_generation",
         hard_constraints=hard,
         soft_constraints=(
+            SoftConstraintUse("room_size_relations", weight=1.0),
             SoftConstraintUse(
                 "room_relations",
-                weight=40,
+                weight=1.0,
                 settings={"minimum_overlap": cfg.minimum_adjacency_overlap},
             ),
             SoftConstraintUse(
                 "floor_cluster_position",
-                weight=1,
+                weight=1.0,
                 settings={
                     "horizontal_multiplier": 1,
-                    "front_multiplier": 2,
+                    "front_multiplier": 0,
                 },
             ),
-            SoftConstraintUse("dead_space", weight=3),
+            SoftConstraintUse("dead_space", weight=1.0),
             _hallway_efficiency_use(cfg),
-            SoftConstraintUse("bathroom_depth", weight=2),
-            SoftConstraintUse(
-                "kitchen_back_exposure",
-                weight=10,
-                settings={"minimum_exposure": 10.0},
-            ),
+            SoftConstraintUse("bathroom_depth", weight=1.0),
+            kitchen_exposure,
         ),
         solver=SolverConfig(max_time_seconds=cfg.initial_max_time_seconds),
         preparation=preparation,
@@ -227,32 +275,29 @@ def build_default_profiles(
         name="refinement_a",
         hard_constraints=hard,
         soft_constraints=(
+            SoftConstraintUse("room_size_relations", weight=1.0),
             SoftConstraintUse(
                 "room_relations",
-                weight=50,
+                weight=1.0,
                 settings={"minimum_overlap": cfg.minimum_adjacency_overlap},
             ),
             SoftConstraintUse(
                 "seed_stability",
-                weight=20,
+                weight=1.0,
                 settings={"position_multiplier": 2, "size_multiplier": 1},
             ),
             SoftConstraintUse(
                 "floor_cluster_position",
-                weight=1,
+                weight=1.0,
                 settings={
                     "horizontal_multiplier": 1,
-                    "front_multiplier": 2,
+                    "front_multiplier": 0,
                 },
             ),
-            SoftConstraintUse("dead_space", weight=4),
+            SoftConstraintUse("dead_space", weight=1.0),
             _hallway_efficiency_use(cfg),
-            SoftConstraintUse("bathroom_depth", weight=3),
-            SoftConstraintUse(
-                "kitchen_back_exposure",
-                weight=10,
-                settings={"minimum_exposure": 10.0},
-            ),
+            SoftConstraintUse("bathroom_depth", weight=1.0),
+            kitchen_exposure,
         ),
         solver=SolverConfig(max_time_seconds=cfg.refinement_max_time_seconds),
         preparation=preparation,
@@ -269,24 +314,21 @@ def build_default_profiles(
         name="refinement_b",
         hard_constraints=hard,
         soft_constraints=(
+            SoftConstraintUse("room_size_relations", weight=1.0),
             SoftConstraintUse(
                 "room_relations",
-                weight=60,
+                weight=1.0,
                 settings={"minimum_overlap": cfg.minimum_adjacency_overlap},
             ),
             SoftConstraintUse(
                 "seed_stability",
-                weight=35,
+                weight=1.0,
                 settings={"position_multiplier": 2, "size_multiplier": 2},
             ),
-            SoftConstraintUse("dead_space", weight=6),
+            SoftConstraintUse("dead_space", weight=1.0),
             _hallway_efficiency_use(cfg),
-            SoftConstraintUse("bathroom_depth", weight=4),
-            SoftConstraintUse(
-                "kitchen_back_exposure",
-                weight=10,
-                settings={"minimum_exposure": 10.0},
-            ),
+            SoftConstraintUse("bathroom_depth", weight=1.0),
+            kitchen_exposure,
         ),
         solver=SolverConfig(max_time_seconds=cfg.refinement_max_time_seconds),
         preparation=preparation,

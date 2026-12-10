@@ -1,34 +1,21 @@
-# Documentation map
+# Documentation index
 
-## Public Core documentation
+## Get started
 
-- [Consumer API guide](API_GUIDE.md): installation, units, shared contracts,
-  execution conventions, reusable examples, compatibility, and package exports.
-- [Feature contracts](feature_documentations/README.md): complete feature-specific
-  APIs, inputs, configuration, outputs, failure handling, diagnostics, and examples.
-- [Changelog](history/CHANGELOG.md): significant changes and migration guidance.
+Read the [project introduction](../README.md) and [development setup](development/setup.md) to install Core or set up a checkout.
 
-These Markdown files target consumers as well as developers. No Lab installation
-or implementation-source reading is required to use the documented public APIs.
+## Integrate Core
 
-## Internal architecture and feature notes
+The [consumer guide](API_GUIDE.md) explains imports, units, execution and reusable examples. The [feature reference](reference/README.md) covers each public operation; [shared contracts](reference/shared_contracts.md) covers domain types and exports.
 
-Read only the documents relevant to your task:
+## Understand the pipeline
 
-- [Pipeline](architecture/pipeline.md) and [contracts](architecture/contracts.md).
-- [Land](features/land.md), [preprocessing](features/preprocessing.md),
-  [candidates](features/candidates.md), [solver](features/solver.md),
-  [post-processing](features/post-processing.md), [openings](features/openings.md),
-  [final scoring](features/final-scoring.md).
+The [pipeline](architecture/pipeline.md) shows how a consumer can compose independent features. [Contracts](architecture/contracts.md) explains ownership and hand-offs.
 
-These notes capture implementation rationale and invariants; the public guides own
-consumer contracts.
+## Understand the algorithms
 
-## Development
+Read [land](features/land.md), [preprocessing](features/preprocessing.md), [candidates](features/candidates.md), [solver](features/solver.md), [post-processing](features/post-processing.md), [openings](features/openings.md), and [final scoring](features/final-scoring.md) for behavior and rationale. [Geometry Analysis](reference/geometry_analysis.md) describes shared measurements.
 
-- [Feature development](development/FEATURE_GUIDE.md).
-- [Verification](development/verification.md): check selection and exact commands.
-- [Documentation maintenance](development/documentation-maintenance.md).
-- [Root agent instructions](../AGENTS.md) and [Lab documentation](../fpg-lab/docs/README.md).
+## Develop and maintain Core
 
-[Personal notes](personal/README.md) are informal, user-owned, and not authoritative.
+Use the [feature guide](development/FEATURE_GUIDE.md), [verification guide](development/verification.md), and [documentation maintenance policy](development/documentation-maintenance.md). The [changelog](history/CHANGELOG.md) records changes and migrations; [agent instructions](../AGENTS.md) describe repository conventions. [Lab](../fpg-lab/README.md) is a separate consumer. [Personal notes](personal/README.md) are user-owned and not authoritative.

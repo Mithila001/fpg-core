@@ -10,8 +10,9 @@ special tooling.
 
 | Changed behavior | Canonical documentation |
 | --- | --- |
-| Core package conventions, units, shared domain types, root exports | [Consumer API guide](../API_GUIDE.md) |
-| Core feature API, settings, defaults, inputs, outputs, errors, diagnostics | Affected [consumer feature document](../feature_documentations/README.md) |
+| Core package conventions and units | [Consumer API guide](../API_GUIDE.md) |
+| Shared domain types and root exports | [Shared contracts](../reference/shared_contracts.md) |
+| Core feature API, settings, defaults, inputs, outputs, errors, diagnostics | Affected [consumer feature document](../reference/README.md) |
 | Core ownership, hand-offs, algorithm rationale/invariants | Affected architecture or internal feature note linked in the [map](../README.md) |
 | Lab setup, environment, data, application architecture | [Lab README](../../fpg-lab/README.md) and [development guide](../../fpg-lab/docs/DEVELOPMENT.md) |
 | Experiment-family behavior | Relevant document under `fpg-lab/docs/experiments/` |

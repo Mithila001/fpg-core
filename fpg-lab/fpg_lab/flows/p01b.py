@@ -5,16 +5,38 @@ from time import perf_counter
 
 from fpg_core.floor_plan_solver import (
     FloorPlanSolveRequest,
-    RoomPlacementHint,
     SeedSource,
-    build_default_profiles,
     generate_floor_plan,
 )
 
-from fpg_lab.core.serialization import to_jsonable
+from fpg_lab.core.results import error_payload, result_document
 from fpg_lab.database.models import P01BIteration
-from fpg_lab.flows.p01 import PipelineTerminated, error_payload, result_document, utc_now
-from fpg_lab.integrations.fpg_core.p01b_input import validate_export
+from fpg_lab.database.models.common import utc_now
+from fpg_lab.flows.p01 import PipelineTerminated
+from fpg_lab.integrations.fpg_core.hint_map import candidate_hints, validate_export
+from fpg_lab.integrations.fpg_core.solver import refinement_profile
+
+
+def effective_profiles(config, settings):
+    initial = config.floor_plan_solver.initial
+    enabled = not settings["disable_hints"]
+    initial = replace(
+        initial,
+        seed=replace(
+            initial.seed,
+            source=SeedSource.CANDIDATE_HINTS if enabled else SeedSource.NONE,
+            require_source=enabled,
+            apply_hints=enabled,
+        ),
+        solver=replace(
+            initial.solver,
+            max_time_seconds=settings["initial_time_limit"],
+            random_seed=settings.get("random_seed")
+            if settings.get("random_seed") is not None
+            else initial.solver.random_seed,
+        ),
+    )
+    return initial, refinement_profile(config)
 
 
 def run_p01b(runner, session, experiment):
@@ -23,53 +45,18 @@ def run_p01b(runner, session, experiment):
         preset = settings["preset"]
         spec = validate_export(preset)
         adapter = runner.adapter_factory(
-            runner.config_codec.decode_for_flow(experiment.system_configuration_snapshot, "p01b")
+            runner.config_codec.decode_for_flow(
+                experiment.system_configuration_snapshot, experiment.flow_type
+            )
         )
-        refinement_document = adapter.core_config.document.experiments.p01b_refinement
-        if refinement_document is None:
-            refinement_config = build_default_profiles().refinement_a
-        else:
-            solver_document = adapter.core_config.document.floor_plan_solver
-            refinement_config = runner.config_codec._build_solver(
-                solver_document.model_copy(update={"refinement_a": refinement_document})
-            ).refinement_a
-        refinement_config = replace(
-            refinement_config,
-            seed=replace(
-                refinement_config.seed, source=SeedSource.EXISTING_FLOOR_PLAN, require_source=True
-            ),
-        )
+        initial_config, refinement_config = effective_profiles(adapter.core_config, settings)
         adapter.core_config = replace(
             adapter.core_config,
             floor_plan_solver=replace(
                 adapter.core_config.floor_plan_solver, refinement_a=refinement_config
             ),
         )
-        initial_config = adapter.core_config.floor_plan_solver.initial
-        seed = replace(
-            initial_config.seed,
-            source=SeedSource.NONE if settings["disable_hints"] else SeedSource.CANDIDATE_HINTS,
-            require_source=not settings["disable_hints"],
-            apply_hints=not settings["disable_hints"],
-        )
-        initial_config = replace(
-            initial_config,
-            seed=seed,
-            solver=replace(initial_config.solver, max_time_seconds=settings["initial_time_limit"]),
-        )
-        settings["effective_solver"] = to_jsonable(
-            {"initial": initial_config, "refinement": refinement_config}
-        )
-        experiment.hint_points = settings
-        session.commit()
-        hints = (
-            ()
-            if settings["disable_hints"]
-            else tuple(
-                RoomPlacementHint(room_id=p["room_id"], x=p["x"], y=p["y"])
-                for p in preset["candidate"]["points"]
-            )
-        )
+        hints = () if settings["disable_hints"] else candidate_hints(preset)
         for number in range(1, settings["iterations"] + 1):
             runner._check_termination(experiment.id)
             started = perf_counter()
@@ -125,7 +112,14 @@ def run_p01b(runner, session, experiment):
                 runner._check_termination(experiment.id)
                 stage = "post_processing"
                 stage_started = perf_counter()
-                execution = adapter.post_process_floor_plan(spec, plan, debug=True)
+                execution = adapter.post_process_floor_plan(
+                    spec,
+                    plan,
+                    solver_config=refinement_config
+                    if settings["refinement_rounds"]
+                    else initial_config,
+                    debug=True,
+                )
                 stages.append(
                     {
                         "name": "Post-process",
@@ -137,12 +131,32 @@ def run_p01b(runner, session, experiment):
                 session.commit()
                 if getattr(execution.result.status, "value", execution.result.status) != "success":
                     raise RuntimeError(str(execution.result.failure))
+                plan = execution.result.floor_plan
+                if experiment.flow_type == "p01c":
+                    runner._check_termination(experiment.id)
+                    stage = "openings"
+                    stage_started = perf_counter()
+                    execution = adapter.generate_floor_plan_openings(plan, debug=True)
+                    stages.append(
+                        {
+                            "name": "Openings",
+                            "data": result_document(execution),
+                            "duration_ms": int((perf_counter() - stage_started) * 1000),
+                        }
+                    )
+                    row.stages = stages[:]
+                    session.commit()
+                    if (
+                        getattr(execution.result.status, "value", execution.result.status)
+                        not in ("optimal", "feasible")
+                        or execution.result.floor_plan is None
+                    ):
+                        raise RuntimeError(str(execution.result.message))
+                    plan = execution.result.floor_plan
                 runner._check_termination(experiment.id)
                 stage = "scoring"
                 row.scoring = result_document(
-                    adapter.score_completed_floor_plan(
-                        execution.result.floor_plan, spec, debug=True
-                    )
+                    adapter.score_completed_floor_plan(plan, spec, debug=True)
                 )
                 row.status = "completed"
                 experiment.successful_trial_count += 1
@@ -159,6 +173,8 @@ def run_p01b(runner, session, experiment):
                     != (
                         "Initial"
                         if stage == "initial"
+                        else "Openings"
+                        if stage == "openings"
                         else "Post-process"
                         if stage == "post_processing"
                         else stage.replace("refinement_", "Refinement ")
@@ -169,6 +185,8 @@ def run_p01b(runner, session, experiment):
                         {
                             "name": "Initial"
                             if stage == "initial"
+                            else "Openings"
+                            if stage == "openings"
                             else "Post-process"
                             if stage == "post_processing"
                             else stage.replace("refinement_", "Refinement "),

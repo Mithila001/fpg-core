@@ -2,8 +2,14 @@ from __future__ import annotations
 
 from typing import Annotated, Any, Literal
 
-from fpg_core.floor_plan_scoring import RoomSizeConsistencySettings
+from fpg_core.floor_plan_scoring import (
+    FloorTrafficQualitySettings,
+    RoomRelationshipQualitySettings,
+    RoomSizeConsistencySettings,
+)
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from fpg_lab.e03a_config import Configuration as E03AConfiguration
 
 RoomTypeValue = Literal[
     "bedroom",
@@ -21,7 +27,7 @@ CardinalSideValue = Literal["south", "east", "north", "west"]
 RoadTypeValue = Literal["main_road", "private_road"]
 MatchPolicyValue = Literal["and", "or"]
 ConstraintStrengthValue = Literal["hard", "soft"]
-DestinationSelectionValue = Literal["all_matching", "lowest_cost_match"]
+DestinationSelectionValue = Literal["all_matching", "lowest_cost_match", "assigned_relation"]
 TrafficClassValue = Literal["public", "private"]
 
 
@@ -129,7 +135,7 @@ class PreprocessingDocument(StrictModel):
     floor_area_buffer: float = Field(ge=0, allow_inf_nan=False)
     hallway_area_buffer: float = Field(gt=0, allow_inf_nan=False)
     max_hallway_room_count: int = Field(ge=1)
-    hallway_min_width: float = Field(gt=0, allow_inf_nan=False)
+    hallway_min_width: float = Field(ge=10, allow_inf_nan=False)
     candidate_search_grid_spacing: int = Field(ge=1)
     default_room_size: str = Field(min_length=1, max_length=64)
     max_aspect_residual_units: float = Field(default=20.0, ge=0, allow_inf_nan=False)
@@ -179,6 +185,8 @@ class RouteRuleDocument(StrictModel):
     allowed_transit_room_types: list[RoomTypeValue] = Field(default_factory=list)
     required_transit_room_types: list[RoomTypeValue] = Field(default_factory=list)
     importance_weight: float = Field(gt=0, allow_inf_nan=False)
+    allow_global_transit: bool = True
+    distance_policy: None = None
 
 
 class CandidateCirculationDocument(StrictModel):
@@ -203,7 +211,6 @@ class ZoneSuitabilitySettingsDocument(StrictModel):
 class ExteriorClearanceRuleDocument(StrictModel):
     room_types: list[RoomTypeValue] = Field(min_length=1)
     required_clear_room_count: int = Field(gt=0)
-    clearance_width: float = Field(gt=0, allow_inf_nan=False)
     direction: LandSideValue
 
 
@@ -211,15 +218,56 @@ class ExteriorClearanceSettingsDocument(StrictModel):
     rules: list[ExteriorClearanceRuleDocument] = Field(min_length=1)
 
 
-class RelationshipQualitySettingsDocument(StrictModel):
-    costs: RoutingCostDocument
-    route_rules: list[RouteRuleDocument] = Field(min_length=1)
-    always_traversable_room_types: list[RoomTypeValue] = Field(default_factory=lambda: ["hallway"])
+class CirculationQualitySettingsDocument(StrictModel):
+    proximity_weight: float = Field(default=0.5, ge=0, allow_inf_nan=False)
+    efficiency_weight: float = Field(default=0.3, ge=0, allow_inf_nan=False)
+    traffic_separation_weight: float = Field(default=0.2, ge=0, allow_inf_nan=False)
+    proximity_preferences: dict[str, ProximityPreferenceDocument]
+    single_hallway_penalty_multiplier: float = Field(default=0.5, ge=0, le=1, allow_inf_nan=False)
+    multiple_hallway_penalty_multiplier: float = Field(default=1.0, ge=0, le=1, allow_inf_nan=False)
 
     @model_validator(mode="after")
-    def validate_required_transit(self) -> RelationshipQualitySettingsDocument:
-        if any(rule.required_transit_room_types for rule in self.route_rules):
-            raise ValueError("relationship quality does not support required transit room types")
+    def validate_weights(self):
+        if self.proximity_weight + self.efficiency_weight + self.traffic_separation_weight <= 0:
+            raise ValueError("circulation weights must have a positive sum")
+        return self
+
+
+class ProximityPreferenceDocument(StrictModel):
+    preferred_distance: float = Field(ge=0, allow_inf_nan=False)
+    zero_score_distance: float = Field(gt=0, allow_inf_nan=False)
+
+    @model_validator(mode="after")
+    def validate_distances(self):
+        if self.zero_score_distance <= self.preferred_distance:
+            raise ValueError("zero_score_distance must exceed preferred_distance")
+        return self
+
+
+class FunctionalGroupDocument(StrictModel):
+    name: str = Field(min_length=1)
+    room_types: list[RoomTypeValue] = Field(min_length=1)
+
+
+class FunctionalGroupPuritySettingsDocument(StrictModel):
+    groups: list[FunctionalGroupDocument] = Field(
+        default_factory=lambda: [FunctionalGroupDocument(name="bedrooms", room_types=["bedroom"])]
+    )
+    direct_interruption_penalty: float = Field(default=1.0, ge=0, allow_inf_nan=False)
+    regional_intrusion_penalty: float = Field(default=0.5, ge=0, allow_inf_nan=False)
+    connection_tolerance: float = Field(default=5.0, ge=0, allow_inf_nan=False)
+    compactness_preferred_distance: float = Field(default=5.0, ge=0, allow_inf_nan=False)
+    compactness_zero_score_distance: float = Field(default=30.0, gt=0, allow_inf_nan=False)
+    purity_weight: float = Field(default=0.5, ge=0, allow_inf_nan=False)
+    compactness_weight: float = Field(default=0.5, ge=0, allow_inf_nan=False)
+
+    @model_validator(mode="after")
+    def validate_compactness(self):
+        if (
+            self.compactness_zero_score_distance <= self.compactness_preferred_distance
+            or self.purity_weight + self.compactness_weight <= 0
+        ):
+            raise ValueError("invalid compactness distances or weights")
         return self
 
 
@@ -255,9 +303,14 @@ class ExteriorClearanceEvaluatorDocument(CandidateEvaluatorBaseDocument):
     settings: ExteriorClearanceSettingsDocument
 
 
-class RelationshipQualityEvaluatorDocument(CandidateEvaluatorBaseDocument):
-    key: Literal["relationship_quality"]
-    settings: RelationshipQualitySettingsDocument
+class CirculationQualityEvaluatorDocument(CandidateEvaluatorBaseDocument):
+    key: Literal["circulation_quality"]
+    settings: CirculationQualitySettingsDocument
+
+
+class FunctionalGroupPurityEvaluatorDocument(CandidateEvaluatorBaseDocument):
+    key: Literal["functional_group_purity"]
+    settings: FunctionalGroupPuritySettingsDocument
 
 
 class SpatialDistributionEvaluatorDocument(CandidateEvaluatorBaseDocument):
@@ -265,11 +318,18 @@ class SpatialDistributionEvaluatorDocument(CandidateEvaluatorBaseDocument):
     settings: SpatialDistributionSettingsDocument
 
 
+class SpatialOccupancyEvaluatorDocument(CandidateEvaluatorBaseDocument):
+    key: Literal["spatial_occupancy"]
+    settings: dict[str, Any] = Field(default_factory=dict, max_length=0)
+
+
 CandidateEvaluatorDocument = Annotated[
     ZoneSuitabilityEvaluatorDocument
     | ExteriorClearanceEvaluatorDocument
-    | RelationshipQualityEvaluatorDocument
-    | SpatialDistributionEvaluatorDocument,
+    | CirculationQualityEvaluatorDocument
+    | FunctionalGroupPurityEvaluatorDocument
+    | SpatialDistributionEvaluatorDocument
+    | SpatialOccupancyEvaluatorDocument,
     Field(discriminator="key"),
 ]
 
@@ -277,8 +337,6 @@ CandidateEvaluatorDocument = Annotated[
 class CandidateScoringDocument(StrictModel):
     evaluator_rules: list[CandidateEvaluatorDocument] = Field(min_length=1)
     fail_fast_on_critical_failure: bool = True
-    not_applicable_quality_contributes: bool = False
-    raise_on_evaluator_error: bool = False
 
     @model_validator(mode="after")
     def unique_rules(self) -> CandidateScoringDocument:
@@ -294,7 +352,7 @@ class ConstraintUseDocument(StrictModel):
 
 
 class SoftConstraintUseDocument(ConstraintUseDocument):
-    weight: int = Field(gt=0)
+    weight: float = Field(ge=0, le=10, strict=True, allow_inf_nan=False)
 
 
 class SolverRuntimeDocument(StrictModel):
@@ -340,21 +398,43 @@ class NumericPolicyDocument(StrictModel):
 
 class WallExtensionRuleDocument(StrictModel):
     room_type: RoomTypeValue
-    min_wall_length: float = Field(gt=0, allow_inf_nan=False)
-    max_wall_length: float = Field(gt=0, allow_inf_nan=False)
-    max_rooms: int = Field(gt=0)
-    max_selections: int = Field(gt=0)
-    expansion_percentage: float = Field(gt=0, allow_inf_nan=False)
     max_distance: float = Field(gt=0, allow_inf_nan=False)
 
 
-class VerandaAdjustmentSettingsDocument(StrictModel):
-    transformation_version: str = Field(min_length=1)
+class ExteriorStepPolicyDocument(StrictModel):
+    direction: Literal["front", "back", "left", "right"]
+    minimum_depth: float = Field(ge=0, allow_inf_nan=False)
+    minimum_segment_length: float = Field(ge=0, allow_inf_nan=False)
+    preferred_max_steps: int = Field(ge=0)
 
 
 class WallExtensionSettingsDocument(StrictModel):
     rules: list[WallExtensionRuleDocument]
+    exterior_steps: list[ExteriorStepPolicyDocument]
+    max_recess_ratio: float = Field(gt=0, allow_inf_nan=False)
+    max_recess_levels: int = Field(gt=0)
+    min_pocket_area: float = Field(ge=0, allow_inf_nan=False)
+    min_contact_length: float = Field(gt=0, allow_inf_nan=False)
+    min_residual_edge: float = Field(gt=0, allow_inf_nan=False)
+    min_extension_width: float = Field(gt=0, allow_inf_nan=False)
+    min_extension_depth: float = Field(gt=0, allow_inf_nan=False)
+    hallway_min_extension_width: float = Field(gt=0, allow_inf_nan=False)
+    hallway_min_extension_depth: float = Field(gt=0, allow_inf_nan=False)
+    max_area_excess: float = Field(ge=0, allow_inf_nan=False)
+    max_width_excess: float = Field(ge=0, allow_inf_nan=False)
+    max_iterations: int = Field(gt=0)
+    max_candidate_evaluations: int = Field(gt=0)
     transformation_version: str = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def validate_policies(self) -> WallExtensionSettingsDocument:
+        directions = [item.direction for item in self.exterior_steps]
+        if len(directions) != 4 or set(directions) != {"front", "back", "left", "right"}:
+            raise ValueError("exterior_steps must contain each direction exactly once")
+        room_types = [item.room_type for item in self.rules]
+        if len(room_types) != len(set(room_types)):
+            raise ValueError("wall-extension room types must be unique")
+        return self
 
 
 class EmptySettingsDocument(StrictModel):
@@ -372,11 +452,6 @@ class GridSnapSettingsDocument(StrictModel):
 class ProcessorBaseDocument(StrictModel):
     required: bool = False
     validate_after: bool = False
-
-
-class VerandaProcessorDocument(ProcessorBaseDocument):
-    processor_id: Literal["veranda_adjustment"]
-    config: VerandaAdjustmentSettingsDocument
 
 
 class WallExtensionProcessorDocument(ProcessorBaseDocument):
@@ -405,8 +480,7 @@ class RectilinearProcessorDocument(ProcessorBaseDocument):
 
 
 ProcessorDocument = Annotated[
-    VerandaProcessorDocument
-    | WallExtensionProcessorDocument
+    WallExtensionProcessorDocument
     | PlaceholderProcessorDocument
     | HallwayMergeProcessorDocument
     | GridSnapProcessorDocument
@@ -435,6 +509,24 @@ class OpeningDimensionsDocument(StrictModel):
     minimum_shared_wall: float = Field(gt=0, allow_inf_nan=False)
 
 
+class InteriorDoorPolicyDocument(StrictModel):
+    door_width: float = Field(gt=0, allow_inf_nan=False)
+    preferred_clearance: float = Field(ge=0, allow_inf_nan=False)
+    minimum_clearance: float = Field(ge=0, allow_inf_nan=False)
+    minimum_shared_wall: float = Field(gt=0, allow_inf_nan=False)
+    placement_preference: Literal["wall_end", "center"]
+
+
+class InteriorDoorOverrideDocument(StrictModel):
+    room_type: RoomTypeValue
+    policy: InteriorDoorPolicyDocument
+
+
+class InteriorDoorsDocument(StrictModel):
+    default: InteriorDoorPolicyDocument
+    overrides: list[InteriorDoorOverrideDocument]
+
+
 class OpeningRoomPairDocument(StrictModel):
     first: RoomTypeValue
     second: RoomTypeValue
@@ -450,11 +542,26 @@ class OpeningDoorPriorityDocument(StrictModel):
     priority: int = Field(ge=0)
 
 
+class WindowPolicyDocument(StrictModel):
+    width: float = Field(gt=0, allow_inf_nan=False)
+    target_count: int = Field(ge=1)
+    preferred_clearance: float = Field(ge=0, allow_inf_nan=False)
+    minimum_clearance: float = Field(ge=0, allow_inf_nan=False)
+
+
+class WindowPolicyOverrideDocument(StrictModel):
+    room_type: RoomTypeValue
+    policy: WindowPolicyDocument
+
+
 class OpeningFeaturePolicyDocument(StrictModel):
     allowed_room_pairs: list[OpeningRoomPairDocument]
     room_door_caps: list[OpeningRoomDoorCapDocument]
     secondary_room_priority: list[RoomTypeValue]
     window_room_types: list[RoomTypeValue]
+    window_policies: list[WindowPolicyOverrideDocument]
+    normal_connection_caps: list[OpeningRoomDoorCapDocument]
+    prevent_duplicate_connections: bool
     main_side_priority: list[CardinalSideValue]
     secondary_side_priority: list[CardinalSideValue]
     window_side_priority: list[CardinalSideValue]
@@ -482,6 +589,7 @@ class OpeningsDocument(StrictModel):
     ]
     geometry: OpeningGeometryDocument
     dimensions: OpeningDimensionsDocument
+    interior_doors: InteriorDoorsDocument
     policy: OpeningFeaturePolicyDocument
     objective: OpeningObjectiveDocument
     solver: OpeningSolverDocument
@@ -495,21 +603,17 @@ class ScoringGroupDocument(StrictModel):
 
 
 class GeometryIntegritySettingsDocument(StrictModel):
-    tolerance: float = Field(gt=0, allow_inf_nan=False)
-
-
-class RequiredAdjacencySettingsDocument(StrictModel):
-    minimum_shared_boundary: float = Field(gt=0, allow_inf_nan=False)
-    tolerance: float = Field(gt=0, allow_inf_nan=False)
+    tolerance: float = Field(ge=0, allow_inf_nan=False)
 
 
 class EnclosedVoidsSettingsDocument(StrictModel):
-    area_tolerance: float = Field(gt=0, allow_inf_nan=False)
+    area_tolerance: float = Field(ge=0, allow_inf_nan=False)
 
 
 class InwardRecessSettingsDocument(StrictModel):
-    maximum_length: float = Field(gt=0, allow_inf_nan=False)
-    tolerance: float = Field(gt=0, allow_inf_nan=False)
+    max_depth_to_width_ratio: float = Field(default=1.0, gt=0, allow_inf_nan=False)
+    max_recess_levels: int = Field(default=1, ge=1, strict=True)
+    tolerance: float = Field(default=1e-6, ge=0, allow_inf_nan=False)
 
 
 class LivingRoomBalanceSettingsDocument(StrictModel):
@@ -523,12 +627,6 @@ class BedroomQualitySettingsDocument(StrictModel):
     maximum_spread_penalty: float = Field(ge=0, allow_inf_nan=False)
 
 
-class KitchenDiningSettingsDocument(StrictModel):
-    minimum_shared_boundary: float = Field(gt=0, allow_inf_nan=False)
-    maximum_distance: float = Field(gt=0, allow_inf_nan=False)
-    tolerance: float = Field(gt=0, allow_inf_nan=False)
-
-
 class FloorEvaluatorBaseDocument(StrictModel):
     group_key: str = Field(min_length=1)
     enabled: bool = True
@@ -540,11 +638,6 @@ class FloorEvaluatorBaseDocument(StrictModel):
 class GeometryIntegrityEvaluatorDocument(FloorEvaluatorBaseDocument):
     key: Literal["geometry_integrity"]
     settings: GeometryIntegritySettingsDocument
-
-
-class RequiredAdjacencyEvaluatorDocument(FloorEvaluatorBaseDocument):
-    key: Literal["required_adjacency"]
-    settings: RequiredAdjacencySettingsDocument
 
 
 class EnclosedVoidsEvaluatorDocument(FloorEvaluatorBaseDocument):
@@ -567,9 +660,14 @@ class BedroomQualityEvaluatorDocument(FloorEvaluatorBaseDocument):
     settings: BedroomQualitySettingsDocument
 
 
-class KitchenDiningEvaluatorDocument(FloorEvaluatorBaseDocument):
-    key: Literal["kitchen_dining_proximity"]
-    settings: KitchenDiningSettingsDocument
+class RoomRelationshipQualityEvaluatorDocument(FloorEvaluatorBaseDocument):
+    key: Literal["room_relationship_quality"]
+    settings: RoomRelationshipQualitySettings
+
+
+class FloorTrafficQualityEvaluatorDocument(FloorEvaluatorBaseDocument):
+    key: Literal["floor_traffic_quality"]
+    settings: FloorTrafficQualitySettings
 
 
 class RoomSizeConsistencyEvaluatorDocument(FloorEvaluatorBaseDocument):
@@ -579,12 +677,12 @@ class RoomSizeConsistencyEvaluatorDocument(FloorEvaluatorBaseDocument):
 
 FloorEvaluatorDocument = Annotated[
     GeometryIntegrityEvaluatorDocument
-    | RequiredAdjacencyEvaluatorDocument
     | EnclosedVoidsEvaluatorDocument
     | InwardRecessEvaluatorDocument
     | LivingRoomBalanceEvaluatorDocument
     | BedroomQualityEvaluatorDocument
-    | KitchenDiningEvaluatorDocument
+    | RoomRelationshipQualityEvaluatorDocument
+    | FloorTrafficQualityEvaluatorDocument
     | RoomSizeConsistencyEvaluatorDocument,
     Field(discriminator="key"),
 ]
@@ -595,21 +693,15 @@ class FloorPlanScoringDocument(StrictModel):
     evaluators: list[FloorEvaluatorDocument] = Field(min_length=1)
 
 
-class P01COrchestrationDocument(StrictModel):
-    floor_plan_generation_score_threshold: float | None = Field(
-        default=None, ge=0, le=100, allow_inf_nan=False
-    )
-
-
 class ExperimentsDocument(StrictModel):
-    p01c: P01COrchestrationDocument = Field(default_factory=P01COrchestrationDocument)
     p01b_refinement: SolverStageDocument | None = None
+    e03a: E03AConfiguration | None = None
 
 
 class SystemConfigurationDocument(StrictModel):
-    schema_version: Literal[6] = 6
+    schema_version: Literal[9] = 9
     project_units_per_meter: int = Field(gt=0)
-    buildable_space: BuildableSpaceDocument
+    buildable_space: BuildableSpaceDocument | None = None
     preprocessing: PreprocessingDocument | None = None
     candidate_search: CandidateSearchDocument | None = None
     candidate_circulation: CandidateCirculationDocument | None = None

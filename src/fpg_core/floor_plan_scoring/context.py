@@ -10,9 +10,9 @@ from typing import Any
 from shapely.errors import ShapelyError
 from shapely.geometry import Polygon
 from shapely.geometry.base import BaseGeometry
-from shapely.ops import unary_union
 
 from ..domain import ExecutionMode, FloorPlan, FloorPlanGenerationSpec, RoomType
+from ..geometry_analysis import occupied_footprint, room_polygon, shared_boundary
 from .exceptions import ScoringInputError
 
 
@@ -53,6 +53,7 @@ class NormalizedRoom:
 
 @dataclass(frozen=True, slots=True)
 class ScoringContext:
+    floor_plan: FloorPlan
     mode: ExecutionMode
     floor_width: float
     floor_length: float
@@ -127,9 +128,7 @@ class ScoringContextFactory:
         )
 
         missing_rooms = [
-            spec.room_id
-            for spec in room_specs
-            if spec.room_id not in rooms_by_id
+            spec.room_id for spec in room_specs if spec.room_id not in rooms_by_id
         ]
         if missing_rooms:
             raise ScoringInputError(
@@ -141,18 +140,17 @@ class ScoringContextFactory:
         room_union: BaseGeometry | None = None
         shared_lengths: dict[tuple[str, str], float] = {}
         try:
-            room_union = unary_union([room.polygon for room in rooms])
+            room_union = occupied_footprint(room.polygon for room in rooms)
             for index, room_a in enumerate(rooms):
                 for room_b in rooms[index + 1 :]:
-                    shared = room_a.polygon.boundary.intersection(
-                        room_b.polygon.boundary
-                    )
+                    shared = shared_boundary(room_a.polygon, room_b.polygon)
                     key = _pair_key(room_a.room_id, room_b.room_id)
                     shared_lengths[key] = float(shared.length)
         except ShapelyError as exc:
             geometry_error = str(exc)
 
         return ScoringContext(
+            floor_plan=floor_plan,
             mode=mode,
             floor_width=floor_width,
             floor_length=floor_length,
@@ -168,18 +166,6 @@ class ScoringContextFactory:
             geometry_build_error=geometry_error,
             shared_boundary_lengths=MappingProxyType(shared_lengths),
         )
-
-
-def shared_boundary_length(
-    context: ScoringContext, first_id: str, second_id: str
-) -> float:
-    resolved_first = context.identity_redirects.get(first_id, first_id)
-    resolved_second = context.identity_redirects.get(second_id, second_id)
-    if resolved_first == resolved_second:
-        return 0.0
-    return context.shared_boundary_lengths.get(
-        _pair_key(resolved_first, resolved_second), 0.0
-    )
 
 
 def _normalize_identity_redirects(
@@ -257,10 +243,7 @@ def _normalize_specs(raw_specs: Any) -> tuple[NormalizedRoomSpec, ...]:
                 f"{label}.size.max_area",
             ),
         )
-        if (
-            size.min_width > size.max_width
-            or size.min_area > size.max_area
-        ):
+        if size.min_width > size.max_width or size.min_area > size.max_area:
             raise ScoringInputError(
                 f"{label}.size has a minimum greater than its maximum."
             )
@@ -339,7 +322,7 @@ def _normalize_rooms(
         points = _normalize_points(
             _required_attr(boundary, "points", f"{label}.boundary"), f"{label}.boundary"
         )
-        polygon = Polygon(points)
+        polygon = room_polygon(points)
         centroid = polygon.centroid
         rooms.append(
             NormalizedRoom(

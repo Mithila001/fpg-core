@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from hashlib import sha256
 from typing import Any
 
 import plotly.graph_objects as go
@@ -9,8 +8,21 @@ import plotly.graph_objects as go
 PALETTE = ("#4ec9b0", "#75beff", "#c586c0", "#dcdcaa", "#ce9178", "#9cdcfe")
 
 
-def color(key: str) -> str:
-    return PALETTE[int.from_bytes(sha256(key.encode()).digest()[:2]) % len(PALETTE)]
+ROOM_COLORS = {
+    "bedroom": "#b99bed",
+    "bathroom": "#64b5f6",
+    "attached_bathroom": "#64d7cf",
+    "living_room": "#e9b96e",
+    "kitchen": "#e68b7e",
+    "dining_room": "#d99dc2",
+    "hallway": "#aeb9c4",
+    "veranda": "#8dc99c",
+    "garage": "#c6b98b",
+}
+
+
+def color(room_type: str) -> str:
+    return ROOM_COLORS.get(room_type, "#b0b0b0")
 
 
 def figure(title: str, *, geometry: bool = False) -> go.Figure:
@@ -23,7 +35,7 @@ def figure(title: str, *, geometry: bool = False) -> go.Figure:
         margin=dict(l=40, r=20, t=50, b=40),
         font=dict(family="sans-serif", color="#d4d4d4"),
         uirevision=title,
-        legend=dict(orientation="h"),
+        legend=dict(orientation="h", yanchor="top", y=-0.16),
     )
     result.update_xaxes(gridcolor="#3c3c3c", zerolinecolor="#6b6b6b")
     result.update_yaxes(gridcolor="#3c3c3c", zerolinecolor="#6b6b6b")
@@ -74,7 +86,11 @@ def candidate_map(
                 name=key,
                 text=[key],
                 textposition="top center",
-                marker=dict(size=12, color=color(key)),
+                marker=dict(
+                    size=12,
+                    color=color(str(point.get("room_type", ""))),
+                    line=dict(color="#1e1e1e", width=1),
+                ),
                 hovertemplate=f"{key}<br>X=%{{x}}<br>Y=%{{y}}<extra></extra>",
             )
         )
@@ -137,9 +153,75 @@ def floor_plan(plan: Mapping[str, Any] | None, *, title: str = "Floor plan") -> 
     return result
 
 
+def add_inward_recesses(result: go.Figure, details: Mapping[str, Any]) -> None:
+    payload = next(
+        (
+            item.get("visualization_payload")
+            for item in details.get("evaluator_results", [])
+            if item["evaluator_key"] == "inward_recess"
+        ),
+        None,
+    )
+    for index, recess in enumerate((payload or {}).get("recesses", [])):
+        region = recess["region"]
+        entrance = recess["entrance"]
+        inward = recess["direction"]
+        label = f"Recess {index}"
+        result.add_scatter(
+            x=[point[0] for point in entrance],
+            y=[point[1] for point in entrance],
+            mode="lines",
+            line=dict(color="#dcdcaa", dash="dash", width=3),
+            name=f"{label} entrance",
+            legendgroup=label,
+            hovertext=f"Inward ({inward[0]}, {inward[1]}) · width {region['width']:.3g}",
+            hoverinfo="text+name",
+        )
+        for section_index, section in enumerate((region, *recess["sections"]), start=-1):
+            codes = section["violation_codes"]
+            if section_index >= 0 and not codes:
+                continue
+            name = f"{label}, section {section_index}" if section_index >= 0 else label
+            hover = (
+                f"Depth {section['depth']:.3g} · width {section['width']:.3g}"
+                f"<br>Ratio {section['depth_to_width_ratio']:.3g} · level {section['level']}"
+            )
+            if section_index < 0:
+                hover += f"<br>Branches {recess['branch_count']}"
+            if codes:
+                hover += "<br>" + "<br>".join(
+                    code.removeprefix("INWARD_RECESS_").replace("_", " ").capitalize()
+                    for code in codes
+                )
+            for polygon in section["polygons"]:
+                for ring in polygon:
+                    result.add_scatter(
+                        x=[point[0] for point in ring],
+                        y=[point[1] for point in ring],
+                        mode="lines",
+                        line=dict(color="#f38ba8" if codes else "#dcdcaa", width=3),
+                        name=name,
+                        legendgroup=label,
+                        showlegend=False,
+                        hovertext=hover,
+                        hoverinfo="text+name",
+                    )
+
+
 def score_history(trials: Sequence[Mapping[str, Any]], *, trial_no: int | None = None) -> go.Figure:
     result = figure("Candidate score progression")
-    scored = [trial for trial in trials if trial.get("final_score") is not None]
+    scored = [
+        trial
+        for trial in trials
+        if trial.get("final_score") is not None
+        and trial.get("status", "completed") == "completed"
+        and not (trial.get("error_data") or {}).get("rejected")
+    ]
+    rejected = [
+        trial
+        for trial in trials
+        if trial.get("status") == "rejected" or (trial.get("error_data") or {}).get("rejected")
+    ]
     result.add_trace(
         go.Scatter(
             x=[t["trial_no"] for t in scored],
@@ -149,13 +231,27 @@ def score_history(trials: Sequence[Mapping[str, Any]], *, trial_no: int | None =
             line=dict(color=PALETTE[0]),
         )
     )
+    if rejected:
+        result.add_trace(
+            go.Scatter(
+                x=[t["trial_no"] for t in rejected],
+                y=[0 for t in rejected],
+                mode="markers",
+                name="Rejected",
+                marker=dict(symbol="x", color="#fb7185"),
+            )
+        )
     result.update_xaxes(title="Trial")
     result.update_yaxes(title="Score", range=[0, 100])
     best = None
     best_scores = []
     for trial in trials:
         score = trial.get("final_score")
-        if score is not None:
+        if (
+            score is not None
+            and trial.get("status", "completed") == "completed"
+            and not (trial.get("error_data") or {}).get("rejected")
+        ):
             best = score if best is None else max(best, score)
         best_scores.append(best)
     result.add_trace(
@@ -176,7 +272,13 @@ def score_distribution(trials: Sequence[Mapping[str, Any]]) -> go.Figure:
     result = figure("Candidate score distribution")
     result.add_trace(
         go.Histogram(
-            x=[t["final_score"] for t in trials if t.get("final_score") is not None],
+            x=[
+                t["final_score"]
+                for t in trials
+                if t.get("final_score") is not None
+                and t.get("status", "completed") == "completed"
+                and not (t.get("error_data") or {}).get("rejected")
+            ],
             marker_color=PALETTE[0],
         )
     )
@@ -231,7 +333,14 @@ def evaluator_histories(trials: Sequence[Mapping[str, Any]]) -> dict[str, go.Fig
                 best = score if best is None else max(best, score)
             scores.append(score)
             maxima.append(best)
-            details.append([status, evaluation.get("contribution")])
+            details.append(
+                [
+                    status,
+                    evaluation.get("contribution"),
+                    evaluation.get("configured_weight"),
+                    evaluation.get("normalized_weight"),
+                ]
+            )
         xs = [trial["trial_no"] for trial in ordered]
         result.add_trace(
             go.Scatter(
@@ -242,7 +351,8 @@ def evaluator_histories(trials: Sequence[Mapping[str, Any]]) -> dict[str, go.Fig
                 connectgaps=False,
                 customdata=details,
                 hovertemplate="Trial %{x}<br>Score %{y:.2f}<br>Status %{customdata[0]}"
-                "<br>Contribution %{customdata[1]}<extra></extra>",
+                "<br>Contribution %{customdata[1]}<br>Configured weight %{customdata[2]}"
+                "<br>Normalized weight %{customdata[3]}<extra></extra>",
             )
         )
         result.add_trace(

@@ -45,6 +45,7 @@ class DestinationSelection(StrEnum):
 
     ALL_MATCHING = "all_matching"
     LOWEST_COST_MATCH = "lowest_cost_match"
+    ASSIGNED_RELATION = "assigned_relation"
 
 
 class CirculationTrafficClass(StrEnum):
@@ -134,6 +135,26 @@ class GridRoutingCostProfile:
 
 
 @dataclass(frozen=True, slots=True)
+class RouteDistancePolicy:
+    preferred_max_grid_steps: int
+    over_limit_score_multiplier: float
+
+    def __post_init__(self) -> None:
+        if (
+            isinstance(self.preferred_max_grid_steps, bool)
+            or not isinstance(self.preferred_max_grid_steps, int)
+            or self.preferred_max_grid_steps < 0
+        ):
+            raise ValueError("preferred_max_grid_steps must be a non-negative integer.")
+        multiplier = _finite_number(
+            "over_limit_score_multiplier", self.over_limit_score_multiplier
+        )
+        if not 0 <= multiplier <= 1:
+            raise ValueError("over_limit_score_multiplier must be between 0 and 1.")
+        object.__setattr__(self, "over_limit_score_multiplier", multiplier)
+
+
+@dataclass(frozen=True, slots=True)
 class CirculationRouteRule:
     """Shared typed request for room-type circulation routing."""
 
@@ -146,6 +167,8 @@ class CirculationRouteRule:
     allowed_transit_room_types: tuple[RoomType, ...]
     importance_weight: float
     required_transit_room_types: tuple[RoomType, ...] = ()
+    allow_global_transit: bool = True
+    distance_policy: RouteDistancePolicy | None = None
 
     def __post_init__(self) -> None:
         if isinstance(self.id, bool) or not isinstance(self.id, int):
@@ -172,9 +195,13 @@ class CirculationRouteRule:
                 "destination_selection must be a DestinationSelection member."
             )
         if not isinstance(self.traffic_class, CirculationTrafficClass):
-            raise TypeError(
-                "traffic_class must be a CirculationTrafficClass member."
-            )
+            raise TypeError("traffic_class must be a CirculationTrafficClass member.")
+        if not isinstance(self.allow_global_transit, bool):
+            raise TypeError("allow_global_transit must be a bool.")
+        if self.distance_policy is not None and not isinstance(
+            self.distance_policy, RouteDistancePolicy
+        ):
+            raise TypeError("distance_policy must be a RouteDistancePolicy.")
 
         allowed_types = tuple(self.allowed_transit_room_types)
         if any(not isinstance(room_type, RoomType) for room_type in allowed_types):
@@ -232,9 +259,7 @@ class HallwayClassification:
                 "Hallway classification hint_index must be greater than zero."
             )
         if not isinstance(self.traffic_class, HallwayTrafficClass):
-            raise TypeError(
-                "traffic_class must be a HallwayTrafficClass member."
-            )
+            raise TypeError("traffic_class must be a HallwayTrafficClass member.")
         object.__setattr__(self, "room_id", RoomId(room_id))
 
     @property
@@ -261,3 +286,72 @@ class RouteCostBreakdown:
     turn_cost: float
     traffic_conflict_cost: float
     total_cost: float
+
+
+@dataclass(frozen=True, slots=True)
+class CirculationPathDetails:
+    """One expanded and resolved circulation route."""
+
+    rule_id: int
+    rule_name: str
+    traffic_class: CirculationTrafficClass
+    destination_selection: DestinationSelection
+    allowed_transit_room_types: tuple[RoomType, ...]
+    required_transit_room_types: tuple[RoomType, ...]
+    required_transit_point_keys: tuple[str, ...]
+    importance_weight: float
+    source_point_key: str
+    source_room_id: str
+    source_room_type: RoomType
+    destination_point_key: str
+    destination_room_id: str
+    destination_room_type: RoomType
+    nodes: tuple[CirculationGridNode, ...]
+    step_count: int
+    manhattan_step_count: int
+    detour_step_count: int
+    turn_count: int
+    manhattan_reference_cost: float
+    costs: RouteCostBreakdown
+    path_efficiency_score: float
+    distance_policy: RouteDistancePolicy | None = None
+
+    @property
+    def distance_violation(self) -> bool:
+        return (
+            self.distance_policy is not None
+            and self.step_count > self.distance_policy.preferred_max_grid_steps
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class RetainedHallwayTraffic:
+    """Final traffic weights for a retained hallway point."""
+
+    point_key: str
+    room_id: str
+    hint_index: int
+    x: float
+    y: float
+    public_route_count: int
+    private_route_count: int
+    public_importance_weight: float
+    private_importance_weight: float
+    traffic_class: HallwayTrafficClass
+
+
+@dataclass(frozen=True, slots=True)
+class FinalCirculation:
+    """Routes and hallway traffic for the cleaned candidate."""
+
+    routes: tuple[CirculationPathDetails, ...]
+    hallways: tuple[RetainedHallwayTraffic, ...]
+
+    def __post_init__(self) -> None:
+        routes, hallways = tuple(self.routes), tuple(self.hallways)
+        if any(not isinstance(route, CirculationPathDetails) for route in routes):
+            raise TypeError("routes must contain CirculationPathDetails.")
+        if any(not isinstance(hallway, RetainedHallwayTraffic) for hallway in hallways):
+            raise TypeError("hallways must contain RetainedHallwayTraffic.")
+        object.__setattr__(self, "routes", routes)
+        object.__setattr__(self, "hallways", hallways)

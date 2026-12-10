@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from dataclasses import replace
+
 from ...domain import OpeningPurpose, OpeningType, RoomId, RoomType
 from ..config import FloorPlanOpeningsConfig
 from ..domain import OpeningDemand, PlacementOption, PreparedFloorPlan, WallKind
@@ -25,16 +27,21 @@ class InteriorDoorFeature:
         prepared: PreparedFloorPlan,
         config: FloorPlanOpeningsConfig,
     ) -> tuple[OpeningDemand, ...]:
-        minimum = round(config.dimensions.minimum_shared_wall * prepared.scale)
-        width = round(config.dimensions.door_width * prepared.scale)
-        clearance = round(config.geometry.corner_clearance * prepared.scale)
         candidates = []
         for wall in prepared.walls:
-            if wall.kind is not WallKind.SHARED or wall.length < minimum:
+            if wall.kind is not WallKind.SHARED:
                 continue
             left = prepared.rooms_by_id[wall.room_ids[0]]
             right = prepared.rooms_by_id[wall.room_ids[1]]
-            if self._allowed(left.room_type, right.room_type, config):
+            if RoomType.ATTACHED_BATHROOM in (left.room_type, right.room_type) and {
+                left.room_type,
+                right.room_type,
+            } != {RoomType.BEDROOM, RoomType.ATTACHED_BATHROOM}:
+                continue
+            policy = config.interior_doors.resolve((left.room_type, right.room_type))
+            if wall.length >= round(
+                policy.minimum_shared_wall * prepared.scale
+            ) and self._allowed(left.room_type, right.room_type, config):
                 candidates.append((wall, left, right))
 
         connection_types: dict[RoomId, set[RoomType]] = {}
@@ -65,13 +72,17 @@ class InteriorDoorFeature:
             purpose = OpeningPurpose.ROOM_CONNECTION
             category = "other_interior"
             tier = "other_interior"
-            if has_veranda and pair == frozenset((RoomType.LIVING_ROOM, RoomType.VERANDA)):
+            if has_veranda and pair == frozenset(
+                (RoomType.LIVING_ROOM, RoomType.VERANDA)
+            ):
                 purpose = OpeningPurpose.MAIN_ENTRANCE
                 category = "main_entrance"
                 tier = "main_entrance"
             elif pair == frozenset((RoomType.BEDROOM, RoomType.ATTACHED_BATHROOM)):
                 category = "attached_bathroom"
                 tier = "attached_bathroom"
+            elif pair == frozenset((RoomType.KITCHEN, RoomType.DINING_ROOM)):
+                category = "kitchen_dining"
             elif pair == frozenset((RoomType.BATHROOM, RoomType.HALLWAY)):
                 category = "bathroom_hallway"
                 tier = "bathroom_hallway"
@@ -88,13 +99,20 @@ class InteriorDoorFeature:
                     category = "preferred_hallway"
                     tier = "preferred_hallway"
 
+            policy = config.interior_doors.resolve((left.room_type, right.room_type))
+            width = round(policy.door_width * prepared.scale)
+            clearance = round(policy.minimum_clearance * prepared.scale)
             options = (
-                PlacementOption(
-                    id=f"interior:{index}:{wall.id}",
-                    wall_id=wall.id,
-                    width=width,
-                ),
-            ) if wall.length >= width + 2 * clearance else ()
+                (
+                    PlacementOption(
+                        id=f"interior:{index}:{wall.id}",
+                        wall_id=wall.id,
+                        width=width,
+                    ),
+                )
+                if wall.length >= width + 2 * clearance
+                else ()
+            )
             demands.append(
                 OpeningDemand(
                     id=f"interior:{index}:{wall.id}",
@@ -107,4 +125,14 @@ class InteriorDoorFeature:
                     category=category,
                 )
             )
-        return tuple(demands)
+        if not config.policy.prevent_duplicate_connections:
+            return tuple(demands)
+        grouped: dict[tuple[RoomId, ...], OpeningDemand] = {}
+        for demand in demands:
+            previous = grouped.get(demand.room_ids)
+            grouped[demand.room_ids] = (
+                replace(previous, options=previous.options + demand.options)
+                if previous
+                else demand
+            )
+        return tuple(grouped.values())

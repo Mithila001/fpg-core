@@ -7,10 +7,6 @@ from fpg_core.candidate_circulation import (
     RoutingCostProfile,
 )
 from fpg_core.candidate_scoring import (
-    RELATIONSHIP_QUALITY_KEY,
-    EvaluatorCategory,
-    EvaluatorRule,
-    RelationshipQualityConfig,
     ScoringConfig,
 )
 from fpg_core.candidate_scoring import (
@@ -23,7 +19,6 @@ from fpg_core.domain import (
     CirculationTrafficClass,
     ConstraintStrength,
     DestinationSelection,
-    GridRoutingCostProfile,
     LandSide,
     MatchPolicy,
     Point,
@@ -69,6 +64,7 @@ def build_land_request() -> BuildableSpaceRequestData:
         ),
     )
 
+
 def build_buildable_land_config() -> BuildableLandConfig:
     setback_profile = SetbackProfile(
         name="test_residential_v1",
@@ -95,6 +91,7 @@ def build_buildable_land_config() -> BuildableLandConfig:
         ),
     )
 
+
 def build_usable_land_config() -> UsableLandConfig:
     return UsableLandConfig(
         minimum_width=80,
@@ -102,6 +99,7 @@ def build_usable_land_config() -> UsableLandConfig:
         search_resolution=1,
         maximum_sweep_lines=5_000,
     )
+
 
 def build_preprocessing_config() -> PreprocessingConfig:
     room_count_rules = (
@@ -181,11 +179,12 @@ def build_preprocessing_config() -> PreprocessingConfig:
         floor_area_buffer=500.0,
         hallway_area_buffer=120.0,
         max_hallway_room_count=4,
-        hallway_min_width=8.0,
+        hallway_min_width=10.0,
         candidate_search_grid_spacing=20,
         default_room_size="regular",
         max_aspect_residual_units=20.0,
     )
+
 
 def build_preprocessing_request(
     max_width: float,
@@ -243,6 +242,7 @@ def build_preprocessing_request(
         ),
     )
 
+
 def build_route_rules() -> tuple[CirculationRouteRule, ...]:
     return (
         CirculationRouteRule(
@@ -288,6 +288,7 @@ def build_route_rules() -> tuple[CirculationRouteRule, ...]:
         ),
     )
 
+
 def build_candidate_circulation_config() -> CandidateCirculationConfig:
     return CandidateCirculationConfig(
         costs=RoutingCostProfile(
@@ -307,33 +308,10 @@ def build_candidate_circulation_config() -> CandidateCirculationConfig:
         ),
     )
 
+
 def build_candidate_scoring_config() -> ScoringConfig:
-    base = create_default_candidate_scoring_config()
-    relationship_config = RelationshipQualityConfig(
-        costs=GridRoutingCostProfile(
-            empty_node_cost=1.0,
-            traversable_hint_node_cost=0.35,
-            turn_cost=0.25,
-            perimeter_bias_max_cost=0.40,
-        ),
-        route_rules=build_route_rules(),
-        always_traversable_room_types=(RoomType.HALLWAY,),
-    )
-    return ScoringConfig(
-        evaluator_rules=base.evaluator_rules
-        + (
-            EvaluatorRule(
-                key=RELATIONSHIP_QUALITY_KEY,
-                category=EvaluatorCategory.QUALITY,
-                weight=35.0,
-                order=30,
-                settings={"routing_config": relationship_config},
-            ),
-        ),
-        fail_fast_on_critical_failure=base.fail_fast_on_critical_failure,
-        not_applicable_quality_contributes=base.not_applicable_quality_contributes,
-        raise_on_evaluator_error=base.raise_on_evaluator_error,
-    )
+    return create_default_candidate_scoring_config()
+
 
 def build_candidate_search_config() -> CandidateSearchConfig:
     return CandidateSearchConfig(

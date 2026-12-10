@@ -14,10 +14,11 @@ from pydantic import ValidationError
 from sqlalchemy import select
 
 from fpg_lab.core.exceptions import AppError
+from fpg_lab.core.results import result_document
 from fpg_lab.core.serialization import to_jsonable
 from fpg_lab.core.settings import ROOT
 from fpg_lab.database.models import P01Experiment
-from fpg_lab.flows.p01 import P01FlowRunner, recover_interrupted_experiments, result_document
+from fpg_lab.flows.p01 import recover_interrupted_experiments
 from fpg_lab.inputs import ManualHints, P01AInput, SystemConfigurationCreate
 from fpg_lab.integrations.fpg_core.adapter import FpgCoreAdapter, FpgCoreCandidateRejected
 from fpg_lab.integrations.fpg_core.config_codec import CoreConfigCodec
@@ -26,7 +27,7 @@ from fpg_lab.runtime import LabRuntime
 from fpg_lab.services.common import SystemConfigurationService
 from fpg_lab.services.p01_common import TERMINAL_STATUSES
 from fpg_lab.visualization.figures import candidate_map, floor_plan, score_breakdown
-from fpg_lab.workers.p01_jobs import P01JobManager
+from fpg_lab.workers.executor import BackgroundExecutor
 from scripts.run_experiment import collect, sample_hints, sample_request
 
 
@@ -102,7 +103,7 @@ class RecordingAdapter(FpgCoreAdapter):
         super().__init__(configuration)
         self.calls: list[str] = []
 
-    def run_circulation(self, candidate: Any, *, debug: bool) -> Any:
+    def run_circulation(self, candidate: Any, *, prepared: Any = None, debug: bool) -> Any:
         self.calls.append("circulation")
         if self.entered is not None:
             self.entered.set()
@@ -131,7 +132,9 @@ class RecordingAdapter(FpgCoreAdapter):
         self.calls.append(profile)
         return Execution(Solve(PLAN))
 
-    def post_process_floor_plan(self, specification: Any, floor_plan: Any, *, debug: bool) -> Any:
+    def post_process_floor_plan(
+        self, specification: Any, floor_plan: Any, *, solver_config: Any, debug: bool
+    ) -> Any:
         self.calls.append("post")
         return Execution(Post(PLAN))
 
@@ -146,9 +149,18 @@ class RecordingAdapter(FpgCoreAdapter):
         return Execution(Score(90.0))
 
 
+def initialized_runtime(**kwargs) -> LabRuntime:
+    from fpg_lab.database.maintenance import migrate, seed, status
+
+    runtime = LabRuntime(**kwargs)
+    if status(runtime.database)["compatibility"] == "empty":
+        assert migrate(runtime.database)["applied"]
+        seed(runtime.database)
+    return runtime
+
+
 def create_profile(runtime: LabRuntime, *, threshold: float = 79) -> int:
     document = runtime.codec.default_configuration().payload
-    document["experiments"]["p01c"]["floor_plan_generation_score_threshold"] = threshold
     with runtime.database.session_factory() as session:
         profile = SystemConfigurationService(session, runtime.codec).create(
             SystemConfigurationCreate(
@@ -198,7 +210,7 @@ def test_current_core_configuration() -> None:
         codec.validate_payload(encoded)
 
 
-@pytest.mark.parametrize("flow", ["p01a", "p01c"])
+@pytest.mark.parametrize("flow", ["p01a"])
 @pytest.mark.parametrize("debug", [True, False])
 def test_flows_and_persistence(tmp_path: Path, flow: str, debug: bool) -> None:
     adapters = []
@@ -208,7 +220,7 @@ def test_flows_and_persistence(tmp_path: Path, flow: str, debug: bool) -> None:
         adapters.append(adapter)
         return adapter
 
-    with LabRuntime(
+    with initialized_runtime(
         database_url=f"sqlite:///{tmp_path / 'lab.db'}", adapter_factory=factory
     ) as runtime:
         profile_id = create_profile(runtime)
@@ -226,17 +238,6 @@ def test_flows_and_persistence(tmp_path: Path, flow: str, debug: bool) -> None:
             assert experiment["completed_trial_count"] == 2
             assert experiment["best_candidate_score"] == 80
             assert len(trace["trials"]) == (0 if flow == "p01a" and not debug else 2)
-        if flow != "p01a":
-            assert experiment["best_floor_plan_score"] == 90
-            assert len(trace["floor_plan_runs"]) == (1 if flow == "p01b" else 2)
-            assert [
-                "initial",
-                "refinement_a",
-                "refinement_b",
-                "post",
-                "openings",
-                "floor_score",
-            ] == adapters[-1].calls[-6:]
         if debug and flow != "p01b":
             assert trace["trials"][0]["candidate_scoring_data"]["new_core_diagnostic"]
         with runtime.database.session_factory() as session:
@@ -254,49 +255,83 @@ def test_flows_and_persistence(tmp_path: Path, flow: str, debug: bool) -> None:
         )
 
 
-@pytest.mark.parametrize("threshold,fail_branch,count", [(80, False, 0), (79, True, 2)])
-def test_threshold_and_branch_failure(
-    tmp_path: Path, threshold: float, fail_branch: bool, count: int
-) -> None:
-    class Adapter(RecordingAdapter):
-        pass
-
-    Adapter.fail_branch = fail_branch
-    with LabRuntime(
-        database_url=f"sqlite:///{tmp_path / 'lab.db'}", adapter_factory=Adapter
-    ) as runtime:
-        create_profile(runtime, threshold=threshold)
-        experiment_id = runtime.start_experiment("p01c", payload("p01c"))
-        result = wait(runtime, "p01c", experiment_id)
-        assert result["experiment"]["status"] == "completed"
-        assert result["experiment"]["completed_trial_count"] == 2
-        assert len(result["floor_plan_runs"]) == count
-        if fail_branch:
-            assert all(
-                run["status"] == "failed" and run["error_data"] for run in result["floor_plan_runs"]
-            )
-
-
 def test_rejected_candidate(tmp_path: Path) -> None:
     class Adapter(RecordingAdapter):
         reject = True
 
-    with LabRuntime(
+    with initialized_runtime(
         database_url=f"sqlite:///{tmp_path / 'lab.db'}", adapter_factory=Adapter
     ) as runtime:
         create_profile(runtime)
         result = wait(runtime, "p01a", runtime.start_experiment("p01a", payload("p01a")))
-        assert result["experiment"]["best_candidate_score"] == 0
+        assert result["experiment"]["best_candidate_score"] is None
+        assert result["experiment"]["best_trial_no"] is None
         assert all(t["error_data"]["rejected"] and t["final_score"] == 0 for t in result["trials"])
 
 
+@pytest.mark.parametrize("debug", [True, False])
+@pytest.mark.parametrize("invalid_count", [1, 2])
+def test_p01a_rejects_invalid_cleaned_candidate(
+    tmp_path: Path, debug: bool, invalid_count: int
+) -> None:
+    from fpg_core.domain import CandidateMap, RoomType
+
+    class Adapter(RecordingAdapter):
+        def run_circulation(self, candidate: Any, *, prepared: Any = None, debug: bool) -> Any:
+            execution = super().run_circulation(candidate, prepared=prepared, debug=debug)
+            assert prepared.hallway_room_count_range.minimum > 0
+            if self.calls.count("circulation") <= invalid_count:
+                execution.result.candidate = CandidateMap(
+                    grid=candidate.grid,
+                    points=tuple(
+                        point for point in candidate.points if point.room_type is not RoomType.HALLWAY
+                    ),
+                )
+            return execution
+
+        def score_candidate(self, specification: Any, circulation_execution: Any, *, debug: bool) -> Any:
+            assert any(
+                point.room_type is RoomType.HALLWAY
+                for point in circulation_execution.result.candidate.points
+            )
+            return super().score_candidate(specification, circulation_execution, debug=debug)
+
+    with initialized_runtime(
+        database_url=f"sqlite:///{tmp_path / 'lab.db'}", adapter_factory=Adapter
+    ) as runtime:
+        create_profile(runtime)
+        result = wait(
+            runtime, "p01a", runtime.start_experiment("p01a", payload("p01a", debug=debug))
+        )
+        experiment = result["experiment"]
+        assert experiment["completed_trial_count"] == 2
+        assert experiment["successful_trial_count"] == 2 - invalid_count
+        assert experiment["failed_trial_count"] == 0
+        assert experiment["status"] == ("completed" if invalid_count == 1 else "failed")
+        assert experiment["best_trial_no"] == (2 if invalid_count == 1 else None)
+        assert experiment["best_candidate_score"] == (80 if invalid_count == 1 else None)
+        rejected = [trial for trial in result["trials"] if trial["status"] == "rejected"]
+        assert len(rejected) == invalid_count
+        for trial in rejected:
+            assert trial["final_score"] == 0
+            assert trial["error_data"]["stage"] == "candidate_specification"
+            assert trial["error_data"]["rejected"]
+            assert "hallway room count" in trial["error_data"]["message"]
+            assert trial["candidate_scoring_data"] is None
+            if debug:
+                assert not trial["candidate_search_data"]["recorded_result"]["usable"]
+                assert trial["circulation_data"] is not None
+
+
 def test_submission_failure_and_invalid_input(tmp_path: Path) -> None:
-    with LabRuntime(database_url=f"sqlite:///{tmp_path / 'lab.db'}") as runtime:
+    with initialized_runtime(database_url=f"sqlite:///{tmp_path / 'lab.db'}") as runtime:
         create_profile(runtime)
         with pytest.raises(ValidationError):
             runtime.start_experiment("p01a", {**payload("p01a"), "trial_count": 0})
         with pytest.raises(ValidationError):
-            runtime.start_experiment("p01b", {"preset_id": 1, "initial_time_limit": 1, "iterations": 101})
+            runtime.start_experiment(
+                "p01b", {"preset_id": 1, "initial_time_limit": 1, "iterations": 101}
+            )
         with runtime.database.session_factory() as session:
             assert list(session.scalars(select(P01Experiment))) == []
         runtime.jobs.shutdown()
@@ -317,7 +352,7 @@ def test_termination_and_queued_job(tmp_path: Path) -> None:
         entered = Event()
         release = Event()
 
-    with LabRuntime(
+    with initialized_runtime(
         database_url=f"sqlite:///{tmp_path / 'lab.db'}", adapter_factory=Adapter
     ) as runtime:
         create_profile(runtime)
@@ -339,7 +374,9 @@ def test_shutdown_terminates_active_and_queued_jobs(tmp_path: Path) -> None:
         entered = Event()
         release = Event()
 
-    runtime = LabRuntime(database_url=f"sqlite:///{tmp_path / 'lab.db'}", adapter_factory=Adapter)
+    runtime = initialized_runtime(
+        database_url=f"sqlite:///{tmp_path / 'lab.db'}", adapter_factory=Adapter
+    )
     runtime.start()
     create_profile(runtime)
     first = runtime.start_experiment("p01a", payload("p01a"))
@@ -373,7 +410,7 @@ def test_shutdown_terminates_active_and_queued_jobs(tmp_path: Path) -> None:
 def test_restart_recovery(tmp_path: Path) -> None:
     from fpg_lab.services.p01a import P01AService
 
-    with LabRuntime(database_url=f"sqlite:///{tmp_path / 'lab.db'}") as runtime:
+    with initialized_runtime(database_url=f"sqlite:///{tmp_path / 'lab.db'}") as runtime:
         create_profile(runtime)
         with runtime.database.session_factory() as session:
             item = P01AService(session, runtime.codec).create_experiment(
@@ -398,10 +435,10 @@ def test_immediate_completion_no_deadlock() -> None:
         def shutdown(self, **_: Any) -> None:
             pass
 
-    manager = P01JobManager(cast(P01FlowRunner, Runner()))
+    manager = BackgroundExecutor()
     manager._executor.shutdown()
     manager._executor = cast(ThreadPoolExecutor, Executor())
-    thread = Thread(target=manager.submit, args=(1, "p01a"), daemon=True)
+    thread = Thread(target=manager.submit, args=(1, Runner().run, 1, "p01a"), daemon=True)
     thread.start()
     thread.join(1)
     assert not thread.is_alive()

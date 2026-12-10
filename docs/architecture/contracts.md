@@ -13,6 +13,8 @@
 
 Do not redefine common `RoomType`, room IDs, `FloorPlan`, `FloorPlanGenerationSpec`, `CandidateMap`, `ResolvedCandidateGrid`, geometry, or execution types within a feature. Do not import sibling feature implementation modules. The root `fpg_core` package exposes selected configuration conveniences lazily; individual feature packages expose their own supported entry points.
 
+Geometry analysis is a shared computational feature: scoring consumes its measurements, and post-processing consumes them without importing scoring. It intentionally exposes Shapely geometry through its [public contract](../reference/geometry_analysis.md); policy and geometry modifications remain with consumers.
+
 ## Units and coordinate ownership
 
 Repository examples and Lab use **10 project units = 1 metre** (1 unit = 10 cm). Core processes consistent project units supplied by its consumer; `project_units_per_meter` records the physical conversion and is not a universal enforced scale. Geometry may use floats; preprocessing's chosen floor extents use whole project units and a centered candidate grid may start at half units. Solver/opening CP-SAT integer coordinate scales are internal **conversion settings**, not a new consumer unit system. Make every conversion explicit.
@@ -35,3 +37,11 @@ Candidate search returns a `CandidateMap` plus score/trial metadata inside its `
 - Keep Optuna, OR-Tools, Shapely, and other implementation details out of shared domain contracts unless intentionally public.
 - For an export change, run `python tools/generate_public_api_manifest.py` and commit the generated JSON; the check mode must then pass.
 - Consumer wiring, HTTP, persistence, progress transport, jobs, and deployment belong outside this package.
+
+`FinalCirculation` in the shared domain carries the final routes and retained hallway
+traffic from Candidate Circulation to Candidate Scoring in production and debug modes.
+Assigned routes consume prepared room relations; route distance policies travel with
+the resolved paths, leaving scoring independent of pathfinding. An unusable search
+observation can train Optuna without becoming a usable best result.
+
+Candidate scoring consumes the full preprocessed specification and `FinalCirculation`; solver preparation filters the specification to the cleaned candidate's active hallways. Post-processing mutates its working plan with rollback, whereas openings returns a copy and scoring does not mutate inputs. Valid doors are needed for walking routes in traffic scoring.

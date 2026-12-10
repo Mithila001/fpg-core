@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TypeAlias
+from typing import Literal, TypeAlias
 
 from ..domain import FeatureExecution, FloorPlan, FloorPlanGenerationSpec
 from .config import FloorPlanScoringConfig
 from .types import (
     EvaluatorExecutionResult,
+    EvaluatorKey,
     FloorPlanScoringResult,
     ScoreFinding,
     ScoringGroupResult,
@@ -25,9 +26,7 @@ class FloorPlanScoringInput:
         if not isinstance(self.floor_plan, FloorPlan):
             raise TypeError("floor_plan must be a FloorPlan instance.")
         if not isinstance(self.specification, FloorPlanGenerationSpec):
-            raise TypeError(
-                "specification must be a FloorPlanGenerationSpec instance."
-            )
+            raise TypeError("specification must be a FloorPlanGenerationSpec instance.")
         if not isinstance(self.config, FloorPlanScoringConfig):
             raise TypeError("config must be a FloorPlanScoringConfig instance.")
 
@@ -41,6 +40,16 @@ class FloorPlanScoringDetails:
     findings: tuple[ScoreFinding, ...] = ()
 
 
+@dataclass(frozen=True, slots=True)
+class EvaluatorDiagnostic:
+    """Independent DEBUG attempt with no allocation in the official score."""
+
+    evaluator_key: EvaluatorKey
+    status: Literal["completed", "not_applicable", "unavailable", "failed"]
+    evaluation: EvaluatorExecutionResult | None = None
+    error: str | None = None
+
+
 FloorPlanScoringExecution: TypeAlias = FeatureExecution[
     FloorPlanScoringResult,
     FloorPlanScoringDetails,
@@ -48,6 +57,7 @@ FloorPlanScoringExecution: TypeAlias = FeatureExecution[
 
 
 __all__ = [
+    "EvaluatorDiagnostic",
     "FloorPlanScoringDetails",
     "FloorPlanScoringExecution",
     "FloorPlanScoringInput",
