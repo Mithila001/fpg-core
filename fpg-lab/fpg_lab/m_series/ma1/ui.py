@@ -5,7 +5,6 @@ from nicegui import run, ui
 
 from .flow import prepare, retry, start
 from .export import export_stage
-from .storage import ROOT, read_json
 from fpg_lab.ui.components import (
     action_button, editor_value, json_panel, notify_error, set_editor, shell,
 )
@@ -18,11 +17,20 @@ async def main_page(runtime, *, standalone=False):
     shell("M-A-1 - Setup", compact=True, back_link=None if standalone else "/",
           show_shared_navigation=not standalone)
     install()
+    ui.query(".nicegui-content").classes("ma1-setup-root")
     await ui.context.client.connected()
     setup = await run.io_bound(runtime.store.setup)
     profiles = await run.io_bound(runtime.store.profiles)
     busy = False
-    initial_request = setup.get("ma1_request", read_json(ROOT / "requirements.default.json"))
+    presets = await run.io_bound(runtime.store.presets)
+    draft = setup.get("ma1_preset_draft") or {}
+    active_name = draft.get("name")
+    if active_name not in presets:
+        active_name = next(iter(presets))
+    saved_request = presets[active_name]
+    initial_request = saved_request
+    if draft.get("name") == active_name and draft.get("expected") == saved_request:
+        initial_request = draft.get("request", saved_request)
     selected = setup.get("ma1_profile")
     profile_draft = {"name": None, "expected": None}
 
@@ -68,16 +76,38 @@ async def main_page(runtime, *, standalone=False):
             history_button = action_button("Run history", role="subtle", icon="history").props("dense")
 
         with ui.column().classes("lab-setup-main ma1-canvas-panel"):
-            with ui.row().classes("w-full items-center justify-between"):
+            with ui.element("div").classes("ma1-requirements-toolbar"):
                 ui.label("Floor plan requirements").classes("text-base font-semibold")
-                reset = action_button("Reset request", role="subtle")
+                preset_picker = ui.select(list(presets), value=active_name, label="Preset").props(
+                    "outlined dense").classes("w-full min-w-0")
+                with ui.row().classes("items-center gap-1 ma1-preset-actions"):
+                    update_preset = action_button("Save", icon="save", role="general").props("dense flat no-caps").tooltip("Update selected preset")
+                    new_preset = action_button("New", icon="add", role="general").props("dense flat no-caps").tooltip("Save as a new preset")
+                    delete_preset = action_button("Delete", icon="delete_outline", role="danger").props("dense flat no-caps")
+                    reset = action_button("Reset", role="subtle").props("dense no-caps").tooltip("Restore saved preset")
             ui.label("Project units · 10 units = 1 m. Hallways are derived separately.").classes("text-xs lab-muted")
             request_editor = ui.json_editor({"content": {"json": initial_request}}).classes(
-                "nicegui-json-editor w-full h-[45vh]")
-            ui.label("Preprocessing preview").classes("text-base font-semibold")
-            preview = ui.column().classes("w-full")
-            with preview:
-                ui.label("Preview to inspect the selected floor, hallway count and coverage.").classes("lab-muted")
+                "nicegui-json-editor ma1-request-editor")
+            with ui.column().classes("ma1-preview w-full"):
+                ui.label("Preprocessing preview").classes("text-base font-semibold")
+                preview = ui.column().classes("w-full")
+                with preview:
+                    ui.label("Preview to inspect the selected floor, hallway count and coverage.").classes("lab-muted")
+
+    with ui.dialog().props("persistent") as preset_dialog, ui.card().classes("w-[28rem] max-w-full"):
+        ui.label("New preset").classes("text-lg font-semibold")
+        preset_name = ui.input("Name").props("outlined dense autofocus").classes("w-full")
+        preset_error = ui.label().classes("text-sm text-rose-300 whitespace-pre-wrap")
+        with ui.row().classes("w-full justify-end"):
+            action_button("Cancel", role="subtle", on_click=preset_dialog.close).props("no-caps")
+            create_preset = action_button("Save", role="main").props("no-caps")
+
+    with ui.dialog().props("persistent") as confirm_dialog, ui.card().classes("w-[28rem] max-w-full"):
+        confirm_title = ui.label().classes("text-lg font-semibold")
+        confirm_message = ui.label().classes("text-sm whitespace-pre-wrap")
+        with ui.row().classes("w-full justify-end"):
+            action_button("Cancel", role="subtle", on_click=lambda: confirm_dialog.submit(False)).props("no-caps")
+            confirm_action = action_button("Discard", role="danger", on_click=lambda: confirm_dialog.submit(True)).props("no-caps")
 
     with ui.dialog() as history_dialog, ui.card().classes("w-[32rem] max-h-[80vh] overflow-auto"):
         ui.label("Recent runs").classes("text-lg font-semibold")
@@ -129,12 +159,133 @@ async def main_page(runtime, *, standalone=False):
     def set_busy(value):
         nonlocal busy
         busy = value
-        for element in (validate_button, launch):
+        for element in (validate_button, launch, preset_picker, update_preset, new_preset, reset):
             element.set_enabled(not value)
+        delete_preset.set_enabled(not value and len(presets) > 1)
+
+    def clear_preview():
+        preview.clear()
+        with preview:
+            ui.label("Preview to inspect the selected floor, hallway count and coverage.").classes("lab-muted")
+        feedback.set_text("")
+
+    async def persist_draft(request):
+        await run.io_bound(runtime.store.set_setup, "ma1_preset_draft", {
+            "name": active_name, "request": request, "expected": saved_request,
+        })
+
+    async def load_preset(name):
+        nonlocal active_name, saved_request, presets
+        presets = await run.io_bound(runtime.store.presets)
+        if name not in presets:
+            name = next(iter(presets))
+        active_name, saved_request = name, presets[name]
+        preset_picker.set_options(list(presets), value=name)
+        set_editor(request_editor, saved_request)
+        clear_preview()
+        await persist_draft(saved_request)
+
+    async def confirm(title, message, action):
+        confirm_title.set_text(title)
+        confirm_message.set_text(message)
+        confirm_action.set_text(action)
+        return await confirm_dialog
+
+    async def has_edits():
+        try:
+            return await editor_value(request_editor) != saved_request
+        except Exception:
+            # Invalid/incomplete JSON must not be discarded silently either.
+            return True
+
+    async def switch_preset(event):
+        name = event.value
+        if busy or name == active_name or name is None:
+            return
+        set_busy(True)
+        try:
+            if await has_edits() and not await confirm(
+                "Discard changes?", f"Unsaved edits to {active_name!r} will be discarded.", "Discard"
+            ):
+                preset_picker.set_value(active_name)
+                return
+            await load_preset(name)
+        except Exception as exc:
+            preset_picker.set_value(active_name)
+            feedback.set_text(str(exc))
+        finally:
+            set_busy(False)
+
+    async def save_selected():
+        if busy:
+            return
+        set_busy(True)
+        try:
+            request = await editor_value(request_editor)
+            await run.io_bound(runtime.store.save_preset, active_name, request, saved_request)
+            await load_preset(active_name)
+            ui.notify(f"Updated {active_name}", type="positive")
+        except Exception as exc:
+            feedback.set_text(str(exc))
+        finally:
+            set_busy(False)
+
+    def open_new():
+        preset_name.set_value("")
+        preset_error.set_text("")
+        preset_dialog.open()
+
+    async def save_new():
+        if busy:
+            return
+        set_busy(True)
+        create_preset.disable()
+        try:
+            request = await editor_value(request_editor)
+            name = (preset_name.value or "").strip()
+            await run.io_bound(runtime.store.save_preset, name, request)
+            await load_preset(name)
+            preset_dialog.close()
+            ui.notify(f"Created {name}", type="positive")
+        except Exception as exc:
+            preset_error.set_text(str(exc))
+        finally:
+            create_preset.enable()
+            set_busy(False)
+
+    async def remove_selected():
+        if busy:
+            return
+        set_busy(True)
+        try:
+            if not await confirm("Delete preset?", f"Delete {active_name!r} and its saved requirements?", "Delete"):
+                return
+            await run.io_bound(runtime.store.delete_preset, active_name, saved_request)
+            await load_preset(active_name)
+            ui.notify("Preset deleted", type="positive")
+        except Exception as exc:
+            feedback.set_text(str(exc))
+        finally:
+            set_busy(False)
+
+    async def reset_request():
+        if busy:
+            return
+        set_busy(True)
+        try:
+            if await has_edits() and not await confirm(
+                "Reset requirements?", "Discard unsaved edits and restore the saved preset?", "Reset"
+            ):
+                return
+            await load_preset(active_name)
+        except Exception as exc:
+            feedback.set_text(str(exc))
+        finally:
+            set_busy(False)
 
     async def arguments():
         request = await editor_value(request_editor)
-        await run.io_bound(runtime.store.set_setup, "ma1_request", request)
+        await persist_draft(request)
         if seed.value is not None and int(seed.value) != seed.value:
             raise ValueError("Random seed must be a whole number")
         return dict(
@@ -191,7 +342,13 @@ async def main_page(runtime, *, standalone=False):
         (hallway_min, "ma1_hallway_min"), (hallway_max, "ma1_hallway_max"),
     ):
         element.on_value_change(lambda event, key=key: runtime.store.set_setup(key, event.value))
-    reset.on_click(lambda: set_editor(request_editor, read_json(ROOT / "requirements.default.json")))
+    preset_picker.on_value_change(switch_preset)
+    update_preset.on_click(save_selected)
+    new_preset.on_click(open_new)
+    create_preset.on_click(save_new)
+    delete_preset.on_click(remove_selected)
+    reset.on_click(reset_request)
+    set_busy(False)
     edit_profile.on_click(open_profile)
     save_profile.on_click(persist_profile)
     validate_button.on_click(validate)

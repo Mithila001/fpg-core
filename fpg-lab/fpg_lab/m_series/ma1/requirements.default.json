@@ -18,9 +18,21 @@
       "requested_size": "medium"
     },
     {
+      "id": "bedroom_3",
+      "name": "Bedroom 3",
+      "room_type": "bedroom",
+      "requested_size": "medium"
+    },
+    {
       "id": "bathroom_1",
       "name": "Bathroom",
       "room_type": "bathroom",
+      "requested_size": "medium"
+    },
+    {
+      "id": "attached_bathroom_1",
+      "name": "Attached Bathroom 1",
+      "room_type": "attached_bathroom",
       "requested_size": "medium"
     },
     {

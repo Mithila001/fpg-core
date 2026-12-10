@@ -55,3 +55,52 @@ class RuntimeContext:
 
     def __exit__(self, *_):
         self.runtime.close()
+
+
+def test_requirements_presets_seed_and_lifecycle(tmp_path):
+    from collections import Counter
+
+    store = Store(tmp_path)
+    presets = store.presets()
+    assert list(presets) == ["Full", "Average"]
+    full = Counter(room["room_type"] for room in presets["Full"]["rooms"])
+    average = Counter(room["room_type"] for room in presets["Average"]["rooms"])
+    assert full == {
+        "bedroom": 3, "bathroom": 1, "attached_bathroom": 1,
+        "living_room": 1, "kitchen": 1, "dining_room": 1, "garage": 1, "veranda": 1,
+    }
+    assert average == {
+        "bedroom": 2, "bathroom": 1, "living_room": 1, "kitchen": 1,
+        "dining_room": 1, "garage": 1, "veranda": 1,
+    }
+    changed = store.presets()["Full"]
+    changed["floor_limits"]["max_width"] = 200
+    store.save_preset("Full", changed, presets["Full"])
+    store.save_preset("Custom", presets["Average"])
+    reopened = Store(tmp_path)
+    assert reopened.presets()["Full"]["floor_limits"]["max_width"] == 200
+    assert reopened.presets()["Custom"] == reopened.presets()["Average"]
+    with pytest.raises(ValueError, match="already exists"):
+        reopened.save_preset("Custom", presets["Average"])
+    with pytest.raises(ValueError, match="changed"):
+        reopened.save_preset("Full", changed, presets["Full"])
+    with pytest.raises(ValueError, match="changed"):
+        reopened.delete_preset("Full", presets["Full"])
+    reopened.delete_preset("Average", reopened.presets()["Average"])
+    assert "Average" not in Store(tmp_path).presets()
+    reopened.delete_preset("Custom", reopened.presets()["Custom"])
+    with pytest.raises(ValueError, match="at least one"):
+        reopened.delete_preset("Full", reopened.presets()["Full"])
+
+
+def test_existing_state_gets_presets_without_overwriting_setup(tmp_path):
+    from fpg_lab.m_series.ma1.storage import write_json
+
+    original = {"profiles": Store(tmp_path).profiles(),
+                "setup": {"ma1_request": {"old": True}, "ma1_hallway_count": 3}}
+    write_json(tmp_path / "state.json", original)
+    store = Store(tmp_path)
+    assert list(store.presets()) == ["Full", "Average"]
+    assert store.setup() == original["setup"]
+    store.set_setup("ma1_hallway_count", 4)
+    assert Store(tmp_path).setup()["ma1_request"] == {"old": True}

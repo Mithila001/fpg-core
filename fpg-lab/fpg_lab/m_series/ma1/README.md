@@ -7,7 +7,9 @@ search, candidate circulation or candidate scoring. E-02-A remains unchanged.
 ## Setup
 
 From the Lab environment: `python -m fpg_lab.m_series.ma1` (default port 8081).
-Provide a floor plan request using the requirements editor. Select a fixed count
+Choose a local requirements preset (Full by default, or Average), edit it in the
+requirements editor, and use Save, New or Delete to manage presets. Reset restores
+the selected saved request. Select a fixed count
 or a random inclusive range from 1 to 10 hallways. Random selection occurs before
 preprocessing; the resolved count, seed, requirements, specification and effective
 profiles are snapshotted. Retry uses the snapshot, not a new hallway selection.
@@ -29,8 +31,9 @@ estimate, not a proof of geometric feasibility.
 
 - `configuration.default.json`: independent preprocessing, solver, post-processing,
   scoring and M-A-1 coverage settings.
-- `requirements.default.json`: editable example request.
-- `data/state.json`: named profiles and setup controls; old local profiles are
+- `requirements.default.json` and `requirements.average.json`: initial Full and
+  Average presets, seeded independently of the shared Lab template database.
+- `data/state.json`: named requirements presets, profiles and setup controls; old local profiles are
   upgraded on read. Legacy hint-map data is preserved but not used.
 - `data/runs/<id>.json`: immutable snapshots and results. Legacy hint-map runs
   can be inspected/exported but cannot be retried in the new workflow.

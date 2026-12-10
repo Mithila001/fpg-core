@@ -7,6 +7,7 @@ from tempfile import NamedTemporaryFile
 from threading import RLock
 
 from fpg_lab.core.serialization import to_jsonable
+from fpg_lab.inputs import FloorPlanRequest
 
 from .configuration import upgrade_profile
 
@@ -51,8 +52,14 @@ class Store:
             state = read_json(path)
             state["profiles"] = {name: upgrade_profile(profile, default)
                                  for name, profile in state["profiles"].items()}
-            return state
-        return {"profiles": {"research-default": default}, "setup": {}}
+        else:
+            state = {"profiles": {"research-default": default}, "setup": {}}
+        if "presets" not in state:
+            state["presets"] = {
+                "Full": read_json(ROOT / "requirements.default.json"),
+                "Average": read_json(ROOT / "requirements.average.json"),
+            }
+        return state
 
     def profiles(self):
         with self._lock:
@@ -75,6 +82,46 @@ class Store:
             state["profiles"][name] = payload
             write_json(self.root / "state.json", state)
         return name
+
+    def presets(self):
+        with self._lock:
+            return self._state()["presets"]
+
+    def save_preset(self, name, request, expected=None):
+        name = name.strip()
+        if not name or len(name) > 128:
+            raise ValueError("Enter a preset name (1–128 characters)")
+        payload = FloorPlanRequest.model_validate(request).model_dump(mode="json")
+        if any(room["room_type"] == "hallway" for room in payload["rooms"]):
+            raise ValueError("Select hallway counts separately")
+        with self._lock:
+            state = self._state()
+            presets = state["presets"]
+            if expected is None:
+                if name in presets:
+                    raise ValueError("A preset with that name already exists")
+            elif name not in presets or presets[name] != expected:
+                raise ValueError("Preset has changed or was deleted; reload before saving")
+            presets[name] = payload
+            state["setup"]["ma1_preset_draft"] = {
+                "name": name, "request": payload, "expected": payload,
+            }
+            write_json(self.root / "state.json", state)
+            return payload
+
+    def delete_preset(self, name, expected):
+        with self._lock:
+            state = self._state()
+            presets = state["presets"]
+            if name not in presets or presets[name] != expected:
+                raise ValueError("Preset has changed or was deleted; reload before deleting")
+            if len(presets) == 1:
+                raise ValueError("Keep at least one preset")
+            del presets[name]
+            draft = state["setup"].get("ma1_preset_draft") or {}
+            if draft.get("name") == name:
+                state["setup"].pop("ma1_preset_draft", None)
+            write_json(self.root / "state.json", state)
 
     def setup(self):
         with self._lock:

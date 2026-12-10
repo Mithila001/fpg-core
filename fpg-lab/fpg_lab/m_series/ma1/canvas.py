@@ -15,6 +15,39 @@ def install():
                 width: 100%; gap: 12px; align-items: stretch;
             }
             .ma1-canvas-panel { min-width: 0; display: flex; flex-direction: column; }
+            .q-page:has(.ma1-setup-root) { height: 0; }
+            .ma1-setup-root {
+                height: 100%; min-height: 0; display: flex; flex-direction: column;
+                width: 100%; max-width: none !important; overflow: hidden;
+            }
+            .ma1-setup-root > .nicegui-row { flex-shrink: 0; }
+            .ma1-setup-root > .ma1-workspace { flex: 1 1 0; min-height: 0; }
+            .ma1-setup-root .lab-setup-sidebar {
+                min-height: 0; overflow-y: auto; flex-wrap: nowrap;
+            }
+            .ma1-setup-root .ma1-canvas-panel { min-height: 0; flex-wrap: nowrap; overflow: hidden; }
+            .ma1-requirements-toolbar {
+                width: 100%; display: grid; align-items: center; gap: 10px;
+                grid-template-columns: minmax(max-content, 1fr) minmax(180px, 380px) minmax(max-content, 1fr);
+                flex-shrink: 0;
+            }
+            .ma1-preset-actions { flex-wrap: nowrap; }
+            .ma1-request-editor { width: 100%; flex: 1 1 0; min-height: 180px; overflow: hidden; }
+            .ma1-preview { flex: 0 0 auto; max-height: 28%; overflow-y: auto; }
+            @media (max-width: 1350px) {
+                .ma1-requirements-toolbar {
+                    display: flex; flex-wrap: wrap; justify-content: space-between;
+                }
+                .ma1-requirements-toolbar > .q-select { flex: 1 1 180px; max-width: 380px; }
+                .ma1-preset-actions { flex-wrap: wrap; }
+            }
+            @media (max-width: 850px), (max-height: 680px) {
+                .q-page:has(.ma1-setup-root), .ma1-setup-root { height: auto; overflow: visible; }
+                .ma1-setup-root > .ma1-workspace { flex: none; }
+                .ma1-setup-root .lab-setup-sidebar, .ma1-setup-root .ma1-canvas-panel { overflow: visible; }
+                .ma1-request-editor { flex: none; height: max(360px, 60dvh); }
+                .ma1-preview { max-height: none; }
+            }
             .ma1-canvas-shell {
                 position: relative; width: 100%; flex: 1 1 0;
                 min-height: clamp(400px, 65dvh, 850px);
