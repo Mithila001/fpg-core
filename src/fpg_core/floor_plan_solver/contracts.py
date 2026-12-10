@@ -84,3 +84,15 @@ FloorPlanSolveExecution: TypeAlias = FeatureExecution[
     FloorPlanSolveResult,
     SolverDiagnostics,
 ]
+
+
+@dataclass(frozen=True, slots=True)
+class InfeasibilityAnalysis:
+    """Hard-only diagnostic solve; conflict keys form a sufficient, not minimal, set."""
+
+    status: SolverStatus
+    conflicting_constraints: tuple[str, ...]
+    assumed_constraints: tuple[str, ...]
+    always_enforced_constraints: tuple[str, ...]
+    wall_time_seconds: float
+    message: str

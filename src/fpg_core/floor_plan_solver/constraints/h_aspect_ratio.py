@@ -10,6 +10,7 @@ from .base import ConstraintSettings, require_room_type_keys, require_room_types
 
 class AspectRatioConstraint:
     key = "aspect_ratio"
+    supports_assumptions = True
 
     def apply(
         self,
@@ -61,9 +62,9 @@ class AspectRatioConstraint:
 
             min_scaled = int(round(min_ratio * precision))
             max_scaled = int(round(max_ratio * precision))
-            context.model.Add(
-                variables.width * precision >= variables.length * min_scaled
+            context.require(
+                context.model.Add(variables.width * precision >= variables.length * min_scaled)
             ).OnlyEnforceIf(variables.present)
-            context.model.Add(
-                variables.width * precision <= variables.length * max_scaled
+            context.require(
+                context.model.Add(variables.width * precision <= variables.length * max_scaled)
             ).OnlyEnforceIf(variables.present)

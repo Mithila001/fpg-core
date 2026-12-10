@@ -13,6 +13,7 @@ class FullySharedWallConstraint:
     """Require positive contact and near-complete coverage on selected walls."""
 
     key = FULLY_SHARED_WALL_KEY
+    supports_assumptions = True
 
     def apply(self, context: ModelContext, settings: ConstraintSettings) -> None:
         for room, shared, rule in _shared_wall_groups(context, settings):
@@ -200,9 +201,9 @@ def _require_wall_group(
             choices.append(choice)
             enforced_by.append(choice)
         for side in group:
-            model.Add(shared[side] > 0).OnlyEnforceIf(enforced_by)
-        model.Add(sum(uncovered[side] for side in group) <= allowance).OnlyEnforceIf(
-            enforced_by
-        )
+            context.require(model.Add(shared[side] > 0)).OnlyEnforceIf(enforced_by)
+        context.require(
+            model.Add(sum(uncovered[side] for side in group) <= allowance)
+        ).OnlyEnforceIf(enforced_by)
     if choices:
-        model.AddBoolOr(choices)
+        context.require(model.AddBoolOr(choices))

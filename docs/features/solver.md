@@ -113,3 +113,10 @@ for configuration and examples.
 `execution.result` contains `status`, optional `floor_plan`, `profile_name`, and `message`. Check the status and existence of the plan; infeasible/unknown solver outcomes are returned as statuses, while invalid input/configuration may raise `FloorPlanSolverError` subclasses. `DEBUG` details include raw status, timing, bounds, conflicts, branches, applied constraint IDs, and penalty terms.
 
 Sources: `floor_plan_solver/api.py`, `profiles.py`, `preparation.py`, `builder.py`, `constraints/`, `runner.py`.
+
+## On-demand diagnosis
+
+The separate hard-only assumption solve reuses the structural model and hard
+constraint registry. It guards policy requirements, not cached geometry helper
+definitions, and reports sufficient constraint groups only after a proof of
+infeasibility. See the [public contract](../reference/floor_plan_solver.md#infeasibility-analysis).

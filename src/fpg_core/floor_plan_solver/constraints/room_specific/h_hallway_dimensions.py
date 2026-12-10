@@ -13,6 +13,7 @@ class HallwayDimensionsConstraint:
     """Keep one hallway dimension within the configured corridor-width range."""
 
     key = "hallway_dimensions"
+    supports_assumptions = True
 
     def apply(
         self,
@@ -63,7 +64,7 @@ class HallwayDimensionsConstraint:
 
             # A present hallway chooses exactly one orientation. An absent
             # optional hallway chooses neither orientation.
-            context.model.Add(horizontal + vertical == variables.present)
+            context.require(context.model.Add(horizontal + vertical == variables.present))
 
             # Horizontal hallway: length is the corridor width; room width may
             # extend as far as its prepared room-size bounds allow.

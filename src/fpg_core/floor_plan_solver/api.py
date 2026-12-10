@@ -20,10 +20,12 @@ from .contracts import (
     FloorPlanSolveExecution,
     FloorPlanSolveRequest,
     FloorPlanSolveResult,
+    InfeasibilityAnalysis,
     RoomPlacementHint,
     SolverDiagnostics,
     SolverStatus,
 )
+from .diagnostics import analyze_infeasibility
 from .preparation import prepare_problem
 from .profiles import (
     DEFAULT_PROFILES,
@@ -60,6 +62,8 @@ __all__ = [
     "SolverConfig",
     "SolverDiagnostics",
     "SolverStatus",
+    "InfeasibilityAnalysis",
+    "analyze_infeasibility",
     "build_default_profiles",
     "generate_floor_plan",
 ]

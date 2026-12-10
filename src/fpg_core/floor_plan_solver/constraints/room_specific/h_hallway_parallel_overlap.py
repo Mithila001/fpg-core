@@ -10,6 +10,7 @@ class HallwayParallelOverlapConstraint:
     """Cap projected overlap of parallel hallway pairs, including offset pairs."""
 
     key = "hallway_parallel_overlap"
+    supports_assumptions = True
 
     def apply(self, context: ModelContext, settings: ConstraintSettings) -> None:
         types = set(
@@ -75,7 +76,7 @@ class HallwayParallelOverlapConstraint:
                     first,
                     second,
                 )
-                context.model.Add(ox <= horizontal_cap).OnlyEnforceIf(horizontal_pair)
-                context.model.Add(ox <= horizontal_cap).OnlyEnforceIf(horizontal_pair)
-                context.model.Add(oy <= vertical_cap).OnlyEnforceIf(vertical_pair)
-                context.model.Add(oy <= vertical_cap).OnlyEnforceIf(vertical_pair)
+                context.require(context.model.Add(ox <= horizontal_cap)).OnlyEnforceIf(horizontal_pair)
+                context.require(context.model.Add(ox <= horizontal_cap)).OnlyEnforceIf(horizontal_pair)
+                context.require(context.model.Add(oy <= vertical_cap)).OnlyEnforceIf(vertical_pair)
+                context.require(context.model.Add(oy <= vertical_cap)).OnlyEnforceIf(vertical_pair)

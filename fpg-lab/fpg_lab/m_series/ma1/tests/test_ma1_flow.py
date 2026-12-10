@@ -97,3 +97,64 @@ def test_preparation_and_pipeline_retry(tmp_path, monkeypatch):
         assert retried["status"] == "completed", retried["error"]
     finally:
         runtime.close()
+
+
+def test_failed_run_analysis_uses_original_snapshot(tmp_path, monkeypatch):
+    from fpg_core.floor_plan_solver import InfeasibilityAnalysis, SolverStatus
+    from fpg_lab.m_series.ma1 import diagnostics
+
+    monkeypatch.setattr(
+        flow, "generate_floor_plan",
+        lambda *_args, **_kwargs: Execution(Result(solved=False, status="infeasible")),
+    )
+    # The flow's error message is a field of the actual Core result.
+    monkeypatch.setattr(Result, "message", "No solution", raising=False)
+    calls = []
+
+    def analyze(request, **kwargs):
+        calls.append((request, kwargs))
+        return InfeasibilityAnalysis(
+            SolverStatus.INFEASIBLE, ("minimum_coverage",),
+            ("minimum_coverage",), (), 0.01, "Sufficient group",
+        )
+
+    monkeypatch.setattr(diagnostics, "analyze_infeasibility", analyze)
+    runtime = Runtime(tmp_path, adapter_factory=Adapter)
+    try:
+        run_id = flow.start(
+            runtime, read_json(ROOT / "requirements.average.json"),
+            hallway_count=2, random_seed=42, retry_until_feasible=True,
+        )
+        record = wait(runtime, run_id)
+        assert record["status"] == "failed"
+        assert len(record["cases"][0]["attempts"]) == 1
+        assert diagnostics.diagnostic_target(record)["status"] == "infeasible"
+        result = diagnostics.analyze_run(runtime, run_id, 15)
+        assert result["result"]["conflicting_constraints"] == ["minimum_coverage"]
+        request, options = calls[0]
+        assert request.config.solver.random_seed == 42
+        assert not request.candidate_hints
+        assert options["max_time_seconds"] == 15
+        assert all(
+            getattr(type(options["registry"].get_hard(use.key)), "supports_assumptions", False)
+            for use in request.config.hard_constraints
+        )
+        persisted = runtime.store.read_run(run_id)
+        assert persisted["snapshot"] == record["snapshot"]
+        assert persisted["status"] == "failed"
+        assert persisted["infeasibility_analysis"] == result
+    finally:
+        runtime.close()
+
+
+@pytest.mark.parametrize("status", ["unknown", "model_invalid"])
+def test_unproven_or_invalid_run_is_not_diagnosable(status):
+    from fpg_lab.m_series.ma1.diagnostics import diagnostic_target, solver_outcomes
+
+    case = {
+        "status": "failed", "attempts": [{"status": status, "seed": 1}],
+        "stages": [], "error": {"stage": "initial"},
+    }
+    record = {"status": "failed", "snapshot": {"workflow_version": 2}, "cases": [case]}
+    assert solver_outcomes(case)[-1]["status"] == status
+    assert diagnostic_target(record) is None

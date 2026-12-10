@@ -23,6 +23,7 @@ def _all(context, *literals):
 
 class HallwayConnectivity:
     key = "hallway_connectivity"
+    supports_assumptions = True
 
     def apply(self, context, settings):
         hallway_types = set(settings.get("hallway_room_types", (RoomType.HALLWAY,)))
@@ -47,9 +48,9 @@ class HallwayConnectivity:
                 _all(context, adjacent(hall, other), direct[other.room.id_key])
                 for other in halls if other is not hall
             )
-            context.model.AddBoolOr(options).OnlyEnforceIf(hall.present)
+            context.require(context.model.AddBoolOr(options)).OnlyEnforceIf(hall.present)
             # Preserve the existing destination-room requirement.
-            context.model.AddBoolOr([adjacent(hall, r) for r in destinations]).OnlyEnforceIf(hall.present)
+            context.require(context.model.AddBoolOr([adjacent(hall, r) for r in destinations])).OnlyEnforceIf(hall.present)
 
 
 def _near_via_hall(context, kitchen, dining, hall, overlap):
@@ -87,6 +88,8 @@ def _near_via_hall(context, kitchen, dining, hall, overlap):
 class RoomRelationships(HardRoomRelationsConstraint):
     """Keep ordinary relationships and apply the fixed kitchen/dining policies."""
 
+    supports_assumptions = True
+
     def apply(self, context, settings):
         super().apply(context, settings)
         overlap = max(1, context.problem.scale.minimum_length(RELATION_CONTACT))
@@ -104,14 +107,14 @@ class RoomRelationships(HardRoomRelationsConstraint):
                 _all(context, adjacent(room, hall), adjacent(hall, anchor))
                 for hall in halls for anchor in living
             ]
-            context.model.AddBoolOr(options).OnlyEnforceIf(room.present)
+            context.require(context.model.AddBoolOr(options)).OnlyEnforceIf(room.present)
         for dining in dining_rooms:
             options = [adjacent(dining, kitchen) for kitchen in kitchens]
             options += [
                 _near_via_hall(context, kitchen, dining, hall, overlap)
                 for kitchen in kitchens for hall in halls
             ]
-            context.model.AddBoolOr(options).OnlyEnforceIf(dining.present)
+            context.require(context.model.AddBoolOr(options)).OnlyEnforceIf(dining.present)
 
 
 def build_registry():

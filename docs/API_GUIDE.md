@@ -96,7 +96,7 @@ which mechanism it uses.
 | Candidate Search | [candidate_search.md](reference/candidate_search.md) | `search_candidates` |
 | Candidate Circulation | [candidate_circulation.md](reference/candidate_circulation.md) | `refine_candidate_circulation` |
 | Candidate Scoring | [candidate_scoring.md](reference/candidate_scoring.md) | `evaluate_candidate` |
-| Floor Plan Solver | [floor_plan_solver.md](reference/floor_plan_solver.md) | `generate_floor_plan` |
+| Floor Plan Solver | [floor_plan_solver.md](reference/floor_plan_solver.md) | `generate_floor_plan`, `analyze_infeasibility` |
 | Floor Plan Post-Processing | [floor_plan_post_processing.md](reference/floor_plan_post_processing.md) | `post_process_floor_plan` |
 | Floor Plan Openings | [floor_plan_openings.md](reference/floor_plan_openings.md) | `generate_openings` |
 | Geometry Analysis | [geometry_analysis.md](reference/geometry_analysis.md) | `detect_recesses`, `detect_voids`, `WalkingNavigation` |

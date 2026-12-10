@@ -25,10 +25,12 @@ if TYPE_CHECKING:
         FloorPlanSolveExecution,
         FloorPlanSolveRequest,
         FloorPlanSolveResult,
+        InfeasibilityAnalysis,
         RoomPlacementHint,
         SolverDiagnostics,
         SolverStatus,
     )
+    from .diagnostics import analyze_infeasibility
     from .exceptions import FloorPlanSolverError
     from .profiles import (
         DEFAULT_PROFILES,
@@ -55,6 +57,8 @@ _EXPORTS: dict[str, tuple[str, str]] = {
     "FloorPlanSolveRequest": (".contracts", "FloorPlanSolveRequest"),
     "FloorPlanSolveExecution": (".contracts", "FloorPlanSolveExecution"),
     "FloorPlanSolveResult": (".contracts", "FloorPlanSolveResult"),
+    "InfeasibilityAnalysis": (".contracts", "InfeasibilityAnalysis"),
+    "analyze_infeasibility": (".diagnostics", "analyze_infeasibility"),
     "RoomPlacementHint": (".contracts", "RoomPlacementHint"),
     "SolverDiagnostics": (".contracts", "SolverDiagnostics"),
     "SolverStatus": (".contracts", "SolverStatus"),
@@ -93,6 +97,8 @@ __all__ = [
     "SolverConfig",
     "SolverDiagnostics",
     "SolverStatus",
+    "InfeasibilityAnalysis",
+    "analyze_infeasibility",
     "build_default_profiles",
     "generate_floor_plan",
 ]

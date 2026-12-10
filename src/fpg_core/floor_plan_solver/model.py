@@ -37,6 +37,16 @@ class ModelContext:
         default_factory=dict
     )
     _name_counter: int = 0
+    _diagnostic_assumption: Any = None
+
+    def require(self, constraint: Any) -> Any:
+        """Guard a policy requirement only during assumption analysis.
+
+        Keep geometry definitions and shared reification unconditional.
+        """
+        if self._diagnostic_assumption is not None:
+            constraint.OnlyEnforceIf(self._diagnostic_assumption)
+        return constraint
 
     def variables_for(self, room_id_key: str) -> RoomVariables:
         return self.room_variables[room_id_key]

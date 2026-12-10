@@ -568,13 +568,36 @@ Connected hallways may later be merged by `floor_plan_post_processing`; that is 
 separate responsibility from solver-side compaction.
 
 
+## Infeasibility analysis
+
+`analyze_infeasibility(request, *, registry=None, max_time_seconds=30.0)`
+is a separate hard-only solve returning an `InfeasibilityAnalysis` contract.
+Use the exact failed stage's specification, configuration, and seed input.
+The operation uses one worker and does not build soft penalties or an objective.
+Normal `generate_floor_plan` does not create assumptions.
+
+On `INFEASIBLE`, `conflicting_constraints` lists a sufficient set of configured
+hard constraint keys, not a necessarily minimal or unique set. An empty set
+means the always-enforced model alone is infeasible. Mandatory presence,
+containment, non-overlap, prepared dimensions/area domains, the structural
+hallway minimum and seed tolerances are never disabled. Uninstrumented custom
+hard constraints remain always enforced and are listed separately.
+`UNKNOWN` means no proof within the search limit; a feasible diagnostic model
+is not a conflict report and may indicate an issue in a soft-penalty encoding.
+
+For custom constraints, opt in with `supports_assumptions = True` on the concrete
+class only after guarding all policy requirements using
+`context.require(model.Add(...))` (or a supported Boolean constraint).
+Keep geometry definitions and cached reifications unconditional. The helper
+adds no enforcement literal during normal generation.
+
 ## Warnings / diagnostics
 
 The solver does not expose a separate warning collection. Expected solver outcomes are represented by `SolverStatus` and `FloorPlanSolveResult.message`; a non-solution status is not automatically an exception. In `DEBUG`, `SolverDiagnostics` contains raw solver status, wall time, objective/bound information, conflicts, branches, applied hard/soft constraint IDs, and penalty terms. `PRODUCTION` omits diagnostics.
 
 ## Public Export Inventory
 
-### `fpg_core.floor_plan_solver` exports (25)
+### `fpg_core.floor_plan_solver` exports (27)
 
 | Export | Kind | Exact contract/value | Coverage |
 |---|---|---|---|
@@ -601,6 +624,8 @@ The solver does not expose a separate warning collection. Expected solver outcom
 | `SolverConfig` | dataclass/contract | `(max_time_seconds: 'float' = 30.0, num_search_workers: 'int' = 0, random_seed: 'int \| None' = None, log_search_progress: 'bool' = False, relative_gap_limit: 'float \| None' = None, cp_model_presolve: 'bool' = True) -> None` | OR-Tools runtime settings for one solve. |
 | `SolverDiagnostics` | dataclass/contract | `(raw_status: 'str', wall_time_seconds: 'float', objective_value: 'float \| None', best_objective_bound: 'float \| None', conflicts: 'int', branches: 'int', applied_hard_constraints: 'tuple[str, ...]', applied_soft_constraints: 'tuple[str, ...]', penalty_terms: 'tuple[str, ...]') -> None` | SolverDiagnostics(raw_status: 'str', wall_time_seconds: 'float', objective_value: 'float \| None', best_objective_bound: 'float \| None', conflicts: 'int', branches: 'int', applied_hard_constraints: 'tuple[str, ...]', applied_soft_constraints: 'tuple[str, ...]', penalty_terms: 'tuple[str, ...]') |
 | `SolverStatus` | enum | `OPTIMAL='optimal'; FEASIBLE='feasible'; INFEASIBLE='infeasible'; MODEL_INVALID='model_invalid'; UNKNOWN='unknown'` | Documented in the corresponding feature/shared section. |
+| `InfeasibilityAnalysis` | dataclass/contract | `(status: 'SolverStatus', conflicting_constraints: 'tuple[str, ...]', assumed_constraints: 'tuple[str, ...]', always_enforced_constraints: 'tuple[str, ...]', wall_time_seconds: 'float', message: 'str') -> None` | Hard-only diagnostic solve; conflict keys form a sufficient, not minimal, set. |
+| `analyze_infeasibility` | function | `analyze_infeasibility(request: 'FloorPlanSolveRequest', *, registry: 'ConstraintRegistry \\| None' = None, max_time_seconds: 'float' = 30.0) -> 'InfeasibilityAnalysis'` | Find a sufficient conflicting group of configured hard constraints. |
 | `build_default_profiles` | function | `build_default_profiles(settings: 'DefaultProfileSettings \| None' = None) -> 'ProfileCatalog'` | Documented in the corresponding feature/shared section. |
 | `generate_floor_plan` | function | `generate_floor_plan(request: 'FloorPlanSolveRequest', *, registry: 'ConstraintRegistry \| None' = None, mode: 'ExecutionMode' = <ExecutionMode.PRODUCTION: 'production'>) -> 'FloorPlanSolveExecution'` | Documented in the corresponding feature/shared section. |
 

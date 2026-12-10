@@ -12,6 +12,7 @@ class FrontWallSetbackConstraint:
     """Limit selected room front edges relative to the entire room arrangement."""
 
     key = FRONT_WALL_SETBACK_KEY
+    supports_assumptions = True
 
     def apply(self, context: ModelContext, settings: ConstraintSettings) -> None:
         rooms = tuple(context.room_variables.values())
@@ -39,4 +40,4 @@ class FrontWallSetbackConstraint:
             )
             for room in rooms:
                 if room.room.room_type in rule["room_types"]:
-                    context.model.Add(room.y - front_y <= allowance)
+                    context.require(context.model.Add(room.y - front_y <= allowance))

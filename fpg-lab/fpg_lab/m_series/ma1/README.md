@@ -46,3 +46,15 @@ Run focused tests from the Lab environment:
 ```sh
 python -m pytest fpg_lab/m_series/ma1/tests -q
 ```
+
+## Solver outcomes and infeasibility analysis
+
+The result workspace separates the run lifecycle status from the latest CP-SAT
+outcome. Diagnostics lists each initial attempt and refinement outcome. For a
+proven infeasible stage, open Diagnostics and select **Analyze** (default 30 s).
+The operation reconstructs the saved request, effective stage profile, selected
+hallway count, coverage and any refinement seed. It uses the same hard rules
+with one worker and no soft objective. Results are stored beside the run in
+local JSON, without changing the original snapshot or automatically relaxing
+constraints. A sufficient conflicting set need not be minimal or unique.
+An empty set indicates the always-enforced model; UNKNOWN is inconclusive.

@@ -66,7 +66,7 @@ def apply_rules(context, settings, key, *, soft=False):
         if not rooms:
             if soft or policy == "all":
                 continue
-            context.model.AddBoolOr([])
+            context.require(context.model.AddBoolOr([]))
             continue
         qualified = [requirement(rule["requirement"], room) for room in rooms]
         if policy == "all":
@@ -84,12 +84,13 @@ def apply_rules(context, settings, key, *, soft=False):
             violation = _and(context, [present, satisfied.Not()])
             penalties.append(violation)
         else:
-            context.model.Add(satisfied == 1)
+            context.require(context.model.Add(satisfied == 1))
     return penalties
 
 
 class HardExteriorWallExposure:
     key = "exterior_wall_exposure"
+    supports_assumptions = True
 
     def apply(self, context, settings):
         apply_rules(context, settings, self.key)

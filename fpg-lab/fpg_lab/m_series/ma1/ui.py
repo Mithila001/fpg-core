@@ -1,8 +1,10 @@
 """Requirements-driven setup and stage inspection for M-A-1."""
+import asyncio
 import json
 
 from nicegui import run, ui
 
+from .diagnostics import analyze_run, diagnostic_target, solver_outcomes
 from .flow import prepare, retry, start
 from .export import export_stage
 from fpg_lab.ui.components import (
@@ -358,6 +360,7 @@ async def main_page(runtime, *, standalone=False):
 
 async def run_page(runtime, experiment_id, *, standalone=False):
     state = {"record": None, "case": None, "stage": None}
+    analyzing = False
     if standalone:
         shell(None, show_shared_navigation=False)
     workspace = ResultWorkspace(
@@ -391,9 +394,27 @@ async def run_page(runtime, experiment_id, *, standalone=False):
     with workspace.main("Scores"):
         scores = ui.column().classes("w-full")
     with workspace.main("Diagnostics"):
+        ui.label("Solver outcomes").classes("text-base font-semibold")
+        outcome_rows = ui.column().classes("w-full gap-1")
+        ui.separator()
+        with ui.column().classes("w-full gap-2") as analysis_panel:
+            ui.label("Infeasibility analysis").classes("text-base font-semibold")
+            ui.label("Separate hard-only solve. Does not change the generated model or its settings.").classes("text-xs lab-muted")
+            with ui.row().classes("items-center gap-2"):
+                analysis_seconds = ui.number("Time limit (s)", value=30, min=0.1).props(
+                    "dense outlined").classes("w-36")
+                analyze_button = action_button("Analyze", role="general", icon="search").props("dense no-caps")
+            analysis_progress = ui.label().classes("text-sm lab-muted")
+            analysis_result = ui.column().classes("w-full gap-1")
+        ui.separator()
         diagnostics = ui.column().classes("w-full")
     with workspace.controls:
-        status = ui.label("Loading…")
+        status = ui.label("Loading…").classes("text-sm lab-muted")
+        solver_status = ui.label("Solver: —").classes("text-lg font-semibold")
+        solver_stage = ui.label().classes("text-xs lab-muted")
+        solver_message = ui.label().classes("text-sm whitespace-normal")
+        open_analysis = action_button("Analyze infeasibility", role="general", icon="search").props("dense outline no-caps")
+        open_analysis.set_visibility(False)
         ui.label("Cases").classes("font-semibold text-sm")
         case_picker = ui.radio({}).props("dense").classes("w-full max-h-48 overflow-auto")
         stage_label = ui.label("Stage").classes("font-semibold text-sm")
@@ -405,6 +426,72 @@ async def run_page(runtime, experiment_id, *, standalone=False):
     with workspace.context("Canvas"):
         details = ui.column().classes("w-full")
 
+    status_labels = {
+        "optimal": ("Optimal", "Valid layout; optimality established for the configured objective.", "text-green-300"),
+        "feasible": ("Feasible", "Valid layout found; a better one may exist.", "text-green-300"),
+        "infeasible": ("Infeasible", "No solution exists under the solved model.", "text-rose-300"),
+        "unknown": ("Unknown", "No solution or infeasibility proof within the search limits.", "text-amber-300"),
+        "model_invalid": ("Model invalid", "OR-Tools rejected the solver model.", "text-rose-300"),
+    }
+
+    def render_solver_status(item, case):
+        outcomes = solver_outcomes(case)
+        last = outcomes[-1] if outcomes else None
+        solver_status.classes(remove="text-green-300 text-amber-300 text-rose-300")
+        if last:
+            label, message, color = status_labels[last["status"]]
+            solver_status.set_text(f"Solver: {label}")
+            solver_status.classes(add=color)
+            suffix = f" · Attempt {last['attempt']}" if last["attempt"] else ""
+            solver_stage.set_text(last["stage"] + suffix)
+            solver_message.set_text(message)
+        else:
+            solver_status.set_text("Solver: —")
+            solver_stage.set_text("")
+            solver_message.set_text("No solver outcome recorded.")
+        outcome_rows.clear()
+        with outcome_rows:
+            if not outcomes:
+                ui.label("No solver outcome recorded.").classes("lab-muted")
+            for outcome in outcomes:
+                label, _, color = status_labels[outcome["status"]]
+                suffix = f" · Attempt {outcome['attempt']}" if outcome["attempt"] else ""
+                with ui.row().classes("w-full items-center justify-between gap-2"):
+                    ui.label(outcome["stage"] + suffix)
+                    with ui.row().classes("items-center gap-3"):
+                        if outcome["duration_ms"] is not None:
+                            ui.label(f"{outcome['duration_ms'] / 1000:.2f} s").classes("text-xs lab-muted")
+                        ui.label(label).classes(f"font-medium {color}")
+
+        target = diagnostic_target(item)
+        analysis_panel.set_visibility(target is not None)
+        open_analysis.set_visibility(target is not None)
+        analyze_button.set_enabled(target is not None and not analyzing)
+        analysis_seconds.set_enabled(not analyzing)
+        analysis_result.clear()
+        with analysis_result:
+            document = item.get("infeasibility_analysis")
+            if not document:
+                ui.label("No analysis recorded.").classes("text-xs lab-muted")
+                return
+            result = document["result"]
+            label, _, color = status_labels[result["status"]]
+            ui.label(f"{document['stage']} · {label} · {result['wall_time_seconds']:.2f} s").classes(
+                f"font-semibold {color}")
+            ui.label(result["message"]).classes("text-sm whitespace-normal")
+            conflicts = result["conflicting_constraints"]
+            if result["status"] == "infeasible" and conflicts:
+                ui.label(f"Conflicting groups ({len(conflicts)} of {len(result['assumed_constraints'])})").classes(
+                    "font-semibold text-sm")
+                for key in conflicts:
+                    with ui.row().classes("items-center gap-2"):
+                        ui.icon("error_outline").classes("text-rose-300")
+                        ui.label(key.replace("_", " ").capitalize())
+            if result["always_enforced_constraints"]:
+                ui.label("Additional always-enforced groups: " + ", ".join(
+                    result["always_enforced_constraints"])).classes("text-xs lab-muted")
+            json_panel("Analysis details", document)
+
     def render():
         item = state["record"]
         if not item:
@@ -412,7 +499,7 @@ async def run_page(runtime, experiment_id, *, standalone=False):
         cases = item["cases"]
         snapshot = item["snapshot"]
         count = len(snapshot.get("maps", {"Generation": None}))
-        status.set_text(f"{item['status']} · {len(cases)} / {count} cases")
+        status.set_text(f"Run: {item['status'].replace('_', ' ').capitalize()} · {len(cases)} / {count} cases")
         terminate.set_enabled(item["status"] in ("queued", "running", "termination_requested"))
         retry_button.set_enabled(
             item["status"] not in ("queued", "running", "termination_requested")
@@ -423,6 +510,7 @@ async def run_page(runtime, experiment_id, *, standalone=False):
             case_picker.value = 0 if cases else None
         case_picker.update()
         case = cases[case_picker.value] if case_picker.value is not None else None
+        render_solver_status(item, case)
         stages = case["stages"] if case else []
         stage_picker.options = {stage["name"]: stage["name"] for stage in stages}
         if stage_picker.value not in stage_picker.options:
@@ -511,6 +599,32 @@ async def run_page(runtime, experiment_id, *, standalone=False):
         except Exception as exc:
             notify_error(exc)
 
+    async def diagnose():
+        nonlocal analyzing
+        if analyzing or diagnostic_target(state["record"]) is None:
+            return
+        seconds = analysis_seconds.value
+        if seconds is None:
+            analysis_progress.set_text("Enter a positive time limit.")
+            return
+        analyzing = True
+        analyze_button.disable()
+        analysis_seconds.disable()
+        analysis_progress.set_text("Queued or analyzing…")
+        try:
+            # Use the experiment's existing single-worker queue, not a parallel
+            # solver running alongside normal generation.
+            future = runtime.submit(analyze_run, runtime, experiment_id, seconds)
+            await asyncio.wrap_future(future)
+            analysis_progress.set_text("")
+            await refresh()
+        except Exception as exc:
+            analysis_progress.set_text(str(exc))
+        finally:
+            analyzing = False
+            analyze_button.set_enabled(diagnostic_target(state["record"]) is not None)
+            analysis_seconds.enable()
+
     async def copy_floor_plan():
         try:
             document = export_stage(state["record"], state["case"], state["stage"])
@@ -528,6 +642,8 @@ async def run_page(runtime, experiment_id, *, standalone=False):
     terminate.on_click(stop)
     retry_button.on_click(rerun)
     copy_button.on_click(copy_floor_plan)
+    open_analysis.on_click(lambda: workspace.select_view("Diagnostics"))
+    analyze_button.on_click(diagnose)
     await ui.context.client.connected()
     timer = ui.timer(1, refresh, immediate=False)
     await refresh()

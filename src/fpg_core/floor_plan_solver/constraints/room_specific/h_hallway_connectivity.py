@@ -8,6 +8,7 @@ from ..geometry import adjacency_literal
 
 class HallwayConnectivityConstraint:
     key = "hallway_connectivity"
+    supports_assumptions = True
 
     def apply(
         self,
@@ -55,11 +56,11 @@ class HallwayConnectivityConstraint:
             ]
 
             if anchor_options:
-                context.model.AddBoolOr(anchor_options + [hallway.present.Not()])
+                context.require(context.model.AddBoolOr(anchor_options + [hallway.present.Not()]))
             else:
-                context.model.Add(hallway.present == 0)
+                context.require(context.model.Add(hallway.present == 0))
 
             if destination_options:
-                context.model.AddBoolOr(destination_options + [hallway.present.Not()])
+                context.require(context.model.AddBoolOr(destination_options + [hallway.present.Not()]))
             else:
-                context.model.Add(hallway.present == 0)
+                context.require(context.model.Add(hallway.present == 0))

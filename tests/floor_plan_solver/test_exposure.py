@@ -72,6 +72,7 @@ def _rule_context(boxes):
         SimpleNamespace(
             model=model,
             room_variables=rooms,
+            require=lambda constraint: constraint,
             exposure_cache={},
             exposure_blocker_cache={},
             problem=SimpleNamespace(

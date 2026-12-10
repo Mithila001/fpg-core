@@ -205,6 +205,7 @@ class AttachedBathroomPairingConstraint:
     """Enforce one-to-one attached-bathroom and bedroom wall connections."""
 
     key = "attached_bathroom_pairing"
+    supports_assumptions = True
 
     def apply(
         self,
@@ -276,12 +277,12 @@ class AttachedBathroomPairingConstraint:
             if not bathroom_pairings:
                 # Required attached bathrooms make the model infeasible;
                 # optional attached bathrooms are forced absent.
-                context.model.Add(attached_bathroom.present == 0)
+                context.require(context.model.Add(attached_bathroom.present == 0))
                 continue
 
             # Every present attached bathroom must share a qualifying wall with
             # exactly one bedroom. An absent optional bathroom has no pairing.
-            context.model.Add(sum(bathroom_pairings) == attached_bathroom.present)
+            context.require(context.model.Add(sum(bathroom_pairings) == attached_bathroom.present))
 
         for bedroom in bedrooms:
             bedroom_pairings = pairings_by_bedroom[bedroom.room.id_key]
@@ -290,4 +291,4 @@ class AttachedBathroomPairingConstraint:
 
             # A present bedroom may serve no more than one attached bathroom.
             # An absent optional bedroom cannot serve any bathroom.
-            context.model.Add(sum(bedroom_pairings) <= bedroom.present)
+            context.require(context.model.Add(sum(bedroom_pairings) <= bedroom.present))

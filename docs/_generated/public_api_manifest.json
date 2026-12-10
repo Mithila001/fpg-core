@@ -408,7 +408,7 @@
     },
     "fpg_core.floor_plan_solver": {
       "source": "src/fpg_core/floor_plan_solver/__init__.py",
-      "export_count": 25,
+      "export_count": 27,
       "exports": [
         "DEFAULT_PROFILES",
         "DefaultProfileSettings",
@@ -433,6 +433,8 @@
         "SolverConfig",
         "SolverDiagnostics",
         "SolverStatus",
+        "InfeasibilityAnalysis",
+        "analyze_infeasibility",
         "build_default_profiles",
         "generate_floor_plan"
       ]

@@ -5,16 +5,14 @@ from ortools.sat.python import cp_model
 from ..domain import RoomType
 from .config import FloorPlanSolverConfig
 from .constraints.registry import ConstraintRegistry
-from .model import BuiltModel, apply_seed_policy, create_model_context
+from .model import BuiltModel, ModelContext, apply_seed_policy, create_model_context
 from .preparation import PreparedProblem
 
 
-def build_model(
+def build_base_context(
     problem: PreparedProblem,
     config: FloorPlanSolverConfig,
-    registry: ConstraintRegistry,
-) -> BuiltModel:
-    registry.validate_config(config)
+) -> ModelContext:
     context = create_model_context(problem, config)
     apply_seed_policy(context)
     for variables in context.room_variables.values():
@@ -26,6 +24,16 @@ def build_model(
                 variables.length >= problem.scale.minimum_length(10)
             ).OnlyEnforceIf(variables.present)
 
+    return context
+
+
+def build_model(
+    problem: PreparedProblem,
+    config: FloorPlanSolverConfig,
+    registry: ConstraintRegistry,
+) -> BuiltModel:
+    registry.validate_config(config)
+    context = build_base_context(problem, config)
     applied_hard: list[str] = []
     for hard_use in config.hard_constraints:
         registry.get_hard(hard_use.key).apply(context, hard_use.settings)

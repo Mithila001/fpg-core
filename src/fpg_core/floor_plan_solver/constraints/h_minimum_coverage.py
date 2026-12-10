@@ -9,6 +9,7 @@ from .base import ConstraintSettings
 
 class MinimumCoverageConstraint:
     key = "minimum_coverage"
+    supports_assumptions = True
 
     def apply(
         self,
@@ -22,6 +23,6 @@ class MinimumCoverageConstraint:
             return
 
         required_area = int(math.ceil(context.problem.floor.area * ratio))
-        context.model.Add(
-            sum(room.area for room in context.room_variables.values()) >= required_area
+        context.require(
+            context.model.Add(sum(room.area for room in context.room_variables.values()) >= required_area)
         )
