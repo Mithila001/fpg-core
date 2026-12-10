@@ -5,6 +5,10 @@ install use `python -m pip install -e .. -e ".[dev]"`. Setup scripts are listed
 in the [README](../README.md). Use the [Core verification policy](../../docs/development/verification.md)
 to choose focused checks and keep CI configured.
 
+M-A-1 owns its data in `fpg_lab/m_series/ma1/data/`; shared database migration,
+reset and profile commands do not affect it. Use its [standalone entry point
+and focused tests](../fpg_lab/m_series/ma1/README.md) for SQLite-free execution.
+
 ## Database commands
 
 Use `python -m scripts.lab_db --database-url <URL>` followed by a command below.

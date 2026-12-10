@@ -5,7 +5,7 @@ Core provides reusable algorithms and public types. Imports go from Lab to
 [Core's public API](../../docs/API_GUIDE.md). Keep SQLite, NiceGUI and prepared
 inputs in Lab.
 
-The database is authoritative for persistent configuration. A single named
+The shared E/P database is authoritative for their persistent configuration. A single named
 record can be selected by UI, headless scripts and tools, and transactions give
 section editors a shared conflict check. Read operations leave records intact.
 A draft becomes persistent on save. Use the selected ID, or resolve the active
@@ -32,6 +32,10 @@ infrastructure; Core, shared Lab services and E/P experiments must never require
 a T trial. The optional UI registration is the only shared integration point.
 Keep trial algorithms, dependencies, settings, execution and data local to the
 trial. See [T-series policy](experiments/t.md) for removal and promotion rules.
+M (Main) uses a similar isolation boundary for flagship experiments that
+consolidate stabilized E/P/T ideas for rapid R&D. Each owns its own execution,
+settings and persistence; M-A-1 uses only local JSON and can launch without
+the shared database. See [M-series policy](experiments/m.md).
 Choose useful views, stages, storage and execution mechanisms for each question.
 Use [existing patterns](EXPERIMENTS.md) when they fit.
 

@@ -30,7 +30,8 @@ async def profile_picker(runtime: LabRuntime) -> ui.select:
 
 
 def shell(
-    title: str | None, subtitle: str = "", *, compact: bool = False, back_link: str | None = None
+    title: str | None, subtitle: str = "", *, compact: bool = False,
+    back_link: str | None = None, show_shared_navigation: bool = True
 ) -> None:
     ui.colors(
         primary="#75beff",
@@ -166,12 +167,13 @@ def shell(
     """)
     with ui.header().classes("lab-header border-b shadow-none items-center gap-6"):
         ui.link("FPG Lab", "/").classes("text-xl font-bold no-underline lab-accent")
-        for name, path in (
-            ("Experiments", "/"),
-            ("Configurations", "/configurations"),
-            ("Templates", "/templates"),
-        ):
-            ui.link(name, path).classes("lab-text no-underline hover:underline")
+        if show_shared_navigation:
+            for name, path in (
+                ("Experiments", "/"),
+                ("Configurations", "/configurations"),
+                ("Templates", "/templates"),
+            ):
+                ui.link(name, path).classes("lab-text no-underline hover:underline")
     ui.query("body").classes("lab-workspace")
     if title is not None:
         with ui.row().classes("w-full items-center justify-between"):
@@ -201,7 +203,8 @@ def action_button(label: str | None = None, *, role: ActionRole = "general", **k
 
 def format_experiment_code(code: str) -> str:
     """Render IDs legibly without changing persisted IDs or URL paths."""
-    match = re.fullmatch(r"([a-zA-Z])(\d+)([a-zA-Z])", code)
+    match = (re.fullmatch(r"([a-zA-Z])(\d+)([a-zA-Z])", code)
+             or re.fullmatch(r"([mM])([a-zA-Z])(\d+)", code))
     return "-".join(part.upper() for part in match.groups()) if match else code.upper()
 
 

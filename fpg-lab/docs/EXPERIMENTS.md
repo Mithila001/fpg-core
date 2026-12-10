@@ -25,6 +25,13 @@ Optional T trials are discovered from `fpg_lab/t_series/` and appear alongside E
 and P on the Lab home page. [T01A](../fpg_lab/t_series/t01a/README.md) (when present) explores diverse hint maps with MAP-Elites and Gaussian mutation.
 See the [T-series policy](experiments/t.md) for development, discovery and removal.
 
+## M-series flagship experiments
+
+M (Main) contains stabilized flagship implementations inspired by E, P and T,
+with the isolation of T for rapid R&D. [M-A-1](../fpg_lab/m_series/ma1/README.md)
+starts from E-02-A with its own JSON configuration, hint maps and run history.
+See the [M-series policy](experiments/m.md).
+
 ## Reference patterns
 
 - **Transient analysis - E01A.** `/experiments/e01a` selects a prepared plan

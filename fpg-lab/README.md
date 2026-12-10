@@ -20,7 +20,7 @@ Stop an existing Lab process first. The default address is
 `http://127.0.0.1:8080`. See [.env.example](.env.example) for settings.
 
 Use the experiment index to open setup, including any installed optional
-[T-series trials](docs/experiments/t.md). Use **System configurations** to edit or
+[T-series trials](docs/experiments/t.md) and [M-series flagships](docs/experiments/m.md). M-A-1 also runs independently via `python -m fpg_lab.m_series.ma1`. Use **System configurations** to edit or
 activate a profile, and **Templates** to edit reusable floor-plan requests.
 From the Lab environment, `python -m scripts.run_experiment --help` lists
 the headless P01 and P02 workflow options. For database commands and checks, see

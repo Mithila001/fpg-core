@@ -12,5 +12,6 @@
 | E | Experiment focused on a particular research question, with prepared or mocked inputs where useful. |
 | P | Prototype exercising an integrated flow. |
 | T | Trial of a substantial experimental implementation, isolated inside Lab so it can be adopted or removed without changing other experiments. |
+| M | Main flagship experiment consolidating stabilized E/P/T concepts for rapid R&D in an isolated implementation. |
 
 Core terms and supported contracts are defined in the [Core API guide](../docs/API_GUIDE.md).

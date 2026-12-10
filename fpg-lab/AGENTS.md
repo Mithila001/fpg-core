@@ -15,6 +15,8 @@ run inputs and drafts separate from saved profiles.
   Unproven reusable algorithms may live in the trial, but no Core, E/P or shared
   Lab implementation may depend on them. Do not add trial-specific settings,
   dependencies or tables to the shared configuration, installation or database.
+- For M-series flagships, follow the [M-series policy](docs/experiments/m.md).
+  Apply the same isolation boundary as T, with experiment-owned data and execution.
 - Use the [Lab experiment skill](../.agents/skills/fpg-lab-experiments/SKILL.md)
   and the affected [Core contract](../docs/reference/README.md).
 

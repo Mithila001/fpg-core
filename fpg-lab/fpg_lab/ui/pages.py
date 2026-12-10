@@ -62,9 +62,21 @@ def _register_trial_pages(runtime: LabRuntime) -> dict[str, tuple[str, str]]:
     return trials.register_trials(runtime)
 
 
+def _register_flagship_pages(runtime: LabRuntime) -> dict[str, tuple[str, str]]:
+    """Register optional M-series packages independently of E/P and T."""
+    try:
+        flagships = import_module("fpg_lab.m_series")
+    except ModuleNotFoundError as exc:
+        if exc.name != "fpg_lab.m_series":
+            raise
+        return {}
+    return flagships.register_flagships(runtime)
+
+
 def register_pages(runtime: LabRuntime) -> None:
-    # Register exact trial routes before the existing parameterized experiment routes.
-    experiments = {**EXPERIMENTS, **_register_trial_pages(runtime)}
+    # Exact optional routes must precede the parameterized experiment routes.
+    experiments = {**EXPERIMENTS, **_register_trial_pages(runtime),
+                   **_register_flagship_pages(runtime)}
 
     @ui.page("/")
     async def home() -> None:
