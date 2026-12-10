@@ -8,6 +8,8 @@ from threading import RLock
 
 from fpg_lab.core.serialization import to_jsonable
 
+from .configuration import upgrade_profile
+
 ROOT = Path(__file__).resolve().parent
 ACTIVE = ("queued", "running", "termination_requested")
 
@@ -44,12 +46,13 @@ class Store:
 
     def _state(self):
         path = self.root / "state.json"
+        default = read_json(ROOT / "configuration.default.json")
         if path.exists():
-            return read_json(path)
-        return {
-            "profiles": {"research-default": read_json(ROOT / "configuration.default.json")},
-            "setup": {}, "next_map_id": 1, "maps": {},
-        }
+            state = read_json(path)
+            state["profiles"] = {name: upgrade_profile(profile, default)
+                                 for name, profile in state["profiles"].items()}
+            return state
+        return {"profiles": {"research-default": default}, "setup": {}}
 
     def profiles(self):
         with self._lock:
@@ -82,18 +85,6 @@ class Store:
             state = self._state()
             state["setup"][key] = value
             write_json(self.root / "state.json", state)
-
-    def maps(self):
-        with self._lock:
-            return self._state()["maps"]
-
-    def edit_maps(self, operation):
-        # Read, compare, mutate and replace under the same lock.
-        with self._lock:
-            state = self._state()
-            result = operation(state)
-            write_json(self.root / "state.json", state)
-            return result
 
     def _run_path(self, run_id):
         if type(run_id) is not int or run_id < 1:

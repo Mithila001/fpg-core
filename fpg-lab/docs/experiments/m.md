@@ -19,12 +19,13 @@ as T does. A flagship can evolve independently; it is not a production Core API.
 
 ## M-A-1 — flagship solver workspace
 
-[M-A-1](../../fpg_lab/m_series/ma1/README.md) begins as an isolated copy of
-E-02-A: import/edit portable hint maps, generate using CP-SAT, optionally refine,
-post-process, score, inspect stages and export a portable floor plan.
-The baseline behavior is retained for later improvements.
+[M-A-1](../../fpg_lab/m_series/ma1/README.md) evolved from E-02-A into an
+isolated, requirements-driven solver workspace. It reuses preprocessing directly,
+selects a fixed or random hallway count (1–10), estimates minimum coverage and
+runs CP-SAT without Phase 1. It owns its experimental constraint policies,
+optional refinement, post-processing, scoring, result inspection and export.
 
-All profiles, setup settings, hint maps and run snapshots/results are owned by
-M-A-1 as JSON. No data is read from or written to the shared SQLite database,
-and no existing database records are migrated. The ordinary Lab host still
-initializes its own database for E/P; the standalone entry point starts only M-A-1.
+All profiles, setup settings and run snapshots/results are owned by M-A-1 as
+JSON. No data is read from or written to shared SQLite. The ordinary Lab host
+still initializes its own database for E/P; the standalone entry point starts
+only M-A-1. Flagship improvements take priority within their isolated scope.

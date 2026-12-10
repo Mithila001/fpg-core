@@ -1,41 +1,45 @@
-# M-A-1 — Flagship Solver Workspace
+# M-A-1 — Hint-free flagship solver workspace
 
-Initial baseline: E-02-A's hint-map editing, initial solver attempts, optional
-refinement, post-processing, scoring, result canvas, diagnostics, retry and
-portable plan export. The implementation and worker are owned by this package,
-not imported from E-02-A. Shared Core APIs, configuration codec, portable input
-validation and generic Lab UI components are reused.
+Requirements → shared preprocessing → CP-SAT → optional refinement →
+post-processing → final scoring. Phase 1 is absent: no hint-map input, candidate
+search, candidate circulation or candidate scoring. E-02-A remains unchanged.
 
-Open M-A-1 on the Lab index, or run it without initializing SQLite from the
-Lab environment:
+## Setup
 
-```sh
-python -m fpg_lab.m_series.ma1
-```
+From the Lab environment: `python -m fpg_lab.m_series.ma1` (default port 8081).
+Provide a floor plan request using the requirements editor. Select a fixed count
+or a random inclusive range from 1 to 10 hallways. Random selection occurs before
+preprocessing; the resolved count, seed, requirements, specification and effective
+profiles are snapshotted. Retry uses the snapshot, not a new hallway selection.
 
-Standalone URL: http://127.0.0.1:8081/ (optional `--port`).
+Local profile settings include 10–20 unit hallway width, 20-unit shared hallway
+wall limit, 30-unit garage/veranda front setback, conditional living exposure
+(minimum of 40 units and frontal wall length), soft fully shared walls (weight 1)
+and disabled room center line. M-A-1 owns the hardcoded kitchen/dining and
+one-intermediate-hallway connectivity rules; the shared default registry is not
+changed for existing hard constraint behavior.
+
+Coverage is estimated as non-hallway maximum room areas plus selected hallway
+count times the configured average hallway area (400 square project units by
+default). Divide by the preprocessed floor area, cap at 100%, subtract the
+configurable reduction (20 percentage points), and floor at zero. This is an
+estimate, not a proof of geometric feasibility.
 
 ## Local data
 
-- `configuration.default.json`: independent, version-controlled copy of the
-  baseline solver, post-processing and scoring settings.
-- `data/state.json`: named editable local profiles, saved hint maps and setup
-  controls. Edit a selected profile in the setup UI; change its name to save a
-  new local profile. The existing shared codec's E02A-compatible mapping
-  preserves scoring behavior (no floor-traffic evaluator without openings).
-- `data/runs/<id>.json`: immutable input snapshots, incremental results, statuses
-  and errors. Run retry uses the saved snapshot, not the current profile or maps.
+- `configuration.default.json`: independent preprocessing, solver, post-processing,
+  scoring and M-A-1 coverage settings.
+- `requirements.default.json`: editable example request.
+- `data/state.json`: named profiles and setup controls; old local profiles are
+  upgraded on read. Legacy hint-map data is preserved but not used.
+- `data/runs/<id>.json`: immutable snapshots and results. Legacy hint-map runs
+  can be inspected/exported but cannot be retried in the new workflow.
 
-Generated data is ignored by Git. File updates are atomic and serialized within
-the process; an advisory lock excludes a second runtime using the same data
-directory. Interrupted runs are recovered at startup. The single local worker
-checks termination between solver calls and stages; an in-progress Core call
-may finish before termination is observed. No SQLite records are imported
-automatically; import portable hint-map JSON to begin.
+No SQLite dependency. Generated data is ignored by Git. The runtime uses atomic
+writes, a process lock and bounded retries. Repeated attempts stop early for
+proven infeasibility or an invalid model.
 
 Run focused tests from the Lab environment:
 ```sh
 python -m pytest fpg_lab/m_series/ma1/tests -q
 ```
-
-See the [M-series policy](../../../docs/experiments/m.md).

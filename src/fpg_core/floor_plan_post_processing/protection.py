@@ -31,6 +31,11 @@ def _exposure_requirement(node, room, shapes, tolerance, scale):
     if node["coverage"] == "full_wall":
         return exposure.full_exposure
     minimum = math.ceil(node["minimum_length"] * scale - 1e-9) / scale
+    if node["coverage"] == "minimum_or_full_wall":
+        x0, y0, x1, y1 = shapes[room.id].bounds
+        span = x1 - x0 if node["side"] in ("front", "back") else y1 - y0
+        if span <= minimum + tolerance:
+            return exposure.full_exposure
     return exposure.longest_exposed_segment + tolerance >= minimum
 
 

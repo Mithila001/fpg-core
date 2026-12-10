@@ -34,7 +34,7 @@ def validate_exposure_settings(key, settings):
         coverage = node.get("coverage")
         if coverage == "full_wall" and set(node) == {"side", "coverage"}:
             return
-        if coverage == "minimum_continuous_length" and set(node) == {
+        if coverage in ("minimum_continuous_length", "minimum_or_full_wall") and set(node) == {
             "side",
             "coverage",
             "minimum_length",

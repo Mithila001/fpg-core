@@ -63,6 +63,8 @@ class SoftConstraintUse:
             raise InvalidProfileError(
                 f"Soft constraint '{self.key}' must have a finite weight in 0..10"
             )
+        if self.key == FULLY_SHARED_WALL_KEY:
+            validate_fully_shared_wall_settings(self.settings)
         weight = Decimal(str(self.weight)).quantize(
             Decimal("0.1"), rounding=ROUND_CEILING
         )

@@ -4,7 +4,7 @@ from .exposure_rules import HardExteriorWallExposure, SoftExteriorWallExposure
 from .h_aspect_ratio import AspectRatioConstraint
 from .h_boundary_placement import BoundaryPlacementConstraint
 from .h_front_wall_setback import FrontWallSetbackConstraint
-from .h_fully_shared_wall import FullySharedWallConstraint
+from .h_fully_shared_wall import FullySharedWallConstraint, SoftFullySharedWallConstraint
 from .h_minimum_coverage import MinimumCoverageConstraint
 from .h_room_relations import HardRoomRelationsConstraint
 from .registry import ConstraintRegistry
@@ -47,6 +47,7 @@ def build_default_registry() -> ConstraintRegistry:
     registry.register_hard(FrontWallSetbackConstraint())
     registry.register_hard(BoundaryPlacementConstraint())
     registry.register_hard(FullySharedWallConstraint())
+    registry.register_soft(SoftFullySharedWallConstraint())
 
     registry.register_soft(SoftRoomRelationsConstraint())
     registry.register_soft(RoomSizeRelationsConstraint())

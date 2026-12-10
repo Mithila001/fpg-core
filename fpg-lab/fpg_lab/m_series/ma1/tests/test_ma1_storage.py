@@ -1,6 +1,5 @@
 import pytest
 
-from fpg_lab.m_series.ma1 import hint_maps
 from fpg_lab.m_series.ma1.runtime import Runtime
 from fpg_lab.m_series.ma1.storage import Store
 
@@ -17,21 +16,12 @@ def test_local_profiles_and_setup_survive_reopen(tmp_path):
         reopened.save_profile("custom", default)
 
 
-def test_map_lifecycle_and_run_snapshot(tmp_path, monkeypatch):
-    # The portable validator has its own shared tests; exercise local ownership.
-    monkeypatch.setattr(hint_maps, "validate_editor_document", lambda value: None)
-    with RuntimeContext(tmp_path) as runtime:
-        document = {"candidate": {"points": [{"room_id": "r", "x": 1, "y": 2}]}}
-        name = hint_maps.import_hint_map(runtime, document)
-        run_id = runtime.store.create_run({"maps": hint_maps.load_hint_maps(runtime)})
-        variant = hint_maps.save_variant(runtime, name, {"r": [2, 3]}, document)
-        hint_maps.update_hint_map(runtime, name, {"r": [3, 4]}, document)
-        with pytest.raises(ValueError, match="changed"):
-            hint_maps.delete_hint_map(runtime, name, document)
-        hint_maps.delete_hint_map(runtime, name, hint_maps.load_hint_maps(runtime)[name])
-        assert hint_maps.load_hint_maps(runtime)[variant]["ma1_variant"]["parent_map"] == name
-        assert runtime.store.read_run(run_id)["snapshot"]["maps"][name] == document
-        assert hint_maps.import_hint_map(runtime, document) == "Imported-0003"
+def test_run_snapshot_is_independent(tmp_path):
+    store = Store(tmp_path)
+    document = {"request": {"rooms": []}, "selected_hallway_count": 2}
+    run_id = store.create_run(document)
+    document["selected_hallway_count"] = 3
+    assert store.read_run(run_id)["snapshot"]["selected_hallway_count"] == 2
 
 
 def test_cancel_and_recover(tmp_path):

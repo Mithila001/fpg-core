@@ -59,6 +59,7 @@ FLOW_REQUIRED_SECTIONS = {
     ),
     "p01_preview": ("preprocessing",),
     "e02a": ("floor_plan_solver", "post_processing", "floor_plan_scoring"),
+    "ma1": ("preprocessing", "floor_plan_solver", "post_processing", "floor_plan_scoring"),
     "e02b": ("floor_plan_scoring",),
     "e02c": ("openings",),
     "e03a": (),
@@ -125,7 +126,7 @@ class CoreConfigCodec:
             if (full or flow == "e03a") and document.experiments.e03a is None:
                 raise CoreConfigurationError("experiments.e03a: configuration is required")
             resolved = self._build_resolved_config(document)
-            if flow in ("e02a", "p01b") and resolved.floor_plan_scoring is not None:
+            if flow in ("e02a", "p01b", "ma1") and resolved.floor_plan_scoring is not None:
                 scoring = resolved.floor_plan_scoring
                 resolved = replace(
                     resolved,

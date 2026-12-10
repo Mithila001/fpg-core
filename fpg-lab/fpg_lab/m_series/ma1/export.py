@@ -6,13 +6,13 @@ def export_stage(record, case, stage):
     if not plan:
         raise ValueError("The selected stage has no floor plan")
     snapshot = record["snapshot"]
-    hint_map = snapshot["maps"][case["name"]]
+    document_input = snapshot.get("input") or snapshot["maps"][case["name"]]
     document = {
         "schema": "fpg-floor-plan",
         "version": 1,
         "floor_plan": {key: value for key, value in plan.items() if key != "openings"},
-        "specification": hint_map["specification"],
-        "project_units_per_meter": hint_map["project_units_per_meter"],
+        "specification": document_input["specification"],
+        "project_units_per_meter": document_input["project_units_per_meter"],
         "source": {
             "experiment": "ma1",
             "run_id": record["id"],

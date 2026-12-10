@@ -1,28 +1,15 @@
-"""Setup and inspection for saved hint-map solver runs."""
-
+"""Requirements-driven setup and stage inspection for M-A-1."""
 import json
 
 from nicegui import run, ui
 
 from .flow import prepare, retry, start
 from .export import export_stage
-from .hint_maps import (
-    delete_hint_map,
-    import_hint_map,
-    load_hint_maps,
-    save_variant,
-    update_hint_map,
-    validate_editor_document,
-)
+from .storage import ROOT, read_json
 from fpg_lab.ui.components import (
-    action_button,
-    editor_value,
-    json_panel,
-    notify_error,
-    set_editor,
-    shell,
+    action_button, editor_value, json_panel, notify_error, set_editor, shell,
 )
-from .canvas import HintCanvas, ResultCanvas, install
+from .canvas import ResultCanvas, install
 from fpg_lab.ui.result_layout import ResultWorkspace
 from fpg_lab.visualization import figures
 
@@ -32,133 +19,65 @@ async def main_page(runtime, *, standalone=False):
           show_shared_navigation=not standalone)
     install()
     await ui.context.client.connected()
-    maps = await run.io_bound(load_hint_maps, runtime)
     setup = await run.io_bound(runtime.store.setup)
     profiles = await run.io_bound(runtime.store.profiles)
-    state = {"name": None, "token": 0, "original": {}, "positions": {}, "busy": False,
-             "valid": False, "room": None}
-
-    def options():
-        return {
-            **{name: name for name in maps if name.startswith("Imported-")},
-            **{name: name for name in maps if not name.startswith("Imported-")},
-            **({"__all__": "All saved maps"} if len(maps) > 1 else {}),
-        }
-
-    stored = setup.get("ma1_hint_map")
-    chosen = stored if stored in options() else next(iter(maps), None)
+    busy = False
+    initial_request = setup.get("ma1_request", read_json(ROOT / "requirements.default.json"))
+    selected = setup.get("ma1_profile")
+    profile_draft = {"name": None, "expected": None}
 
     with ui.element("div").classes("ma1-workspace"):
         with ui.column().classes("lab-setup-sidebar"):
-            with ui.row().classes("w-full items-center justify-between"):
-                ui.label("Hint maps").classes("text-base font-semibold")
-                add_map = action_button("Import", icon="upload").props("dense")
-            picker = ui.radio(options(), value=chosen).props("dense").classes(
-                "w-full max-h-60 overflow-y-auto"
-            )
-            empty = ui.label("No saved maps. Import portable hint-map JSON.").classes(
-                "text-sm lab-muted"
-            )
+            ui.label("Hallways").classes("text-base font-semibold")
+            hallway_mode = ui.radio({"fixed": "Fixed", "random": "Random range"},
+                                    value=setup.get("ma1_hallway_mode", "fixed")).props("inline dense")
+            count_options = {i: str(i) for i in range(1, 11)}
+            hallway_count = ui.select(count_options, value=setup.get("ma1_hallway_count", 2),
+                                      label="Count").props("outlined dense").classes("w-full")
+            hallway_count.bind_visibility_from(hallway_mode, "value", lambda v: v == "fixed")
+            with ui.row().classes("w-full no-wrap") as hallway_range:
+                hallway_min = ui.select(count_options, value=setup.get("ma1_hallway_min", 1),
+                                        label="Minimum").props("outlined dense").classes("flex-1")
+                hallway_max = ui.select(count_options, value=setup.get("ma1_hallway_max", 3),
+                                        label="Maximum").props("outlined dense").classes("flex-1")
+            hallway_range.bind_visibility_from(hallway_mode, "value", lambda v: v == "random")
             ui.separator()
             ui.label("Solver settings").classes("text-base font-semibold")
-            selected = setup.get("ma1_profile")
             with ui.row().classes("w-full items-center no-wrap"):
-                profile = ui.select(
-                    {name: name for name in profiles},
-                    value=selected if selected in profiles else next(iter(profiles)),
-                    label="Local profile",
-                ).classes("flex-1 min-w-0").props("dense outlined")
+                profile = ui.select({name: name for name in profiles},
+                                    value=selected if selected in profiles else next(iter(profiles)),
+                                    label="Local profile").props("dense outlined").classes("flex-1 min-w-0")
                 edit_profile = action_button(icon="edit", role="subtle").props(
-                    'dense aria-label="Edit local profile"'
-                ).tooltip("Edit local profile")
-            stored_count = setup.get("ma1_refinement_count", 0)
-            ui.label("Refinement stages").classes("text-sm")
-            refinement_count = ui.radio(
-                {count: str(count) for count in range(6)},
-                value=stored_count if stored_count in range(6) else 0,
-            ).props("inline dense")
-            seconds = ui.number(
-                "Initial time limit (s)", min=0.01,
-                value=setup.get("ma1_initial_time_limit"),
-            ).props("dense outlined").classes("w-full")
-            seed = ui.number(
-                "Random seed", min=0, precision=0,
-                value=setup.get("ma1_random_seed"),
-            ).props("dense outlined").classes("w-full")
-            ui.label("Blank time or seed uses the selected profile.").classes("text-xs lab-muted")
-            retry_feasible = ui.checkbox(
-                "Retry until feasible",
-                value=setup.get("ma1_retry_feasible", False),
-            )
-            maximum_attempts = ui.number(
-                "Maximum attempts", min=1, precision=0,
-                value=setup.get("ma1_maximum_attempts", 10),
-            ).props("dense outlined").classes("w-full")
+                    'dense aria-label="Edit local profile"').tooltip("Edit local profile")
+            refinement_count = ui.select({n: str(n) for n in range(6)},
+                                         value=setup.get("ma1_refinement_count", 0),
+                                         label="Refinement stages").props("dense outlined").classes("w-full")
+            seconds = ui.number("Initial time limit (s)", min=0.01,
+                                value=setup.get("ma1_initial_time_limit")).props("dense outlined").classes("w-full")
+            seed = ui.number("Random seed", min=0, precision=0,
+                             value=setup.get("ma1_random_seed")).props("dense outlined").classes("w-full")
+            ui.label("Blank time uses the profile. Blank seed uses the profile or a generated seed.").classes("text-xs lab-muted")
+            retry_feasible = ui.checkbox("Retry until feasible", value=setup.get("ma1_retry_feasible", False))
+            maximum_attempts = ui.number("Maximum attempts", min=1, precision=0,
+                                         value=setup.get("ma1_maximum_attempts", 10)).props("dense outlined").classes("w-full")
             maximum_attempts.bind_enabled_from(retry_feasible, "value")
             feedback = ui.label().classes("text-sm whitespace-pre-wrap")
             with ui.row().classes("w-full items-center"):
-                validate_button = action_button("Validate").props("dense outline")
+                validate_button = action_button("Preview", role="subtle").props("dense outline")
                 launch = action_button("Run", role="main").classes("flex-1")
             history_button = action_button("Run history", role="subtle", icon="history").props("dense")
 
         with ui.column().classes("lab-setup-main ma1-canvas-panel"):
-            with ui.row().classes("w-full items-center justify-between gap-2"):
-                with ui.column().classes("gap-0"):
-                    title = ui.label("Hint map editor").classes("text-base font-semibold")
-                    metadata = ui.label().classes("text-xs lab-muted")
-                with ui.row().classes("items-center gap-2"):
-                    remove = action_button("Delete", role="danger", icon="delete_outline").props(
-                        "dense flat"
-                    )
-                    discard = action_button("Discard edits", role="subtle").props("dense")
-                    save = action_button("Save as new", icon="content_copy").props("dense outline")
-                    update = action_button("Update", role="main", icon="save").props("dense")
-            with ui.row().classes("w-full items-center gap-2"):
-                room_picker = ui.select({}, label="Room", clearable=True).props(
-                    "dense outlined"
-                ).classes("min-w-36 flex-1")
-                moves = []
-                for icon, dx, dy, label in (
-                    ("arrow_back", -1, 0, "Move left"),
-                    ("arrow_upward", 0, 1, "Move toward back"),
-                    ("arrow_downward", 0, -1, "Move toward front"),
-                    ("arrow_forward", 1, 0, "Move right"),
-                ):
-                    moves.append(
-                        action_button(
-                            icon=icon, role="subtle",
-                            on_click=lambda dx=dx, dy=dy: canvas.nudge(dx, dy),
-                        ).props(f'dense aria-label="{label}"').tooltip(label)
-                    )
-                ui.space()
-                for icon, action, label in (
-                    ("remove", "out", "Zoom out"), ("add", "in", "Zoom in"),
-                    ("fit_screen", "fit", "Fit floor"),
-                ):
-                    action_button(
-                        icon=icon, role="subtle", on_click=lambda action=action: canvas.camera(action)
-                    ).props(f'dense aria-label="{label}"').tooltip(label)
-            canvas = HintCanvas(lambda event: edited(event))
-            with ui.row().classes("w-full items-center justify-between gap-2"):
-                draft_status = ui.label().classes("text-sm")
-                ui.label("Drag a point to move · Wheel to zoom · Drag background to pan").classes(
-                    "text-xs lab-muted"
-                )
-
-    with ui.dialog() as import_dialog, ui.card().classes("w-[52rem] max-w-full"):
-        ui.label("Import hint map").classes("text-lg font-semibold")
-        paste = ui.textarea("Portable hint-map JSON").props("outlined rows=12").classes("w-full")
-        import_error = ui.label().classes("text-sm text-rose-300 whitespace-pre-wrap")
-        with ui.row().classes("w-full justify-end"):
-            action_button("Cancel", role="subtle", on_click=import_dialog.close)
-            import_button = action_button("Import", role="main")
-
-    with ui.dialog() as delete_dialog, ui.card().classes("w-[28rem] max-w-full"):
-        ui.label("Delete hint map?").classes("text-lg font-semibold")
-        delete_message = ui.label().classes("text-sm whitespace-pre-wrap")
-        with ui.row().classes("w-full justify-end"):
-            action_button("Cancel", role="subtle", on_click=delete_dialog.close)
-            confirm_delete = action_button("Delete", role="danger")
+            with ui.row().classes("w-full items-center justify-between"):
+                ui.label("Floor plan requirements").classes("text-base font-semibold")
+                reset = action_button("Reset request", role="subtle")
+            ui.label("Project units · 10 units = 1 m. Hallways are derived separately.").classes("text-xs lab-muted")
+            request_editor = ui.json_editor({"content": {"json": initial_request}}).classes(
+                "nicegui-json-editor w-full h-[45vh]")
+            ui.label("Preprocessing preview").classes("text-base font-semibold")
+            preview = ui.column().classes("w-full")
+            with preview:
+                ui.label("Preview to inspect the selected floor, hallway count and coverage.").classes("lab-muted")
 
     with ui.dialog() as history_dialog, ui.card().classes("w-[32rem] max-h-[80vh] overflow-auto"):
         ui.label("Recent runs").classes("text-lg font-semibold")
@@ -173,21 +92,17 @@ async def main_page(runtime, *, standalone=False):
         ui.label("Local configuration").classes("text-lg font-semibold")
         profile_name = ui.input("Profile name").props("outlined dense").classes("w-full")
         profile_editor = ui.json_editor({"content": {"json": {}}}).classes(
-            "nicegui-json-editor w-full h-[55vh]"
-        )
+            "nicegui-json-editor w-full h-[55vh]")
         profile_error = ui.label().classes("text-sm text-rose-300 whitespace-pre-wrap")
         with ui.row().classes("w-full justify-end"):
             action_button("Cancel", role="subtle", on_click=profile_dialog.close)
             save_profile = action_button("Save", role="main")
 
-    profile_draft = {"name": None, "expected": None}
-
     async def open_profile():
         try:
-            name = profile.value
-            document = await run.io_bound(runtime.store.profile, name)
-            profile_draft.update(name=name, expected=document)
-            profile_name.value = name
+            document = await run.io_bound(runtime.store.profile, profile.value)
+            profile_draft.update(name=profile.value, expected=document)
+            profile_name.value = profile.value
             set_editor(profile_editor, document)
             profile_error.set_text("")
             profile_dialog.open()
@@ -202,9 +117,7 @@ async def main_page(runtime, *, standalone=False):
             expected = profile_draft["expected"] if name == profile_draft["name"] else None
             name = await run.io_bound(runtime.save_profile, name, payload, expected)
             updated = await run.io_bound(runtime.store.profiles)
-            profiles.clear()
-            profiles.update(updated)
-            profile.set_options({key: key for key in profiles}, value=name)
+            profile.set_options({key: key for key in updated}, value=name)
             await run.io_bound(runtime.store.set_setup, "ma1_profile", name)
             profile_dialog.close()
             ui.notify(f"Saved local profile {name}", type="positive")
@@ -213,216 +126,57 @@ async def main_page(runtime, *, standalone=False):
         finally:
             save_profile.enable()
 
-    def dirty():
-        return state["positions"] != state["original"]
-
-    def sync():
-        editing, busy = dirty(), state["busy"]
-        picker.set_enabled(not editing and not busy)
-        add_map.set_enabled(not editing and not busy)
-        profile.set_enabled(not busy)
-        edit_profile.set_enabled(not busy)
-        launch.set_enabled(state["valid"] and not editing and not busy)
-        validate_button.set_enabled(state["valid"] and not editing and not busy)
-        save.set_enabled(editing and not busy)
-        update.set_enabled(editing and not busy)
-        remove.set_enabled(state["name"] in maps and not busy)
-        discard.set_enabled(editing and not busy)
-        room_picker.set_enabled(bool(state["original"]) and not busy)
-        for button in moves:
-            button.set_enabled(state["room"] is not None and not busy)
-        empty.set_visibility(not maps)
-        draft_status.set_text(
-            "Unsaved edits · Update, save as new or discard" if editing
-            else "Grid snap enabled" if state["original"] else ""
-        )
-        draft_status.classes(
-            add="text-amber-300" if editing else "lab-muted",
-            remove="lab-muted" if editing else "text-amber-300",
-        )
-        canvas.lock(busy)
-
-    def show_selection(name, *, force=False):
-        if state["name"] == name and not force:
-            return
-        state.update(name=name, token=state["token"] + 1, original={}, positions={},
-                     room=None, valid=False)
-        runtime.store.set_setup("ma1_hint_map", name)
-        feedback.set_text("")
-        room_picker.set_options({}, value=None)
-        title.set_text(name if name in maps else "Hint map editor")
-        metadata.set_text("")
-        document = maps.get(name)
-        if name == "__all__":
-            metadata.set_text(f"{len(maps)} independent solver cases")
-            try:
-                for value in maps.values():
-                    validate_editor_document(value)
-                state["valid"] = bool(maps)
-            except Exception as exc:
-                feedback.set_text(str(exc))
-            canvas.show(None, state["token"], "Select an individual map to edit its hints")
-        elif document is None:
-            canvas.show(None, state["token"])
-        else:
-            try:
-                spec = validate_editor_document(document)
-                points = document["candidate"]["points"]
-                positions = {p["room_id"]: [p["x"], p["y"]] for p in points}
-                state.update(original=positions, positions=dict(positions), valid=True)
-                units = document["project_units_per_meter"]
-                grid = document["candidate"]["grid"]["x_positions"]
-                metadata.set_text(
-                    f"{spec.floor.width / units:g} × {spec.floor.length / units:g} m · "
-                    f"{len(points)} hints · {grid[1] - grid[0]:g} u grid"
-                )
-                room_picker.set_options(
-                    {p["room_id"]: p["room_id"].replace("_", " ").title() for p in points},
-                    value=None,
-                )
-                canvas.show(document, state["token"])
-            except Exception as exc:
-                feedback.set_text(f"Incompatible hint map: {exc}")
-                canvas.show(None, state["token"], "This hint map is incompatible")
-        sync()
-
-    def edited(event):
-        if event.get("token") != state["token"] or state["busy"] or not state["original"]:
-            return
-        positions = event.get("positions")
-        if not isinstance(positions, dict) or set(positions) != set(state["original"]):
-            return
-        state["positions"] = positions
-        state["room"] = event.get("room")
-        if room_picker.value != state["room"]:
-            room_picker.value = state["room"]
-        sync()
-
-    def select_room(event):
-        state["room"] = event.value
-        canvas.select_room(event.value)
-        for button in moves:
-            button.set_enabled(event.value is not None and not state["busy"])
-
-    def pick(event):
-        if dirty() or state["busy"]:
-            if picker.value != state["name"]:
-                picker.value = state["name"]
-            return
-        show_selection(event.value)
-
-    async def reload_maps(name):
-        saved_maps = await run.io_bound(load_hint_maps, runtime)
-        maps.clear()
-        maps.update(saved_maps)
-        if name not in options():
-            name = next(iter(maps), None)
-        show_selection(name, force=True)
-        picker.set_options(options(), value=name)
-
     def set_busy(value):
-        state["busy"] = value
-        sync()
+        nonlocal busy
+        busy = value
+        for element in (validate_button, launch):
+            element.set_enabled(not value)
 
-    async def do_import():
-        if state["busy"] or dirty():
-            return
-        import_error.set_text("")
-        import_button.disable()
-        set_busy(True)
-        try:
-            name = await run.io_bound(import_hint_map, runtime, json.loads(paste.value or ""))
-            await reload_maps(name)
-            paste.value = ""
-            import_dialog.close()
-            ui.notify(f"Imported {name}")
-        except Exception as exc:
-            import_error.set_text(str(exc))
-        finally:
-            import_button.enable()
-            set_busy(False)
-
-    async def save_edits(operation):
-        if not dirty() or state["busy"]:
-            return
-        set_busy(True)
-        try:
-            name = await run.io_bound(
-                operation, runtime, state["name"], state["positions"], maps[state["name"]]
-            )
-            await reload_maps(name)
-            ui.notify(f"Saved {name}", type="positive")
-        except Exception as exc:
-            feedback.set_text(str(exc))
-        finally:
-            set_busy(False)
-
-    async def save_as_new():
-        await save_edits(save_variant)
-
-    async def update_existing():
-        await save_edits(update_hint_map)
-
-    def request_delete():
-        if state["busy"] or state["name"] not in maps:
-            return
-        delete_message.set_text(
-            f"Delete {state['name']}? Saved runs and other hint maps will not be affected."
-            + (" Unsaved edits will be discarded." if dirty() else "")
-        )
-        delete_dialog.open()
-
-    async def do_delete():
-        name = state["name"]
-        if state["busy"] or name not in maps:
-            return
-        delete_dialog.close()
-        set_busy(True)
-        try:
-            await run.io_bound(delete_hint_map, runtime, name, maps[name])
-            await reload_maps(None)
-            ui.notify(f"Deleted {name}")
-        except Exception as exc:
-            feedback.set_text(str(exc))
-        finally:
-            set_busy(False)
-
-    def discard_edits():
-        if not state["busy"]:
-            show_selection(state["name"], force=True)
-
-    def arguments():
-        if not state["valid"] or dirty():
-            raise ValueError("Select a valid saved map or save/discard your edits")
-        return (
-            runtime,
-            None if state["name"] == "__all__" else state["name"],
-            refinement_count.value,
-            profile.value,
-            seconds.value,
-            int(seed.value) if seed.value is not None else None,
-            retry_feasible.value,
-            maximum_attempts.value,
+    async def arguments():
+        request = await editor_value(request_editor)
+        await run.io_bound(runtime.store.set_setup, "ma1_request", request)
+        if seed.value is not None and int(seed.value) != seed.value:
+            raise ValueError("Random seed must be a whole number")
+        return dict(
+            request=request, hallway_mode=hallway_mode.value,
+            hallway_count=hallway_count.value, hallway_min=hallway_min.value,
+            hallway_max=hallway_max.value, refinement_rounds=refinement_count.value,
+            configuration_id=profile.value, initial_time_limit=seconds.value,
+            random_seed=int(seed.value) if seed.value is not None else None,
+            retry_until_feasible=retry_feasible.value, maximum_attempts=maximum_attempts.value,
         )
 
     async def validate():
-        if state["busy"]:
+        if busy:
             return
         set_busy(True)
         try:
-            await run.io_bound(prepare, *arguments())
-            feedback.set_text("Configuration and selected maps are valid.")
+            args = await arguments()
+            snapshot = await run.io_bound(prepare, runtime, **args)
+            coverage = snapshot["coverage"]
+            floor = snapshot["input"]["specification"]["floor"]
+            preview.clear()
+            with preview:
+                ui.label(f"Floor: {floor['width']} × {floor['length']} units · "
+                         f"{coverage['hallway_count']} hallways").classes("font-semibold")
+                ui.label(f"Estimated coverage {coverage['estimated_maximum_ratio']:.1%} · "
+                         f"Required coverage {coverage['minimum_ratio']:.1%}")
+                ui.label("Coverage is an estimate, not a feasibility guarantee. Random selection "
+                         "may differ on Run unless a seed is specified.").classes("text-xs lab-muted")
+                json_panel("Prepared specification", snapshot["input"]["specification"])
+            feedback.set_text("Requirements and configuration are valid.")
         except Exception as exc:
             feedback.set_text(str(exc))
         finally:
             set_busy(False)
 
     async def submit():
-        if state["busy"]:
+        if busy:
             return
         set_busy(True)
         try:
-            run_id = await run.io_bound(start, *arguments())
+            args = await arguments()
+            run_id = await run.io_bound(start, runtime, **args)
             ui.navigate.to(f"/experiments/ma1/runs/{run_id}")
         except Exception as exc:
             feedback.set_text(str(exc))
@@ -430,29 +184,19 @@ async def main_page(runtime, *, standalone=False):
             set_busy(False)
 
     for element, key in (
-        (profile, "ma1_profile"),
-        (refinement_count, "ma1_refinement_count"),
-        (seconds, "ma1_initial_time_limit"),
-        (seed, "ma1_random_seed"),
-        (retry_feasible, "ma1_retry_feasible"),
-        (maximum_attempts, "ma1_maximum_attempts"),
+        (profile, "ma1_profile"), (refinement_count, "ma1_refinement_count"),
+        (seconds, "ma1_initial_time_limit"), (seed, "ma1_random_seed"),
+        (retry_feasible, "ma1_retry_feasible"), (maximum_attempts, "ma1_maximum_attempts"),
+        (hallway_mode, "ma1_hallway_mode"), (hallway_count, "ma1_hallway_count"),
+        (hallway_min, "ma1_hallway_min"), (hallway_max, "ma1_hallway_max"),
     ):
         element.on_value_change(lambda event, key=key: runtime.store.set_setup(key, event.value))
+    reset.on_click(lambda: set_editor(request_editor, read_json(ROOT / "requirements.default.json")))
     edit_profile.on_click(open_profile)
     save_profile.on_click(persist_profile)
-    add_map.on_click(import_dialog.open)
-    import_button.on_click(do_import)
-    save.on_click(save_as_new)
-    update.on_click(update_existing)
-    remove.on_click(request_delete)
-    confirm_delete.on_click(do_delete)
-    discard.on_click(discard_edits)
-    picker.on_value_change(pick)
-    room_picker.on_value_change(select_room)
     validate_button.on_click(validate)
     launch.on_click(submit)
     history_button.on_click(history_dialog.open)
-    show_selection(chosen, force=True)
 
 
 async def run_page(runtime, experiment_id, *, standalone=False):
@@ -509,10 +253,13 @@ async def run_page(runtime, experiment_id, *, standalone=False):
         if not item:
             return
         cases = item["cases"]
-        status.set_text(f"{item['status']} · {len(cases)} / {len(item['snapshot']['maps'])} cases")
+        snapshot = item["snapshot"]
+        count = len(snapshot.get("maps", {"Generation": None}))
+        status.set_text(f"{item['status']} · {len(cases)} / {count} cases")
         terminate.set_enabled(item["status"] in ("queued", "running", "termination_requested"))
         retry_button.set_enabled(
             item["status"] not in ("queued", "running", "termination_requested")
+            and snapshot.get("workflow_version") == 2
         )
         case_picker.options = {i: case["name"] for i, case in enumerate(cases)}
         if case_picker.value not in case_picker.options:
@@ -533,9 +280,13 @@ async def run_page(runtime, experiment_id, *, standalone=False):
         copy_button.set_enabled(bool(plan))
         scoring = (case.get("scoring") or {}) if case else {}
         scoring_details = scoring.get("details") or {}
-        document = item["snapshot"]["maps"].get(case["name"]) if case else None
+        document = (snapshot.get("input") or snapshot.get("maps", {}).get(case["name"])) if case else None
         canvas_title.set_text(stage["name"] if stage else "Floor plan")
-        canvas_meta.set_text(case["name"] if case else "")
+        coverage = snapshot.get("coverage")
+        canvas_meta.set_text(
+            f"{coverage['hallway_count']} hallways · Minimum coverage {coverage['minimum_ratio']:.1%}"
+            if coverage else (case["name"] if case else "")
+        )
         is_post = bool(plan and stage and stage["name"] == "Post-process")
         recess_toggle.set_visibility(is_post)
         canvas.show_plan(

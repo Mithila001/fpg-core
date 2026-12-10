@@ -1,5 +1,6 @@
 """Independent M-A-1 execution and profile ownership."""
 import sys
+from dataclasses import replace
 from concurrent.futures import ThreadPoolExecutor
 from threading import RLock
 
@@ -7,6 +8,7 @@ from fpg_lab.integrations.fpg_core.adapter import FpgCoreAdapter
 from fpg_lab.integrations.fpg_core.config_codec import CoreConfigCodec
 
 from .storage import Store
+from .preprocessing import coverage_settings, hallway_widths
 
 
 class Runtime:
@@ -37,9 +39,20 @@ class Runtime:
             raise
 
     def validate_profile(self, payload):
-        # Reuse the shared codec's initial solve/refinement/post-processing/scoring
-        # mapping (including the existing no-openings scoring policy).
-        return self.codec.validate_for_flow(payload, "e02a")
+        settings = coverage_settings(payload)
+        validated = self.codec.validate_for_flow(payload, "ma1")
+        profiles = validated.config.floor_plan_solver
+        widths = hallway_widths(profiles.initial)
+        for profile in (profiles.initial, profiles.refinement_a, profiles.refinement_b):
+            if hallway_widths(profile) != widths:
+                raise ValueError("All M-A-1 stages must use the same hallway width limits")
+            keys = {use.key for use in profile.hard_constraints}
+            if not {"room_relations", "hallway_connectivity"} <= keys:
+                raise ValueError("M-A-1 requires room relationships and hallway connectivity")
+            if "fully_shared_wall" in keys:
+                raise ValueError("M-A-1 shared-wall coverage is a soft constraint")
+        normalized = {**validated.payload, "ma1": settings}
+        return replace(validated, payload=normalized, config_hash=self.codec.hash_payload(normalized))
 
     def save_profile(self, name, payload, expected=None):
         validated = self.validate_profile(payload)

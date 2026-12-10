@@ -1,10 +1,16 @@
-"""Exercise the copied solver orchestration without a database or expensive solver."""
+"""Exercise the direct workflow, including real preprocessing and immutable retries."""
 from dataclasses import dataclass
 from time import monotonic, sleep
 
-from fpg_lab.m_series.ma1 import flow, hint_maps
+import pytest
+
+from fpg_core.domain import RoomType
+from fpg_core.floor_plan_solver import SeedSource
+from fpg_lab.m_series.ma1 import flow
 from fpg_lab.m_series.ma1.export import export_stage
+from fpg_lab.m_series.ma1.preprocessing import hallway_selection
 from fpg_lab.m_series.ma1.runtime import Runtime
+from fpg_lab.m_series.ma1.storage import ROOT, read_json
 
 
 @dataclass
@@ -27,9 +33,6 @@ class Adapter:
     def execution_mode(self, **_):
         return None
 
-    def refine_floor_plan(self, *_, **__):
-        return Execution(Result(floor_plan={"rooms": []}))
-
     def post_process_floor_plan(self, *_, **__):
         return Execution(Result(floor_plan={"rooms": []}))
 
@@ -47,30 +50,50 @@ def wait(runtime, run_id):
     raise AssertionError("Run did not finish")
 
 
-def test_pipeline_retry_and_export(tmp_path, monkeypatch):
+def test_hallway_selection():
+    assert hallway_selection("fixed", 10, 1, 10, 19) == 10
+    assert hallway_selection("random", 1, 10, 10, 19) == 10
+    assert hallway_selection("random", 1, 1, 10, 19) == hallway_selection("random", 1, 1, 10, 19)
+    for count in (0, 11, True):
+        with pytest.raises(ValueError):
+            hallway_selection("fixed", count, 1, 10, 19)
+    with pytest.raises(ValueError):
+        hallway_selection("random", 1, 5, 2, 19)
+
+
+def test_preparation_and_pipeline_retry(tmp_path, monkeypatch):
     calls = []
-    monkeypatch.setattr(hint_maps, "validate_editor_document", lambda _: None)
-    monkeypatch.setattr(flow, "validate_export", lambda _: None)
-    monkeypatch.setattr(flow, "candidate_hints", lambda _: ())
-    monkeypatch.setattr(flow, "FloorPlanSolveRequest", lambda **kwargs: kwargs)
-    monkeypatch.setattr(flow, "generate_floor_plan", lambda request, **_:
-                        calls.append(request) or Execution(Result(floor_plan={"rooms": []})))
+    def solve(request, **kwargs):
+        calls.append((request, kwargs))
+        return Execution(Result(floor_plan={"rooms": []}))
+    monkeypatch.setattr(flow, "generate_floor_plan", solve)
     runtime = Runtime(tmp_path, adapter_factory=Adapter)
     try:
-        document = {"project_units_per_meter": 10, "specification": {}, "candidate": {}}
-        name = hint_maps.import_hint_map(runtime, document)
-        run_id = flow.start(runtime, name, refinement_rounds=1, random_seed=19)
+        request = read_json(ROOT / "requirements.default.json")
+        run_id = flow.start(runtime, request, hallway_count=2, refinement_rounds=1, random_seed=19)
         record = wait(runtime, run_id)
         assert record["status"] == "completed", record["error"]
         case = record["cases"][0]
-        assert case["status"] == "completed", case["error"]
         assert [s["name"] for s in case["stages"]] == ["Initial", "Refinement 1", "Post-process"]
         assert case["scoring"]["result"]["total_score"] == 90
-        assert calls[0]["config"].solver.random_seed == 19
+        initial, options = calls[0]
+        assert not initial.candidate_hints
+        assert initial.config.seed.source is SeedSource.NONE
+        assert initial.config.solver.random_seed == 19
+        halls = [r for r in initial.specification.rooms if r.room_type is RoomType.HALLWAY]
+        assert len(halls) == 2
+        assert all((h.size.min_width, h.size.max_width) == (10, 20) for h in halls)
+        assert options["registry"].hard["room_relations"].__class__.__module__.endswith("ma1.constraints")
+        assert calls[1][0].config.seed.source is SeedSource.EXISTING_FLOOR_PLAN
+        snapshot = record["snapshot"]
+        assert "maps" not in snapshot
+        assert snapshot["coverage"]["estimated_hallway_area"] == 800
+        assert snapshot["coverage"]["minimum_ratio"] == pytest.approx(
+            max(0, snapshot["coverage"]["estimated_maximum_ratio"] - .2))
         assert export_stage(record, case, case["stages"][-1])["source"]["experiment"] == "ma1"
-        hint_maps.delete_hint_map(runtime, name, document)
         retry_id = flow.retry(runtime, run_id)
-        assert wait(runtime, retry_id)["snapshot"] == record["snapshot"]
-        assert wait(runtime, retry_id)["cases"][0]["status"] == "completed"
+        retried = wait(runtime, retry_id)
+        assert retried["snapshot"] == snapshot
+        assert retried["status"] == "completed", retried["error"]
     finally:
         runtime.close()

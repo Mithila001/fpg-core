@@ -27,4 +27,4 @@ def register_pages(_lab_runtime=None):
             runtime.close()
 
     app.on_shutdown(shutdown)
-    return "Flagship Solver Workspace", "Hint maps → solve → refine → post-process → score"
+    return "Flagship Solver Workspace", "Requirements → preprocess → solve → refine → post-process → score"

@@ -1,4 +1,4 @@
-"""M-A-1-local native hint-map and result canvases."""
+"""M-A-1-local result canvas (legacy runs remain viewable)."""
 
 import json
 

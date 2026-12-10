@@ -1,0 +1,112 @@
+"""Adapt existing preprocessing to a single, hint-free M-A-1 generation request."""
+from dataclasses import replace
+from math import isfinite
+from random import Random
+
+from fpg_core.domain import ConstraintStrength, MatchPolicy, RoomType
+from fpg_core.floor_plan_solver import HardConstraintUse
+from fpg_lab.core.serialization import to_jsonable
+from fpg_lab.inputs import FloorPlanRequest
+from fpg_lab.integrations.fpg_core.adapter import FpgCoreAdapter
+
+MAX_HALLWAYS = 10
+
+
+def hallway_selection(mode, fixed, minimum, maximum, seed):
+    def check(value):
+        if type(value) is not int or not 1 <= value <= MAX_HALLWAYS:
+            raise ValueError("Hallway counts must be integers from 1 to 10")
+        return value
+
+    if mode == "fixed":
+        return check(fixed)
+    if mode != "random":
+        raise ValueError("Hallway mode must be fixed or random")
+    minimum, maximum = check(minimum), check(maximum)
+    if minimum > maximum:
+        raise ValueError("Minimum hallway count cannot exceed maximum")
+    return Random(seed).randint(minimum, maximum)
+
+
+def coverage_settings(payload):
+    settings = payload.get("ma1")
+    if not isinstance(settings, dict):
+        raise ValueError("Missing M-A-1 coverage settings")
+    area = settings.get("average_hallway_area")
+    reduction = settings.get("coverage_reduction_percentage_points")
+    if type(area) not in (int, float) or not isfinite(area) or area <= 0:
+        raise ValueError("Average hallway area must be positive and finite")
+    if type(reduction) not in (int, float) or not isfinite(reduction) or not 0 <= reduction <= 100:
+        raise ValueError("Coverage reduction must be between 0 and 100 percentage points")
+    return {"average_hallway_area": area, "coverage_reduction_percentage_points": reduction}
+
+
+def hallway_widths(profile):
+    use = next((item for item in profile.hard_constraints if item.key == "hallway_dimensions"), None)
+    if use is None:
+        raise ValueError("M-A-1 requires the hallway dimensions constraint")
+    minimum, maximum = use.settings.get("minimum_width", 10), use.settings.get("maximum_width", 20)
+    if type(minimum) is not int or type(maximum) is not int or not 10 <= minimum <= maximum:
+        raise ValueError("Hallway width limits must be whole units with 10 <= minimum <= maximum")
+    return minimum, maximum
+
+
+def calculate_coverage(spec, settings):
+    halls = sum(room.room_type is RoomType.HALLWAY for room in spec.rooms)
+    floor_area = spec.floor.width * spec.floor.length
+    room_maximum = sum(room.size.max_area for room in spec.rooms if room.room_type is not RoomType.HALLWAY)
+    estimated = room_maximum + halls * settings["average_hallway_area"]
+    ratio = min(1.0, estimated / floor_area)
+    minimum = round(max(0.0, ratio - settings["coverage_reduction_percentage_points"] / 100), 12)
+    return {
+        "floor_area": floor_area,
+        "non_hallway_maximum_area": room_maximum,
+        "hallway_count": halls,
+        "estimated_hallway_area": halls * settings["average_hallway_area"],
+        "estimated_maximum_area": estimated,
+        "estimated_maximum_ratio": ratio,
+        "reduction_percentage_points": settings["coverage_reduction_percentage_points"],
+        "minimum_ratio": minimum,
+        "is_estimate": True,
+    }
+
+
+def prepare_input(config, request, hallway_count, settings):
+    request = FloorPlanRequest.model_validate(request).model_dump(mode="json")
+    if any(room["room_type"] == "hallway" for room in request["rooms"]):
+        raise ValueError("Select hallway count separately; do not supply hallway rooms")
+    policy = config.preprocessing
+    minimum, maximum = hallway_widths(config.floor_plan_solver.initial)
+    # The selected count is determined BEFORE preprocessing so its floor sizing
+    # and its derived room IDs/relationships use the same count.
+    references = tuple(
+        replace(rule, required=False)
+        if rule.source_room_type is RoomType.GARAGE and rule.match_policy is MatchPolicy.OR
+        else replace(rule, match_policy=MatchPolicy.OR)
+        if rule.source_room_type is RoomType.BATHROOM and RoomType.HALLWAY in rule.target_room_types
+        else rule
+        for rule in policy.room_relations
+        if not (
+            rule.strength is ConstraintStrength.HARD
+            and rule.source_room_type in (RoomType.KITCHEN, RoomType.DINING_ROOM)
+        )
+    )
+    policy = replace(
+        policy, max_hallway_room_count=hallway_count, hallway_min_width=minimum,
+        room_relations=references,
+    )
+    prepared = FpgCoreAdapter(replace(config, preprocessing=policy)).preprocess(request, debug=True)
+    spec = prepared.result.generation_spec
+    # The legacy preprocessor derives a narrower hallway max-width from the
+    # area buffer. Override only the M-A-1 solver-facing specification.
+    spec = replace(spec, rooms=tuple(
+        replace(room, size=replace(room.size, min_width=minimum, max_width=maximum))
+        if room.room_type is RoomType.HALLWAY else room for room in spec.rooms
+    ))
+    if sum(room.room_type is RoomType.HALLWAY for room in spec.rooms) != hallway_count:
+        raise ValueError("Preprocessing returned an unexpected hallway count")
+    return request, spec, calculate_coverage(spec, settings), to_jsonable(prepared.details)
+
+
+def with_coverage(profile, ratio):
+    return profile.with_hard_constraints(HardConstraintUse("minimum_coverage", {"ratio": ratio}))

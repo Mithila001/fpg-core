@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from ..exceptions import InvalidProfileError
 from .base import PENALTY_MAX, ceil_ratio
-from .exposure import _and, _or, exposure_literal
+from .exposure import _and, _le, _or, exposure_literal
 
 
 def apply_rules(context, settings, key, *, soft=False):
@@ -36,6 +36,21 @@ def apply_rules(context, settings, key, *, soft=False):
                 op = "all" if "all" in node else "any"
                 values = [requirement(child, room) for child in node[op]]
                 return _and(context, values) if op == "all" else _or(context, values)
+            if node["coverage"] == "minimum_or_full_wall":
+                side = node["side"]
+                minimum = context.problem.scale.minimum_length(node["minimum_length"])
+                horizontal = side in ("front", "back")
+                span = context.problem.floor.width if horizontal else context.problem.floor.length
+                if minimum >= span:
+                    return exposure_literal(context, room, side)
+                length = room.width if horizontal else room.length
+                short = _le(context, length, minimum)
+                full = exposure_literal(context, room, side)
+                partial = exposure_literal(context, room, side, minimum)
+                return _or(context, [
+                    _and(context, [short, full]),
+                    _and(context, [short.Not(), partial]),
+                ])
             minimum = (
                 context.problem.scale.minimum_length(node["minimum_length"])
                 if node["coverage"] == "minimum_continuous_length"
