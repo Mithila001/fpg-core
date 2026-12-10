@@ -84,7 +84,7 @@ def register_pages(runtime: LabRuntime) -> None:
                 .classes("w-full grid gap-3 items-stretch")
                 .style("grid-template-columns: repeat(auto-fill, minmax(285px, 1fr))")
             ):
-                for flow, (title, description) in group:
+                for flow, (title, description) in sorted(group, key=lambda item: item[0]):
                     with ui.card().classes("w-full h-full p-4 gap-2"):
                         ui.label(format_experiment_code(flow)).classes(
                             "text-base font-bold font-mono tracking-wide lab-accent"
