@@ -1363,29 +1363,54 @@
       },
       {
         "required": false,
-        "validate_after": false,
+        "validate_after": true,
         "processor_id": "wall_extension",
         "config": {
           "rules": [
             {
               "room_type": "veranda",
-              "max_distance": 40
+              "max_distance": 40,
+              "flexibility": 0.9
             },
             {
               "room_type": "living_room",
-              "max_distance": 20
+              "max_distance": 20,
+              "flexibility": 0.95
             },
             {
               "room_type": "kitchen",
-              "max_distance": 10
+              "max_distance": 10,
+              "flexibility": 0.65
             },
             {
               "room_type": "hallway",
-              "max_distance": 2
+              "max_distance": 2,
+              "flexibility": 0.85
             },
             {
               "room_type": "bedroom",
-              "max_distance": 10
+              "max_distance": 10,
+              "flexibility": 0.45
+            },
+            {
+              "room_type": "dining_room",
+              "max_distance": 10,
+              "flexibility": 0.75
+            },
+            {
+              "room_type": "bathroom",
+              "max_distance": 5,
+              "flexibility": 0.2
+            },
+            {
+              "room_type": "attached_bathroom",
+              "max_distance": 5,
+              "flexibility": 0.15
+            },
+            {
+              "room_type": "garage",
+              "max_distance": 5,
+              "flexibility": 0.4
             }
           ],
           "exterior_steps": [
@@ -1423,11 +1448,16 @@
           "min_extension_depth": 5,
           "hallway_min_extension_width": 2,
           "hallway_min_extension_depth": 1,
-          "max_area_excess": 0.05,
-          "max_width_excess": 0.05,
+          "max_area_excess": 0.1,
+          "max_width_excess": 0.1,
           "max_iterations": 20,
           "max_candidate_evaluations": 1000,
-          "transformation_version": "wall_extension:v2"
+          "transformation_version": "wall_extension:v3",
+          "max_extensions_per_room": 2,
+          "max_relative_area_growth": 0.35,
+          "max_partial_depth_to_width": 1,
+          "min_partial_wall_coverage": 0.2,
+          "max_central_depth_fraction": 0.15
         }
       },
       {

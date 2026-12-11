@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+from collections import Counter
+from itertools import combinations, product
+from math import floor
 from typing import cast
 
 from shapely.geometry import LineString, Polygon, box
-from shapely.ops import unary_union
+from shapely.ops import linemerge, unary_union
 
 from ...domain import ExecutionMode, RoomRole, RoomType
 from ...geometry_analysis import (
@@ -12,7 +15,6 @@ from ...geometry_analysis import (
     exterior_profile,
     is_rectilinear,
     lines,
-    measure_room_shape,
     occupied_footprint,
     polygons,
     shared_boundary,
@@ -26,6 +28,7 @@ from ..contracts import (
 )
 from ..geometry import from_shapely, to_shapely
 from ..protection import candidate_protection
+from .extension_quality import extension_quality, room_flexibility
 
 
 def _problems(footprint, config, tolerance):
@@ -95,76 +98,51 @@ def _recess_severity(footprint, tolerance):
     )
 
 
-def _patches(room, target, maximum, minimum, grid, tolerance):
-    boundary = shared_boundary(room, target)
-    for contact in lines(boundary):
-        coordinates = list(contact.coords)
+def _patches(room, target, maximum, minimum, grid, tolerance, *,
+             area_headroom=None, depth_caps=(), max_ratio=1.0):
+    """Generate bounded, target-contained rectangular additions from contact walls."""
+    seen = set()
+    vertices = [p for poly in polygons(target) for p in poly.exterior.coords]
+    contacts = lines(shared_boundary(room, target))
+    merged = lines(linemerge(contacts)) if len(contacts) > 1 else contacts
+    for contact in merged:
+        coordinates = list(contact.simplify(0).coords)
         for a, b in zip(coordinates, coordinates[1:], strict=False):
             segment = LineString((a, b))
             if segment.length + tolerance < minimum:
                 continue
             horizontal = abs(a[1] - b[1]) <= tolerance
-            start, end = sorted((a[0], b[0]) if horizontal else (a[1], b[1]))
-            position = a[1] if horizontal else a[0]
-            vertex_values = [
-                x if horizontal else y
-                for poly in polygons(target)
-                for x, y in poly.exterior.coords
-            ]
-            candidates = (
-                start + minimum,
-                end - minimum,
-                round((start + end) / (2 * grid)) * grid,
-            )
-            # ponytail: finite width choices can miss a feasible grid split; enumerate more grid cuts if repair coverage needs it.
-            cuts = sorted(
-                {
-                    start,
-                    end,
-                    *(v for v in (*vertex_values, *candidates) if start < v < end),
-                }
-            )
-            depths = sorted(
-                {
-                    maximum,
-                    round(maximum / (2 * grid)) * grid,
-                    *(
-                        abs((y if horizontal else x) - position)
-                        for poly in polygons(target)
-                        for x, y in poly.exterior.coords
-                        if tolerance
-                        < abs((y if horizontal else x) - position)
-                        <= maximum
-                    ),
-                }
-                - {0}
-            )
-            for low_index, low in enumerate(cuts[:-1]):
-                for high in cuts[low_index + 1 :]:
-                    if high - low + tolerance < minimum:
+            axis = 0 if horizontal else 1
+            normal = 1 - axis
+            start, end = sorted((a[axis], b[axis]))
+            position = a[normal]
+            cuts = sorted({start, end, *(p[axis] for p in vertices if start < p[axis] < end),
+                           *(v for v in (start + minimum, end - minimum,
+                              *(round((start + (end-start)*f)/grid)*grid for f in (0.25, 0.5, 0.75)))
+                             if start < v < end)})
+            spans = sorted(((lo, hi) for i, lo in enumerate(cuts[:-1]) for hi in cuts[i+1:]
+                            if hi-lo+tolerance >= minimum), key=lambda span: (-(span[1]-span[0]), span))
+            base_depths = {maximum, maximum/2, *depth_caps,
+                           *(abs(p[normal] - position) for p in vertices)}
+            for lo, hi in spans:
+                limits = {*base_depths, (hi-lo)*max_ratio}
+                if area_headroom is not None:
+                    limits.add(area_headroom/(hi-lo))
+                depths = sorted({floor(v/grid + tolerance)*grid for v in limits
+                                 if v > tolerance and v <= maximum+tolerance}, reverse=True)
+                for depth in depths:
+                    if depth <= tolerance:
                         continue
-                    for depth in depths:
-                        for sign in (-1, 1):
-                            p = (
-                                box(
-                                    low,
-                                    min(position, position + sign * depth),
-                                    high,
-                                    max(position, position + sign * depth),
-                                )
-                                if horizontal
-                                else box(
-                                    min(position, position + sign * depth),
-                                    low,
-                                    max(position, position + sign * depth),
-                                    high,
-                                )
-                            )
-                            if target.buffer(tolerance).covers(p) and all(
-                                abs(v / grid - round(v / grid)) <= tolerance
-                                for v in p.bounds
-                            ):
-                                yield p
+                    for sign in (-1, 1):
+                        low, high = sorted((position, position + sign*depth))
+                        patch = box(lo, low, hi, high) if horizontal else box(low, lo, high, hi)
+                        if patch.bounds in seen:
+                            continue
+                        if target.buffer(tolerance).covers(patch) and all(
+                            abs(v/grid-round(v/grid)) <= tolerance for v in patch.bounds
+                        ):
+                            seen.add(patch.bounds)
+                            yield patch
 
 
 class WallExtensionProcessor(FloorPlanProcessor):
@@ -195,332 +173,227 @@ class WallExtensionProcessor(FloorPlanProcessor):
     def process(self, floor_plan, context, config):
         config = cast(WallExtensionConfig, config)
         tolerance = context.numeric.tolerance
-        rooms = sorted(
-            (r for r in floor_plan.rooms if r.role is RoomRole.STANDARD),
-            key=lambda r: str(r.id),
-        )
-        shapes = {room.id: to_shapely(room.boundary) for room in rooms}
-        original_shapes = dict(shapes)
+        rooms = sorted((r for r in floor_plan.rooms if r.role is RoomRole.STANDARD),
+                       key=lambda r: str(r.id))
+        shapes = {r.id: to_shapely(r.boundary) for r in rooms}
+        originals = dict(shapes)
         allowed = to_shapely(floor_plan.boundary)
-        distances = {rule.room_type: rule.max_distance for rule in config.rules}
-        affected = []
-        diagnostics = []
+        rules = {rule.room_type: rule for rule in config.rules}
+        specs = {item.id: item for item in context.specification.rooms}
         debug = context.mode is ExecutionMode.DEBUG
+        diagnostics = []
+        rejected = Counter()
+        affected = set()
         evaluated = 0
         termination = "iteration limit"
-        for _ in range(config.max_iterations):
+        grid = context.numeric.grid_size
+        budget = config.max_candidate_evaluations
+        per_room_limit = max(16, min(120, budget // max(1, len(rooms))))
+
+        def record(kind, room_id=None, shape=None, detail="", *, walls=(), **metrics):
+            if debug:
+                diagnostics.append(RepairDiagnostic(
+                    kind, room_id, shape.bounds if shape is not None else None, detail,
+                    tuple(shape.exterior.coords) if isinstance(shape, Polygon) else (),
+                    shared_walls=walls, metrics=metrics,
+                ))
+
+        def flexibility(room):
+            return room_flexibility(shapes[room.id], originals[room.id],
+                                    specs.get(room.id), rules.get(room.room_type), config)
+
+        def snapshot(phase, problems):
+            if not debug:
+                return
+            for room in rooms:
+                record("room_flexibility", room.id, shapes[room.id], phase=phase, **flexibility(room))
+            for category, targets in zip(("pocket", "recess", "exterior_step"), problems, strict=True):
+                for target in targets:
+                    shared = [(r.id, line) for r in rooms
+                              for line in lines(shared_boundary(shapes[r.id], target))
+                              if line.length > tolerance]
+                    diagnostics.append(RepairDiagnostic(
+                        "problem" if phase == "before" else "remaining_problem",
+                        bounds=target.bounds, detail=category,
+                        geometry=tuple(target.exterior.coords),
+                        associated_room_ids=tuple(dict.fromkeys(room_id for room_id, _ in shared)),
+                        shared_walls=tuple((room_id, tuple(line.coords)) for room_id, line in shared),
+                        metrics={"phase": phase, "area": target.area},
+                    ))
+
+        def reject(room_id, patch, reason, iteration):
+            rejected[reason] += 1
+            record("rejected", room_id, patch, reason, iteration=iteration)
+
+        def measures(groups):
+            return tuple(unary_union(group).area for group in groups)
+
+        best = None
+
+        def evaluate(options, category, target, iteration, problems, before, severity):
+            """Evaluate the entire transaction, not intermediate joint states."""
+            nonlocal best
+            trial = dict(shapes)
+            for room, _, candidate, _, _ in options:
+                trial[room.id] = candidate
+            for room, patch, _, _, _ in options:
+                if any(patch.intersection(other).area > tolerance
+                       for ident, other in trial.items() if ident != room.id):
+                    reject(room.id, patch, "boundary or overlap", iteration)
+                    return False
+                reason = candidate_protection(
+                    floor_plan, context, shapes, trial, room.id,
+                    area_excess=config.max_area_excess, width_excess=config.max_width_excess,
+                )
+                if reason:
+                    reject(room.id, patch, reason, iteration)
+                    return False
+            trial_footprint = occupied_footprint(trial.values())
+            after_problems = _problems(trial_footprint, config, tolerance)
+            after = measures(after_problems)
+            moved = any(part.difference(unary_union(previous)).area > tolerance
+                        for previous, group in zip(problems, after_problems, strict=True)
+                        for part in group)
+            if (moved or any(a > b + tolerance for a, b in zip(after, before, strict=True))
+                or any(a > b + tolerance for a, b in zip(
+                    _recess_severity(trial_footprint, tolerance), severity, strict=True))
+                or before[category] <= after[category] + tolerance):
+                reject(options[0][0].id, options[0][1], "problem not improved", iteration)
+                return False
+            remaining = target.intersection(unary_union(after_problems[category])).area
+            reduction = max(0.0, min(1.0, 1.0 - remaining / target.area))
+            if reduction <= tolerance:
+                return False
+            quality = sum(option[3] for option in options) / len(options)
+            score = 0.75 * reduction + 0.25 * quality - 0.06 * (len(options) - 1)
+            for room, patch, _, _, metrics in options:
+                walls = tuple((room.id, tuple(line.coords)) for line in
+                              lines(shared_boundary(shapes[room.id], patch)))
+                record("candidate", room.id, patch, "valid repair", iteration=iteration,
+                       transaction=evaluated, walls=walls, score=score,
+                       room_count=len(options), reduction=reduction, **metrics)
+            rank = (-category, score, -len(options), -sum(o[1].area for o in options))
+            if best is None or rank > best[0]:
+                best = (rank, options, score, evaluated)
+            return remaining <= tolerance
+
+        snapshot("before", _problems(occupied_footprint(shapes.values()), config, tolerance))
+        for iteration in range(config.max_iterations):
             footprint = occupied_footprint(shapes.values())
             problems = _problems(footprint, config, tolerance)
-            severity_before = _recess_severity(footprint, tolerance)
-            before = tuple(sum(part.area for part in category) for category in problems)
-            if debug:
-                for name, targets in zip(
-                    ("pocket", "recess", "exterior_step"), problems, strict=True
-                ):
-                    diagnostics.extend(
-                        RepairDiagnostic(
-                            "problem",
-                            bounds=target.bounds,
-                            detail=name,
-                            geometry=tuple((x, y) for x, y in target.exterior.coords),
-                            associated_room_ids=tuple(
-                                room.id
-                                for room in rooms
-                                if shared_boundary(shapes[room.id], target).length
-                                > tolerance
-                            ),
-                            shared_walls=tuple(
-                                (room.id, tuple((x, y) for x, y in line.coords))
-                                for room in rooms
-                                for line in lines(
-                                    shared_boundary(shapes[room.id], target)
-                                )
-                                if line.length > tolerance
-                            ),
-                        )
-                        for target in targets
-                    )
+            if not any(problems):
+                termination = "no remaining problems"
+                break
+            before = measures(problems)
+            severity = _recess_severity(footprint, tolerance)
             best = None
+
             for category, targets in enumerate(problems):
-                for target in sorted(targets, key=lambda item: item.bounds):
-                    for room in rooms:
-                        if room.room_type not in distances:
+                for target in sorted(targets, key=lambda item: (-item.area, item.bounds)):
+                    alternatives = {}
+                    full_single = False
+                    participants = sorted(rooms, key=lambda room, target=target: (
+                        -float(flexibility(room)["score"]),
+                        -shared_boundary(shapes[room.id], target).length, str(room.id)))
+                    for room in participants:
+                        rule = rules.get(room.room_type)
+                        spec = specs.get(room.id)
+                        if rule is None or spec is None or evaluated >= budget:
                             continue
-                        original = shapes[room.id]
-                        for patch in _patches(
-                            original,
-                            target,
-                            distances[room.room_type],
-                            config.min_contact_length,
-                            context.numeric.grid_size,
-                            tolerance,
-                        ):
-                            if evaluated >= config.max_candidate_evaluations:
+                        current = shapes[room.id]
+                        if shared_boundary(current, target).length <= tolerance:
+                            continue
+                        info = flexibility(room)
+                        headroom = float(info["area_headroom"])
+                        if headroom <= tolerance:
+                            continue
+                        hallway = room.room_type is RoomType.HALLWAY
+                        minimum = config.hallway_min_extension_width if hallway else config.min_contact_length
+                        if category == 0:
+                            minimum = min(minimum, grid)
+                        bounds = originals[room.id].bounds
+                        depth_caps = (config.min_extension_depth,
+                                      (bounds[2] - bounds[0]) * config.max_central_depth_fraction,
+                                      (bounds[3] - bounds[1]) * config.max_central_depth_fraction)
+                        pool = []
+                        for index, patch in enumerate(_patches(
+                            current, target, rule.max_distance, minimum, grid, tolerance,
+                            area_headroom=headroom, depth_caps=depth_caps,
+                            max_ratio=config.max_partial_depth_to_width,
+                        )):
+                            if evaluated >= budget or index >= per_room_limit:
                                 break
                             evaluated += 1
-                            if not allowed.buffer(tolerance).covers(patch) or any(
-                                patch.intersection(other).area > tolerance
-                                for ident, other in shapes.items()
+                            if patch.area > headroom + tolerance or not allowed.buffer(tolerance).covers(patch) or any(
+                                patch.intersection(other).area > tolerance for other in shapes.values()
                             ):
-                                if debug:
-                                    diagnostics.append(
-                                        RepairDiagnostic(
-                                            "rejected",
-                                            room.id,
-                                            patch.bounds,
-                                            "boundary or overlap",
-                                        )
-                                    )
+                                reject(room.id, patch, "boundary, overlap or area capacity", iteration)
                                 continue
-                            candidate = unary_union((original, patch)).simplify(0)
-                            if (
-                                not isinstance(candidate, Polygon)
-                                or not candidate.is_valid
-                                or candidate.interiors
-                                or not is_rectilinear(
-                                    tuple((x, y) for x, y in candidate.exterior.coords)[
-                                        :-1
-                                    ],
-                                    tolerance,
-                                )
+                            candidate = unary_union((current, patch)).simplify(0)
+                            if not isinstance(candidate, Polygon) or not candidate.is_valid or candidate.interiors or not is_rectilinear(
+                                tuple(candidate.exterior.coords)[:-1], tolerance
                             ):
-                                if debug:
-                                    diagnostics.append(
-                                        RepairDiagnostic(
-                                            "rejected",
-                                            room.id,
-                                            patch.bounds,
-                                            "invalid room polygon",
-                                        )
-                                    )
+                                reject(room.id, patch, "invalid room polygon", iteration)
                                 continue
-                            old_shape, new_shape = (
-                                measure_room_shape(original_shapes[room.id]),
-                                measure_room_shape(candidate),
-                            )
-                            old_short = sum(
-                                edge < config.min_residual_edge - tolerance
-                                for edge in old_shape.edge_lengths
-                            )
-                            new_short = sum(
-                                edge < config.min_residual_edge - tolerance
-                                for edge in new_shape.edge_lengths
-                            )
-                            if (
-                                new_short > old_short
-                                or new_shape.concave_corners
-                                > old_shape.concave_corners + 2
-                            ):
-                                if debug:
-                                    diagnostics.append(
-                                        RepairDiagnostic(
-                                            "rejected",
-                                            room.id,
-                                            patch.bounds,
-                                            "room shape",
-                                        )
-                                    )
-                                continue
-                            hallway = room.room_type is RoomType.HALLWAY
-                            min_width = (
-                                config.hallway_min_extension_width
-                                if hallway
-                                else config.min_extension_width
-                            )
-                            min_depth = (
-                                config.hallway_min_extension_depth
-                                if hallway
-                                else config.min_extension_depth
-                            )
-                            old_sections = (
-                                old_shape.horizontal_widths + old_shape.vertical_widths
-                            )
-                            new_sections = (
-                                new_shape.horizontal_widths + new_shape.vertical_widths
-                            )
-                            if (
-                                old_sections
-                                and new_sections
-                                and min(new_sections) + tolerance
-                                < min(min_width, min(old_sections))
-                            ):
-                                if debug:
-                                    diagnostics.append(
-                                        RepairDiagnostic(
-                                            "rejected",
-                                            room.id,
-                                            patch.bounds,
-                                            "narrow room section",
-                                        )
-                                    )
-                                continue
-                            contact = shared_boundary(original, patch).length
-                            depth = patch.area / contact if contact else 0
-                            full_wall = any(
-                                abs(line.length - contact) <= tolerance
-                                and line.intersection(patch.boundary).length + tolerance
-                                >= line.length
-                                for line in (
-                                    LineString((a, b))
-                                    for a, b in zip(
-                                        list(original.exterior.coords),
-                                        list(original.exterior.coords)[1:],
-                                        strict=False,
-                                    )
-                                )
-                            )
-                            if contact + tolerance < min_width or (
-                                not full_wall and depth + tolerance < min_depth
-                            ):
-                                if debug:
-                                    diagnostics.append(
-                                        RepairDiagnostic(
-                                            "rejected",
-                                            room.id,
-                                            patch.bounds,
-                                            "extension dimensions",
-                                        )
-                                    )
-                                continue
-                            trial = dict(shapes)
-                            trial[room.id] = candidate
-                            reason = candidate_protection(
-                                floor_plan,
-                                context,
-                                shapes,
-                                trial,
-                                room.id,
-                                area_excess=config.max_area_excess,
-                                width_excess=config.max_width_excess,
-                            )
+                            reason, quality, metrics = extension_quality(
+                                originals[room.id], candidate, room.room_type, rule, config, tolerance)
                             if reason:
-                                if debug:
-                                    diagnostics.append(
-                                        RepairDiagnostic(
-                                            "rejected", room.id, patch.bounds, reason
-                                        )
-                                    )
+                                reject(room.id, patch, reason, iteration)
                                 continue
-                            trial_footprint = occupied_footprint(trial.values())
-                            after_problems = _problems(
-                                trial_footprint, config, tolerance
-                            )
-                            severity_after = _recess_severity(
-                                trial_footprint, tolerance
-                            )
-                            after = tuple(
-                                sum(part.area for part in group)
-                                for group in after_problems
-                            )
-                            moved = any(
-                                group
-                                and any(
-                                    part.difference(unary_union(previous)).area
-                                    > tolerance
-                                    for part in group
-                                )
-                                for previous, group in zip(
-                                    problems, after_problems, strict=True
-                                )
-                            )
-                            if (
-                                moved
-                                or any(
-                                    a > b + tolerance
-                                    for a, b in zip(
-                                        severity_after, severity_before, strict=True
-                                    )
-                                )
-                                or any(
-                                    a > b + tolerance
-                                    for a, b in zip(after, before, strict=True)
-                                )
-                                or before[category] <= after[category] + tolerance
-                            ):
-                                if debug:
-                                    diagnostics.append(
-                                        RepairDiagnostic(
-                                            "rejected",
-                                            room.id,
-                                            patch.bounds,
-                                            f"problem measurements {before} -> {after}",
-                                        )
-                                    )
-                                continue
-                            if debug:
-                                diagnostics.append(
-                                    RepairDiagnostic(
-                                        "candidate",
-                                        room.id,
-                                        patch.bounds,
-                                        f"problem measurements {before} -> {after}",
-                                        tuple((x, y) for x, y in patch.exterior.coords),
-                                    )
-                                )
-                            rank = (
-                                before[category] - after[category],
-                                -new_shape.concave_corners,
-                                -patch.area,
-                                str(room.id),
-                                tuple(patch.bounds),
-                            )
-                            if best is None or rank > best[0]:
-                                best = (rank, room, candidate)
-                        if evaluated >= config.max_candidate_evaluations:
-                            break
-                    if evaluated >= config.max_candidate_evaluations:
+                            quality = 0.8 * quality + 0.2 * float(info["score"])
+                            option = (room, patch, candidate, quality, dict(metrics, wall_score=quality))
+                            pool.append(option)
+                            if evaluate((option,), category, target, iteration, problems, before, severity):
+                                full_single = True
+                        if pool:
+                            # Retain both high-coverage options and balanced split options.
+                            large = sorted(pool, key=lambda o, area=target.area: (o[1].area / area + o[3] * 0.2, o[1].bounds), reverse=True)[:4]
+                            balanced = sorted(pool, key=lambda o, area=target.area: (abs(o[1].area / area - 0.5), -o[3], o[1].bounds))[:4]
+                            alternatives[room.id] = large + [o for o in balanced if o not in large]
+                    # Joint repair is a bounded fallback, not a combinatorial search.
+                    if not full_single:
+                        for left, right in combinations(alternatives.values(), 2):
+                            for a, b in product(left, right):
+                                if evaluated >= budget:
+                                    break
+                                if a[1].intersection(b[1]).area > tolerance:
+                                    continue
+                                evaluated += 1
+                                evaluate((a, b), category, target, iteration, problems, before, severity)
+                            if evaluated >= budget:
+                                break
+                    if evaluated >= budget:
                         break
-                if evaluated >= config.max_candidate_evaluations:
+                if evaluated >= budget:
                     break
             if best is None:
-                termination = (
-                    "candidate budget exhausted"
-                    if evaluated >= config.max_candidate_evaluations
-                    else "no beneficial candidate"
-                )
+                termination = "candidate budget exhausted" if evaluated >= budget else "no beneficial candidate"
                 break
-            _, room, candidate = best
-            room.boundary = from_shapely(candidate, tolerance)
-            if debug:
-                assert context.specification is not None
-                spec = next(
-                    item for item in context.specification.rooms if item.id == room.id
-                )
-                bounds = candidate.bounds
-                dimensions = (bounds[2] - bounds[0], bounds[3] - bounds[1])
-                width = {
-                    "x": dimensions[0],
-                    "y": dimensions[1],
-                    "any": min(dimensions),
-                }[spec.size.width_axis.value]
-                exception = (
-                    spec.size.max_area > 0
-                    and candidate.area > spec.size.max_area + tolerance
-                ) or width > spec.size.max_width + tolerance
-                diagnostics.append(
-                    RepairDiagnostic(
-                        "accepted",
-                        room.id,
-                        candidate.bounds,
-                        f"problem measurements before {before}; size exception={exception}",
-                        tuple((x, y) for x, y in candidate.exterior.coords),
-                    )
-                )
-            shapes[room.id] = candidate
-            if room.id not in affected:
-                affected.append(room.id)
-            if evaluated >= config.max_candidate_evaluations:
+            _, options, score, transaction = best
+            for room, patch, candidate, _, metrics in options:
+                walls = tuple((room.id, tuple(line.coords)) for line in
+                              lines(shared_boundary(shapes[room.id], patch)))
+                room.boundary = from_shapely(candidate, tolerance)
+                shapes[room.id] = candidate
+                affected.add(room.id)
+                record("accepted", room.id, patch, "applied repair", iteration=iteration,
+                       score=score, transaction=transaction, walls=walls,
+                       room_count=len(options), **metrics)
+            if evaluated >= budget:
                 termination = "candidate budget exhausted"
                 break
+
+        remaining = _problems(occupied_footprint(shapes.values()), config, tolerance)
+        if not any(remaining):
+            termination = "no remaining problems"
+        snapshot("after", remaining)
         floor_plan.applied_transformations.add(config.transformation_version)
         return ProcessorOutcome(
             ProcessorStatus.CHANGED if affected else ProcessorStatus.NO_CHANGE,
             "repaired footprint" if affected else "no beneficial repair found",
-            tuple(affected),
-            metrics={
-                "rooms_modified": len(affected),
-                "candidates_evaluated": evaluated,
-                "termination": termination,
-            },
+            tuple(sorted(affected, key=str)),
+            metrics={"rooms_modified": len(affected), "candidates_evaluated": evaluated,
+                     "termination": termination, "remaining_problems": sum(len(group) for group in remaining),
+                     **{"rejected: " + key: count for key, count in sorted(rejected.items())}},
             diagnostics=tuple(diagnostics),
         )

@@ -12,6 +12,7 @@ from fpg_lab.ui.components import (
     action_button, editor_value, json_panel, notify_error, set_editor, shell,
 )
 from .canvas import ResultCanvas, install
+from .post_process_view import PostProcessView
 from fpg_lab.ui.result_layout import ResultWorkspace
 from fpg_lab.visualization import figures
 
@@ -387,7 +388,7 @@ async def run_page(runtime, experiment_id, *, standalone=False):
     workspace = ResultWorkspace(
         f"M-A-1 run #{experiment_id}",
         back_link="/experiments/ma1",
-        views=("Canvas", "Scores", "Diagnostics"),
+        views=("Canvas", "Scores", "Diagnostics", "Post Process"),
         with_shell=not standalone,
     )
     install()
@@ -412,6 +413,7 @@ async def run_page(runtime, experiment_id, *, standalone=False):
         with ui.row().classes("w-full items-center justify-between"):
             ui.label("Hover over a room for details").classes("text-xs lab-muted")
             ui.label("Wheel to zoom · Drag to pan").classes("text-xs lab-muted")
+    repair_view = PostProcessView(workspace)
     with workspace.main("Scores"):
         scores = ui.column().classes("w-full")
     with workspace.main("Diagnostics"):
@@ -537,8 +539,9 @@ async def run_page(runtime, experiment_id, *, standalone=False):
         stage_picker.options = {stage["name"]: stage["name"] for stage in stages}
         if stage_picker.value not in stage_picker.options:
             stage_picker.value = stages[0]["name"] if stages else None
-        stage_label.set_visibility(bool(stages))
-        stage_picker.set_visibility(bool(stages))
+        stage_label.set_visibility(bool(stages) and workspace.active_view != "Post Process")
+        stage_picker.set_visibility(bool(stages) and workspace.active_view != "Post Process")
+        copy_button.set_visibility(workspace.active_view != "Post Process")
         stage_picker.update()
         stage = next((entry for entry in stages if entry["name"] == stage_picker.value), None)
         state["case"], state["stage"] = case, stage
@@ -548,6 +551,8 @@ async def run_page(runtime, experiment_id, *, standalone=False):
         scoring = (case.get("scoring") or {}) if case else {}
         scoring_details = scoring.get("details") or {}
         document = (snapshot.get("input") or snapshot.get("maps", {}).get(case["name"])) if case else None
+        if workspace.active_view == "Post Process":
+            repair_view.update(case, document)
         canvas_title.set_text(stage["name"] if stage else "Floor plan")
         coverage = snapshot.get("coverage")
         canvas_meta.set_text(
@@ -685,6 +690,7 @@ async def run_page(runtime, experiment_id, *, standalone=False):
         except Exception as exc:
             notify_error(exc)
 
+    workspace.on_view_change = lambda _: render()
     grid_toggle.on_value_change(lambda event: canvas.set_layer("grid", event.value))
     recess_toggle.on_value_change(lambda event: canvas.set_layer("recesses", event.value))
     case_picker.on_value_change(lambda _: render())

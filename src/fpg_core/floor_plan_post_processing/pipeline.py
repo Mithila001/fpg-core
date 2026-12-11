@@ -80,6 +80,13 @@ def _validate_processor_config(config: object) -> None:
             raise ConfigurationError(
                 "wall-extension distances must be finite and positive"
             )
+        if any(not math.isfinite(rule.flexibility) or not 0 <= rule.flexibility <= 1 for rule in config.rules):
+            raise ConfigurationError("room flexibility must be between zero and one")
+        if any(not math.isfinite(value) or not 0 < value <= 1 for value in (
+            config.max_relative_area_growth, config.min_partial_wall_coverage,
+            config.max_central_depth_fraction,
+        )) or not math.isfinite(config.max_partial_depth_to_width) or config.max_partial_depth_to_width <= 0:
+            raise ConfigurationError("invalid extension shape limits")
         directions = [policy.direction for policy in config.exterior_steps]
         if len(set(directions)) != 4 or set(directions) != {
             "front",
@@ -123,6 +130,7 @@ def _validate_processor_config(config: object) -> None:
                     config.max_recess_levels,
                     config.max_iterations,
                     config.max_candidate_evaluations,
+                    config.max_extensions_per_room,
                 )
             )
         ):

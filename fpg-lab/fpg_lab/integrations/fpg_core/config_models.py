@@ -399,6 +399,7 @@ class NumericPolicyDocument(StrictModel):
 class WallExtensionRuleDocument(StrictModel):
     room_type: RoomTypeValue
     max_distance: float = Field(gt=0, allow_inf_nan=False)
+    flexibility: float = Field(default=0.5, ge=0, le=1, allow_inf_nan=False)
 
 
 class ExteriorStepPolicyDocument(StrictModel):
@@ -425,6 +426,11 @@ class WallExtensionSettingsDocument(StrictModel):
     max_iterations: int = Field(gt=0)
     max_candidate_evaluations: int = Field(gt=0)
     transformation_version: str = Field(min_length=1)
+    max_extensions_per_room: int = Field(default=2, gt=0)
+    max_relative_area_growth: float = Field(default=0.35, gt=0, le=1, allow_inf_nan=False)
+    max_partial_depth_to_width: float = Field(default=1.0, gt=0, allow_inf_nan=False)
+    min_partial_wall_coverage: float = Field(default=0.20, gt=0, le=1, allow_inf_nan=False)
+    max_central_depth_fraction: float = Field(default=0.15, gt=0, le=1, allow_inf_nan=False)
 
     @model_validator(mode="after")
     def validate_policies(self) -> WallExtensionSettingsDocument:
