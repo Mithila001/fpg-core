@@ -28,3 +28,8 @@ All profiles, setup settings, hint maps and run snapshots/results are owned by
 M-A-1 as JSON. No data is read from or written to the shared SQLite database,
 and no existing database records are migrated. The ordinary Lab host still
 initializes its own database for E/P; the standalone entry point starts only M-A-1.
+
+M-A-1 is also the inspection workspace for bounded wall-extension repair. The
+[wall-extension design rationale](ma1-post-processing.md) records why this
+approach was selected, which geometric outcomes are desirable and which
+limitations are intentional.
