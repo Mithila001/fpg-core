@@ -102,11 +102,12 @@ def compile_sizing(sizing, *, legacy=False):
     ))
 
     hall = _object(special["hallway"], ("minimum_width", "maximum_width", "minimum_area", "average_area"), "hallway")
-    for key in ("minimum_width", "maximum_width", "minimum_area"):
+    for key in ("minimum_width", "maximum_width"):
         _positive_integer(hall[key], f"hallway.{key}")
-    area = hall["average_area"]
-    if type(area) not in (int, float) or not isfinite(area) or area <= 0:
-        raise ValueError("hallway.average_area must be positive and finite")
+    for key in ("minimum_area", "average_area"):
+        area = hall[key]
+        if type(area) not in (int, float) or not isfinite(area) or area <= 0:
+            raise ValueError(f"hallway.{key} must be positive and finite")
     if not 10 <= hall["minimum_width"] <= hall["maximum_width"]:
         raise ValueError("Hallway width limits must satisfy 10 <= minimum <= maximum")
     return rows, ratios, hall

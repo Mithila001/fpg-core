@@ -113,6 +113,7 @@ def test_migrate_old_preset_and_profile_without_losing_state(tmp_path):
     profile = compile_profile(read_json(ROOT / "configuration.default.json"))
     profile["ma1"].pop("room_sizing")
     profile["ma1"]["average_hallway_area"] = 420
+    profile["preprocessing"]["hallway_area_buffer"] = 120.5
     preset = read_json(ROOT / "requirements.average.json")
     preset.pop("size")
     for room in preset["rooms"]:
@@ -130,3 +131,5 @@ def test_migrate_old_preset_and_profile_without_losing_state(tmp_path):
     assert read_json(tmp_path / "state.pre-room-sizing.json") == original
     with RuntimeContext(tmp_path) as runtime:
         assert runtime.validate_profile(profile).payload["ma1"]["average_hallway_area"] == 420
+        migrated = runtime.validate_profile(runtime.store.profile("old"))
+        assert migrated.payload["ma1"]["room_sizing"]["special_rooms"]["hallway"]["minimum_area"] == 120.5
