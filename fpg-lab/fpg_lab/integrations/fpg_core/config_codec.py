@@ -563,6 +563,7 @@ class CoreConfigCodec:
                     WallExtensionRule(
                         room_type=RoomType(x.room_type),
                         max_distance=x.max_distance,
+                        flexibility=x.flexibility,
                     )
                     for x in c.rules
                 ),

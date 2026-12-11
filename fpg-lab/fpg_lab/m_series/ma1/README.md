@@ -39,3 +39,7 @@ python -m pytest fpg_lab/m_series/ma1/tests -q
 ```
 
 See the [M-series policy](../../../docs/experiments/m.md).
+
+## Post Process inspection
+
+The run workspace has a Post Process view with Before/After geometry, room flexibility, targets and contact walls, candidate alternatives and applied repairs. The measurements come from the saved wall-extension DEBUG trace; older runs may lack the new diagnostics. The shipped M-A-1 default enables a 10% maximum size excess and two cumulative distinct extensions per room. Existing saved profiles retain their own values; edit or recreate the profile to adopt the new defaults.

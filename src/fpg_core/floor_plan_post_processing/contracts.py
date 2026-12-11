@@ -50,6 +50,7 @@ class RepairDiagnostic:
     geometry: tuple[tuple[float, float], ...] = ()
     associated_room_ids: tuple[RoomId, ...] = ()
     shared_walls: tuple[tuple[RoomId, tuple[tuple[float, float], ...]], ...] = ()
+    metrics: Mapping[str, int | float | str | bool] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)

@@ -207,6 +207,19 @@ class ResultCanvas(HintCanvas):
     def show_plan(self, plan, document, case_name, scoring_details, *, message):
         self._receive(result_payload(plan, document, case_name, scoring_details, message))
 
+    def show_repair(self, plan, document, case_name, overlays, flexibility):
+        payload = result_payload(plan, document, case_name, {}, "No floor plan available")
+        if plan:
+            payload["overlays"] = overlays
+            for room in payload.get("rooms", []):
+                info = flexibility.get(room["id"])
+                if info is not None:
+                    score = max(0.0, min(1.0, float(info.get("score", 0))))
+                    room["color"] = ("#87909b" if not info.get("eligible") else
+                                     f"#{int(220 - 130 * score):02x}{int(100 + 85 * score):02x}91")
+                    room["label"] += f" · {score * 100:.0f}"
+        self._receive(payload)
+
     def set_layer(self, name, visible):
         self._call("setLayer", name, visible)
 

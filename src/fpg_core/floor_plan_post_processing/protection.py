@@ -8,6 +8,7 @@ from ..domain import RoomRole, RoomType, RoomWidthAxis
 from ..geometry_analysis import (
     directional_exposure,
     exterior_profile,
+    lines,
     shared_boundary,
 )
 
@@ -62,6 +63,28 @@ def _fully_shared(room, rooms, shapes, rule, tolerance, scale):
             <= math.floor(rule.get("uncovered_length_tolerance", 0) * scale) / scale
             + tolerance
         ):
+            return True
+    return False
+
+
+def _qualifying_wall(shared, minimum, tolerance):
+    """Longest continuous straight contact, even when split by vertices."""
+    groups = {}
+    for line in lines(shared):
+        for a, b in zip(line.coords, list(line.coords)[1:], strict=False):
+            horizontal = abs(a[1] - b[1]) <= tolerance
+            axis = 0 if horizontal else 1
+            position = a[1-axis]
+            key = (axis, round(position / tolerance))
+            groups.setdefault(key, []).append(tuple(sorted((a[axis], b[axis]))))
+    for intervals in groups.values():
+        merged = []
+        for lo, hi in sorted(intervals):
+            if merged and lo <= merged[-1][1] + tolerance:
+                merged[-1] = (merged[-1][0], max(merged[-1][1], hi))
+            else:
+                merged.append((lo, hi))
+        if any(hi - lo + tolerance >= minimum for lo, hi in merged):
             return True
     return False
 
@@ -227,7 +250,8 @@ def candidate_protection(
                     continue
                 old = shared_boundary(before[changed_id], before[other.id])
                 new = shared_boundary(after[changed_id], after[other.id])
-                if old.symmetric_difference(new).length > tolerance:
+                minimum = max(1, math.ceil(float(settings.get("minimum_shared_wall", 10.0)) * scale - 1e-9)) / scale
+                if _qualifying_wall(old, minimum, tolerance) != _qualifying_wall(new, minimum, tolerance):
                     return "attached bathroom pairing changed"
         elif key == "bathroom_hallway_shared_wall":
             for other in rooms:

@@ -53,7 +53,7 @@ is missing. Geometry-changing grid snapping rejects changes it cannot protect.
 - `HallwayMergeConfig(minimum_shared_wall=10)` sets the minimum shared project-unit
   wall for merging hallway rooms. `GridSnapConfig(grid_size=None)` uses the profile's
   numeric grid when `None`, otherwise a positive per-processor grid size.
-- `WallExtensionConfig` uses `WallExtensionRule(room_type, max_distance)` for eligible
+- `WallExtensionConfig` uses `WallExtensionRule(room_type, max_distance, flexibility=0.5)` for eligible
   room types. Defaults are veranda 40, living room 20, kitchen 10, hallway 2 and
   bedroom 10 units. Directional `ExteriorStepPolicy` defaults are left/right
   `(10, 10, 2)`, back `(8, 8, 3)` and front `(5, 5, 4)`: minimum step depth,
@@ -65,7 +65,8 @@ is missing. Geometry-changing grid snapping rejects changes it cannot protect.
   bounded by 20 iterations and 1000 candidate evaluations.
 
 Repair uses detected pockets, unacceptable recesses and localized step targets.
-It tests rectangular additions one room at a time against the entire target, floor,
+Wall-extension v3 evaluates cumulative additions against the original room: at most two distinct extensions by default (including full-wall movements), with configurable relative area growth, partial wall coverage, depth/width and central-depth limits. Repeated additions on the same contiguous original wall count once; the maximum extension distance is cumulative. A room rule can set a flexibility preference from 0 to 1. A bounded two-room repair is considered when no single room resolves a target. Debug traces include initial/final flexibility, target walls, valid candidate scores, rejection reasons and applied patch geometry. Older configuration documents use defaults for the additive fields.
+It tests rectangular additions or bounded two-room transactions against the entire target, floor,
 room size, shape and active hard constraints, then remeasures the footprint. It
 accepts only improvements that do not worsen another measured problem category.
 Shape and hard-constraint checks are conservative: unsupported hard constraints,
@@ -153,7 +154,7 @@ Post-processing uses structured processor outcomes rather than a separate warnin
 | Export | Kind | Exact contract/value | Coverage |
 |---|---|---|---|
 | `ExteriorStepPolicy` | dataclass/contract | `direction, minimum_depth, minimum_segment_length, preferred_max_steps` | Directional exterior consistency thresholds. |
-| `RepairDiagnostic` | dataclass/contract | `kind, room_id, bounds, detail, geometry, associated_room_ids, shared_walls` | Debug repair finding or candidate. |
+| `RepairDiagnostic` | dataclass/contract | `kind, room_id, bounds, detail, geometry, associated_room_ids, shared_walls, metrics` | Debug repair finding or candidate. |
 | `ConfigurationError` | exception | `constructor has no separately inspectable signature` | Documented in the corresponding feature/shared section. |
 | `FloorPlanPostProcessingConfig` | dataclass/contract | `(name: 'str', processors: 'tuple[ProcessorUse, ...]', numeric: 'NumericPolicy' = <factory>, reject_existing_openings: 'bool' = True) -> None` | Complete reusable configuration for floor-plan post-processing. |
 | `FloorPlanProcessor` | class/interface/registry | `()` | Documented in the corresponding feature/shared section. |
@@ -180,7 +181,7 @@ Post-processing uses structured processor outcomes rather than a separate warnin
 | `RectilinearSimplificationConfig` | dataclass/contract | `() -> None` | RectilinearSimplificationConfig() |
 | `RollbackError` | exception | `constructor has no separately inspectable signature` | Documented in the corresponding feature/shared section. |
 | `ValidationError` | exception | `constructor has no separately inspectable signature` | Documented in the corresponding feature/shared section. |
-| `WallExtensionConfig` | dataclass/contract | `rules, exterior_steps, max_recess_ratio, max_recess_levels, min_pocket_area, min_contact_length, min_residual_edge, min_extension_width, min_extension_depth, hallway_min_extension_width, hallway_min_extension_depth, max_area_excess, max_width_excess, max_iterations, max_candidate_evaluations, transformation_version` | Defaults and semantics are described in Configuration above. |
+| `WallExtensionConfig` | dataclass/contract | `rules, exterior_steps, max_recess_ratio, max_recess_levels, min_pocket_area, min_contact_length, min_residual_edge, min_extension_width, min_extension_depth, hallway_min_extension_width, hallway_min_extension_depth, max_area_excess, max_width_excess, max_iterations, max_candidate_evaluations, transformation_version, max_extensions_per_room, max_relative_area_growth, max_partial_depth_to_width, min_partial_wall_coverage, max_central_depth_fraction` | Defaults and semantics are described in Configuration above. |
 | `WallExtensionRule` | dataclass/contract | `room_type, max_distance` | See feature contract above. |
 | `create_default_registry` | function | `create_default_registry() -> 'ProcessorRegistry'` | Documented in the corresponding feature/shared section. |
 | `post_process_floor_plan` | function | `post_process_floor_plan(request: 'PostProcessingRequest', *, registry: 'ProcessorRegistry \| None' = None, mode: 'ExecutionMode' = <ExecutionMode.PRODUCTION: 'production'>) -> 'PostProcessingExecution'` | Run one configured post-processing pipeline on a typed floor plan. |
