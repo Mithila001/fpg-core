@@ -14,6 +14,7 @@ from fpg_lab.core.serialization import to_jsonable
 from fpg_lab.integrations.fpg_core.solver import refinement_profile
 
 from .constraints import build_registry
+from .post_processing import protection_profile, validate_special_shapes
 from .preprocessing import coverage_settings, hallway_selection, prepare_input, with_coverage
 
 SPEC = TypeAdapter(FloorPlanGenerationSpec)
@@ -185,12 +186,14 @@ def execute(runtime, run_id):
                     raise RuntimeError(f"{execution.result.status.value}: {execution.result.message}")
                 plan = execution.result.floor_plan
             stage = "post_processing"
+            last_profile = refine if snapshot["refinement_rounds"] else attempt_config
             execution = record(
                 "Post-process", adapter.post_process_floor_plan, spec, plan,
-                solver_config=refine if snapshot["refinement_rounds"] else attempt_config, debug=True,
+                solver_config=protection_profile(last_profile, plan), debug=True,
             )
             if getattr(execution.result.status, "value", execution.result.status) != "success":
                 raise RuntimeError(str(execution.result.failure))
+            validate_special_shapes(execution.result.floor_plan, last_profile)
             stage = "scoring"
             save(cases)
             case["scoring"] = result_document(adapter.score_completed_floor_plan(

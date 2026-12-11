@@ -1,7 +1,9 @@
-"""M-A-1 sizing source of truth and temporary adapter to the existing Core schema."""
+"""M-A-1 sizing source of truth and adapter to the existing Core schema."""
 from copy import deepcopy
-from math import isfinite, isqrt
+from math import isfinite, isqrt, sqrt
 
+SIZING_VERSION = 2
+SPECIAL_DIMENSIONS = "ma1_special_dimensions"
 SIZE_CATEGORIES = ("small", "medium", "large")
 REGULAR_ROOMS = ("bedroom", "living_room", "dining_room", "kitchen", "bathroom", "attached_bathroom")
 DERIVED_PREPROCESSING = (
@@ -32,7 +34,7 @@ def _ratio(value, name, *, minimum=0):
     return {"min_ratio": lo, "max_ratio": hi}
 
 
-def _rows(room_type, sizes, width, *, length=None, axis_width=False):
+def _rows(room_type, sizes, width, *, length=None, axis_width=False, elongation=1, legacy=False):
     _object(sizes, SIZE_CATEGORIES, f"{room_type}.sizes")
     result = []
     previous_max = None
@@ -47,13 +49,18 @@ def _rows(room_type, sizes, width, *, length=None, axis_width=False):
         previous_max = hi
         # Core enforces the minimum width on both axes. Account for that in floor
         # sizing as well (e.g. 1.5 x 1.5 m is already 2.25 m²).
-        min_area = max(lo, width * (length or width))
+        min_area = max(lo, width * (length or width), width * width * elongation)
         if min_area > hi:
             raise ValueError(f"{label} cannot fit its minimum dimensions")
         # For ANY-axis rooms, the shorter side cannot exceed sqrt(area).
         # Garage/veranda currently use a fixed X width in Core. Do not impose
         # the short-side cap on that axis; derive a safe bound from area.
-        max_width = hi // (length or width) if axis_width else isqrt(hi)
+        if legacy:
+            max_width = hi // (length or width) if axis_width else isqrt(hi)
+        else:
+            # A continuous bound is safe at any solver coordinate scale.
+            # Core rounds it down to its integer grid during model preparation.
+            max_width = hi / (length or width) if axis_width else sqrt(hi / elongation)
         result.append({
             "room_type": room_type, "size": category,
             "min_width": width, "max_width": max_width,
@@ -62,11 +69,10 @@ def _rows(room_type, sizes, width, *, length=None, axis_width=False):
     return result
 
 
-def compile_sizing(sizing):
-    """Validate local sizing and emit the current Core size references.
+def compile_sizing(sizing, *, legacy=False):
+    """Validate area/shape ranges and emit existing Core size references.
 
-    Phase 1/2 bridge only: the independent garage length and symmetric veranda
-    aspect constraint belong to Phase 3. The existing placement rules are kept.
+    The legacy branch is only for replaying phase 1/2 snapshots.
     """
     _object(sizing, ("regular_rooms", "special_rooms"), "room_sizing")
     regular = _object(sizing["regular_rooms"], REGULAR_ROOMS, "regular_rooms")
@@ -76,20 +82,24 @@ def compile_sizing(sizing):
         _object(room, ("minimum_width", "aspect_ratio", "sizes"), name)
         width = _positive_integer(room["minimum_width"], f"{name}.minimum_width")
         ratios[name] = _ratio(room["aspect_ratio"], f"{name}.aspect_ratio")
-        rows.extend(_rows(name, room["sizes"], width))
+        ratio = ratios[name]
+        elongation = 1 if legacy else max(1, ratio["min_ratio"], 1 / ratio["max_ratio"])
+        rows.extend(_rows(name, room["sizes"], width, elongation=elongation, legacy=legacy))
 
     garage = _object(special["garage"], ("minimum_width", "minimum_length", "sizes"), "garage")
     width = _positive_integer(garage["minimum_width"], "garage.minimum_width")
     length = _positive_integer(garage["minimum_length"], "garage.minimum_length")
     if length < width:
         raise ValueError("garage.minimum_length must be at least its minimum_width")
-    rows.extend(_rows("garage", garage["sizes"], width, length=length, axis_width=True))
+    rows.extend(_rows("garage", garage["sizes"], width, length=length, axis_width=True, legacy=legacy))
 
     veranda = _object(special["veranda"], ("minimum_depth", "long_to_short_ratio", "sizes"), "veranda")
     depth = _positive_integer(veranda["minimum_depth"], "veranda.minimum_depth")
-    # The existing horizontal-only aspect implementation remains until Phase 3.
     ratios["veranda"] = _ratio(veranda["long_to_short_ratio"], "veranda.long_to_short_ratio", minimum=1)
-    rows.extend(_rows("veranda", veranda["sizes"], depth, axis_width=True))
+    rows.extend(_rows(
+        "veranda", veranda["sizes"], depth, axis_width=legacy,
+        elongation=1 if legacy else ratios["veranda"]["min_ratio"], legacy=legacy,
+    ))
 
     hall = _object(special["hallway"], ("minimum_width", "maximum_width", "minimum_area", "average_area"), "hallway")
     for key in ("minimum_width", "maximum_width", "minimum_area"):
@@ -111,6 +121,7 @@ def without_derived_fields(payload):
     for stage in result["floor_plan_solver"].values():
         for constraint in stage["hard_constraints"]:
             if constraint["key"] == "aspect_ratio":
+                constraint["settings"].pop(SPECIAL_DIMENSIONS, None)
                 overrides = constraint["settings"].get("overrides", {})
                 for name in (*REGULAR_ROOMS, "veranda"):
                     overrides.pop(name, None)
@@ -122,7 +133,12 @@ def without_derived_fields(payload):
 
 def compile_profile(payload):
     """Produce a separate legacy-compatible Core document, never mutate the local profile."""
-    rows, ratios, hall = compile_sizing(payload["ma1"]["room_sizing"])
+    local = payload["ma1"]
+    version = local.get("room_sizing_version", 1)
+    if type(version) is not int or version not in (1, SIZING_VERSION):
+        raise ValueError("Unsupported M-A-1 room sizing version")
+    legacy = version == 1
+    rows, ratios, hall = compile_sizing(local["room_sizing"], legacy=legacy)
     result = deepcopy(payload)
     result["preprocessing"].update(
         room_sizes=rows, default_room_size="medium", room_size_strategy="majority",
@@ -133,7 +149,20 @@ def compile_profile(payload):
         constraints = {item["key"]: item for item in stage["hard_constraints"]}
         if not {"aspect_ratio", "hallway_dimensions"} <= constraints.keys():
             raise ValueError("M-A-1 requires aspect ratio and hallway dimension constraints in every stage")
-        constraints["aspect_ratio"]["settings"].setdefault("overrides", {}).update(ratios)
+        aspect = constraints["aspect_ratio"]["settings"]
+        aspect.setdefault("overrides", {}).update(ratios)
+        aspect.pop(SPECIAL_DIMENSIONS, None)
+        if not legacy:
+            garage = local["room_sizing"]["special_rooms"]["garage"]
+            aspect[SPECIAL_DIMENSIONS] = {
+                "garage_minimum_length": garage["minimum_length"],
+                "veranda_ratio": ratios["veranda"],
+            }
+            # Do not let a stale exclusion silently disable the new special rules.
+            aspect["excluded_room_types"] = [
+                name for name in aspect.get("excluded_room_types", [])
+                if name not in (*REGULAR_ROOMS, "garage", "veranda")
+            ]
         constraints["hallway_dimensions"]["settings"].update(
             minimum_width=hall["minimum_width"], maximum_width=hall["maximum_width"],
         )

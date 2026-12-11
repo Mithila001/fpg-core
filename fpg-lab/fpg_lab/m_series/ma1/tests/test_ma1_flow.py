@@ -4,7 +4,7 @@ from time import monotonic, sleep
 
 import pytest
 
-from fpg_core.domain import RoomType
+from fpg_core.domain import FloorPlan, Point, Polygon, RoomType
 from fpg_core.floor_plan_solver import SeedSource
 from fpg_lab.m_series.ma1 import flow
 from fpg_lab.m_series.ma1.export import export_stage
@@ -17,13 +17,17 @@ from fpg_lab.m_series.ma1.storage import ROOT, read_json
 class Result:
     solved: bool = True
     status: str = "success"
-    floor_plan: dict | None = None
+    floor_plan: FloorPlan | None = None
     total_score: float = 90
 
 
 @dataclass
 class Execution:
     result: Result
+
+
+def empty_plan():
+    return FloorPlan(Polygon((Point(0, 0), Point(100, 0), Point(100, 100), Point(0, 100))), [])
 
 
 class Adapter:
@@ -34,7 +38,7 @@ class Adapter:
         return None
 
     def post_process_floor_plan(self, *_, **__):
-        return Execution(Result(floor_plan={"rooms": []}))
+        return Execution(Result(floor_plan=empty_plan()))
 
     def score_completed_floor_plan(self, *_, **__):
         return Execution(Result())
@@ -65,7 +69,7 @@ def test_preparation_and_pipeline_retry(tmp_path, monkeypatch):
     calls = []
     def solve(request, **kwargs):
         calls.append((request, kwargs))
-        return Execution(Result(floor_plan={"rooms": []}))
+        return Execution(Result(floor_plan=empty_plan()))
     monkeypatch.setattr(flow, "generate_floor_plan", solve)
     runtime = Runtime(tmp_path, adapter_factory=Adapter)
     try:

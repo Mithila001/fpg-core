@@ -2139,6 +2139,7 @@
           "average_area": 400
         }
       }
-    }
+    },
+    "room_sizing_version": 2
   }
 }

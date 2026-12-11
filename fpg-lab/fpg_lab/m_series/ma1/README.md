@@ -38,9 +38,15 @@ estimate, not a proof of geometric feasibility.
   Core's legacy room-size rows are generated on validation, not saved as duplicate
   settings. Where the minimum dimensions imply a larger area, the effective
   minimum is raised accordingly (e.g. small bathrooms: 225 rather than 200).
-  Phase 1/2 retains the existing solver constraints: independent garage minimum
-  length enforcement and orientation-independent veranda shape are Phase 3 work.
-  The veranda front exposure and placement rules remain unchanged.
+  The current sizing version derives bounds from the selected area range and
+  minimum side/shape requirements. The M-A-1 constraint registry enforces the
+  garage minimum length on Y and the veranda long/short aspect ratio in either
+  orientation during initial generation and refinement. Front exposure and all
+  placement rules remain unchanged. Post-processing uses the solved veranda's
+  orientation for its existing expansion protection and checks the final special
+  room dimensions. Existing wall-extension area/width tolerances remain in effect.
+  Older run snapshots without the current sizing version retain their original
+  directional sizing behavior for retry and diagnostics.
 - `requirements.default.json` and `requirements.average.json`: initial Full and
   Average presets, seeded independently of the shared Lab template database.
 - `data/state.json`: named requirements presets, profiles and setup controls; old local profiles are

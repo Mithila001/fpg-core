@@ -3,6 +3,9 @@ from fpg_core.domain import RoomType
 from fpg_core.floor_plan_solver import FloorPlanSolver
 from fpg_core.floor_plan_solver.constraints.geometry import adjacency_literal, exact_or_literal
 from fpg_core.floor_plan_solver.constraints.h_room_relations import HardRoomRelationsConstraint
+from fpg_core.floor_plan_solver.constraints.h_aspect_ratio import AspectRatioConstraint
+
+from .sizing import SPECIAL_DIMENSIONS
 
 
 # Intentionally hardcoded experimental relationship policy until proven by R&D.
@@ -117,8 +120,45 @@ class RoomRelationships(HardRoomRelationsConstraint):
             context.require(context.model.AddBoolOr(options)).OnlyEnforceIf(dining.present)
 
 
+class RoomShapeConstraint(AspectRatioConstraint):
+    """Reuse the directional Core rule except for the new M-A-1 veranda policy."""
+
+    def apply(self, context, settings):
+        special = settings.get(SPECIAL_DIMENSIONS)
+        if special is None:
+            # Preserve legacy snapshot behavior.
+            return super().apply(context, settings)
+        ordinary = dict(settings)
+        ordinary["excluded_room_types"] = tuple(dict.fromkeys((
+            *ordinary.get("excluded_room_types", ()), RoomType.VERANDA,
+        )))
+        super().apply(context, ordinary)
+
+        minimum_length = context.problem.scale.minimum_length(special["garage_minimum_length"])
+        for room in _rooms(context, RoomType.GARAGE):
+            context.require(context.model.Add(room.length >= minimum_length)).OnlyEnforceIf(room.present)
+
+        precision = int(settings.get("precision", 1000))
+        ratio = special["veranda_ratio"]
+        low = round(ratio["min_ratio"] * precision)
+        high = round(ratio["max_ratio"] * precision)
+        for room in _rooms(context, RoomType.VERANDA):
+            # One of two orientations must satisfy the same long/short ratio.
+            # Guard every policy inequality for infeasibility analysis.
+            horizontal = context.model.NewBoolVar(context.new_name("ma1_veranda_horizontal"))
+            for long_side, short_side, orientation in (
+                (room.width, room.length, horizontal),
+                (room.length, room.width, horizontal.Not()),
+            ):
+                context.require(context.model.Add(long_side * precision >= short_side * low)).OnlyEnforceIf(
+                    [room.present, orientation])
+                context.require(context.model.Add(long_side * precision <= short_side * high)).OnlyEnforceIf(
+                    [room.present, orientation])
+
+
 def build_registry():
     registry = FloorPlanSolver().registry
     registry.hard["hallway_connectivity"] = HallwayConnectivity()
     registry.hard["room_relations"] = RoomRelationships()
+    registry.hard["aspect_ratio"] = RoomShapeConstraint()
     return registry

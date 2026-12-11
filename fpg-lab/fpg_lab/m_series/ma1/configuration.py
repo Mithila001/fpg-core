@@ -1,7 +1,7 @@
 """M-A-1 local profile upgrades; never modify shared SQLite configuration."""
 from copy import deepcopy
 
-from .sizing import without_derived_fields
+from .sizing import SIZING_VERSION, without_derived_fields
 
 
 def _upgrade_legacy_profile(payload, default):
@@ -41,7 +41,11 @@ def _upgrade_legacy_profile(payload, default):
 def upgrade_profile(payload, default):
     """Upgrade active profiles only; historical run snapshots keep their old schema."""
     if "room_sizing" in payload.get("ma1", {}) and payload.get("preprocessing") is not None:
-        return payload
+        if payload["ma1"].get("room_sizing_version") == SIZING_VERSION:
+            return payload
+        result = deepcopy(payload)
+        result["ma1"]["room_sizing_version"] = SIZING_VERSION
+        return without_derived_fields(result)
     result = deepcopy(_upgrade_legacy_profile(payload, default))
     if "room_sizing" not in result["ma1"]:
         sizing = deepcopy(default["ma1"]["room_sizing"])
@@ -57,4 +61,5 @@ def upgrade_profile(payload, default):
         hall["minimum_area"] = result["preprocessing"].get("hallway_area_buffer", hall["minimum_area"])
         hall["average_area"] = result["ma1"].get("average_hallway_area", hall["average_area"])
         result["ma1"]["room_sizing"] = sizing
+    result["ma1"]["room_sizing_version"] = SIZING_VERSION
     return without_derived_fields(result)

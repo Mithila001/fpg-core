@@ -5,7 +5,7 @@ import pytest
 
 from fpg_lab.m_series.ma1 import flow
 from fpg_lab.m_series.ma1.presets import core_request, upgrade_preset, validate_preset
-from fpg_lab.m_series.ma1.sizing import compile_profile, compile_sizing
+from fpg_lab.m_series.ma1.sizing import SPECIAL_DIMENSIONS, SIZING_VERSION, compile_profile, compile_sizing
 from fpg_lab.m_series.ma1.storage import ROOT, read_json
 
 
@@ -26,6 +26,9 @@ def test_default_sizing_compiles_without_mutating_source():
     for stage in compiled["floor_plan_solver"].values():
         settings = {c["key"]: c["settings"] for c in stage["hard_constraints"]}
         assert settings["aspect_ratio"]["overrides"]["bedroom"] == {"min_ratio": .6, "max_ratio": 1.8}
+        assert settings["aspect_ratio"][SPECIAL_DIMENSIONS] == {
+            "garage_minimum_length": 48, "veranda_ratio": {"min_ratio": 1.2, "max_ratio": 3.5},
+        }
         assert settings["hallway_dimensions"]["minimum_width"] == 10
         assert settings["hallway_dimensions"]["maximum_width"] == 20
 
@@ -66,6 +69,7 @@ def test_actual_preprocessing_uses_preset_size(tmp_path, size, area):
         validated = runtime.validate_profile(profile)
         assert "room_sizing" in validated.payload["ma1"]
         assert "room_sizes" not in validated.payload["preprocessing"]
+        assert validated.payload["ma1"]["room_sizing_version"] == SIZING_VERSION
         assert runtime.validate_profile(validated.payload).payload == validated.payload
         preset = read_json(ROOT / "requirements.average.json")
         snapshot = flow.prepare(runtime, {**preset, "size": size}, random_seed=7)
@@ -74,5 +78,18 @@ def test_actual_preprocessing_uses_preset_size(tmp_path, size, area):
         bedrooms = [room for room in snapshot["input"]["specification"]["rooms"]
                     if room["room_type"] == "bedroom"]
         assert bedrooms and all(room["size"]["min_area"] == area for room in bedrooms)
+        veranda = next(room for room in snapshot["input"]["specification"]["rooms"]
+                        if room["room_type"] == "veranda")
+        assert veranda["size"]["width_axis"] == "any"
     finally:
         runtime.close()
+
+
+def test_phase_two_snapshot_keeps_legacy_directional_aspect():
+    profile = read_json(ROOT / "configuration.default.json")
+    profile["ma1"].pop("room_sizing_version")
+    compiled = compile_profile(profile)
+    aspect = next(item["settings"] for item in compiled["floor_plan_solver"]["initial"]["hard_constraints"]
+                  if item["key"] == "aspect_ratio")
+    assert SPECIAL_DIMENSIONS not in aspect
+    assert aspect["overrides"]["veranda"] == {"min_ratio": 1.2, "max_ratio": 3.5}

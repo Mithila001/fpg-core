@@ -3,10 +3,11 @@ from dataclasses import replace
 from math import isfinite
 from random import Random
 
-from fpg_core.domain import ConstraintStrength, MatchPolicy, RoomType
+from fpg_core.domain import ConstraintStrength, MatchPolicy, RoomType, RoomWidthAxis
 from fpg_core.floor_plan_solver import HardConstraintUse
 from fpg_lab.core.serialization import to_jsonable
 from .presets import core_request, validate_preset
+from .sizing import SPECIAL_DIMENSIONS
 from fpg_lab.integrations.fpg_core.adapter import FpgCoreAdapter
 
 MAX_HALLWAYS = 10
@@ -104,6 +105,19 @@ def prepare_input(config, request, hallway_count, settings):
         replace(room, size=replace(room.size, min_width=minimum, max_width=maximum))
         if room.room_type is RoomType.HALLWAY else room for room in spec.rooms
     ))
+    aspect = next(use for use in config.floor_plan_solver.initial.hard_constraints
+                  if use.key == "aspect_ratio")
+    special = aspect.settings.get(SPECIAL_DIMENSIONS)
+    if special is not None:
+        # The shared preprocessor historically fixes veranda width to X.
+        # With the symmetric shape policy its width means the shorter side.
+        spec = replace(spec, rooms=tuple(
+            replace(room, size=replace(room.size, width_axis=RoomWidthAxis.ANY))
+            if room.room_type is RoomType.VERANDA else room for room in spec.rooms
+        ))
+        if any(room.room_type is RoomType.GARAGE for room in spec.rooms):
+            if spec.floor.length < special["garage_minimum_length"]:
+                raise ValueError("Selected floor is shorter than the required garage length")
     if sum(room.room_type is RoomType.HALLWAY for room in spec.rooms) != hallway_count:
         raise ValueError("Preprocessing returned an unexpected hallway count")
     return request, spec, calculate_coverage(spec, settings), to_jsonable(prepared.details)

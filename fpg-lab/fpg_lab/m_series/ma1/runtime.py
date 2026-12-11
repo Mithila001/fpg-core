@@ -9,7 +9,7 @@ from fpg_lab.integrations.fpg_core.config_codec import CoreConfigCodec
 
 from .storage import Store
 from .preprocessing import coverage_settings, hallway_widths
-from .sizing import compile_profile, without_derived_fields
+from .sizing import SIZING_VERSION, compile_profile, without_derived_fields
 
 
 class Runtime:
@@ -59,12 +59,15 @@ class Runtime:
         normalized = {**validated.payload, "ma1": settings}
         if local_sizing:
             normalized["ma1"]["room_sizing"] = payload["ma1"]["room_sizing"]
+            if "room_sizing_version" in payload["ma1"]:
+                normalized["ma1"]["room_sizing_version"] = payload["ma1"]["room_sizing_version"]
             normalized = without_derived_fields(normalized)
         return replace(validated, payload=normalized, config_hash=self.codec.hash_payload(normalized))
 
     def save_profile(self, name, payload, expected=None):
         if "room_sizing" not in payload.get("ma1", {}):
             raise ValueError("M-A-1 requires the local room_sizing configuration")
+        payload = {**payload, "ma1": {**payload["ma1"], "room_sizing_version": SIZING_VERSION}}
         validated = self.validate_profile(payload)
         return self.store.save_profile(name, validated.payload, expected)
 
