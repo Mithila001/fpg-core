@@ -9,6 +9,7 @@ from fpg_lab.integrations.fpg_core.config_codec import CoreConfigCodec
 
 from .storage import Store
 from .preprocessing import coverage_settings, hallway_widths
+from .sizing import compile_profile, without_derived_fields
 
 
 class Runtime:
@@ -39,8 +40,12 @@ class Runtime:
             raise
 
     def validate_profile(self, payload):
+        local_sizing = "room_sizing" in payload.get("ma1", {})
+        # Legacy profiles embedded in historical run snapshots still decode
+        # exactly as before; only active profiles use the new source document.
+        compiled = compile_profile(payload) if local_sizing else payload
         settings = coverage_settings(payload)
-        validated = self.codec.validate_for_flow(payload, "ma1")
+        validated = self.codec.validate_for_flow(compiled, "ma1")
         profiles = validated.config.floor_plan_solver
         widths = hallway_widths(profiles.initial)
         for profile in (profiles.initial, profiles.refinement_a, profiles.refinement_b):
@@ -52,9 +57,14 @@ class Runtime:
             if "fully_shared_wall" in keys:
                 raise ValueError("M-A-1 shared-wall coverage is a soft constraint")
         normalized = {**validated.payload, "ma1": settings}
+        if local_sizing:
+            normalized["ma1"]["room_sizing"] = payload["ma1"]["room_sizing"]
+            normalized = without_derived_fields(normalized)
         return replace(validated, payload=normalized, config_hash=self.codec.hash_payload(normalized))
 
     def save_profile(self, name, payload, expected=None):
+        if "room_sizing" not in payload.get("ma1", {}):
+            raise ValueError("M-A-1 requires the local room_sizing configuration")
         validated = self.validate_profile(payload)
         return self.store.save_profile(name, validated.payload, expected)
 

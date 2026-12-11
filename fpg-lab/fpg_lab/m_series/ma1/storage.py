@@ -8,9 +8,10 @@ from tempfile import NamedTemporaryFile
 from threading import RLock
 
 from fpg_lab.core.serialization import to_jsonable
-from fpg_lab.inputs import FloorPlanRequest
+from copy import deepcopy
 
 from .configuration import upgrade_profile
+from .presets import upgrade_preset, validate_preset
 
 ROOT = Path(__file__).resolve().parent
 ACTIVE = ("queued", "running", "termination_requested")
@@ -52,9 +53,22 @@ class Store:
         path = self.root / "state.json"
         default = read_json(ROOT / "configuration.default.json")
         if path.exists():
-            state = read_json(path)
+            original = read_json(path)
+            state = deepcopy(original)
             state["profiles"] = {name: upgrade_profile(profile, default)
                                  for name, profile in state["profiles"].items()}
+            if "presets" in state:
+                state["presets"] = {name: upgrade_preset(preset) for name, preset in state["presets"].items()}
+            draft = state["setup"].get("ma1_preset_draft")
+            if isinstance(draft, dict):
+                for key in ("request", "expected"):
+                    if key in draft:
+                        draft[key] = upgrade_preset(draft[key])
+            if state != original:
+                backup = self.root / "state.pre-room-sizing.json"
+                if not backup.exists():
+                    write_json(backup, original)
+                write_json(path, state)
         else:
             state = {"profiles": {"research-default": default}, "setup": {}}
         if "presets" not in state:
@@ -94,9 +108,7 @@ class Store:
         name = name.strip()
         if not name or len(name) > 128:
             raise ValueError("Enter a preset name (1–128 characters)")
-        payload = FloorPlanRequest.model_validate(request).model_dump(mode="json")
-        if any(room["room_type"] == "hallway" for room in payload["rooms"]):
-            raise ValueError("Select hallway counts separately")
+        payload = validate_preset(request)
         with self._lock:
             state = self._state()
             presets = state["presets"]

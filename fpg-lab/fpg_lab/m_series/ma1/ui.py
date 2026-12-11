@@ -6,6 +6,7 @@ from nicegui import run, ui
 
 from .diagnostics import analyze_run, diagnostic_target, solver_outcomes
 from .flow import prepare, retry, start
+from .sizing import SIZE_CATEGORIES
 from .export import export_stage
 from fpg_lab.ui.components import (
     action_button, editor_value, json_panel, notify_error, set_editor, shell,
@@ -93,8 +94,14 @@ async def main_page(runtime, *, standalone=False):
                     new_preset = action_button("New", icon="add", role="general").props("dense flat no-caps").tooltip("Save as a new preset")
                     delete_preset = action_button("Delete", icon="delete_outline", role="danger").props("dense flat no-caps")
                     reset = action_button("Reset", role="subtle").props("dense no-caps").tooltip("Restore saved preset")
-            ui.label("Project units · 10 units = 1 m. Hallways are derived separately.").classes("text-xs lab-muted")
-            request_editor = ui.json_editor({"content": {"json": initial_request}}).classes(
+            with ui.row().classes("w-full items-center gap-3"):
+                size_picker = ui.select({size: size.title() for size in SIZE_CATEGORIES},
+                                        value=initial_request.get("size", "medium"),
+                                        label="House size").props("outlined dense").classes("w-40")
+                ui.label("Applies to all rooms except hallways. 10 units = 1 m.").classes("text-xs lab-muted")
+            request_editor = ui.json_editor({"content": {"json": {
+                key: value for key, value in initial_request.items() if key != "size"
+            }}}).classes(
                 "nicegui-json-editor ma1-request-editor")
             with ui.column().classes("ma1-preview w-full"):
                 ui.label("Preprocessing preview").classes("text-base font-semibold")
@@ -167,7 +174,7 @@ async def main_page(runtime, *, standalone=False):
     def set_busy(value):
         nonlocal busy
         busy = value
-        for element in (validate_button, launch, preset_picker, update_preset, new_preset, reset):
+        for element in (validate_button, launch, preset_picker, size_picker, update_preset, new_preset, reset):
             element.set_enabled(not value)
         delete_preset.set_enabled(not value and len(presets) > 1)
 
@@ -189,7 +196,8 @@ async def main_page(runtime, *, standalone=False):
             name = next(iter(presets))
         active_name, saved_request = name, presets[name]
         preset_picker.set_options(list(presets), value=name)
-        set_editor(request_editor, saved_request)
+        size_picker.set_value(saved_request["size"])
+        set_editor(request_editor, {key: value for key, value in saved_request.items() if key != "size"})
         clear_preview()
         await persist_draft(saved_request)
 
@@ -199,9 +207,15 @@ async def main_page(runtime, *, standalone=False):
         confirm_action.set_text(action)
         return await confirm_dialog
 
+    async def current_request():
+        request = await editor_value(request_editor)
+        if not isinstance(request, dict) or "size" in request:
+            raise ValueError("Set house size using the selector, not the requirements JSON")
+        return {"size": size_picker.value, **request}
+
     async def has_edits():
         try:
-            return await editor_value(request_editor) != saved_request
+            return await current_request() != saved_request
         except Exception:
             # Invalid/incomplete JSON must not be discarded silently either.
             return True
@@ -229,7 +243,7 @@ async def main_page(runtime, *, standalone=False):
             return
         set_busy(True)
         try:
-            request = await editor_value(request_editor)
+            request = await current_request()
             await run.io_bound(runtime.store.save_preset, active_name, request, saved_request)
             await load_preset(active_name)
             ui.notify(f"Updated {active_name}", type="positive")
@@ -249,7 +263,7 @@ async def main_page(runtime, *, standalone=False):
         set_busy(True)
         create_preset.disable()
         try:
-            request = await editor_value(request_editor)
+            request = await current_request()
             name = (preset_name.value or "").strip()
             await run.io_bound(runtime.store.save_preset, name, request)
             await load_preset(name)
@@ -292,7 +306,7 @@ async def main_page(runtime, *, standalone=False):
             set_busy(False)
 
     async def arguments():
-        request = await editor_value(request_editor)
+        request = await current_request()
         await persist_draft(request)
         if seed.value is not None and int(seed.value) != seed.value:
             raise ValueError("Random seed must be a whole number")
@@ -316,7 +330,7 @@ async def main_page(runtime, *, standalone=False):
             floor = snapshot["input"]["specification"]["floor"]
             preview.clear()
             with preview:
-                ui.label(f"Floor: {floor['width']} × {floor['length']} units · "
+                ui.label(f"{snapshot['input']['request']['size'].title()} · Floor: {floor['width']} × {floor['length']} units · "
                          f"{coverage['hallway_count']} hallways").classes("font-semibold")
                 ui.label(f"Estimated coverage {coverage['estimated_maximum_ratio']:.1%} · "
                          f"Required coverage {coverage['minimum_ratio']:.1%}")
@@ -350,6 +364,7 @@ async def main_page(runtime, *, standalone=False):
         (hallway_min, "ma1_hallway_min"), (hallway_max, "ma1_hallway_max"),
     ):
         element.on_value_change(lambda event, key=key: runtime.store.set_setup(key, event.value))
+    size_picker.on_value_change(lambda _: clear_preview())
     preset_picker.on_value_change(switch_preset)
     update_preset.on_click(save_selected)
     new_preset.on_click(open_new)

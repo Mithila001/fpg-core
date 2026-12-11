@@ -8,7 +8,9 @@ search, candidate circulation or candidate scoring. E-02-A remains unchanged.
 
 From the Lab environment: `python -m fpg_lab.m_series.ma1` (default port 8081).
 Choose a local requirements preset (Full by default, or Average), edit it in the
-requirements editor, and use Save, New or Delete to manage presets. Reset restores
+requirements editor, select one house size (Small, Medium or Large), and use
+Save, New or Delete to manage presets. The size selector applies to all requested
+rooms except hallways; room IDs, names and composition stay unchanged. Reset restores
 the selected saved request. Select a fixed count
 or a random inclusive range from 1 to 10 hallways. Random selection occurs before
 preprocessing; the resolved count, seed, requirements, specification and effective
@@ -30,11 +32,24 @@ estimate, not a proof of geometric feasibility.
 ## Local data
 
 - `configuration.default.json`: independent preprocessing, solver, post-processing,
-  scoring and M-A-1 coverage settings.
+  scoring and M-A-1 coverage settings. `ma1.room_sizing` contains regular rooms
+  (minimum width, aspect ratio and three area ranges) and special rooms (garage,
+  veranda and hallway). Dimensions are in project units and areas in square units.
+  Core's legacy room-size rows are generated on validation, not saved as duplicate
+  settings. Where the minimum dimensions imply a larger area, the effective
+  minimum is raised accordingly (e.g. small bathrooms: 225 rather than 200).
+  Phase 1/2 retains the existing solver constraints: independent garage minimum
+  length enforcement and orientation-independent veranda shape are Phase 3 work.
+  The veranda front exposure and placement rules remain unchanged.
 - `requirements.default.json` and `requirements.average.json`: initial Full and
   Average presets, seeded independently of the shared Lab template database.
 - `data/state.json`: named requirements presets, profiles and setup controls; old local profiles are
-  upgraded on read. Legacy hint-map data is preserved but not used.
+  upgraded on read. Legacy presets resolve their previous majority size once;
+  old room sizing profiles adopt the new defaults while retaining unrelated
+  settings and hallway sizing. A copy of the previous local state is kept as
+  `data/state.pre-room-sizing.json` before migration. Historical run snapshots
+  retain their original configuration and remain retryable. Legacy hint-map
+  data is preserved but not used.
 - `data/runs/<id>.zlib`: losslessly compressed JSON run snapshots and results.
   Each run is compressed independently with zlib. Earlier plain JSON run files
   are not read by this format.

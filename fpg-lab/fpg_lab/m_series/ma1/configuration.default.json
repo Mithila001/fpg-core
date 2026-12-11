@@ -24,10 +24,6 @@
               "garage": {
                 "min_ratio": 0.45,
                 "max_ratio": 0.7
-              },
-              "veranda": {
-                "min_ratio": 1.2,
-                "max_ratio": 3.5
               }
             }
           }
@@ -74,8 +70,6 @@
             "hallway_room_types": [
               "hallway"
             ],
-            "minimum_width": 10,
-            "maximum_width": 20,
             "horizontal_span_ratio": 0.5,
             "vertical_span_ratio": 0.5
           }
@@ -476,10 +470,6 @@
               "garage": {
                 "min_ratio": 0.45,
                 "max_ratio": 0.7
-              },
-              "veranda": {
-                "min_ratio": 1.2,
-                "max_ratio": 3.5
               }
             }
           }
@@ -526,8 +516,6 @@
             "hallway_room_types": [
               "hallway"
             ],
-            "minimum_width": 10,
-            "maximum_width": 20,
             "horizontal_span_ratio": 0.5,
             "vertical_span_ratio": 0.5
           }
@@ -936,10 +924,6 @@
               "garage": {
                 "min_ratio": 0.45,
                 "max_ratio": 0.7
-              },
-              "veranda": {
-                "min_ratio": 1.2,
-                "max_ratio": 3.5
               }
             }
           }
@@ -986,8 +970,6 @@
             "hallway_room_types": [
               "hallway"
             ],
-            "minimum_width": 10,
-            "maximum_width": 20,
             "horizontal_span_ratio": 0.5,
             "vertical_span_ratio": 0.5
           }
@@ -1907,72 +1889,6 @@
         "canonical_value": 1.5
       }
     ],
-    "room_sizes": [
-      {
-        "room_type": "bedroom",
-        "size": "medium",
-        "min_width": 28,
-        "max_width": 42,
-        "min_area": 900,
-        "max_area": 1800
-      },
-      {
-        "room_type": "bathroom",
-        "size": "medium",
-        "min_width": 16,
-        "max_width": 28,
-        "min_area": 300,
-        "max_area": 700
-      },
-      {
-        "room_type": "attached_bathroom",
-        "size": "medium",
-        "min_width": 14,
-        "max_width": 24,
-        "min_area": 250,
-        "max_area": 500
-      },
-      {
-        "room_type": "living_room",
-        "size": "medium",
-        "min_width": 32,
-        "max_width": 60,
-        "min_area": 1400,
-        "max_area": 3000
-      },
-      {
-        "room_type": "kitchen",
-        "size": "medium",
-        "min_width": 24,
-        "max_width": 45,
-        "min_area": 800,
-        "max_area": 1800
-      },
-      {
-        "room_type": "dining_room",
-        "size": "medium",
-        "min_width": 24,
-        "max_width": 42,
-        "min_area": 800,
-        "max_area": 1600
-      },
-      {
-        "room_type": "veranda",
-        "size": "medium",
-        "min_width": 15,
-        "max_width": 45,
-        "min_area": 400,
-        "max_area": 1200
-      },
-      {
-        "room_type": "garage",
-        "size": "medium",
-        "min_width": 28,
-        "max_width": 45,
-        "min_area": 1600,
-        "max_area": 2600
-      }
-    ],
     "room_relations": [
       {
         "source_room_type": "veranda",
@@ -2038,22 +1954,191 @@
       "kitchen"
     ],
     "floor_area_buffer": 200,
-    "hallway_area_buffer": 120,
     "max_hallway_room_count": 10,
-    "hallway_min_width": 10,
     "candidate_search_grid_spacing": 10,
-    "default_room_size": "medium",
     "max_aspect_residual_units": 20,
     "min_aspect_ratio": 0.5,
     "max_aspect_ratio": 2,
-    "room_size_strategy": "majority",
-    "size_normalization_exclusions": [
-      "hallway"
-    ],
     "excess_attached_bathrooms": "reject"
   },
   "ma1": {
-    "average_hallway_area": 400,
-    "coverage_reduction_percentage_points": 20
+    "coverage_reduction_percentage_points": 20,
+    "room_sizing": {
+      "regular_rooms": {
+        "bedroom": {
+          "minimum_width": 25,
+          "aspect_ratio": {
+            "min": 0.6,
+            "max": 1.8
+          },
+          "sizes": {
+            "small": [
+              850,
+              1100
+            ],
+            "medium": [
+              1100,
+              1500
+            ],
+            "large": [
+              1500,
+              2000
+            ]
+          }
+        },
+        "living_room": {
+          "minimum_width": 25,
+          "aspect_ratio": {
+            "min": 0.6,
+            "max": 1.8
+          },
+          "sizes": {
+            "small": [
+              950,
+              1400
+            ],
+            "medium": [
+              1400,
+              2200
+            ],
+            "large": [
+              2200,
+              3200
+            ]
+          }
+        },
+        "dining_room": {
+          "minimum_width": 25,
+          "aspect_ratio": {
+            "min": 0.6,
+            "max": 1.8
+          },
+          "sizes": {
+            "small": [
+              850,
+              1100
+            ],
+            "medium": [
+              1100,
+              1500
+            ],
+            "large": [
+              1500,
+              2000
+            ]
+          }
+        },
+        "kitchen": {
+          "minimum_width": 18,
+          "aspect_ratio": {
+            "min": 0.6,
+            "max": 1.8
+          },
+          "sizes": {
+            "small": [
+              550,
+              800
+            ],
+            "medium": [
+              800,
+              1200
+            ],
+            "large": [
+              1200,
+              1800
+            ]
+          }
+        },
+        "bathroom": {
+          "minimum_width": 15,
+          "aspect_ratio": {
+            "min": 0.6,
+            "max": 1.8
+          },
+          "sizes": {
+            "small": [
+              200,
+              350
+            ],
+            "medium": [
+              350,
+              550
+            ],
+            "large": [
+              550,
+              800
+            ]
+          }
+        },
+        "attached_bathroom": {
+          "minimum_width": 15,
+          "aspect_ratio": {
+            "min": 0.6,
+            "max": 1.8
+          },
+          "sizes": {
+            "small": [
+              200,
+              300
+            ],
+            "medium": [
+              300,
+              450
+            ],
+            "large": [
+              450,
+              650
+            ]
+          }
+        }
+      },
+      "special_rooms": {
+        "garage": {
+          "minimum_width": 24,
+          "minimum_length": 48,
+          "sizes": {
+            "small": [
+              1152,
+              1600
+            ],
+            "medium": [
+              1600,
+              2000
+            ],
+            "large": [
+              2000,
+              2600
+            ]
+          }
+        },
+        "veranda": {
+          "minimum_depth": 15,
+          "long_to_short_ratio": {
+            "min": 1.2,
+            "max": 3.5
+          },
+          "sizes": {
+            "small": [
+              300,
+              500
+            ],
+            "medium": [
+              500,
+              900
+            ],
+            "large": [
+              900,
+              1400
+            ]
+          }
+        },
+        "hallway": {
+          "minimum_width": 10,
+          "maximum_width": 20,
+          "minimum_area": 120,
+          "average_area": 400
+        }
+      }
+    }
   }
 }

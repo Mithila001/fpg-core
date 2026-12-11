@@ -104,3 +104,29 @@ def test_existing_state_gets_presets_without_overwriting_setup(tmp_path):
     assert store.setup() == original["setup"]
     store.set_setup("ma1_hallway_count", 4)
     assert Store(tmp_path).setup()["ma1_request"] == {"old": True}
+
+
+def test_migrate_old_preset_and_profile_without_losing_state(tmp_path):
+    from fpg_lab.m_series.ma1.sizing import compile_profile
+    from fpg_lab.m_series.ma1.storage import ROOT, read_json, write_json
+
+    profile = compile_profile(read_json(ROOT / "configuration.default.json"))
+    profile["ma1"].pop("room_sizing")
+    profile["ma1"]["average_hallway_area"] = 420
+    preset = read_json(ROOT / "requirements.average.json")
+    preset.pop("size")
+    for room in preset["rooms"]:
+        room["requested_size"] = "large"
+    original = {"profiles": {"old": profile}, "presets": {"Old": preset},
+                "setup": {"ma1_hallway_count": 3, "ma1_preset_draft": {
+                    "name": "Old", "request": preset, "expected": preset}}}
+    write_json(tmp_path / "state.json", original)
+    store = Store(tmp_path)
+    assert store.presets()["Old"]["size"] == "large"
+    assert all("requested_size" not in room for room in store.presets()["Old"]["rooms"])
+    assert store.setup()["ma1_preset_draft"]["expected"] == store.presets()["Old"]
+    assert store.setup()["ma1_hallway_count"] == 3
+    assert store.profile("old")["ma1"]["room_sizing"]["special_rooms"]["hallway"]["average_area"] == 420
+    assert read_json(tmp_path / "state.pre-room-sizing.json") == original
+    with RuntimeContext(tmp_path) as runtime:
+        assert runtime.validate_profile(profile).payload["ma1"]["average_hallway_area"] == 420

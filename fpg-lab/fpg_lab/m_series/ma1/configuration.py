@@ -1,8 +1,10 @@
 """M-A-1 local profile upgrades; never modify shared SQLite configuration."""
 from copy import deepcopy
 
+from .sizing import without_derived_fields
 
-def upgrade_profile(payload, default):
+
+def _upgrade_legacy_profile(payload, default):
     if "ma1" in payload and payload.get("preprocessing") is not None:
         return payload
     # Existing E-02-A-derived local profiles retain unrelated settings.
@@ -34,3 +36,25 @@ def upgrade_profile(payload, default):
         if name == "initial":
             stage["seed"] = deepcopy(current["seed"])
     return result
+
+
+def upgrade_profile(payload, default):
+    """Upgrade active profiles only; historical run snapshots keep their old schema."""
+    if "room_sizing" in payload.get("ma1", {}) and payload.get("preprocessing") is not None:
+        return payload
+    result = deepcopy(_upgrade_legacy_profile(payload, default))
+    if "room_sizing" not in result["ma1"]:
+        sizing = deepcopy(default["ma1"]["room_sizing"])
+        hall = sizing["special_rooms"]["hallway"]
+        # Preserve legacy circulation sizing; ordinary room ranges intentionally
+        # adopt the new defaults. Store keeps a pre-migration backup.
+        initial = result["floor_plan_solver"]["initial"]
+        use = next((item for item in initial["hard_constraints"]
+                    if item["key"] == "hallway_dimensions"), None)
+        if use:
+            for key in ("minimum_width", "maximum_width"):
+                hall[key] = use["settings"].get(key, hall[key])
+        hall["minimum_area"] = result["preprocessing"].get("hallway_area_buffer", hall["minimum_area"])
+        hall["average_area"] = result["ma1"].get("average_hallway_area", hall["average_area"])
+        result["ma1"]["room_sizing"] = sizing
+    return without_derived_fields(result)

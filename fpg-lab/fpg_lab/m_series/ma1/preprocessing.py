@@ -6,7 +6,7 @@ from random import Random
 from fpg_core.domain import ConstraintStrength, MatchPolicy, RoomType
 from fpg_core.floor_plan_solver import HardConstraintUse
 from fpg_lab.core.serialization import to_jsonable
-from fpg_lab.inputs import FloorPlanRequest
+from .presets import core_request, validate_preset
 from fpg_lab.integrations.fpg_core.adapter import FpgCoreAdapter
 
 MAX_HALLWAYS = 10
@@ -32,7 +32,10 @@ def coverage_settings(payload):
     settings = payload.get("ma1")
     if not isinstance(settings, dict):
         raise ValueError("Missing M-A-1 coverage settings")
-    area = settings.get("average_hallway_area")
+    if "room_sizing" in settings:
+        area = settings["room_sizing"]["special_rooms"]["hallway"]["average_area"]
+    else:
+        area = settings.get("average_hallway_area")
     reduction = settings.get("coverage_reduction_percentage_points")
     if type(area) not in (int, float) or not isfinite(area) or area <= 0:
         raise ValueError("Average hallway area must be positive and finite")
@@ -72,9 +75,7 @@ def calculate_coverage(spec, settings):
 
 
 def prepare_input(config, request, hallway_count, settings):
-    request = FloorPlanRequest.model_validate(request).model_dump(mode="json")
-    if any(room["room_type"] == "hallway" for room in request["rooms"]):
-        raise ValueError("Select hallway count separately; do not supply hallway rooms")
+    request = validate_preset(request)
     policy = config.preprocessing
     minimum, maximum = hallway_widths(config.floor_plan_solver.initial)
     # The selected count is determined BEFORE preprocessing so its floor sizing
@@ -95,7 +96,7 @@ def prepare_input(config, request, hallway_count, settings):
         policy, max_hallway_room_count=hallway_count, hallway_min_width=minimum,
         room_relations=references,
     )
-    prepared = FpgCoreAdapter(replace(config, preprocessing=policy)).preprocess(request, debug=True)
+    prepared = FpgCoreAdapter(replace(config, preprocessing=policy)).preprocess(core_request(request), debug=True)
     spec = prepared.result.generation_spec
     # The legacy preprocessor derives a narrower hallway max-width from the
     # area buffer. Override only the M-A-1 solver-facing specification.
