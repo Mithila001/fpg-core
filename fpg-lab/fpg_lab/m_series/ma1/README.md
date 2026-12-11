@@ -58,3 +58,9 @@ with one worker and no soft objective. Results are stored beside the run in
 local JSON, without changing the original snapshot or automatically relaxing
 constraints. A sufficient conflicting set need not be minimal or unique.
 An empty set indicates the always-enforced model; UNKNOWN is inconclusive.
+
+Use the **Sound alerts** toggle on any run page to turn audio on or off. The choice
+is kept for the current browser tab session, including page changes and refreshes;
+it resets in a new session. A completed run plays a louder rising three-note
+chime and a failed run plays a descending three-note tone. Terminated runs and
+opening an already-finished run do not play a sound.

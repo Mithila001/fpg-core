@@ -15,6 +15,12 @@ from fpg_lab.ui.result_layout import ResultWorkspace
 from fpg_lab.visualization import figures
 
 
+def _completion_sound(previous_status, current_status):
+    if previous_status not in ("queued", "running", "termination_requested"):
+        return None
+    return {"completed": "success", "failed": "failure"}.get(current_status)
+
+
 async def main_page(runtime, *, standalone=False):
     shell("M-A-1 - Setup", compact=True, back_link=None if standalone else "/",
           show_shared_navigation=not standalone)
@@ -359,7 +365,7 @@ async def main_page(runtime, *, standalone=False):
 
 
 async def run_page(runtime, experiment_id, *, standalone=False):
-    state = {"record": None, "case": None, "stage": None}
+    state = {"record": None, "case": None, "stage": None, "sound_enabled": False}
     analyzing = False
     if standalone:
         shell(None, show_shared_navigation=False)
@@ -410,6 +416,7 @@ async def run_page(runtime, experiment_id, *, standalone=False):
         diagnostics = ui.column().classes("w-full")
     with workspace.controls:
         status = ui.label("Loading…").classes("text-sm lab-muted")
+        sound_button = action_button("Sound alerts: off", role="subtle").props("dense outline")
         solver_status = ui.label("Solver: —").classes("text-lg font-semibold")
         solver_stage = ui.label().classes("text-xs lab-muted")
         solver_message = ui.label().classes("text-sm whitespace-normal")
@@ -577,13 +584,41 @@ async def run_page(runtime, experiment_id, *, standalone=False):
 
             item = await run.io_bound(runtime.store.read_run, experiment_id)
             if item != state["record"]:
+                previous_status = state["record"]["status"] if state["record"] else None
                 state["record"] = item
                 render()
+                sound = _completion_sound(previous_status, item["status"])
+                if sound and state["sound_enabled"]:
+                    notes = [880, 1174, 1568] if sound == "success" else [440, 330, 220]
+                    await ui.run_javascript(
+                        """(async () => {
+                          const ctx = window.__ma1AudioContext;
+                          if (!ctx || ctx.state !== 'running') return;
+                          [NOTES].forEach((frequency, index) => {
+                            const start = ctx.currentTime + index * 0.31;
+                            const oscillator = ctx.createOscillator();
+                            const gain = ctx.createGain();
+                            oscillator.type = 'sine';
+                            oscillator.frequency.value = frequency;
+                            gain.gain.setValueAtTime(0.0001, start);
+                            gain.gain.exponentialRampToValueAtTime(0.7, start + 0.025);
+                            gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.27);
+                            oscillator.connect(gain);
+                            gain.connect(ctx.destination);
+                            oscillator.start(start);
+                            oscillator.stop(start + 0.28);
+                          });
+                        })()""".replace("[NOTES]", json.dumps(notes))
+                    )
             if item["status"] not in ("queued", "running", "termination_requested"):
                 timer.deactivate()
         except Exception as exc:
             timer.deactivate()
             notify_error(exc)
+
+    def toggle_sound():
+        state["sound_enabled"] = not state["sound_enabled"]
+        sound_button.set_text(f"Sound alerts: {'on' if state['sound_enabled'] else 'off'}")
 
     async def stop():
         try:
@@ -640,10 +675,26 @@ async def run_page(runtime, experiment_id, *, standalone=False):
     case_picker.on_value_change(lambda _: render())
     stage_picker.on_value_change(lambda _: render())
     terminate.on_click(stop)
+    sound_button.on(
+        "click", toggle_sound,
+        js_handler="(...args) => { const enabled = sessionStorage.getItem('ma1.sound_alerts') !== 'true'; "
+                    "sessionStorage.setItem('ma1.sound_alerts', String(enabled)); "
+                    "if (enabled) { window.__ma1AudioContext = window.__ma1AudioContext || new AudioContext(); "
+                    "window.__ma1AudioContext.resume().catch(() => {}); } emit(...args); }",
+    )
     retry_button.on_click(rerun)
     copy_button.on_click(copy_floor_plan)
     open_analysis.on_click(lambda: workspace.select_view("Diagnostics"))
     analyze_button.on_click(diagnose)
     await ui.context.client.connected()
+    state["sound_enabled"] = await ui.run_javascript(
+        "sessionStorage.getItem('ma1.sound_alerts') === 'true'"
+    )
+    sound_button.set_text(f"Sound alerts: {'on' if state['sound_enabled'] else 'off'}")
+    if state["sound_enabled"]:
+        await ui.run_javascript(
+            "(async () => { window.__ma1AudioContext = window.__ma1AudioContext || new AudioContext(); "
+            "await window.__ma1AudioContext.resume().catch(() => {}); })()"
+        )
     timer = ui.timer(1, refresh, immediate=False)
     await refresh()
