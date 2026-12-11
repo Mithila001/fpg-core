@@ -4,7 +4,8 @@ from collections import Counter
 from nicegui import ui
 
 from fpg_lab.ui.components import action_button
-from .canvas import ResultCanvas
+from .canvas import (FLEXIBILITY_COLORS, ResultCanvas, flexibility_label,
+                     flexibility_level, format_area)
 
 
 class PostProcessView:
@@ -120,7 +121,8 @@ class PostProcessView:
                     detail += f" · Wall {wall_score*100:.0f}/100"
                 rows.append((label, detail))
 
-        self.canvas.show_repair(plan, self.document, (self.case or {}).get("name"), overlays, flexibility)
+        self.canvas.show_repair(plan, self.document, (self.case or {}).get("name"), overlays, flexibility,
+                                show_flexibility=mode == "Room flexibility")
         with self.info:
             metrics = outcome.get("metrics") or {}
             ui.label(f"Evaluated {metrics.get('candidates_evaluated', 0)} · Modified {metrics.get('rooms_modified', 0)}").classes("text-sm")
@@ -129,15 +131,37 @@ class PostProcessView:
                 ui.label(f"Remaining problems: {metrics['remaining_problems']}").classes("text-sm")
             ui.separator()
             if mode == "Room flexibility":
-                ui.label("Area headroom and room preference; walls are evaluated separately.").classes("text-xs lab-muted")
+                ui.label("Expansion flexibility").classes("text-sm font-semibold")
+                ui.label("Higher scores mean more expansion capacity and room-type flexibility, not a probability of success.").classes("text-xs lab-muted")
+                with ui.row().classes("w-full items-center gap-x-3 gap-y-1"):
+                    for level in ("Low", "Moderate", "High", "Disabled", "At limit", "No data"):
+                        with ui.row().classes("items-center gap-1 flex-nowrap"):
+                            ui.element("span").style(
+                                f"width:9px;height:9px;border-radius:2px;background:{FLEXIBILITY_COLORS[level]}"
+                            )
+                            ui.label(level).classes("text-xs")
+                ui.label("Low: 0–24 · Moderate: 25–59 · High: 60–100").classes("text-xs lab-muted")
                 if merged_ids:
                     ui.label("Merged hallway components are omitted from the after flexibility view.").classes("text-xs lab-muted")
                 if not flexibility:
                     ui.label("No room flexibility data for this view.").classes("text-xs lab-muted")
+                units = (self.document or {}).get("project_units_per_meter") or 10
                 for ident, value in sorted(flexibility.items(), key=lambda pair: -pair[1].get("score", 0)):
-                    ui.label(f"{names.get(ident, ident)} · {value.get('score', 0)*100:.0f}/100").classes("text-sm font-medium")
-                    reason = value.get("reason")
-                    ui.label(reason or f"Area {value.get('area', 0):.1f} u² · Headroom {value.get('area_headroom', 0):.1f} u²").classes("text-xs lab-muted")
+                    with ui.row().classes("w-full items-baseline justify-between gap-1"):
+                        ui.label(names.get(ident, ident)).classes("text-sm font-medium")
+                        ui.label(flexibility_label(value)).classes("text-xs font-medium").style(
+                            f"color:{FLEXIBILITY_COLORS[flexibility_level(value)]}"
+                        )
+                    area = format_area(value.get("area", 0), units)
+                    if value.get("reason"):
+                        ui.label(f"Area {area} · {value['reason'].capitalize()}").classes("text-xs lab-muted")
+                    else:
+                        allowance = format_area(value.get("area_headroom", 0), units)
+                        ui.label(f"Area {area} · Remaining allowance {allowance}").classes("text-xs lab-muted")
+                        if "type_flexibility" in value:
+                            ui.label(f"Room-type preference {value['type_flexibility'] * 100:.0f}/100").classes("text-xs lab-muted")
+                if flexibility:
+                    ui.label("Available walls and hard constraints are checked separately.").classes("text-xs lab-muted")
             else:
                 if mode == "Candidates":
                     ui.label("Top recorded valid alternatives. Later candidates use the intermediate repair geometry.").classes("text-xs lab-muted")

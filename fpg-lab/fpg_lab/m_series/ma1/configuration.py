@@ -38,8 +38,8 @@ def _upgrade_legacy_profile(payload, default):
     return result
 
 
-def upgrade_profile(payload, default):
-    """Upgrade active profiles only; historical run snapshots keep their old schema."""
+def _upgrade_sizing(payload, default):
+    """Upgrade the existing room sizing schema."""
     if "room_sizing" in payload.get("ma1", {}) and payload.get("preprocessing") is not None:
         if payload["ma1"].get("room_sizing_version") == SIZING_VERSION:
             return payload
@@ -63,3 +63,23 @@ def upgrade_profile(payload, default):
         result["ma1"]["room_sizing"] = sizing
     result["ma1"]["room_sizing_version"] = SIZING_VERSION
     return without_derived_fields(result)
+
+
+def upgrade_profile(payload, default):
+    """Upgrade active profiles only; historical run snapshots keep their settings."""
+    result = _upgrade_sizing(payload, default)
+    missing = []
+    for name, stage in result["floor_plan_solver"].items():
+        if not any(item["key"] == "room_orientation" for item in stage["soft_constraints"]):
+            preference = next(
+                (item for item in default["floor_plan_solver"][name]["soft_constraints"]
+                 if item["key"] == "room_orientation"),
+                None,
+            )
+            if preference is not None:
+                missing.append((name, preference))
+    if missing:
+        result = deepcopy(result)
+        for name, preference in missing:
+            result["floor_plan_solver"][name]["soft_constraints"].append(deepcopy(preference))
+    return result

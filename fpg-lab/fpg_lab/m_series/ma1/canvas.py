@@ -236,21 +236,62 @@ def result_payload(plan, document, case_name, scoring_details, message):
     return data
 
 
+# Diagnostic colors are separate from the ordinary room-type palette.
+FLEXIBILITY_COLORS = {
+    "Low": "#c47a85",
+    "Moderate": "#c6a15c",
+    "High": "#65b389",
+    "Disabled": "#87909b",
+    "At limit": "#87909b",
+    "No data": "#687480",
+}
+
+
+def flexibility_level(info):
+    if info is None:
+        return "No data"
+    if not info.get("eligible"):
+        if info.get("reason") == "room type disabled":
+            return "Disabled"
+        if info.get("reason"):
+            return "No data"
+        return "At limit"
+    score = round(float(info.get("score", 0)) * 100)
+    return "Low" if score < 25 else "Moderate" if score < 60 else "High"
+
+
+def flexibility_label(info):
+    level = flexibility_level(info)
+    if level in ("Low", "Moderate", "High"):
+        return f"{level} · {info['score'] * 100:.0f}/100"
+    return level
+
+
+def format_area(area, units=10):
+    """Convert square project units to square metres."""
+    return f"{area / (units * units):.2f} m²"
+
+
 class ResultCanvas(HintCanvas):
     def show_plan(self, plan, document, case_name, scoring_details, *, message):
         self._receive(result_payload(plan, document, case_name, scoring_details, message))
 
-    def show_repair(self, plan, document, case_name, overlays, flexibility):
+    def show_repair(self, plan, document, case_name, overlays, flexibility, *,
+                    show_flexibility=False):
         payload = result_payload(plan, document, case_name, {}, "No floor plan available")
         if plan:
             payload["overlays"] = overlays
-            for room in payload.get("rooms", []):
-                info = flexibility.get(room["id"])
-                if info is not None:
-                    score = max(0.0, min(1.0, float(info.get("score", 0))))
-                    room["color"] = ("#87909b" if not info.get("eligible") else
-                                     f"#{int(220 - 130 * score):02x}{int(100 + 85 * score):02x}91")
-                    room["label"] += f" · {score * 100:.0f}"
+            if show_flexibility:
+                units = payload.get("units") or 10
+                for room in payload.get("rooms", []):
+                    info = flexibility.get(room["id"])
+                    room["color"] = FLEXIBILITY_COLORS[flexibility_level(info)]
+                    room["flexibility_label"] = flexibility_label(info)
+                    if info is not None and "area_headroom" in info:
+                        room["flexibility_detail"] = (
+                            "Remaining area allowance "
+                            + format_area(info["area_headroom"], units)
+                        )
         self._receive(payload)
 
     def set_layer(self, name, visible):
@@ -390,19 +431,25 @@ _SCRIPT = r"""
       c.save();trace(s,room.ring);c.clip();
       c.textAlign="center";c.fillStyle="#f2f4f7";
       c.font="12px system-ui, sans-serif";
-      if(c.measureText(room.label).width<=available) c.fillText(room.label,x,y);
-      else {
-        const words=room.label.split(" ");
-        const rows=[];let row="";
-        for(const word of words) {
-          const next=row?row+" "+word:word;
-          if(row&&c.measureText(next).width>available){rows.push(row);row=word;}
-          else row=next;
-        }
-        if(row)rows.push(row);
-        if(rows.length*14<=label.height*s.scale-6) {
-          rows.forEach((text,i)=>c.fillText(text,x,y+(i-(rows.length-1)/2)*14,available));
-        } else c.fillText(room.label,x,y,available);
+      const words=room.label.split(" ");
+      const rows=[];let row="";
+      for(const word of words) {
+        const next=row?row+" "+word:word;
+        if(row&&c.measureText(next).width>available){rows.push(row);row=word;}
+        else row=next;
+      }
+      if(row)rows.push(row);
+      const nameHeight=rows.length*14;
+      const secondary=room.flexibility_label;
+      // On small rooms keep the name readable; the side panel and hover retain the score.
+      const showSecondary=secondary&&nameHeight+17<=label.height*s.scale-6&&available>=45;
+      const nameY=y-(showSecondary?8:0);
+      if(nameHeight<=(label.height*s.scale-6)-(showSecondary?17:0)) {
+        rows.forEach((text,i)=>c.fillText(text,x,nameY+(i-(rows.length-1)/2)*14,available));
+      } else c.fillText(room.label,x,y,available);
+      if(showSecondary) {
+        c.font="11px system-ui, sans-serif";c.fillStyle="#e4e8ed";
+        c.fillText(secondary,x,nameY+(rows.length-1)*7+15,available);
       }
       c.restore();
     }
@@ -432,6 +479,8 @@ _SCRIPT = r"""
       const [l,b,r,t]=roomBounds(room.ring);
       detail=room.label+" · "+(u?number((r-l)/u)+" × "+number((t-b)/u)+" m bounds · "+
         number(area(room.ring)/(u*u))+" m²":number(area(room.ring))+" u²");
+      if(room.flexibility_label)detail+=" · Flexibility: "+room.flexibility_label;
+      if(room.flexibility_detail)detail+=" · "+room.flexibility_detail;
     }
     if(overlay)detail=overlay.label+" · "+overlay.detail;
     s.hud.textContent=[dimensions,d.rooms.length+" rooms",

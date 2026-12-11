@@ -394,6 +394,7 @@ The default registry provides:
 
 - `room_relations`
 - `room_size_relations`
+- `room_orientation` (optional; not enabled in Core's built-in profiles)
 - `floor_cluster_position`
 - `room_center_line` (prefers each room center near the floor width midpoint; optional, not enabled by built-in profiles)
 - `dead_space`
@@ -409,6 +410,7 @@ weight. Hard constraints determine feasibility.
 |---|---|
 | `room_relations` | Percentage of missed soft relationships. Each AND group passes if all targets qualify, and each OR group passes if any target qualifies. |
 | `room_size_relations` | Worst applicable bound per proportionality rule, normalized to 0..100 and averaged by rule multiplier; see [room-size proportionality](#room-size-proportionality). |
+| `room_orientation` | Percentage of matching room slots occupied by a room with its longer side along the nonpreferred axis. |
 | `floor_cluster_position` | Divide the absolute side-margin difference by floor width and front setback by floor length. Average the resulting percentages using the enabled component multipliers. |
 | `dead_space` | Empty area inside the rooms' bounding rectangle as a percentage of that rectangle. |
 | `hallway_efficiency` | Average hallway area as a percentage of floor area and unshared hallway wall as a percentage of total hallway perimeter. Use `area_penalty_multiplier` (default 1) for area and 1 for wall. A zero area multiplier disables the area component. |
@@ -428,6 +430,21 @@ between position and size. For example, 0.1 and 0.1 give the same balance as
 1 and 1. Use the profile's soft constraint weight to control its overall
 contribution. Zero disables a component. The solver rejects ratios too
 precise to represent with safe integer coefficients.
+
+### Room orientation preference
+
+Add an optional `SoftConstraintUse("room_orientation", weight=2.0, settings={"room_types": (RoomType.VERANDA,), "preferred_axis": "x"})` to prefer the veranda's long side parallel to the front boundary.
+
+The settings require a nonempty sequence of `RoomType` members (strings in Lab JSON)
+and `preferred_axis` equal to `"x"` (parallel to the front) or `"y"`
+(perpendicular). Extra settings are rejected during model construction. Each
+present target room contributes 0 when its preferred-axis dimension is at least
+as long as the other dimension, otherwise 100 points. The combined penalty is
+the average across matching room slots; absent optional rooms contribute zero.
+No matching rooms contribute zero. Equal-sided rooms satisfy either preference.
+Both orientations remain feasible subject to the existing hard constraints.
+Weight 0 disables the objective term. This does not change aspect-ratio limits,
+placement constraints, final scoring, or built-in profile defaults.
 
 ### Authoring a soft constraint
 

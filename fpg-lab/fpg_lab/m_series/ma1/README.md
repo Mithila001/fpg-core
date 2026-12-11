@@ -47,6 +47,12 @@ estimate, not a proof of geometric feasibility.
   room dimensions. Existing wall-extension area/width tolerances remain in effect.
   Older run snapshots without the current sizing version retain their original
   directional sizing behavior for retry and diagnostics.
+  M-A-1 adds the optional `room_orientation` soft constraint with weight 2 in all
+  solver stages: the veranda long side is preferred along X (parallel to the
+  front), while perpendicular placement remains feasible. Set weight 0 to
+  disable or `preferred_axis: y` to prefer the other orientation. Active local
+  profiles receive the default preference if missing; explicit settings and
+  historical run snapshots are preserved.
 - `requirements.default.json` and `requirements.average.json`: initial Full and
   Average presets, seeded independently of the shared Lab template database.
 - `data/state.json`: named requirements presets, profiles and setup controls; old local profiles are
@@ -89,7 +95,7 @@ opening an already-finished run do not play a sound.
 
 ## Post Process inspection
 
-The run workspace has a Post Process view with Before/After geometry, room flexibility, targets and contact walls, candidate alternatives and applied repairs. The measurements come from the saved wall-extension DEBUG trace; older runs may lack the new diagnostics. The shipped M-A-1 default enables a 10% maximum size excess and two cumulative distinct extensions per room. Existing saved profiles retain their own values; edit or recreate the profile to adopt the new defaults.
+The run workspace has a Post Process view with Before/After geometry, room flexibility, targets and contact walls, candidate alternatives and applied repairs. The measurements come from the saved wall-extension DEBUG trace; older runs may lack the new diagnostics. Room flexibility uses a labelled low/moderate/high scale out of 100, square metres for area and remaining allowance, and distinct states for disabled rooms, exhausted capacity and unavailable diagnostics. It measures expansion potential, not the probability of a valid repair; wall suitability and hard constraints are evaluated separately. The shipped M-A-1 default enables a 10% maximum size excess and two cumulative distinct extensions per room. Existing saved profiles retain their own values; edit or recreate the profile to adopt the new defaults.
 
 For the reasons behind the repair strategy, geometric examples, agreed constraints
 and experimental limits, see the [M-A-1 wall-extension design rationale](../../../docs/experiments/ma1-post-processing.md).
