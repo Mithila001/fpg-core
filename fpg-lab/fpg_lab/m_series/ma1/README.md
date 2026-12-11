@@ -90,3 +90,6 @@ opening an already-finished run do not play a sound.
 ## Post Process inspection
 
 The run workspace has a Post Process view with Before/After geometry, room flexibility, targets and contact walls, candidate alternatives and applied repairs. The measurements come from the saved wall-extension DEBUG trace; older runs may lack the new diagnostics. The shipped M-A-1 default enables a 10% maximum size excess and two cumulative distinct extensions per room. Existing saved profiles retain their own values; edit or recreate the profile to adopt the new defaults.
+
+For the reasons behind the repair strategy, geometric examples, agreed constraints
+and experimental limits, see the [M-A-1 wall-extension design rationale](../../../docs/experiments/ma1-post-processing.md).
