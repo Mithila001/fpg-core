@@ -35,8 +35,9 @@ estimate, not a proof of geometric feasibility.
   Average presets, seeded independently of the shared Lab template database.
 - `data/state.json`: named requirements presets, profiles and setup controls; old local profiles are
   upgraded on read. Legacy hint-map data is preserved but not used.
-- `data/runs/<id>.json`: immutable snapshots and results. Legacy hint-map runs
-  can be inspected/exported but cannot be retried in the new workflow.
+- `data/runs/<id>.zlib`: losslessly compressed JSON run snapshots and results.
+  Each run is compressed independently with zlib. Earlier plain JSON run files
+  are not read by this format.
 
 No SQLite dependency. Generated data is ignored by Git. The runtime uses atomic
 writes, a process lock and bounded retries. Repeated attempts stop early for

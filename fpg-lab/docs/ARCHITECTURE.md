@@ -34,7 +34,7 @@ Keep trial algorithms, dependencies, settings, execution and data local to the
 trial. See [T-series policy](experiments/t.md) for removal and promotion rules.
 M (Main) uses a similar isolation boundary for flagship experiments that
 consolidate stabilized E/P/T ideas for rapid R&D. Each owns its own execution,
-settings and persistence; M-A-1 uses only local JSON and can launch without
+settings and persistence; M-A-1 uses local JSON and compressed JSON and can launch without
 the shared database. See [M-series policy](experiments/m.md).
 Choose useful views, stages, storage and execution mechanisms for each question.
 Use [existing patterns](EXPERIMENTS.md) when they fit.

@@ -25,7 +25,7 @@ selects a fixed or random hallway count (1–10), estimates minimum coverage and
 runs CP-SAT without Phase 1. It owns its experimental constraint policies,
 optional refinement, post-processing, scoring, result inspection and export.
 
-All profiles, setup settings and run snapshots/results are owned by M-A-1 as
-JSON. No data is read from or written to shared SQLite. The ordinary Lab host
+Profiles and setup settings are owned by M-A-1 as JSON; run snapshots and results
+are stored as compressed JSON. No data is read from or written to shared SQLite. The ordinary Lab host
 still initializes its own database for E/P; the standalone entry point starts
 only M-A-1. Flagship improvements take priority within their isolated scope.

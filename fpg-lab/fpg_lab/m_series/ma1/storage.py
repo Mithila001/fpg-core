@@ -1,6 +1,7 @@
 """Experiment-local JSON persistence. A Runtime owns the process lock."""
 import json
 import os
+import zlib
 from datetime import datetime, timezone
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -16,6 +17,8 @@ ACTIVE = ("queued", "running", "termination_requested")
 
 
 def read_json(path):
+    if path.suffix == ".zlib":
+        return json.loads(zlib.decompress(path.read_bytes()))
     return json.loads(path.read_text(encoding="utf-8"))
 
 
@@ -23,11 +26,11 @@ def write_json(path, value):
     path.parent.mkdir(parents=True, exist_ok=True)
     temp = None
     try:
-        with NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent,
+        with NamedTemporaryFile(mode="wb", dir=path.parent,
                                 suffix=".tmp", delete=False) as handle:
             temp = Path(handle.name)
-            json.dump(to_jsonable(value), handle, indent=2, ensure_ascii=False, allow_nan=False)
-            handle.write("\n")
+            payload = json.dumps(to_jsonable(value), indent=2, ensure_ascii=False, allow_nan=False).encode("utf-8") + b"\n"
+            handle.write(zlib.compress(payload, level=1) if path.suffix == ".zlib" else payload)
             handle.flush()
             os.fsync(handle.fileno())
         os.replace(temp, path)
@@ -136,11 +139,11 @@ class Store:
     def _run_path(self, run_id):
         if type(run_id) is not int or run_id < 1:
             raise ValueError("Invalid run ID")
-        return self.root / "runs" / f"{run_id}.json"
+        return self.root / "runs" / f"{run_id}.zlib"
 
     def _ids(self):
         return sorted(
-            (int(p.stem) for p in (self.root / "runs").glob("*.json")
+            (int(p.stem) for p in (self.root / "runs").glob("*.zlib")
              if p.stem.isdigit()), reverse=True
         )
 
