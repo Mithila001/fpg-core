@@ -610,7 +610,7 @@ async def run_page(runtime, experiment_id, *, standalone=False):
                 sound = _completion_sound(previous_status, item["status"])
                 if sound and state["sound_enabled"]:
                     notes = [880, 1174, 1568] if sound == "success" else [440, 330, 220]
-                    await ui.run_javascript(
+                    ui.run_javascript(
                         """(async () => {
                           const ctx = window.__ma1AudioContext;
                           if (!ctx || ctx.state !== 'running') return;
@@ -713,7 +713,7 @@ async def run_page(runtime, experiment_id, *, standalone=False):
     )
     sound_button.set_text(f"Sound alerts: {'on' if state['sound_enabled'] else 'off'}")
     if state["sound_enabled"]:
-        await ui.run_javascript(
+        ui.run_javascript(
             "(async () => { window.__ma1AudioContext = window.__ma1AudioContext || new AudioContext(); "
             "await window.__ma1AudioContext.resume().catch(() => {}); })()"
         )

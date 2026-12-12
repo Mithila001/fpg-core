@@ -217,10 +217,16 @@ async def db_call(runtime: LabRuntime, operation: Callable[[Session], Any]) -> A
 
 
 def json_panel(title: str, value: Any) -> None:
-    with ui.expansion(title).classes("w-full lab-panel border rounded-lg"):
-        ui.code(json.dumps(value, indent=2, ensure_ascii=False), language="json").classes(
-            "w-full max-h-96 overflow-auto"
-        )
+    panel = ui.expansion(title).classes("w-full lab-panel border rounded-lg")
+
+    def load(event):
+        if event.value and not panel.default_slot.children:
+            with panel:
+                ui.code(json.dumps(value, indent=2, ensure_ascii=False), language="json").classes(
+                    "w-full max-h-96 overflow-auto"
+                )
+
+    panel.on_value_change(load)
 
 
 def set_editor(editor: ui.json_editor, value: Any) -> None:
