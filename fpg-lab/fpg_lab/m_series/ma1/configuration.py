@@ -82,6 +82,15 @@ def upgrade_profile(payload, default):
         elif processors[index]["config"].get("transformation_version") != current["config"]["transformation_version"]:
             result = deepcopy(result)
             result["post_processing"]["processors"][index]["config"] = deepcopy(current["config"])
+    ratios = result["preprocessing"]["supported_aspect_ratios"]
+    additions = [rule for rule in default["preprocessing"]["supported_aspect_ratios"]
+                 if rule["label"] in ("9:16", "16:9")
+                 and not any(item["label"] == rule["label"] or
+                             abs(item["canonical_value"] - rule["canonical_value"]) <= 1e-6
+                             for item in ratios)]
+    if additions:
+        result = deepcopy(result)
+        result["preprocessing"]["supported_aspect_ratios"].extend(deepcopy(additions))
     missing = []
     for name, stage in result["floor_plan_solver"].items():
         if not any(item["key"] == "room_orientation" for item in stage["soft_constraints"]):

@@ -1939,6 +1939,10 @@
     ],
     "supported_aspect_ratios": [
       {
+        "label": "9:16",
+        "canonical_value": 0.5625
+      },
+      {
         "label": "1:1",
         "canonical_value": 1
       },
@@ -1949,6 +1953,10 @@
       {
         "label": "3:2",
         "canonical_value": 1.5
+      },
+      {
+        "label": "16:9",
+        "canonical_value": 1.7777777777777777
       }
     ],
     "room_relations": [

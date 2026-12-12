@@ -16,6 +16,10 @@ or a random inclusive range from 1 to 10 hallways. Random selection occurs befor
 preprocessing; the resolved count, seed, requirements, specification and effective
 profiles are snapshotted. Retry uses the snapshot, not a new hallway selection.
 
+Default floor aspect ratios are 1:1, 4:3, 3:2, 9:16 and 16:9. Existing active
+profiles receive the two new ratios on upgrade; historical run snapshots retain
+their original settings.
+
 Local profile settings include 10–20 unit hallway width, 20-unit shared hallway
 wall limit, 30-unit garage/veranda front setback, conditional living exposure
 (minimum of 40 units and frontal wall length), soft fully shared walls (weight 1)
