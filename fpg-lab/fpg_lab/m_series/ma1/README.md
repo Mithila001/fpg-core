@@ -83,6 +83,10 @@ python -m pytest fpg_lab/m_series/ma1/tests -q
 
 The result workspace separates the run lifecycle status from the latest CP-SAT
 outcome. Diagnostics lists each initial attempt and refinement outcome. For a
+successful initial solve, every requested refinement is attempted. An unsuccessful
+refinement is skipped and the next round uses the latest successful layout;
+post-processing and scoring use that layout after all rounds finish.
+The stage selector and Diagnostics identify applied and skipped refinements. For a
 proven infeasible stage, open Diagnostics and select **Analyze** (default 30 s).
 The operation reconstructs the saved request, effective stage profile, selected
 hallway count, coverage and any refinement seed. It uses the same hard rules

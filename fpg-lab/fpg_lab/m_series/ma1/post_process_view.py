@@ -45,7 +45,8 @@ class PostProcessView:
                 ui.label("No completed post-process stage.").classes("text-sm lab-muted")
             return
         post = stages[index]["data"]
-        before = stages[index - 1]["data"]
+        before = next((stage["data"] for stage in reversed(stages[:index])
+                       if (stage["data"].get("result") or {}).get("floor_plan")), {})
         outcome = next((entry.get("outcome") or {} for entry in (post.get("details") or {}).get("executions", [])
                         if entry["processor_id"] == "wall_extension"), {})
         diagnostics = outcome.get("diagnostics", [])

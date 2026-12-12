@@ -479,6 +479,8 @@ async def run_page(runtime, experiment_id, *, standalone=False):
                 ui.label("No solver outcome recorded.").classes("lab-muted")
             for outcome in outcomes:
                 label, _, color = status_labels[outcome["status"]]
+                if outcome["stage"].startswith("Refinement "):
+                    label = ("Applied" if outcome["status"] in ("feasible", "optimal") else "Skipped") + f" · {label}"
                 suffix = f" · Attempt {outcome['attempt']}" if outcome["attempt"] else ""
                 with ui.row().classes("w-full items-center justify-between gap-2"):
                     ui.label(outcome["stage"] + suffix)
@@ -536,7 +538,12 @@ async def run_page(runtime, experiment_id, *, standalone=False):
         case = cases[case_picker.value] if case_picker.value is not None else None
         render_solver_status(item, case)
         stages = case["stages"] if case else []
-        stage_picker.options = {stage["name"]: stage["name"] for stage in stages}
+        stage_picker.options = {
+            stage["name"]: stage["name"] + (
+                " · Applied" if (stage["data"].get("result") or {}).get("floor_plan") else " · Skipped"
+            ) if stage["name"].startswith("Refinement ") else stage["name"]
+            for stage in stages
+        }
         if stage_picker.value not in stage_picker.options:
             stage_picker.value = stages[0]["name"] if stages else None
         stage_label.set_visibility(bool(stages) and workspace.active_view != "Post Process")
@@ -566,7 +573,9 @@ async def run_page(runtime, experiment_id, *, standalone=False):
             document,
             case["name"] if case else None,
             scoring_details if is_post else {},
-            message="No floor plan available for this stage" if case else "Waiting for a case",
+            message=("Refinement skipped; continuing with the last successful layout"
+                     if stage and stage["name"].startswith("Refinement ") and not plan
+                     else "No floor plan available for this stage" if case else "Waiting for a case"),
         )
         details.clear()
         with details:

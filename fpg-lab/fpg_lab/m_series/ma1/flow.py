@@ -175,6 +175,7 @@ def execute(runtime, run_id):
             if not execution.result.solved:
                 raise RuntimeError(f"{status}: {execution.result.message}")
             plan = execution.result.floor_plan
+            last_profile = attempt_config
             for index in range(snapshot["refinement_rounds"]):
                 stage = f"refinement_{index + 1}"
                 execution = record(
@@ -182,11 +183,10 @@ def execute(runtime, run_id):
                     FloorPlanSolveRequest(specification=spec, config=refine, existing_floor_plan=plan),
                     registry=registry, mode=adapter.execution_mode(debug=True),
                 )
-                if not execution.result.solved:
-                    raise RuntimeError(f"{execution.result.status.value}: {execution.result.message}")
-                plan = execution.result.floor_plan
+                if execution.result.solved:
+                    plan = execution.result.floor_plan
+                    last_profile = refine
             stage = "post_processing"
-            last_profile = refine if snapshot["refinement_rounds"] else attempt_config
             execution = record(
                 "Post-process", adapter.post_process_floor_plan, spec, plan,
                 solver_config=protection_profile(last_profile, plan), debug=True,

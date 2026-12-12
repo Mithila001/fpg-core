@@ -65,6 +65,42 @@ def test_hallway_selection():
         hallway_selection("random", 1, 5, 2, 19)
 
 
+@pytest.mark.parametrize("outcomes", [(False, True, False), (False, False, False)])
+def test_refinement_failures_keep_latest_plan(tmp_path, monkeypatch, outcomes):
+    from fpg_core.floor_plan_solver import SolverStatus
+
+    plans = [empty_plan() for _ in range(4)]
+    seeds = []
+    def solve(request, **_):
+        index = len(seeds)
+        seeds.append(request.existing_floor_plan)
+        solved = index == 0 or outcomes[index - 1]
+        return Execution(Result(solved=solved, status=SolverStatus.FEASIBLE if solved else SolverStatus.UNKNOWN,
+                                floor_plan=plans[index] if solved else None))
+
+    used = []
+    class RecordingAdapter(Adapter):
+        def post_process_floor_plan(self, spec, plan, **kwargs):
+            used.append(plan)
+            return super().post_process_floor_plan(spec, plan, **kwargs)
+
+    monkeypatch.setattr(flow, "generate_floor_plan", solve)
+    runtime = Runtime(tmp_path, adapter_factory=RecordingAdapter)
+    try:
+        run_id = flow.start(runtime, read_json(ROOT / "requirements.default.json"),
+                            hallway_count=2, refinement_rounds=3, random_seed=19)
+        record = wait(runtime, run_id)
+        assert record["status"] == "completed", record["error"]
+        assert seeds[1] is plans[0]
+        assert seeds[2] is plans[0]
+        assert seeds[3] is (plans[2] if outcomes[1] else plans[0])
+        assert used[0] is (plans[2] if outcomes[1] else plans[0])
+        assert len(record["cases"][0]["stages"]) == 5
+        assert record["cases"][0]["scoring"] is not None
+    finally:
+        runtime.close()
+
+
 def test_preparation_and_pipeline_retry(tmp_path, monkeypatch):
     calls = []
     def solve(request, **kwargs):
