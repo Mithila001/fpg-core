@@ -76,7 +76,7 @@ def upgrade_profile(payload, default):
                 if item["key"] == "room_orientation" and item["weight"] == 2:
                     item["weight"] = 4
     # Replace obsolete wall-extension settings once; preserve unrelated profile
-    # settings and allow further edits after the profile has adopted v4.
+    # settings and allow further edits after the profile has adopted the current version.
     current = next((item for item in default["post_processing"]["processors"]
                     if item["processor_id"] == "wall_extension"), None)
     if current is not None:

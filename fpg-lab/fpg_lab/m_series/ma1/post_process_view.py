@@ -126,7 +126,12 @@ class PostProcessView:
                                 show_flexibility=mode == "Room flexibility")
         with self.info:
             metrics = outcome.get("metrics") or {}
-            ui.label(f"Evaluated {metrics.get('candidates_evaluated', 0)} · Modified {metrics.get('rooms_modified', 0)}").classes("text-sm")
+            count = str(metrics.get("candidates_evaluated", 0))
+            if "candidate_budget" in metrics:
+                count += f" / {metrics['candidate_budget']}"
+            ui.label(f"Evaluated {count} · Modified {metrics.get('rooms_modified', 0)}").classes("text-sm")
+            if "repair_rounds" in metrics:
+                ui.label(f"Rounds {metrics['repair_rounds']} · {metrics['round_candidate_budget']} evaluations per round max").classes("text-xs lab-muted")
             ui.label(str(metrics.get("termination", "No repair trace"))).classes("text-xs lab-muted")
             if "remaining_problems" in metrics:
                 ui.label(f"Remaining problems: {metrics['remaining_problems']}").classes("text-sm")

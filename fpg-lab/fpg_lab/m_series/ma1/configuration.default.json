@@ -1481,15 +1481,16 @@
           "max_area_excess": 0.1,
           "max_width_excess": 0.1,
           "max_iterations": 20,
-          "max_candidate_evaluations": 1000,
-          "transformation_version": "wall_extension:v4",
+          "max_candidate_evaluations": 4000,
+          "transformation_version": "wall_extension:v5",
           "max_extensions_per_room": 2,
           "max_relative_area_growth": 0.35,
           "max_partial_depth_to_width": 0.75,
           "min_partial_wall_coverage": 0.2,
           "max_central_depth_fraction": 0.15,
           "hallway_max_widening_width": 40,
-          "hallway_max_widening_depth": 10
+          "hallway_max_widening_depth": 10,
+          "max_round_candidate_evaluations": 1000
         }
       },
       {

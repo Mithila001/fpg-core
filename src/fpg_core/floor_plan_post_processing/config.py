@@ -55,8 +55,8 @@ class WallExtensionConfig:
     max_area_excess: float = 0.05
     max_width_excess: float = 0.05
     max_iterations: int = 20
-    max_candidate_evaluations: int = 1000
-    transformation_version: str = "wall_extension:v4"
+    max_candidate_evaluations: int = 4000
+    transformation_version: str = "wall_extension:v5"
     max_extensions_per_room: int = 2
     max_relative_area_growth: float = 0.35
     max_partial_depth_to_width: float = 0.75
@@ -64,6 +64,7 @@ class WallExtensionConfig:
     max_central_depth_fraction: float = 0.15
     hallway_max_widening_width: float = 40.0
     hallway_max_widening_depth: float = 10.0
+    max_round_candidate_evaluations: int = 1000
 
 
 @dataclass(frozen=True)

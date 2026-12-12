@@ -433,6 +433,7 @@ class WallExtensionSettingsDocument(StrictModel):
     max_central_depth_fraction: float = Field(default=0.15, gt=0, le=1, allow_inf_nan=False)
     hallway_max_widening_width: float = Field(default=40.0, gt=0, allow_inf_nan=False)
     hallway_max_widening_depth: float = Field(default=10.0, gt=0, allow_inf_nan=False)
+    max_round_candidate_evaluations: int = Field(default=1000, gt=0)
 
     @model_validator(mode="after")
     def validate_policies(self) -> WallExtensionSettingsDocument:

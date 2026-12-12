@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from collections import Counter
-from itertools import combinations, product
+from collections import Counter, deque
+from itertools import combinations, islice, product
 from math import floor
 from typing import cast
 
@@ -31,14 +31,9 @@ from ..protection import candidate_protection
 from .extension_quality import extension_quality, room_flexibility
 
 
-def _problems(footprint, config, tolerance):
-    pockets = [
-        p
-        for p in detect_voids(footprint)
-        if p.area + tolerance >= config.min_pocket_area
-    ]
-    recesses = []
-    for recess in detect_recesses(footprint, tolerance):
+def _bad_recesses(footprint, config, tolerance):
+    return [
+        recess for recess in detect_recesses(footprint, tolerance)
         if (
             recess.depth > recess.entrance.length * config.max_recess_ratio + tolerance
             or recess.branch_count > config.max_recess_levels
@@ -47,36 +42,62 @@ def _problems(footprint, config, tolerance):
                 or section.level > config.max_recess_levels
                 for section in recess.sections
             )
-        ):
-            recesses.append(recess.polygon)
+        )
+    ]
+
+
+def _exterior_step_targets(footprint, policy, tolerance):
+    """Only target short inward shelves in a local cluster, not ordinary offsets."""
+    profile = exterior_profile(footprint, policy.direction)
+    clusters = []
+    for step in profile.steps:
+        if (clusters and clusters[-1][-1].after is step.before
+                and step.before.length < policy.minimum_segment_length - tolerance):
+            clusters[-1].append(step)
+        else:
+            clusters.append([step])
+    horizontal = policy.direction in ("front", "back")
+    outward = -1 if policy.direction in ("front", "left") else 1
+    for cluster in clusters:
+        crowded = len(cluster) > max(2, policy.preferred_max_steps)
+        for first, second in zip(cluster, cluster[1:]):
+            middle = first.after
+            outside = [s.position for s in (first.before, second.after)
+                       if outward * (s.position - middle.position) > tolerance]
+            if not outside:
+                # An outward projection cannot be removed by filling a local shelf.
+                continue
+            # A simple shallow U-shaped bay is acceptable. Only a crowded
+            # sequence or a short stair with a small offset is a step defect.
+            small_stair = (
+                len(outside) == 1
+                and min(first.depth, second.depth) < policy.minimum_depth - tolerance
+            )
+            if not crowded and not small_stair:
+                continue
+            level = min(outside, key=lambda p: abs(p - middle.position))
+            low, high = sorted((level, middle.position))
+            region = (box(middle.start, low, middle.end, high) if horizontal
+                      else box(low, middle.start, high, middle.end))
+            yield from polygons(region.difference(footprint))
+
+
+def _problems(footprint, config, tolerance):
+    pockets = [
+        p for p in detect_voids(footprint)
+        if p.area + tolerance >= config.min_pocket_area
+    ]
+    recesses = [r.polygon for r in _bad_recesses(footprint, config, tolerance)]
     steps = []
     for policy in config.exterior_steps:
-        profile = exterior_profile(footprint, policy.direction)
-        for step in profile.steps:
-            if (
-                step.depth + tolerance >= policy.minimum_depth
-                and min(step.before.length, step.after.length) + tolerance
-                >= policy.minimum_segment_length
-                and len(profile.steps) <= policy.preferred_max_steps
-            ):
-                continue
-            before, after = step.before, step.after
-            low_side = policy.direction in ("front", "left")
-            inner = before if (before.position > after.position) == low_side else after
-            low, high = sorted((before.position, after.position))
-            if policy.direction in ("front", "back"):
-                region = box(inner.start, low, inner.end, high)
-            else:
-                region = box(low, inner.start, high, inner.end)
-            region = region.difference(footprint)
-            if any(region.intersection(recess).area > tolerance for recess in recesses):
-                continue
-            steps.extend(polygons(region))
-    return pockets, recesses, steps
+        for region in _exterior_step_targets(footprint, policy, tolerance):
+            if not any(region.intersection(r).area > tolerance for r in recesses):
+                steps.append(region)
+    return pockets, recesses, list(polygons(unary_union(steps)))
 
 
-def _recess_severity(footprint, tolerance):
-    recesses = detect_recesses(footprint, tolerance)
+def _recess_severity(footprint, config, tolerance):
+    recesses = _bad_recesses(footprint, config, tolerance)
     return (
         max(
             (
@@ -96,6 +117,23 @@ def _recess_severity(footprint, tolerance):
             default=0,
         ),
     )
+
+
+def _remaining_defect_area(target, groups):
+    return target.intersection(unary_union([p for group in groups for p in group])).area
+
+
+def _round_robin(sources):
+    """Give every active source one opportunity before taking another from it."""
+    active = deque(iter(source) for source in sources)
+    while active:
+        source = active.popleft()
+        try:
+            value = next(source)
+        except StopIteration:
+            continue
+        active.append(source)
+        yield value
 
 
 def _patches(room, target, maximum, minimum, grid, tolerance, *,
@@ -212,7 +250,9 @@ class WallExtensionProcessor(FloorPlanProcessor):
         termination = "iteration limit"
         grid = context.numeric.grid_size
         budget = config.max_candidate_evaluations
-        per_room_limit = max(16, min(120, budget // max(1, len(rooms))))
+        per_room_limit = 120
+        rounds_evaluated = 0
+        rounds_budget_exhausted = 0
 
         def record(kind, room_id=None, shape=None, detail="", *, walls=(), **metrics):
             if debug:
@@ -281,14 +321,15 @@ class WallExtensionProcessor(FloorPlanProcessor):
                         for part in group)
             if (moved or any(a > b + tolerance for a, b in zip(after, before, strict=True))
                 or any(a > b + tolerance for a, b in zip(
-                    _recess_severity(trial_footprint, tolerance), severity, strict=True))
+                    _recess_severity(trial_footprint, config, tolerance), severity, strict=True))
                 or before[category] <= after[category] + tolerance):
                 reject(options[0][0].id, options[0][1], "problem not improved", iteration)
                 return False
-            remaining = target.intersection(unary_union(after_problems[category])).area
-            reduction = max(0.0, min(1.0, 1.0 - remaining / target.area))
-            if reduction <= tolerance:
+            remaining = _remaining_defect_area(target, after_problems)
+            if remaining > tolerance:
+                reject(options[0][0].id, options[0][1], "target defect unresolved", iteration)
                 return False
+            reduction = 1.0
             quality = sum(option[3] for option in options) / len(options)
             score = 0.75 * reduction + 0.25 * quality - 0.06 * (len(options) - 1)
             for room, patch, _, _, metrics in options:
@@ -300,7 +341,7 @@ class WallExtensionProcessor(FloorPlanProcessor):
             rank = (-category, score, -len(options), -sum(o[1].area for o in options))
             if best is None or rank > best[0]:
                 best = (rank, options, score, evaluated)
-            return remaining <= tolerance
+            return True
 
         snapshot("before", _problems(occupied_footprint(shapes.values()), config, tolerance))
         for iteration in range(config.max_iterations):
@@ -310,93 +351,155 @@ class WallExtensionProcessor(FloorPlanProcessor):
                 termination = "no remaining problems"
                 break
             before = measures(problems)
-            severity = _recess_severity(footprint, tolerance)
+            severity = _recess_severity(footprint, config, tolerance)
             best = None
 
-            for category, targets in enumerate(problems):
-                for target in sorted(targets, key=lambda item: (-item.area, item.bounds)):
-                    alternatives = {}
-                    full_single = False
-                    participants = sorted(rooms, key=lambda room, target=target: (
-                        -float(flexibility(room)["score"]),
-                        -shared_boundary(shapes[room.id], target).length, str(room.id)))
-                    for room in participants:
-                        rule = rules.get(room.room_type)
-                        spec = specs.get(room.id)
-                        if rule is None or spec is None or evaluated >= budget:
-                            continue
-                        current = shapes[room.id]
-                        if shared_boundary(current, target).length <= tolerance:
-                            continue
-                        info = flexibility(room)
-                        headroom = float(info["area_headroom"])
-                        if headroom <= tolerance:
-                            continue
-                        hallway = room.room_type is RoomType.HALLWAY
-                        bounds = originals[room.id].bounds
-                        hallway_width = min(bounds[2] - bounds[0], bounds[3] - bounds[1]) if hallway else None
-                        minimum = max(config.hallway_min_extension_width, hallway_width) if hallway else config.min_contact_length
-                        if category == 0 and not hallway:
-                            minimum = min(minimum, grid)
-                        depth_caps = (config.hallway_min_extension_depth if hallway else config.min_extension_depth,
-                                      (bounds[2] - bounds[0]) * config.max_central_depth_fraction,
-                                      (bounds[3] - bounds[1]) * config.max_central_depth_fraction)
-                        pool = []
-                        for index, patch in enumerate(_patches(
-                            current, target, rule.max_distance, minimum, grid, tolerance,
-                            area_headroom=headroom, depth_caps=depth_caps,
-                            max_ratio=config.max_partial_depth_to_width,
-                            hallway_width=hallway_width,
-                            hallway_widening_width=config.hallway_max_widening_width,
-                            hallway_widening_depth=config.hallway_max_widening_depth,
-                        )):
-                            if evaluated >= budget or index >= per_room_limit:
-                                break
+            targets = [(category, target) for category, group in enumerate(problems)
+                       for target in sorted(group, key=lambda item: (-item.area, item.bounds))]
+            round_budget = min(config.max_round_candidate_evaluations, budget - evaluated)
+            if round_budget <= 0:
+                termination = "candidate budget exhausted"
+                break
+            round_start = evaluated
+            rounds_evaluated += 1
+            # Reserve roughly a quarter of each target's initial fair share
+            # for two-room trials, if needed. Unused slots flow to active targets.
+            target_share = max(1, round_budget // len(targets))
+
+            def search_target(category, target):
+                nonlocal evaluated
+                alternatives = {}
+                full_single = False
+                participants = []
+                for room in rooms:
+                    rule = rules.get(room.room_type)
+                    if rule is None or room.id not in specs:
+                        continue
+                    current = shapes[room.id]
+                    contact = shared_boundary(current, target).length
+                    if contact <= tolerance:
+                        continue
+                    info = flexibility(room)
+                    if float(info["area_headroom"]) > tolerance:
+                        participants.append((room, rule, info, contact))
+                participants.sort(key=lambda entry: (
+                    -float(entry[2]["score"]), -entry[3], str(entry[0].id)))
+
+                def patches_for(room, rule, info, contact):
+                    current = shapes[room.id]
+                    hallway = room.room_type is RoomType.HALLWAY
+                    bounds = originals[room.id].bounds
+                    hallway_width = min(bounds[2] - bounds[0], bounds[3] - bounds[1]) if hallway else None
+                    minimum = max(config.hallway_min_extension_width, hallway_width) if hallway else config.min_contact_length
+                    if category == 0 and not hallway:
+                        minimum = min(minimum, grid)
+                    depth_caps = (
+                        config.hallway_min_extension_depth if hallway else config.min_extension_depth,
+                        (bounds[2] - bounds[0]) * config.max_central_depth_fraction,
+                        (bounds[3] - bounds[1]) * config.max_central_depth_fraction,
+                    )
+                    patches = _patches(
+                        current, target, rule.max_distance, minimum, grid, tolerance,
+                        area_headroom=float(info["area_headroom"]), depth_caps=depth_caps,
+                        max_ratio=config.max_partial_depth_to_width,
+                        hallway_width=hallway_width,
+                        hallway_widening_width=config.hallway_max_widening_width,
+                        hallway_widening_depth=config.hallway_max_widening_depth,
+                    )
+                    for patch in islice(patches, per_room_limit):
+                        yield room, rule, info, patch
+
+                def prepare_option(room, rule, info, patch):
+                    current = shapes[room.id]
+                    if (patch.area > float(info["area_headroom"]) + tolerance
+                            or not allowed.buffer(tolerance).covers(patch)
+                            or any(patch.intersection(other).area > tolerance for other in shapes.values())):
+                        reject(room.id, patch, "boundary, overlap or area capacity", iteration)
+                        return None
+                    candidate = unary_union((current, patch)).simplify(0)
+                    if (not isinstance(candidate, Polygon) or not candidate.is_valid
+                            or candidate.interiors or not is_rectilinear(
+                                tuple(candidate.exterior.coords)[:-1], tolerance)):
+                        reject(room.id, patch, "invalid room polygon", iteration)
+                        return None
+                    reason, quality, metrics = extension_quality(
+                        originals[room.id], candidate, room.room_type, rule, config, tolerance)
+                    if reason:
+                        reject(room.id, patch, reason, iteration)
+                        return None
+                    quality = 0.8 * quality + 0.2 * float(info["score"])
+                    return room, patch, candidate, quality, dict(metrics, wall_score=quality)
+
+                pools = {room.id: [] for room, *_ in participants}
+                singles = _round_robin(patches_for(*entry) for entry in participants)
+                initial_limit = max(len(participants), target_share * 3 // 4)
+
+                def check_single(item):
+                    nonlocal full_single
+                    room, rule, info, patch = item
+                    option = prepare_option(room, rule, info, patch)
+                    if option is not None:
+                        pools[room.id].append(option)
+                        if evaluate((option,), category, target, iteration, problems, before, severity):
+                            full_single = True
+
+                # First sample each room fairly; leave room for joint repairs.
+                for item in islice(singles, initial_limit if len(participants) > 1 else per_room_limit):
+                    evaluated += 1
+                    check_single(item)
+                    yield None
+
+                for room_id, pool in pools.items():
+                    if pool:
+                        large = sorted(pool, key=lambda o: (
+                            o[1].area / target.area + o[3] * 0.2, o[1].bounds), reverse=True)[:4]
+                        balanced = sorted(pool, key=lambda o: (
+                            abs(o[1].area / target.area - 0.5), -o[3], o[1].bounds))[:4]
+                        alternatives[room_id] = large + [o for o in balanced if o not in large]
+                if not full_single:
+                    pairs = _round_robin(
+                        product(left, right) for left, right in combinations(alternatives.values(), 2))
+                    # Split remaining opportunities between joint trials and
+                    # additional single candidates, without resampling either.
+                    def joint_trials():
+                        nonlocal evaluated
+                        for a, b in pairs:
+                            if a[1].intersection(b[1]).area > tolerance:
+                                continue
                             evaluated += 1
-                            if patch.area > headroom + tolerance or not allowed.buffer(tolerance).covers(patch) or any(
-                                patch.intersection(other).area > tolerance for other in shapes.values()
-                            ):
-                                reject(room.id, patch, "boundary, overlap or area capacity", iteration)
-                                continue
-                            candidate = unary_union((current, patch)).simplify(0)
-                            if not isinstance(candidate, Polygon) or not candidate.is_valid or candidate.interiors or not is_rectilinear(
-                                tuple(candidate.exterior.coords)[:-1], tolerance
-                            ):
-                                reject(room.id, patch, "invalid room polygon", iteration)
-                                continue
-                            reason, quality, metrics = extension_quality(
-                                originals[room.id], candidate, room.room_type, rule, config, tolerance)
-                            if reason:
-                                reject(room.id, patch, reason, iteration)
-                                continue
-                            quality = 0.8 * quality + 0.2 * float(info["score"])
-                            option = (room, patch, candidate, quality, dict(metrics, wall_score=quality))
-                            pool.append(option)
-                            if evaluate((option,), category, target, iteration, problems, before, severity):
-                                full_single = True
-                        if pool:
-                            # Retain both high-coverage options and balanced split options.
-                            large = sorted(pool, key=lambda o, area=target.area: (o[1].area / area + o[3] * 0.2, o[1].bounds), reverse=True)[:4]
-                            balanced = sorted(pool, key=lambda o, area=target.area: (abs(o[1].area / area - 0.5), -o[3], o[1].bounds))[:4]
-                            alternatives[room.id] = large + [o for o in balanced if o not in large]
-                    # Joint repair is a bounded fallback, not a combinatorial search.
-                    if not full_single:
-                        for left, right in combinations(alternatives.values(), 2):
-                            for a, b in product(left, right):
-                                if evaluated >= budget:
-                                    break
-                                if a[1].intersection(b[1]).area > tolerance:
-                                    continue
-                                evaluated += 1
-                                evaluate((a, b), category, target, iteration, problems, before, severity)
-                            if evaluated >= budget:
-                                break
-                    if evaluated >= budget:
-                        break
-                if evaluated >= budget:
-                    break
+                            evaluate((a, b), category, target, iteration, problems, before, severity)
+                            yield None
+
+                    def more_singles():
+                        nonlocal evaluated
+                        for item in singles:
+                            evaluated += 1
+                            check_single(item)
+                            yield None
+
+                    yield from _round_robin((joint_trials(), more_singles()))
+                else:
+                    for item in singles:
+                        evaluated += 1
+                        check_single(item)
+                        yield None
+
+            # A large or difficult early target cannot consume the entire
+            # round before later targets receive a candidate evaluation.
+            search = _round_robin(search_target(category, target) for category, target in targets)
+            for _ in islice(search, round_budget):
+                pass
+            search.close()
+            round_exhausted = evaluated - round_start >= round_budget
+            if round_exhausted:
+                rounds_budget_exhausted += 1
             if best is None:
-                termination = "candidate budget exhausted" if evaluated >= budget else "no beneficial candidate"
+                if evaluated >= budget:
+                    termination = "candidate budget exhausted"
+                elif round_exhausted:
+                    termination = "round candidate budget exhausted"
+                else:
+                    termination = "no beneficial candidate"
                 break
             _, options, score, transaction = best
             for room, patch, candidate, _, metrics in options:
@@ -422,6 +525,8 @@ class WallExtensionProcessor(FloorPlanProcessor):
             "repaired footprint" if affected else "no beneficial repair found",
             tuple(sorted(affected, key=str)),
             metrics={"rooms_modified": len(affected), "candidates_evaluated": evaluated,
+                     "candidate_budget": budget, "round_candidate_budget": config.max_round_candidate_evaluations,
+                     "repair_rounds": rounds_evaluated, "rounds_budget_exhausted": rounds_budget_exhausted,
                      "termination": termination, "remaining_problems": sum(len(group) for group in remaining),
                      **{"rejected: " + key: count for key, count in sorted(rejected.items())}},
             diagnostics=tuple(diagnostics),
