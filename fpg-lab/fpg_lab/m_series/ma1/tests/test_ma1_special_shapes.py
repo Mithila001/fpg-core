@@ -7,7 +7,6 @@ from fpg_core.floor_plan_solver import (
     RoomPlacementHint, SeedPolicy, SeedSource, SolverConfig, generate_floor_plan,
 )
 from fpg_lab.m_series.ma1.constraints import build_registry
-from fpg_lab.m_series.ma1.post_processing import protection_profile, validate_special_shapes
 from fpg_lab.m_series.ma1.sizing import SPECIAL_DIMENSIONS
 
 
@@ -41,13 +40,6 @@ def test_special_room_dimensions(kind, width, length, expected):
     hint = RoomPlacementHint(room.id, 0, 0, width, length)
     result = generate_floor_plan(FloorPlanSolveRequest(spec, profile, (hint,)), registry=build_registry()).result
     assert result.solved is expected
-    if expected:
-        validate_special_shapes(result.floor_plan, profile)
-        if kind is RoomType.VERANDA and length > width:
-            projected = protection_profile(profile, result.floor_plan)
-            aspect = projected.hard_constraints[0].settings["overrides"][RoomType.VERANDA]
-            assert aspect["min_ratio"] == pytest.approx(1 / 3.5)
-            assert aspect["max_ratio"] == pytest.approx(1 / 1.2)
 
 
 @pytest.mark.parametrize("width,length,blocked,expected", [

@@ -88,7 +88,13 @@ def upgrade_profile(payload, default):
             result["post_processing"] = deepcopy(default["post_processing"])
         elif processors[index]["config"].get("transformation_version") != current["config"]["transformation_version"]:
             result = deepcopy(result)
-            result["post_processing"]["processors"][index]["config"] = deepcopy(current["config"])
+            previous = result["post_processing"]["processors"][index]["config"]
+            if (previous.get("transformation_version") == "wall_extension:v6"
+                    and current["config"]["transformation_version"] == "wall_extension:v7"):
+                # v7 removes solver inheritance; numerical repair settings are unchanged.
+                previous["transformation_version"] = "wall_extension:v7"
+            else:
+                result["post_processing"]["processors"][index]["config"] = deepcopy(current["config"])
     ratios = result["preprocessing"]["supported_aspect_ratios"]
     additions = [rule for rule in default["preprocessing"]["supported_aspect_ratios"]
                  if rule["label"] in ("9:16", "16:9")

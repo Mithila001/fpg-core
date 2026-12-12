@@ -293,11 +293,8 @@ class WallExtensionProcessor(FloorPlanProcessor):
         config = cast(WallExtensionConfig, config)
         if config.transformation_version in floor_plan.applied_transformations:
             return False, "this transformation version was already applied"
-        if context.specification is None or context.solver_config is None:
-            return (
-                False,
-                "specification and solver configuration are required for safe repair",
-            )
+        if context.specification is None:
+            return False, "room specification is required for safe repair"
         if any(
             not is_rectilinear(
                 tuple((point.x, point.y) for point in room.boundary.points),
@@ -385,7 +382,7 @@ class WallExtensionProcessor(FloorPlanProcessor):
                 reason = candidate_protection(
                     floor_plan, context, shapes, trial, room.id,
                     area_excess=config.max_area_excess, width_excess=config.max_width_excess,
-                    hallway_originals=originals,
+                    allow_corridor_expansion=True,
                 )
                 if reason:
                     reject(room.id, patch, reason, iteration)

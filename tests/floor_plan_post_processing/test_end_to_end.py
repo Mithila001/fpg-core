@@ -132,3 +132,54 @@ def test_invalid_mode_is_rejected(floor_plan: FloorPlan) -> None:
             registry=_registry(),
             mode="debug",  # type: ignore[arg-type]
         )
+
+
+def test_wall_extension_without_solver_profile_closes_bedroom_bathroom_gap():
+    """A new physical wall contact need not be a new functional pairing."""
+    from shapely.geometry import box
+    from shapely.ops import unary_union
+
+    from fpg_core.domain import (
+        FloorPlanGenerationSpec, FloorPlanRoom, FloorSpec, Point, Polygon,
+        RoomId, RoomSizeSpec, RoomSpec, RoomType,
+    )
+    from fpg_core.floor_plan_post_processing import WallExtensionConfig, WallExtensionRule
+    from fpg_core.floor_plan_post_processing.geometry import to_shapely
+
+    def rectangle(x0, y0, x1, y1):
+        return Polygon(tuple(Point(x, y) for x, y in
+                             ((x0, y0), (x1, y0), (x1, y1), (x0, y1))))
+
+    rooms = [
+        FloorPlanRoom(id=RoomId("original_bedroom"), name="Bedroom 1",
+                      room_type=RoomType.BEDROOM, boundary=rectangle(0, 0, 10, 41)),
+        FloorPlanRoom(id=RoomId("bath"), name="Attached Bathroom",
+                      room_type=RoomType.ATTACHED_BATHROOM, boundary=rectangle(10, 0, 40, 20)),
+        FloorPlanRoom(id=RoomId("other_bedroom"), name="Bedroom 2",
+                      room_type=RoomType.BEDROOM, boundary=rectangle(10, 21, 40, 41)),
+    ]
+    plan = FloorPlan(boundary=rectangle(0, 0, 40, 41), rooms=rooms)
+    spec = FloorPlanGenerationSpec(
+        FloorSpec(40, 41),
+        tuple(RoomSpec(r.id, r.room_type, r.name, RoomSizeSpec(5, 40, 100, 1600))
+              for r in rooms),
+        (),
+    )
+    before = {r.id: to_shapely(r.boundary) for r in rooms}
+    config = PostProcessingProfile(
+        "independent_repair",
+        (ProcessorUse("wall_extension", WallExtensionConfig(rules=(
+            WallExtensionRule(RoomType.BEDROOM, 10, 0.45),
+            WallExtensionRule(RoomType.ATTACHED_BATHROOM, 5, 0.15),
+        )), required=True, validate_after=True),),
+    )
+    execution = post_process_floor_plan(
+        PostProcessingRequest(plan, config, spec), mode=ExecutionMode.DEBUG
+    )
+    assert execution.result.status is PipelineStatus.SUCCESS
+    assert execution.details.executions[0].status is ProcessorStatus.CHANGED
+    after = {r.id: to_shapely(r.boundary) for r in plan.rooms}
+    assert unary_union(list(after.values())).equals(box(0, 0, 40, 41))
+    assert all(after[rid].covers(shape) for rid, shape in before.items())
+    assert after[RoomId("bath")].boundary.intersection(
+        after[RoomId("other_bedroom")].boundary).length >= 30

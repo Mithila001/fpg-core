@@ -115,9 +115,6 @@ def run_p01b(runner, session, experiment):
                 execution = adapter.post_process_floor_plan(
                     spec,
                     plan,
-                    solver_config=refinement_config
-                    if settings["refinement_rounds"]
-                    else initial_config,
                     debug=True,
                 )
                 stages.append(

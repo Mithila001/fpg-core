@@ -26,13 +26,13 @@ It also exports every built-in processor configuration class.
 
 ## Inputs
 
-`PostProcessingRequest(floor_plan, config, specification=None, solver_config=None)`. The plan boundary
+`PostProcessingRequest(floor_plan, config, specification=None)`. The plan boundary
 and room polygons must be canonical, rooms must have unique IDs and names, standard
 rooms may not overlap or leave the floor, parent/redirect/opening references must be
 valid, and identity redirects must be acyclic. The specification is optional context
-for processors. `solver_config` is the `FloorPlanSolverConfig` used for the final
-successful solve. Opportunistic repair skips when either it or the specification
-is missing. Geometry-changing grid snapping rejects changes it cannot protect.
+for processors. Wall extension requires the room specification, not the solver
+configuration. Geometry-changing grid snapping rejects changes it cannot protect.
+Post-processing does not inherit or revalidate solver constraints.
 
 ## Configuration
 
@@ -79,38 +79,30 @@ Repair uses detected pockets, unacceptable recesses and localized step targets.
 Ordinary isolated offsets and simple acceptable bays are not targets. Short inward
 shelves are targeted only in crowded local step clusters or small staircase offsets;
 widely spaced steps do not trigger expansion just because their count is high.
-Wall-extension v6 evaluates cumulative additions against the original room: at most two distinct extensions by default (including full-wall movements), with configurable relative area growth, partial wall coverage, depth/width and central-depth limits. Repeated additions on the same contiguous original wall count once; the maximum extension distance is cumulative. A room rule can set a flexibility preference from 0 to 1. A bounded two-room repair is considered when no single room resolves a target. Debug traces include initial/final flexibility, target walls, valid candidate scores, rejection reasons and applied patch geometry. Older configuration documents use defaults for the additive fields.
+Wall-extension v7 evaluates cumulative additions against the original room: at most two distinct extensions by default (including full-wall movements), with configurable relative area growth, partial wall coverage, depth/width and central-depth limits. Repeated additions on the same contiguous original wall count once; the maximum extension distance is cumulative. A room rule can set a flexibility preference from 0 to 1. A bounded two-room repair is considered when no single room resolves a target. Debug traces include initial/final flexibility, target walls, valid candidate scores, rejection reasons and applied patch geometry. Older configuration documents use defaults for the additive fields.
 Complex targets are partitioned into non-overlapping rectangular sections;
 where a recess has individually unacceptable sections, those sections are targeted
 first rather than its entire envelope. Remaining geometry is reclassified after
 each repair. It tests rectangular additions or bounded two-room transactions
-against the local target, floor, room size, shape and active hard constraints.
+against the local target, floor, room size and post-processing shape policies.
 It accepts only transactions that resolve the targeted local defect completely,
 without creating or worsening another detected defect. Expansion-specific fit
 considers the added area relative to available headroom; micro-repairs prioritize
 small geometric impact over the general room preference and outrank ordinary
-repairs within the same problem category. Neither mode relaxes hard constraints. An acceptable remaining outdoor
+repairs within the same problem category. Both modes enforce the same post-processing safeguards. An acceptable remaining outdoor
 indentation is not required to be filled. Each round rotates between targets and
 eligible rooms; joint trials share the remaining budget with further single trials.
 Budget exhaustion does not establish that no valid repair exists.
-Shape and hard-constraint checks are conservative: unsupported hard constraints
-and altered attached-bathroom pair qualifications cause rejection. Hallway repair
-preserves the original rectangular corridor and existing contacts. It replaces the
-solver's rectangular bounding-width/span restrictions for additions with the
-dedicated corridor strip policy, without changing solver constraints. The ordinary
-relative area growth cap does not apply to hallways; the specification area limit
-and extension count still apply. Shared-wall limits, parallel corridor projection
-limits and bathroom extra-side contact limits are checked on the repaired geometry.
-Other room repairs and grid snapping retain their conservative protections. Fully shared
-walls use directional visible-wall segments and a combined uncovered-length
-allowance. Front wall setback uses the minimum Y of all standard room geometries
-and rechecks every applicable room against the new reference edge. Aspect ratio
-uses the room bounding dimensions. Exposure uses outward
-silhouettes, with distant rooms blocking their projections; disconnected physical
-walls do not form one continuous segment. The implementation can therefore leave
-repairable layouts unchanged. Candidate widths use wall and target vertices and a
+Post-processing checks room dimensions and area from the shared specification,
+using its own configured excess allowances. It preserves existing room geometry
+and shared-wall contacts, but permits new contacts. Hallway repair uses its own
+corridor strip policy rather than bounding-box width limits; area and extension
+count limits still apply. Solver aspect ratios, bathroom pairing, exposure,
+setbacks and hallway constraint settings are not inherited. Final opening
+generation and scoring independently assess the resulting plan.
+Candidate widths use wall and target vertices and a
 small set of grid-aligned cuts, so the search is not exhaustive. A grid snap that
-changes the floor boundary, removes room area, lacks solver/specification context,
+changes the floor boundary, removes room area, lacks required room specifications,
 or cannot prove applicable protections is rolled back. Because the built-in snap is
 required, its failure stops the pipeline.
 
@@ -147,14 +139,12 @@ from fpg_core.floor_plan_post_processing import (
     PostProcessingRequest,
     post_process_floor_plan,
 )
-from fpg_core.floor_plan_solver import INITIAL_GENERATION_PROFILE as SOLVER_PROFILE
 
 execution = post_process_floor_plan(
     PostProcessingRequest(
         floor_plan=example_floor_plan,
         config=INITIAL_GENERATION_PROFILE,
         specification=example_specification,
-        solver_config=SOLVER_PROFILE,
     )
 )
 if execution.result.status is not PipelineStatus.SUCCESS:
@@ -194,12 +184,12 @@ Post-processing uses structured processor outcomes rather than a separate warnin
 | `NumericPolicy` | dataclass/contract | `(tolerance: 'float' = 1e-06, grid_size: 'float' = 1.0) -> None` | Numerical tolerances and grid settings used by the pipeline. |
 | `PipelineStatus` | enum | `SUCCESS='success'; FAILED='failed'` | Documented in the corresponding feature/shared section. |
 | `PlaceholderRemovalConfig` | dataclass/contract | `() -> None` | PlaceholderRemovalConfig() |
-| `PostProcessingContext` | dataclass/contract | `(mode: 'ExecutionMode', specification: 'FloorPlanGenerationSpec \| None', floor_boundary: 'Polygon', numeric: 'NumericPolicy', profile_name: 'str', solver_config: 'FloorPlanSolverConfig \| None' = None) -> None` | Processor execution context. |
+| `PostProcessingContext` | dataclass/contract | `(mode: 'ExecutionMode', specification: 'FloorPlanGenerationSpec \| None', floor_boundary: 'Polygon', numeric: 'NumericPolicy', profile_name: 'str') -> None` | Processor execution context. |
 | `PostProcessingDetails` | dataclass/contract | `(executions: 'tuple[ProcessorExecution, ...]') -> None` | PostProcessingDetails(executions: 'tuple[ProcessorExecution, ...]') |
 | `PostProcessingError` | exception | `constructor has no separately inspectable signature` | Base error for the standalone post-processing component. |
 | `PostProcessingExecution` | constant/type alias | `_GenericAlias instance` | Documented in the corresponding feature/shared section. |
 | `PostProcessingProfile` | dataclass/contract | `(name: 'str', processors: 'tuple[ProcessorUse, ...]', numeric: 'NumericPolicy' = <factory>, reject_existing_openings: 'bool' = True) -> None` | Complete reusable configuration for floor-plan post-processing. |
-| `PostProcessingRequest` | dataclass/contract | `(floor_plan: 'FloorPlan', config: 'FloorPlanPostProcessingConfig', specification: 'FloorPlanGenerationSpec \| None' = None, solver_config: 'FloorPlanSolverConfig \| None' = None) -> None` | Processing input for one post-processing execution. |
+| `PostProcessingRequest` | dataclass/contract | `(floor_plan: 'FloorPlan', config: 'FloorPlanPostProcessingConfig', specification: 'FloorPlanGenerationSpec \| None' = None) -> None` | Processing input for one post-processing execution. |
 | `PostProcessingResult` | dataclass/contract | `(status: 'PipelineStatus', floor_plan: 'FloorPlan', failure: 'ProcessingFailure \| None' = None) -> None` | PostProcessingResult(status: 'PipelineStatus', floor_plan: 'FloorPlan', failure: 'ProcessingFailure \| None' = None) |
 | `ProcessingFailure` | dataclass/contract | `(code: 'str', message: 'str', processor_id: 'str \| None' = None) -> None` | ProcessingFailure(code: 'str', message: 'str', processor_id: 'str \| None' = None) |
 | `ProcessorError` | exception | `constructor has no separately inspectable signature` | Documented in the corresponding feature/shared section. |

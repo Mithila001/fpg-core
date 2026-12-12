@@ -14,7 +14,6 @@ from ..domain import (
     Polygon,
     RoomId,
 )
-from ..floor_plan_solver import FloorPlanSolverConfig
 from .config import FloorPlanPostProcessingConfig, NumericPolicy
 
 
@@ -81,7 +80,6 @@ class PostProcessingRequest:
     floor_plan: FloorPlan
     config: FloorPlanPostProcessingConfig
     specification: FloorPlanGenerationSpec | None = None
-    solver_config: FloorPlanSolverConfig | None = None
 
 
 @dataclass(frozen=True)
@@ -91,7 +89,6 @@ class PostProcessingContext:
     floor_boundary: Polygon
     numeric: NumericPolicy
     profile_name: str
-    solver_config: FloorPlanSolverConfig | None = None
 
 
 @dataclass(frozen=True)

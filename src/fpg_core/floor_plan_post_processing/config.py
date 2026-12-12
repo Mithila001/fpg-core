@@ -56,7 +56,7 @@ class WallExtensionConfig:
     max_width_excess: float = 0.05
     max_iterations: int = 20
     max_candidate_evaluations: int = 4000
-    transformation_version: str = "wall_extension:v6"
+    transformation_version: str = "wall_extension:v7"
     max_extensions_per_room: int = 2
     max_relative_area_growth: float = 0.35
     max_partial_depth_to_width: float = 0.75

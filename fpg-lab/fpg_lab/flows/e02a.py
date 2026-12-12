@@ -282,7 +282,6 @@ def execute(runtime, run_id):
                     adapter.post_process_floor_plan,
                     spec,
                     plan,
-                    solver_config=refine if snapshot["refinement_rounds"] else attempt_config,
                     debug=True,
                 )
                 if getattr(execution.result.status, "value", execution.result.status) != "success":

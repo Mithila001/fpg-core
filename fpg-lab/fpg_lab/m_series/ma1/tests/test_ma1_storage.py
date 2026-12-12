@@ -158,3 +158,19 @@ def test_existing_wall_extension_profile_adopts_new_defaults(tmp_path):
     assert new_wall["hallway_max_widening_width"] == 40
     assert new_wall["hallway_max_widening_depth"] == 10
     assert next(r for r in new_wall["rules"] if r["room_type"] == "hallway")["max_distance"] == 50
+
+
+def test_v6_upgrade_preserves_custom_wall_extension_limits(tmp_path):
+    from fpg_lab.m_series.ma1.storage import write_json
+
+    old = Store(tmp_path).profile("research-default")
+    wall = next(item["config"] for item in old["post_processing"]["processors"]
+                if item["processor_id"] == "wall_extension")
+    wall["transformation_version"] = "wall_extension:v6"
+    wall["micro_repair_max_depth"] = 3
+    write_json(tmp_path / "state.json", {"profiles": {"custom": old}, "setup": {}})
+    updated = Store(tmp_path).profile("custom")
+    current = next(item["config"] for item in updated["post_processing"]["processors"]
+                   if item["processor_id"] == "wall_extension")
+    assert current["transformation_version"] == "wall_extension:v7"
+    assert current["micro_repair_max_depth"] == 3

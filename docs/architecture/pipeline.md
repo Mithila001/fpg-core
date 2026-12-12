@@ -9,7 +9,7 @@ Land preparation ? floor-plan preprocessing ? candidate exploration
   ? post-processing ? opening generation ? final floor-plan scoring
 ```
 
-Land preparation produces a buildable polygon and a usable rectangle. Preprocessing selects a floor and prepares room specifications, potential hallways and the exact candidate grid. Search proposes hints; circulation routes relationships and removes unnecessary hallway hints. Candidate scoring receives the cleaned candidate, the full preprocessed specification and `FinalCirculation`. Solver preparation filters that specification to the retained hallway identities. Initial solving uses hints; refinement uses an existing plan. Post-processing can mutate geometry and needs the effective solver configuration and specification for protected repair. Openings follow geometry changes; final scoring can use doors for traffic routes.
+Land preparation produces a buildable polygon and a usable rectangle. Preprocessing selects a floor and prepares room specifications, potential hallways and the exact candidate grid. Search proposes hints; circulation routes relationships and removes unnecessary hallway hints. Candidate scoring receives the cleaned candidate, the full preprocessed specification and `FinalCirculation`. Solver preparation filters that specification to the retained hallway identities. Initial solving uses hints; refinement uses an existing plan. Post-processing can mutate geometry and uses the shared room specification and its own repair configuration, independently of solver constraints. Openings follow geometry changes; final scoring can use doors for traffic routes.
 
 ## Example: incremental consumer orchestration
 

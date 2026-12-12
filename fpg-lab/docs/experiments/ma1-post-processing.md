@@ -89,10 +89,10 @@ choices rather than settled architectural rules.
 
 ## Current implementation boundary
 
-The v6 wall-extension approach is a bounded local search over target-contained
+The v7 wall-extension approach is a bounded local search over target-contained
 rectangular additions. It assesses area headroom and type preference, then
-checks each actual candidate against cumulative shape limits and constraint
-protections. It ranks valid candidates by defect reduction and shape quality,
+checks each actual candidate against cumulative shape limits and independent
+post-processing protections. It ranks valid candidates by defect reduction and shape quality,
 with a cost for additional participating rooms. It considers pairs only as a
 fallback where no single-room candidate resolves a target.
 
@@ -106,7 +106,7 @@ Shallow additions (at most 2 units deep and 10% of the current room area, with
 the required attachment/depth ratio) receive micro-repair ranking, emphasizing
 small impact and capacity use over general room preference. Normal additions
 also account for their use of the receiving room's remaining area allowance.
-All existing hard-constraint and cumulative extension checks remain unchanged. Search rotates among targets and eligible rooms, reserves opportunities
+Solver-constraint inheritance is removed; cumulative extension and room-specification checks remain unchanged. Search rotates among targets and eligible rooms, reserves opportunities
 for joint repairs, and is bounded by 1000 evaluations per round and 4000 total.
 This is intentionally not exhaustive. The search budget and sampled cuts may
 miss a possible repair. Normal partial additions now require a depth/attachment-width ratio of at most
@@ -114,12 +114,13 @@ miss a possible repair. Normal partial additions now require a depth/attachment-
 policy: original-width lengthwise extensions and perpendicular branches may
 reach 50 units; wider attachments may reach 40 units in width and 10 in depth.
 Narrower-than-corridor additions are rejected. The original corridor and existing
-contacts remain protected, and hallway pair/contact limits are rechecked.
+contacts remain protected. Solver hallway pair/contact restrictions are not inherited.
 The ordinary 35% relative area growth cap does not apply to hallways.
-MA1 replaces older active wall-extension settings with the v6 defaults once;
-unrelated saved settings and historical results are not rewritten. The separately discussed ideas of wall retraction, space redistribution,
+MA1 upgrades v6 profiles to the v7 transformation marker without replacing their
+numerical repair settings; older profiles adopt the current defaults. Historical
+results are not rewritten. The separately discussed ideas of wall retraction, space redistribution,
 and arbitrary multi-room moves are possible future directions, not capabilities
-promised by v6. Do not relax hard rules or
+promised by v7. Do not relax independent geometric safeguards or
 broaden the search solely to force every target to be repaired.
 
 ## What M-A-1 should reveal

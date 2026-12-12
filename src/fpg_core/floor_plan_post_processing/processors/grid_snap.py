@@ -79,7 +79,7 @@ class GridSnapProcessor(FloorPlanProcessor):
             )
             if reason:
                 raise ProcessorError(
-                    f"grid snapping cannot preserve constraints: {reason}"
+                    f"grid snapping cannot preserve geometry or room specifications: {reason}"
                 )
         if not changed and not floor_changed:
             return ProcessorOutcome(

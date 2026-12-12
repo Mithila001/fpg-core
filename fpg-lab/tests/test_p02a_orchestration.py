@@ -71,7 +71,7 @@ class RecordingAdapter(FpgCoreAdapter):
             raise FpgCoreCandidateRejected("blocked", cause_type="blocked")
         return super().run_circulation(candidate, prepared=prepared, debug=debug)
 
-    def post_process_floor_plan(self, specification, floor_plan, *, solver_config, debug):
+    def post_process_floor_plan(self, specification, floor_plan, *, debug):
         return Execution(PostProcessed(floor_plan=PLAN))
 
     def generate_floor_plan_openings(self, floor_plan, *, debug):

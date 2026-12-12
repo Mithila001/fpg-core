@@ -372,7 +372,7 @@ class FpgCoreAdapter:
         )
 
     def post_process_floor_plan(
-        self, specification: Any, floor_plan: Any, *, solver_config: Any, debug: bool
+        self, specification: Any, floor_plan: Any, *, debug: bool
     ) -> Any:
         from copy import deepcopy
 
@@ -386,7 +386,6 @@ class FpgCoreAdapter:
                 floor_plan=deepcopy(floor_plan),
                 config=self._required("post_processing"),
                 specification=specification,
-                solver_config=solver_config,
             ),
             mode=self.execution_mode(debug=debug),
         )

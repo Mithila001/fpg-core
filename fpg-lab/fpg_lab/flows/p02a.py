@@ -202,8 +202,8 @@ def compute(connection, request, settings, snapshot, deadline, adapter_factory=F
                         plan = execution.result.floor_plan
                     execution, duration = timed(
                         "post_processing",
-                        lambda plan=plan, effective=effective: adapter.post_process_floor_plan(
-                            spec, plan, solver_config=effective, debug=debug
+                        lambda plan=plan: adapter.post_process_floor_plan(
+                            spec, plan, debug=debug
                         ),
                     )
                     stages.append(

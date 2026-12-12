@@ -174,7 +174,6 @@ def run_pipeline(
         floor_boundary=plan.boundary,
         numeric=request.config.numeric,
         profile_name=request.config.name,
-        solver_config=request.solver_config,
     )
     unsuccessful: set[str] = set()
 

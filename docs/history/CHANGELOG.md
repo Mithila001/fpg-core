@@ -4,6 +4,8 @@
 
 ### Breaking changes
 
+- Breaking: post-processing no longer accepts a solver configuration or inherits CP-SAT constraints. Remove the `solver_config` argument from `PostProcessingRequest`, `PostProcessingContext` and Lab adapter calls. Supply the shared room specification and independent repair settings instead. MA1 no longer projects solver-specific garage, veranda or other constraints into post-processing. Existing wall-extension geometry and size policies remain in force.
+
 - Breaking: exposure constraints require explicit `rules`. Replace old named exposure keys with `exterior_wall_exposure` and replace saved Lab profiles with current configuration; `living_room_front` remains conditional and requires explicit rules. Old snapshots are not migrated.
 
 - Breaking: solver defaults use room-facing clearance; replace saved profiles using `front_anchor` and veranda boundary placement with the current exposure rules. Garage placement now uses room clearance.
