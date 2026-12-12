@@ -46,9 +46,22 @@ def protection_profile(profile, plan):
     overrides = dict(settings.get("overrides", {}))
     overrides[RoomType.VERANDA] = {"min_ratio": minimum, "max_ratio": maximum}
     settings["overrides"] = overrides
-    return replace(profile, hard_constraints=tuple(
+    constraints = tuple(
         replace(item, settings=settings) if item is use else item for item in profile.hard_constraints
-    ))
+    )
+    if special.get("side_exposure") and False in orientations:
+        # ponytail: mixed veranda orientations protect all verandas; use per-room rules if multiple verandas are supported.
+        constraints = tuple(
+            replace(item, settings={**item.settings, "rules": (*item.settings["rules"], {
+                "id": "ma1_veranda_side", "room_types": (RoomType.VERANDA,),
+                "match": {"policy": "all"}, "requirement": {"any": (
+                    {"side": "left", "coverage": "full_wall"},
+                    {"side": "right", "coverage": "full_wall"},
+                )},
+            })}) if item.key == "exterior_wall_exposure" else item
+            for item in constraints
+        )
+    return replace(profile, hard_constraints=constraints)
 
 
 def validate_special_shapes(plan, profile, *, tolerance=1e-6):

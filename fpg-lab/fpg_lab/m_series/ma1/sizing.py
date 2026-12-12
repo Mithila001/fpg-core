@@ -158,6 +158,7 @@ def compile_profile(payload):
             aspect[SPECIAL_DIMENSIONS] = {
                 "garage_minimum_length": garage["minimum_length"],
                 "veranda_ratio": ratios["veranda"],
+                "side_exposure": local.get("veranda_side_exposure", False),
             }
             # Do not let a stale exclusion silently disable the new special rules.
             aspect["excluded_room_types"] = [

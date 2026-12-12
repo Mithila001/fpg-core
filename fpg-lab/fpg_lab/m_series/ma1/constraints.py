@@ -4,6 +4,7 @@ from fpg_core.floor_plan_solver import FloorPlanSolver
 from fpg_core.floor_plan_solver.constraints.geometry import adjacency_literal, exact_or_literal
 from fpg_core.floor_plan_solver.constraints.h_room_relations import HardRoomRelationsConstraint
 from fpg_core.floor_plan_solver.constraints.h_aspect_ratio import AspectRatioConstraint
+from fpg_core.floor_plan_solver.constraints.exposure import exposure_literal
 
 from .sizing import SPECIAL_DIMENSIONS
 
@@ -146,6 +147,11 @@ class RoomShapeConstraint(AspectRatioConstraint):
             # One of two orientations must satisfy the same long/short ratio.
             # Guard every policy inequality for infeasibility analysis.
             horizontal = context.model.NewBoolVar(context.new_name("ma1_veranda_horizontal"))
+            if special.get("side_exposure"):
+                context.require(context.model.AddBoolOr([
+                    exposure_literal(context, room, "left"),
+                    exposure_literal(context, room, "right"),
+                ])).OnlyEnforceIf([room.present, horizontal.Not()])
             for long_side, short_side, orientation in (
                 (room.width, room.length, horizontal),
                 (room.length, room.width, horizontal.Not()),

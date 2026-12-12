@@ -59,6 +59,8 @@ class Runtime:
         normalized = {**validated.payload, "ma1": settings}
         if local_sizing:
             normalized["ma1"]["room_sizing"] = payload["ma1"]["room_sizing"]
+            if "veranda_side_exposure" in payload["ma1"]:
+                normalized["ma1"]["veranda_side_exposure"] = payload["ma1"]["veranda_side_exposure"]
             if "room_sizing_version" in payload["ma1"]:
                 normalized["ma1"]["room_sizing_version"] = payload["ma1"]["room_sizing_version"]
             normalized = without_derived_fields(normalized)

@@ -51,7 +51,11 @@ estimate, not a proof of geometric feasibility.
   room dimensions. Existing wall-extension area/width tolerances remain in effect.
   Older run snapshots without the current sizing version retain their original
   directional sizing behavior for retry and diagnostics.
-  M-A-1 adds the optional `room_orientation` soft constraint with weight 2 in all
+  A veranda longer along Y must also have a fully exposed left or right side;
+  front exposure remains required in both orientations. Wall extension protects
+  that side exposure. For multiple verandas of mixed orientations, extension
+  conservatively protects side exposure for all verandas.
+  M-A-1 adds the optional `room_orientation` soft constraint with weight 4 in all
   solver stages: the veranda long side is preferred along X (parallel to the
   front), while perpendicular placement remains feasible. Set weight 0 to
   disable or `preferred_axis: y` to prefer the other orientation. Active local

@@ -48,3 +48,31 @@ def test_special_room_dimensions(kind, width, length, expected):
             aspect = projected.hard_constraints[0].settings["overrides"][RoomType.VERANDA]
             assert aspect["min_ratio"] == pytest.approx(1 / 3.5)
             assert aspect["max_ratio"] == pytest.approx(1 / 1.2)
+
+
+@pytest.mark.parametrize("width,length,blocked,expected", [
+    (15, 30, True, False), (15, 30, False, True), (30, 15, True, True),
+])
+def test_veranda_side_exposure(width, length, blocked, expected):
+    veranda = RoomSpec(RoomId("veranda"), RoomType.VERANDA, "veranda",
+                       RoomSizeSpec(15, 30, 300, 500, RoomWidthAxis.ANY))
+    blocker_size = RoomSizeSpec(10, 30, 100, 1000, RoomWidthAxis.ANY)
+    left = RoomSpec(RoomId("left"), RoomType.BEDROOM, "left", blocker_size)
+    right = RoomSpec(RoomId("right"), RoomType.BEDROOM, "right", blocker_size)
+    rooms = (veranda, left, right) if blocked else (veranda, left)
+    spec = FloorPlanGenerationSpec(FloorSpec(100, 100), rooms, ())
+    profile = FloorPlanSolverConfig(
+        name="exposure", hard_constraints=(HardConstraintUse("aspect_ratio", {
+            SPECIAL_DIMENSIONS: {"garage_minimum_length": 48,
+                "veranda_ratio": {"min_ratio": 1.2, "max_ratio": 3.5}, "side_exposure": True},
+        }),), soft_constraints=(), solver=SolverConfig(max_time_seconds=2, num_search_workers=1),
+        preparation=PreparationConfig(coordinate_scale=1),
+        seed=SeedPolicy(source=SeedSource.CANDIDATE_HINTS, require_source=True,
+                        apply_hints=False, position_tolerance=0, size_tolerance=0),
+    )
+    hints = (RoomPlacementHint(veranda.id, 30, 0, width, length),
+             RoomPlacementHint(left.id, 10, 0, 20, length))
+    if blocked:
+        hints += (RoomPlacementHint(right.id, 30 + width, 0, 20, length),)
+    result = generate_floor_plan(FloorPlanSolveRequest(spec, profile, hints), registry=build_registry()).result
+    assert result.solved is expected

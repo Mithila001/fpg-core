@@ -34,7 +34,7 @@ def test_add_missing_preference_without_overwriting_custom_weights():
     for name, stage in upgraded["floor_plan_solver"].items():
         uses = [use for use in stage["soft_constraints"] if use["key"] == "room_orientation"]
         assert len(uses) == 1
-        assert uses[0]["weight"] == (0 if name == "initial" else 2)
+        assert uses[0]["weight"] == (0 if name == "initial" else 4)
         assert uses[0]["settings"]["preferred_axis"] == ("y" if name == "initial" else "x")
         assert stage["hard_constraints"] == before["floor_plan_solver"][name]["hard_constraints"]
     assert upgrade_profile(upgraded, default) == upgraded

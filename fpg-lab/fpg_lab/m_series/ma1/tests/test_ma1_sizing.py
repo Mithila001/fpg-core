@@ -28,6 +28,7 @@ def test_default_sizing_compiles_without_mutating_source():
         assert settings["aspect_ratio"]["overrides"]["bedroom"] == {"min_ratio": .6, "max_ratio": 1.8}
         assert settings["aspect_ratio"][SPECIAL_DIMENSIONS] == {
             "garage_minimum_length": 48, "veranda_ratio": {"min_ratio": 1.2, "max_ratio": 3.5},
+            "side_exposure": True,
         }
         assert settings["hallway_dimensions"]["minimum_width"] == 10
         assert settings["hallway_dimensions"]["maximum_width"] == 20

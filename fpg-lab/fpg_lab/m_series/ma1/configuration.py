@@ -68,6 +68,13 @@ def _upgrade_sizing(payload, default):
 def upgrade_profile(payload, default):
     """Upgrade active profiles only; historical run snapshots keep their settings."""
     result = _upgrade_sizing(payload, default)
+    if "veranda_side_exposure" not in result["ma1"]:
+        result = deepcopy(result)
+        result["ma1"]["veranda_side_exposure"] = True
+        for stage in result["floor_plan_solver"].values():
+            for item in stage["soft_constraints"]:
+                if item["key"] == "room_orientation" and item["weight"] == 2:
+                    item["weight"] = 4
     # Replace obsolete wall-extension settings once; preserve unrelated profile
     # settings and allow further edits after the profile has adopted v4.
     current = next((item for item in default["post_processing"]["processors"]
