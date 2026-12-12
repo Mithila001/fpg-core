@@ -99,7 +99,8 @@ def _recess_severity(footprint, tolerance):
 
 
 def _patches(room, target, maximum, minimum, grid, tolerance, *,
-             area_headroom=None, depth_caps=(), max_ratio=1.0):
+             area_headroom=None, depth_caps=(), max_ratio=1.0,
+             hallway_width=None, hallway_widening_width=40.0, hallway_widening_depth=10.0):
     """Generate bounded, target-contained rectangular additions from contact walls."""
     seen = set()
     vertices = [p for poly in polygons(target) for p in poly.exterior.coords]
@@ -120,16 +121,39 @@ def _patches(room, target, maximum, minimum, grid, tolerance, *,
                            *(v for v in (start + minimum, end - minimum,
                               *(round((start + (end-start)*f)/grid)*grid for f in (0.25, 0.5, 0.75)))
                              if start < v < end)})
-            spans = sorted(((lo, hi) for i, lo in enumerate(cuts[:-1]) for hi in cuts[i+1:]
-                            if hi-lo+tolerance >= minimum), key=lambda span: (-(span[1]-span[0]), span))
+            if hallway_width is not None:
+                # Explicitly sample exact corridor widths, not just arbitrary wall cuts.
+                cuts = sorted(set(cuts) | {
+                    cut + sign * width
+                    for cut in cuts for sign in (-1, 1)
+                    for width in (hallway_width, hallway_widening_width)
+                    if start < cut + sign * width < end
+                })
+            spans = sorted(
+                ((lo, hi) for i, lo in enumerate(cuts[:-1]) for hi in cuts[i+1:]
+                 if hi-lo+tolerance >= minimum),
+                key=lambda span: (
+                    hallway_width is not None and abs(span[1]-span[0]-hallway_width) > tolerance,
+                    -(span[1]-span[0]), span,
+                ),
+            )
             base_depths = {maximum, maximum/2, *depth_caps,
                            *(abs(p[normal] - position) for p in vertices)}
             for lo, hi in spans:
-                limits = {*base_depths, (hi-lo)*max_ratio}
+                width = hi - lo
+                maximum_depth = maximum
+                if hallway_width is not None:
+                    if width + tolerance < hallway_width:
+                        continue
+                    if abs(width - hallway_width) > tolerance:
+                        if width > hallway_widening_width + tolerance:
+                            continue
+                        maximum_depth = min(maximum, hallway_widening_depth)
                 if area_headroom is not None:
-                    limits.add(area_headroom/(hi-lo))
+                    maximum_depth = min(maximum_depth, area_headroom / width)
+                limits = {*base_depths, maximum_depth, width * max_ratio}
                 depths = sorted({floor(v/grid + tolerance)*grid for v in limits
-                                 if v > tolerance and v <= maximum+tolerance}, reverse=True)
+                                 if v > tolerance and v <= maximum_depth+tolerance}, reverse=True)
                 for depth in depths:
                     if depth <= tolerance:
                         continue
@@ -244,6 +268,7 @@ class WallExtensionProcessor(FloorPlanProcessor):
                 reason = candidate_protection(
                     floor_plan, context, shapes, trial, room.id,
                     area_excess=config.max_area_excess, width_excess=config.max_width_excess,
+                    hallway_originals=originals,
                 )
                 if reason:
                     reject(room.id, patch, reason, iteration)
@@ -308,11 +333,12 @@ class WallExtensionProcessor(FloorPlanProcessor):
                         if headroom <= tolerance:
                             continue
                         hallway = room.room_type is RoomType.HALLWAY
-                        minimum = config.hallway_min_extension_width if hallway else config.min_contact_length
-                        if category == 0:
-                            minimum = min(minimum, grid)
                         bounds = originals[room.id].bounds
-                        depth_caps = (config.min_extension_depth,
+                        hallway_width = min(bounds[2] - bounds[0], bounds[3] - bounds[1]) if hallway else None
+                        minimum = max(config.hallway_min_extension_width, hallway_width) if hallway else config.min_contact_length
+                        if category == 0 and not hallway:
+                            minimum = min(minimum, grid)
+                        depth_caps = (config.hallway_min_extension_depth if hallway else config.min_extension_depth,
                                       (bounds[2] - bounds[0]) * config.max_central_depth_fraction,
                                       (bounds[3] - bounds[1]) * config.max_central_depth_fraction)
                         pool = []
@@ -320,6 +346,9 @@ class WallExtensionProcessor(FloorPlanProcessor):
                             current, target, rule.max_distance, minimum, grid, tolerance,
                             area_headroom=headroom, depth_caps=depth_caps,
                             max_ratio=config.max_partial_depth_to_width,
+                            hallway_width=hallway_width,
+                            hallway_widening_width=config.hallway_max_widening_width,
+                            hallway_widening_depth=config.hallway_max_widening_depth,
                         )):
                             if evaluated >= budget or index >= per_room_limit:
                                 break

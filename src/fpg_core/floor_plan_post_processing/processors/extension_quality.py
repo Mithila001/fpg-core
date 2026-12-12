@@ -15,7 +15,16 @@ def room_flexibility(shape, original, spec, rule, config):
         return {"score": 0.0, "eligible": False, "area": shape.area,
                 "reason": "room type disabled" if rule is None else "missing specification"}
     size = spec.size
-    growth = original.area * config.max_relative_area_growth
+    if rule.room_type is RoomType.HALLWAY:
+        # Circulation can grow beyond the ordinary room percentage cap.
+        x0, y0, x1, y1 = original.bounds
+        width = min(x1 - x0, y1 - y0)
+        growth = config.max_extensions_per_room * max(
+            width * rule.max_distance,
+            config.hallway_max_widening_width * config.hallway_max_widening_depth,
+        )
+    else:
+        growth = original.area * config.max_relative_area_growth
     headroom = growth - (shape.area - original.area)
     if size.max_area > 0:
         headroom = min(headroom, size.max_area * (1 + config.max_area_excess) - shape.area)
@@ -43,12 +52,15 @@ def extension_quality(original, candidate, room_type, rule, config, tolerance):
     if added.area <= tolerance:
         return "no added area", 0.0, {}
     growth = added.area / original.area
-    if growth > config.max_relative_area_growth + tolerance:
-        return "cumulative room area growth", 0.0, {"area_growth": growth}
     hallway = room_type is RoomType.HALLWAY
-    minimum_width = config.hallway_min_extension_width if hallway else config.min_extension_width
-    minimum_depth = config.hallway_min_extension_depth if hallway else config.min_extension_depth
+    if not hallway and growth > config.max_relative_area_growth + tolerance:
+        return "cumulative room area growth", 0.0, {"area_growth": growth}
     old = measure_room_shape(original)
+    corridor_width = min(old.width, old.height)
+    if hallway and original.symmetric_difference(box(*original.bounds)).area > tolerance:
+        return "hallway requires a rectangular original corridor", 0.0, {}
+    minimum_width = max(corridor_width, config.hallway_min_extension_width) if hallway else config.min_extension_width
+    minimum_depth = config.hallway_min_extension_depth if hallway else config.min_extension_depth
     new = measure_room_shape(candidate)
     residual = min(config.min_residual_edge, minimum_depth) if hallway else config.min_residual_edge
     if sum(v < residual - tolerance for v in new.edge_lengths) > sum(v < residual - tolerance for v in old.edge_lengths):
@@ -97,21 +109,34 @@ def extension_quality(original, candidate, room_type, rule, config, tolerance):
             max_depth = max(max_depth, depth)
             full = lo <= wall_lo + tolerance and hi >= wall_hi - tolerance
             central = not full and lo > wall_lo + tolerance and hi < wall_hi - tolerance
-            if full:
-                full_count += 1
-            else:
+            if hallway:
+                if width + tolerance < minimum_width or depth + tolerance < minimum_depth:
+                    return "hallway extension dimensions", 0.0, {}
+                if abs(width - corridor_width) <= tolerance:
+                    # A same-width end extension or branch is a corridor.
+                    penalties.append(0.1 if central else 0.0)
+                else:
+                    if (width > config.hallway_max_widening_width + tolerance
+                            or depth > config.hallway_max_widening_depth + tolerance):
+                        return "hallway widening limit", 0.0, {"width": width, "depth": depth}
+                    penalties.append(0.35 + 0.25 * min(1.0, depth / width))
+            elif not full:
                 if width + tolerance < minimum_width or depth + tolerance < minimum_depth:
                     return "partial extension dimensions", 0.0, {}
-                if not hallway and width / wall.length + tolerance < config.min_partial_wall_coverage:
+                if (depth > minimum_width + tolerance
+                        and width / wall.length + tolerance < config.min_partial_wall_coverage):
                     return "insufficient original wall coverage", 0.0, {}
-                if not hallway and depth / width > config.max_partial_depth_to_width + tolerance:
+                if depth / width > config.max_partial_depth_to_width + tolerance:
                     return "deep narrow extension", 0.0, {}
                 if central:
-                    central_count += 1
                     normal_depth = old.height if horizontal else old.width
-                    if not hallway and depth / normal_depth > config.max_central_depth_fraction + tolerance:
+                    if depth / normal_depth > config.max_central_depth_fraction + tolerance:
                         return "deep central extension", 0.0, {}
                 penalties.append((0.5 if central else 0.2) + min(1.0, depth / width) * 0.25)
+            if full:
+                full_count += 1
+            if central:
+                central_count += 1
             strips.append(strip)
     count = len(strips)
     metrics = {"extension_count": count, "area_growth": growth, "max_depth": max_depth,
@@ -128,8 +153,9 @@ def extension_quality(original, candidate, room_type, rule, config, tolerance):
         return "room shape complexity", 0.0, metrics
     old_ratio = max(old.width / old.height, old.height / old.width)
     new_ratio = max(new.width / new.height, new.height / new.width)
-    ratio_penalty = min(1.0, max(0.0, new_ratio / old_ratio - 1.0))
+    ratio_penalty = 0.0 if hallway else min(1.0, max(0.0, new_ratio / old_ratio - 1.0))
     shape_penalty = min(1.0, sum(penalties) / max(1, count))
-    quality = max(0.0, 1.0 - 0.40 * shape_penalty - 0.30 * ratio_penalty - 0.30 * growth)
+    growth_penalty = 0.0 if hallway else growth
+    quality = max(0.0, 1.0 - 0.40 * shape_penalty - 0.30 * ratio_penalty - 0.30 * growth_penalty)
     metrics["shape_score"] = quality
     return None, quality, metrics

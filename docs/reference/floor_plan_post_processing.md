@@ -54,24 +54,36 @@ is missing. Geometry-changing grid snapping rejects changes it cannot protect.
   wall for merging hallway rooms. `GridSnapConfig(grid_size=None)` uses the profile's
   numeric grid when `None`, otherwise a positive per-processor grid size.
 - `WallExtensionConfig` uses `WallExtensionRule(room_type, max_distance, flexibility=0.5)` for eligible
-  room types. Defaults are veranda 40, living room 20, kitchen 10, hallway 2 and
+  room types. Defaults are veranda 40, living room 20, kitchen 10, hallway 50 and
   bedroom 10 units. Directional `ExteriorStepPolicy` defaults are left/right
   `(10, 10, 2)`, back `(8, 8, 3)` and front `(5, 5, 4)`: minimum step depth,
   minimum wall segment length and preferred maximum step count. Recess depth/width
   defaults to 1 and nesting/branching to 1; minimum pocket area is 1 square unit.
-  Contact and residual edge minimums are 5 units; ordinary extension width and depth
-  are 5, hallway width and depth 2 and 1. Area and width excess default to 0.05 of
+  Contact and residual edge minimums are 3 and 1 units; ordinary extension width and
+  depth are 3 and 1. Normal partial extension depth is at most 0.75 times attachment
+  width; shallow additions (depth at most the minimum extension width) need not
+  meet the proportional wall coverage minimum. Hallway attachments must be at
+  least as wide as the original corridor; equal-width extensions/branches can
+  extend up to the hallway rule's distance, while wider strips are limited by
+  `hallway_max_widening_width=40` and `hallway_max_widening_depth=10`.
+  Area and width excess default to 0.05 of
   the original specification maximum; zero enforces the original limit. Repair is
   bounded by 20 iterations and 1000 candidate evaluations.
 
 Repair uses detected pockets, unacceptable recesses and localized step targets.
-Wall-extension v3 evaluates cumulative additions against the original room: at most two distinct extensions by default (including full-wall movements), with configurable relative area growth, partial wall coverage, depth/width and central-depth limits. Repeated additions on the same contiguous original wall count once; the maximum extension distance is cumulative. A room rule can set a flexibility preference from 0 to 1. A bounded two-room repair is considered when no single room resolves a target. Debug traces include initial/final flexibility, target walls, valid candidate scores, rejection reasons and applied patch geometry. Older configuration documents use defaults for the additive fields.
+Wall-extension v4 evaluates cumulative additions against the original room: at most two distinct extensions by default (including full-wall movements), with configurable relative area growth, partial wall coverage, depth/width and central-depth limits. Repeated additions on the same contiguous original wall count once; the maximum extension distance is cumulative. A room rule can set a flexibility preference from 0 to 1. A bounded two-room repair is considered when no single room resolves a target. Debug traces include initial/final flexibility, target walls, valid candidate scores, rejection reasons and applied patch geometry. Older configuration documents use defaults for the additive fields.
 It tests rectangular additions or bounded two-room transactions against the entire target, floor,
 room size, shape and active hard constraints, then remeasures the footprint. It
 accepts only improvements that do not worsen another measured problem category.
-Shape and hard-constraint checks are conservative: unsupported hard constraints,
-changed hallway geometry under hallway limits, changed bathroom/hallway contact,
-and altered attached-bathroom pair qualifications cause rejection. Fully shared
+Shape and hard-constraint checks are conservative: unsupported hard constraints
+and altered attached-bathroom pair qualifications cause rejection. Hallway repair
+preserves the original rectangular corridor and existing contacts. It replaces the
+solver's rectangular bounding-width/span restrictions for additions with the
+dedicated corridor strip policy, without changing solver constraints. The ordinary
+relative area growth cap does not apply to hallways; the specification area limit
+and extension count still apply. Shared-wall limits, parallel corridor projection
+limits and bathroom extra-side contact limits are checked on the repaired geometry.
+Other room repairs and grid snapping retain their conservative protections. Fully shared
 walls use directional visible-wall segments and a combined uncovered-length
 allowance. Front wall setback uses the minimum Y of all standard room geometries
 and rechecks every applicable room against the new reference edge. Aspect ratio
@@ -181,8 +193,8 @@ Post-processing uses structured processor outcomes rather than a separate warnin
 | `RectilinearSimplificationConfig` | dataclass/contract | `() -> None` | RectilinearSimplificationConfig() |
 | `RollbackError` | exception | `constructor has no separately inspectable signature` | Documented in the corresponding feature/shared section. |
 | `ValidationError` | exception | `constructor has no separately inspectable signature` | Documented in the corresponding feature/shared section. |
-| `WallExtensionConfig` | dataclass/contract | `rules, exterior_steps, max_recess_ratio, max_recess_levels, min_pocket_area, min_contact_length, min_residual_edge, min_extension_width, min_extension_depth, hallway_min_extension_width, hallway_min_extension_depth, max_area_excess, max_width_excess, max_iterations, max_candidate_evaluations, transformation_version, max_extensions_per_room, max_relative_area_growth, max_partial_depth_to_width, min_partial_wall_coverage, max_central_depth_fraction` | Defaults and semantics are described in Configuration above. |
-| `WallExtensionRule` | dataclass/contract | `room_type, max_distance` | See feature contract above. |
+| `WallExtensionConfig` | dataclass/contract | `rules, exterior_steps, max_recess_ratio, max_recess_levels, min_pocket_area, min_contact_length, min_residual_edge, min_extension_width, min_extension_depth, hallway_min_extension_width, hallway_min_extension_depth, max_area_excess, max_width_excess, max_iterations, max_candidate_evaluations, transformation_version, max_extensions_per_room, max_relative_area_growth, max_partial_depth_to_width, min_partial_wall_coverage, max_central_depth_fraction, hallway_max_widening_width, hallway_max_widening_depth` | Defaults and semantics are described in Configuration above. |
+| `WallExtensionRule` | dataclass/contract | `room_type, max_distance, flexibility` | See feature contract above. |
 | `create_default_registry` | function | `create_default_registry() -> 'ProcessorRegistry'` | Documented in the corresponding feature/shared section. |
 | `post_process_floor_plan` | function | `post_process_floor_plan(request: 'PostProcessingRequest', *, registry: 'ProcessorRegistry \| None' = None, mode: 'ExecutionMode' = <ExecutionMode.PRODUCTION: 'production'>) -> 'PostProcessingExecution'` | Run one configured post-processing pipeline on a typed floor plan. |
 

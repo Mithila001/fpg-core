@@ -34,7 +34,7 @@ class WallExtensionConfig:
         WallExtensionRule(RoomType.VERANDA, 40, 0.9),
         WallExtensionRule(RoomType.LIVING_ROOM, 20, 0.95),
         WallExtensionRule(RoomType.KITCHEN, 10, 0.65),
-        WallExtensionRule(RoomType.HALLWAY, 2, 0.85),
+        WallExtensionRule(RoomType.HALLWAY, 50, 0.85),
         WallExtensionRule(RoomType.BEDROOM, 10, 0.45),
     )
     exterior_steps: tuple[ExteriorStepPolicy, ...] = (
@@ -46,22 +46,24 @@ class WallExtensionConfig:
     max_recess_ratio: float = 1.0
     max_recess_levels: int = 1
     min_pocket_area: float = 1.0
-    min_contact_length: float = 5.0
-    min_residual_edge: float = 5.0
-    min_extension_width: float = 5.0
-    min_extension_depth: float = 5.0
+    min_contact_length: float = 3.0
+    min_residual_edge: float = 1.0
+    min_extension_width: float = 3.0
+    min_extension_depth: float = 1.0
     hallway_min_extension_width: float = 2.0
     hallway_min_extension_depth: float = 1.0
     max_area_excess: float = 0.05
     max_width_excess: float = 0.05
     max_iterations: int = 20
     max_candidate_evaluations: int = 1000
-    transformation_version: str = "wall_extension:v3"
+    transformation_version: str = "wall_extension:v4"
     max_extensions_per_room: int = 2
     max_relative_area_growth: float = 0.35
-    max_partial_depth_to_width: float = 1.0
+    max_partial_depth_to_width: float = 0.75
     min_partial_wall_coverage: float = 0.20
     max_central_depth_fraction: float = 0.15
+    hallway_max_widening_width: float = 40.0
+    hallway_max_widening_depth: float = 10.0
 
 
 @dataclass(frozen=True)

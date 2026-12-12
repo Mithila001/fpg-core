@@ -68,6 +68,20 @@ def _upgrade_sizing(payload, default):
 def upgrade_profile(payload, default):
     """Upgrade active profiles only; historical run snapshots keep their settings."""
     result = _upgrade_sizing(payload, default)
+    # Replace obsolete wall-extension settings once; preserve unrelated profile
+    # settings and allow further edits after the profile has adopted v4.
+    current = next((item for item in default["post_processing"]["processors"]
+                    if item["processor_id"] == "wall_extension"), None)
+    if current is not None:
+        processors = (result.get("post_processing") or {}).get("processors", [])
+        index = next((i for i, item in enumerate(processors)
+                      if item["processor_id"] == "wall_extension"), None)
+        if index is None:
+            result = deepcopy(result)
+            result["post_processing"] = deepcopy(default["post_processing"])
+        elif processors[index]["config"].get("transformation_version") != current["config"]["transformation_version"]:
+            result = deepcopy(result)
+            result["post_processing"]["processors"][index]["config"] = deepcopy(current["config"])
     missing = []
     for name, stage in result["floor_plan_solver"].items():
         if not any(item["key"] == "room_orientation" for item in stage["soft_constraints"]):

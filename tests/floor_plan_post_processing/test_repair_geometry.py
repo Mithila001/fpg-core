@@ -31,3 +31,18 @@ def test_candidate_patches_stay_inside_target_and_obey_grid() -> None:
     assert patches
     assert all(target.covers(patch) for patch in patches)
     assert all(all(value.is_integer() for value in patch.bounds) for patch in patches)
+
+
+def test_hallway_patches_sample_corridor_width_and_widening_caps():
+    room = box(0, 0, 60, 10)
+    target = box(0, 10, 60, 60)
+    patches = list(_patches(room, target, 50, 10, 1, 1e-6,
+                            hallway_width=10, hallway_widening_width=40,
+                            hallway_widening_depth=10))
+    dimensions = [(p.bounds[2] - p.bounds[0], p.bounds[3] - p.bounds[1])
+                  for p in patches]
+    assert (10, 50) in dimensions
+    assert (40, 10) in dimensions
+    assert all((width == 10 and depth <= 50) or
+               (10 < width <= 40 and depth <= 10)
+               for width, depth in dimensions)

@@ -34,3 +34,27 @@ def test_cumulative_depth_and_distinct_extensions():
 def test_separated_protrusions_on_same_wall():
     room = box(0, 0, 40, 40)
     assert assess(room, [box(0, 40, 10, 45), box(30, 40, 40, 45)])[0] == "separated extensions on one wall"
+
+
+def test_small_shallow_normal_extension():
+    room = box(0, 0, 40, 40)
+    assert assess(room, [box(10, 40, 13, 42)])[0] is None
+    assert assess(room, [box(10, 40, 13, 43)])[0] == "deep narrow extension"
+
+
+def test_hallway_length_branch_and_widening_limits():
+    room = box(0, 0, 60, 10)
+    config = WallExtensionConfig()
+    rule = next(r for r in config.rules if r.room_type is RoomType.HALLWAY)
+
+    def check(patch):
+        return extension_quality(room, room.union(patch), RoomType.HALLWAY,
+                                 rule, config, 1e-6)[0]
+
+    assert check(box(60, 0, 110, 10)) is None
+    assert check(box(60, 0, 111, 10)) == "cumulative extension distance"
+    assert check(box(20, 10, 30, 60)) is None
+    assert check(box(10, 10, 50, 20)) is None
+    assert check(box(10, 10, 51, 20)) == "hallway widening limit"
+    assert check(box(10, 10, 50, 21)) == "hallway widening limit"
+    assert check(box(20, 10, 25, 15)) is not None

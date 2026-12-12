@@ -90,7 +90,7 @@ choices rather than settled architectural rules.
 
 ## Current implementation boundary
 
-The v3 wall-extension approach is a bounded local search over target-contained
+The v4 wall-extension approach is a bounded local search over target-contained
 rectangular additions. It assesses area headroom and type preference, then
 checks each actual candidate against cumulative shape limits and constraint
 protections. It ranks valid candidates by defect reduction and shape quality,
@@ -98,9 +98,15 @@ with a cost for additional participating rooms. It considers pairs only as a
 fallback where no single-room candidate resolves a target.
 
 This is intentionally not exhaustive. The search budget and sampled cuts may
-miss a possible repair. Existing hallway constraint protections remain
-conservative, so enabling a hallway's extension rule does not ensure it can
-expand. The separately discussed ideas of wall retraction, space redistribution,
+miss a possible repair. Normal partial additions now require a depth/attachment-width ratio of at most
+0.75, with 3-unit attachment and 1-unit depth minimums. Hallways have a dedicated
+policy: original-width lengthwise extensions and perpendicular branches may
+reach 50 units; wider attachments may reach 40 units in width and 10 in depth.
+Narrower-than-corridor additions are rejected. The original corridor and existing
+contacts remain protected, and hallway pair/contact limits are rechecked.
+The ordinary 35% relative area growth cap does not apply to hallways.
+MA1 replaces older active wall-extension settings with the v4 defaults once;
+unrelated saved settings and historical results are not rewritten. The separately discussed ideas of wall retraction, space redistribution,
 arbitrary multi-room moves and dedicated micro-pocket absorption are possible
 future directions, not capabilities promised by v3. Do not relax hard rules or
 broaden the search solely to force every target to be repaired.

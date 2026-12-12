@@ -133,3 +133,22 @@ def test_migrate_old_preset_and_profile_without_losing_state(tmp_path):
         assert runtime.validate_profile(profile).payload["ma1"]["average_hallway_area"] == 420
         migrated = runtime.validate_profile(runtime.store.profile("old"))
         assert migrated.payload["ma1"]["room_sizing"]["special_rooms"]["hallway"]["minimum_area"] == 120.5
+
+
+def test_existing_wall_extension_profile_adopts_new_defaults(tmp_path):
+    from fpg_lab.m_series.ma1.storage import write_json
+
+    default = Store(tmp_path).profile("research-default")
+    old = Store(tmp_path).profile("research-default")
+    old_wall = next(item["config"] for item in old["post_processing"]["processors"]
+                    if item["processor_id"] == "wall_extension")
+    old_wall["transformation_version"] = "wall_extension:v3"
+    old_wall["rules"][3]["max_distance"] = 2
+    write_json(tmp_path / "state.json", {"profiles": {"custom": old}, "setup": {}})
+    updated = Store(tmp_path).profile("custom")
+    assert updated["post_processing"] == default["post_processing"]
+    new_wall = next(item["config"] for item in updated["post_processing"]["processors"]
+                    if item["processor_id"] == "wall_extension")
+    assert new_wall["hallway_max_widening_width"] == 40
+    assert new_wall["hallway_max_widening_depth"] == 10
+    assert next(r for r in new_wall["rules"] if r["room_type"] == "hallway")["max_distance"] == 50

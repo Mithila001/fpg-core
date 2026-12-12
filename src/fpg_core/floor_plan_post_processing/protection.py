@@ -4,11 +4,16 @@ import math
 from fractions import Fraction
 from itertools import combinations
 
+from shapely.geometry import LineString, box
+from shapely.geometry.polygon import orient
+from shapely.ops import unary_union
+
 from ..domain import RoomRole, RoomType, RoomWidthAxis
 from ..geometry_analysis import (
     directional_exposure,
     exterior_profile,
     lines,
+    polygons,
     shared_boundary,
 )
 
@@ -94,8 +99,56 @@ def _qualifying_wall(shared, minimum, tolerance):
     return False
 
 
+def _hallway_spans(original, shape, tolerance):
+    """Projected intervals for the original corridor and same-width branches."""
+    bounds = original.bounds
+    width, height = bounds[2] - bounds[0], bounds[3] - bounds[1]
+    axis = 0 if width >= height else 1
+    normal = 1 - axis
+    spans = {0: [], 1: []}
+    actual = shape.bounds
+    spans[axis].append((actual[axis], actual[axis + 2]))
+    corridor_width = min(width, height)
+    for start, end in ((actual[normal], bounds[normal]),
+                       (bounds[normal + 2], actual[normal + 2])):
+        if end - start <= tolerance:
+            continue
+        region = (box(bounds[0], start, bounds[2], end) if axis == 0
+                  else box(start, bounds[1], end, bounds[3]))
+        for part in polygons(shape.intersection(region)):
+            p = part.bounds
+            if abs(p[axis + 2] - p[axis] - corridor_width) <= tolerance:
+                spans[normal].append((p[normal], p[normal + 2]))
+    return spans
+
+
+def _bathroom_hallway_limits(rooms, shapes, settings, scale, tolerance):
+    """Measure the solver's extra-side allowance on actual bathroom walls."""
+    hallways = [shapes[r.id].boundary for r in rooms if r.room_type is RoomType.HALLWAY]
+    if not hallways:
+        return True
+    hall_boundary = unary_union(hallways)
+    count = settings.get("maximum_shared_sides", 1)
+    allowance = math.floor(float(settings.get("additional_shared_length", 10)) * scale + 1e-9) / scale
+    for room in rooms:
+        if room.room_type is not RoomType.BATHROOM:
+            continue
+        totals = [0.0] * 4
+        points = list(orient(shapes[room.id], sign=1.0).exterior.coords)
+        for a, b in zip(points, points[1:], strict=False):
+            if abs(a[1] - b[1]) <= tolerance:
+                side = 0 if b[0] > a[0] else 1
+            else:
+                side = 2 if b[1] > a[1] else 3
+            totals[side] += LineString((a, b)).intersection(hall_boundary).length
+        if sum(sorted(totals, reverse=True)[count:]) > allowance + tolerance:
+            return False
+    return True
+
+
 def candidate_protection(
-    floor_plan, context, before, after, changed_id, *, area_excess, width_excess
+    floor_plan, context, before, after, changed_id, *, area_excess, width_excess,
+    hallway_originals=None,
 ):
     """Return a reason when an expansion cannot be proven to preserve hard rules."""
     spec = context.specification
@@ -109,6 +162,11 @@ def candidate_protection(
         return "room specification cannot be resolved"
     size = matches[0].size
     shape = after[changed_id]
+    corridor_repair = hallway_originals is not None and room.room_type is RoomType.HALLWAY
+    if corridor_repair:
+        original = hallway_originals[changed_id]
+        if not shape.buffer(context.numeric.tolerance).covers(original):
+            return "original hallway corridor removed"
     minx, miny, maxx, maxy = shape.bounds
     width, height = maxx - minx, maxy - miny
     measured_width = {
@@ -119,7 +177,10 @@ def candidate_protection(
     tolerance = context.numeric.tolerance
     if measured_width is None or min(width, height) + tolerance < size.min_width:
         return "room minimum width"
-    if measured_width > size.max_width * (1 + width_excess) + tolerance:
+    # Bounding-box width is not corridor width after a branch or widening.
+    # Dedicated wall-extension checks govern additions; snapping still uses
+    # the ordinary rectangular limits.
+    if not corridor_repair and measured_width > size.max_width * (1 + width_excess) + tolerance:
         return "room maximum width"
     if shape.area + tolerance < size.min_area or (
         size.max_area > 0 and shape.area > size.max_area * (1 + area_excess) + tolerance
@@ -230,10 +291,41 @@ def candidate_protection(
             "hallway_parallel_overlap",
             "hallway_shared_wall",
         ):
-            if room.room_type in settings.get(
-                "hallway_room_types", (RoomType.HALLWAY,)
-            ):
+            hallway_types = settings.get("hallway_room_types", (RoomType.HALLWAY,))
+            if room.room_type not in hallway_types:
+                continue
+            if not corridor_repair:
                 return f"{key} requires unchanged hallway geometry"
+            if key == "hallway_dimensions":
+                # Width/span ratios constrain the solver's rectangular core,
+                # not its subsequently added corridor strips.
+                bounds = original.bounds
+                corridor_width = min(bounds[2] - bounds[0], bounds[3] - bounds[1])
+                minimum = settings.get("minimum_width", 10)
+                maximum = settings.get("maximum_width", 10)
+                if not minimum - tolerance <= corridor_width <= maximum + tolerance:
+                    return "original hallway width"
+            elif key == "hallway_shared_wall":
+                cap = math.floor(float(settings.get("maximum_shared_wall", 12)) * scale + 1e-9) / scale
+                for other in rooms:
+                    if other.id != changed_id and other.room_type in hallway_types:
+                        shared = shared_boundary(shape, after[other.id])
+                        if _qualifying_wall(shared, cap + 2 * tolerance, tolerance):
+                            return "hallway shared wall limit"
+            else:
+                caps = tuple(math.floor(float(settings.get(key, default)) * scale + 1e-9) / scale
+                             for key, default in (("horizontal_max_overlap", 40),
+                                                  ("vertical_max_overlap", 30)))
+                spans = _hallway_spans(original, shape, tolerance)
+                for other in rooms:
+                    if other.id == changed_id or other.room_type not in hallway_types:
+                        continue
+                    other_spans = _hallway_spans(hallway_originals[other.id], after[other.id], tolerance)
+                    for axis, cap in enumerate(caps):
+                        if any(min(hi, other_hi) - max(lo, other_lo) > cap + tolerance
+                               for lo, hi in spans[axis]
+                               for other_lo, other_hi in other_spans[axis]):
+                            return "hallway parallel overlap limit"
         elif key == "attached_bathroom_pairing":
             bathroom_types = settings.get(
                 "attached_bathroom_room_types", (RoomType.ATTACHED_BATHROOM,)
@@ -259,6 +351,10 @@ def candidate_protection(
                 if _qualifying_wall(old, minimum, tolerance) != _qualifying_wall(new, minimum, tolerance):
                     return "attached bathroom pairing changed"
         elif key == "bathroom_hallway_shared_wall":
+            if corridor_repair:
+                if not _bathroom_hallway_limits(rooms, after, settings, scale, tolerance):
+                    return "bathroom hallway contact limit"
+                continue
             for other in rooms:
                 if {room.room_type, other.room_type} != {
                     RoomType.BATHROOM,

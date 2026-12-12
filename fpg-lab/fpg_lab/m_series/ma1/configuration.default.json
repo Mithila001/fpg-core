@@ -1414,7 +1414,7 @@
             },
             {
               "room_type": "hallway",
-              "max_distance": 2,
+              "max_distance": 50,
               "flexibility": 0.85
             },
             {
@@ -1472,22 +1472,24 @@
           "max_recess_ratio": 1,
           "max_recess_levels": 1,
           "min_pocket_area": 1,
-          "min_contact_length": 5,
-          "min_residual_edge": 5,
-          "min_extension_width": 5,
-          "min_extension_depth": 5,
+          "min_contact_length": 3,
+          "min_residual_edge": 1,
+          "min_extension_width": 3,
+          "min_extension_depth": 1,
           "hallway_min_extension_width": 2,
           "hallway_min_extension_depth": 1,
           "max_area_excess": 0.1,
           "max_width_excess": 0.1,
           "max_iterations": 20,
           "max_candidate_evaluations": 1000,
-          "transformation_version": "wall_extension:v3",
+          "transformation_version": "wall_extension:v4",
           "max_extensions_per_room": 2,
           "max_relative_area_growth": 0.35,
-          "max_partial_depth_to_width": 1,
+          "max_partial_depth_to_width": 0.75,
           "min_partial_wall_coverage": 0.2,
-          "max_central_depth_fraction": 0.15
+          "max_central_depth_fraction": 0.15,
+          "hallway_max_widening_width": 40,
+          "hallway_max_widening_depth": 10
         }
       },
       {
