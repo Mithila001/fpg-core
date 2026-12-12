@@ -120,6 +120,11 @@ class PostProcessView:
                 wall_score = metrics.get("wall_score")
                 if isinstance(wall_score, (float, int)):
                     detail += f" · Wall {wall_score*100:.0f}/100"
+                local_score = metrics.get("expansion_flexibility")
+                if isinstance(local_score, (float, int)):
+                    detail += f" · Fit {local_score*100:.0f}/100"
+                if metrics.get("micro_repair"):
+                    detail += " · Micro-repair"
                 rows.append((label, detail))
 
         self.canvas.show_repair(plan, self.document, (self.case or {}).get("name"), overlays, flexibility,

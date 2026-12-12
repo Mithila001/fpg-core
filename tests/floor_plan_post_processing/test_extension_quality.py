@@ -5,7 +5,9 @@ from shapely.ops import unary_union
 
 from fpg_core.domain import RoomType
 from fpg_core.floor_plan_post_processing.config import WallExtensionConfig, WallExtensionRule
-from fpg_core.floor_plan_post_processing.processors.extension_quality import extension_quality
+from fpg_core.floor_plan_post_processing.processors.extension_quality import (
+    expansion_flexibility, extension_quality,
+)
 
 
 def assess(original, patches, **changes):
@@ -58,3 +60,31 @@ def test_hallway_length_branch_and_widening_limits():
     assert check(box(10, 10, 51, 20)) == "hallway widening limit"
     assert check(box(10, 10, 50, 21)) == "hallway widening limit"
     assert check(box(20, 10, 25, 15)) is not None
+
+
+def test_expansion_flexibility_distinguishes_small_repairs_from_room_preference():
+    config = WallExtensionConfig()
+    room = box(0, 0, 20, 20)
+    info = {"score": 0.03, "area_headroom": 100}
+    shallow = expansion_flexibility(room, box(0, 20, 20, 21), info, config, 1e-6)
+    deep = expansion_flexibility(room, box(0, 20, 20, 25), info, config, 1e-6)
+    assert shallow["micro_repair"]
+    assert shallow["expansion_depth"] == 1
+    assert shallow["attachment_width"] == 20
+    assert shallow["expansion_flexibility"] > 0.7
+    assert not deep["micro_repair"]
+    assert deep["expansion_flexibility"] < 0.03
+    # A thin rectangle extending from its short end is not a shallow repair.
+    narrow = expansion_flexibility(room, box(20, 0, 30, 1), info, config, 1e-6)
+    assert narrow["expansion_depth"] == 10
+    assert not narrow["micro_repair"]
+
+
+def test_shallow_addition_with_excessive_relative_area_is_not_micro():
+    config = WallExtensionConfig()
+    room = box(0, 0, 20, 10)
+    result = expansion_flexibility(
+        room, box(0, 10, 20, 12), {"score": 0.1, "area_headroom": 100}, config, 1e-6
+    )
+    assert result["relative_patch_area"] == 0.2
+    assert not result["micro_repair"]

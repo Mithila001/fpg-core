@@ -70,16 +70,26 @@ is missing. Geometry-changing grid snapping rejects changes it cannot protect.
   the original specification maximum; zero enforces the original limit. Repair is
   bounded by 20 iterations, `max_round_candidate_evaluations=1000` per round,
   and `max_candidate_evaluations=4000` across the process.
+  `micro_repair_max_depth=2` (project units) and
+  `micro_repair_max_relative_area=0.10` classify shallow additions covering no
+  more than 10% of the current room's area as micro-repairs. The attachment
+  must also satisfy the configured depth-to-width ratio.
 
 Repair uses detected pockets, unacceptable recesses and localized step targets.
 Ordinary isolated offsets and simple acceptable bays are not targets. Short inward
 shelves are targeted only in crowded local step clusters or small staircase offsets;
 widely spaced steps do not trigger expansion just because their count is high.
-Wall-extension v5 evaluates cumulative additions against the original room: at most two distinct extensions by default (including full-wall movements), with configurable relative area growth, partial wall coverage, depth/width and central-depth limits. Repeated additions on the same contiguous original wall count once; the maximum extension distance is cumulative. A room rule can set a flexibility preference from 0 to 1. A bounded two-room repair is considered when no single room resolves a target. Debug traces include initial/final flexibility, target walls, valid candidate scores, rejection reasons and applied patch geometry. Older configuration documents use defaults for the additive fields.
-It tests rectangular additions or bounded two-room transactions against the entire target, floor,
-room size, shape and active hard constraints, then remeasures the footprint. It
-accepts only transactions that resolve the targeted defect completely, without
-creating or worsening another detected defect. An acceptable remaining outdoor
+Wall-extension v6 evaluates cumulative additions against the original room: at most two distinct extensions by default (including full-wall movements), with configurable relative area growth, partial wall coverage, depth/width and central-depth limits. Repeated additions on the same contiguous original wall count once; the maximum extension distance is cumulative. A room rule can set a flexibility preference from 0 to 1. A bounded two-room repair is considered when no single room resolves a target. Debug traces include initial/final flexibility, target walls, valid candidate scores, rejection reasons and applied patch geometry. Older configuration documents use defaults for the additive fields.
+Complex targets are partitioned into non-overlapping rectangular sections;
+where a recess has individually unacceptable sections, those sections are targeted
+first rather than its entire envelope. Remaining geometry is reclassified after
+each repair. It tests rectangular additions or bounded two-room transactions
+against the local target, floor, room size, shape and active hard constraints.
+It accepts only transactions that resolve the targeted local defect completely,
+without creating or worsening another detected defect. Expansion-specific fit
+considers the added area relative to available headroom; micro-repairs prioritize
+small geometric impact over the general room preference and outrank ordinary
+repairs within the same problem category. Neither mode relaxes hard constraints. An acceptable remaining outdoor
 indentation is not required to be filled. Each round rotates between targets and
 eligible rooms; joint trials share the remaining budget with further single trials.
 Budget exhaustion does not establish that no valid repair exists.
@@ -201,7 +211,7 @@ Post-processing uses structured processor outcomes rather than a separate warnin
 | `RectilinearSimplificationConfig` | dataclass/contract | `() -> None` | RectilinearSimplificationConfig() |
 | `RollbackError` | exception | `constructor has no separately inspectable signature` | Documented in the corresponding feature/shared section. |
 | `ValidationError` | exception | `constructor has no separately inspectable signature` | Documented in the corresponding feature/shared section. |
-| `WallExtensionConfig` | dataclass/contract | `rules, exterior_steps, max_recess_ratio, max_recess_levels, min_pocket_area, min_contact_length, min_residual_edge, min_extension_width, min_extension_depth, hallway_min_extension_width, hallway_min_extension_depth, max_area_excess, max_width_excess, max_iterations, max_candidate_evaluations, transformation_version, max_extensions_per_room, max_relative_area_growth, max_partial_depth_to_width, min_partial_wall_coverage, max_central_depth_fraction, hallway_max_widening_width, hallway_max_widening_depth, max_round_candidate_evaluations` | Defaults and semantics are described in Configuration above. |
+| `WallExtensionConfig` | dataclass/contract | `rules, exterior_steps, max_recess_ratio, max_recess_levels, min_pocket_area, min_contact_length, min_residual_edge, min_extension_width, min_extension_depth, hallway_min_extension_width, hallway_min_extension_depth, max_area_excess, max_width_excess, max_iterations, max_candidate_evaluations, transformation_version, max_extensions_per_room, max_relative_area_growth, max_partial_depth_to_width, min_partial_wall_coverage, max_central_depth_fraction, hallway_max_widening_width, hallway_max_widening_depth, max_round_candidate_evaluations, micro_repair_max_depth, micro_repair_max_relative_area` | Defaults and semantics are described in Configuration above. |
 | `WallExtensionRule` | dataclass/contract | `room_type, max_distance, flexibility` | See feature contract above. |
 | `create_default_registry` | function | `create_default_registry() -> 'ProcessorRegistry'` | Documented in the corresponding feature/shared section. |
 | `post_process_floor_plan` | function | `post_process_floor_plan(request: 'PostProcessingRequest', *, registry: 'ProcessorRegistry \| None' = None, mode: 'ExecutionMode' = <ExecutionMode.PRODUCTION: 'production'>) -> 'PostProcessingExecution'` | Run one configured post-processing pipeline on a typed floor plan. |

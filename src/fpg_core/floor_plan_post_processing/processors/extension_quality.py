@@ -40,6 +40,58 @@ def room_flexibility(shape, original, spec, rule, config):
             "type_flexibility": rule.flexibility}
 
 
+def expansion_flexibility(current, patch, info, config, tolerance):
+    """Measure the impact of this particular rectangular addition.
+
+    Room-level flexibility remains a general preference, not an eligibility
+    threshold. A micro-repair is a shallow addition on a real contact wall,
+    small relative to the receiving room. It does not relax any hard rule.
+    """
+    x0, y0, x1, y1 = patch.bounds
+    width, height = x1 - x0, y1 - y0
+    faces = (
+        (LineString(((x0, y0), (x1, y0))), width, height),
+        (LineString(((x0, y1), (x1, y1))), width, height),
+        (LineString(((x0, y0), (x0, y1))), height, width),
+        (LineString(((x1, y0), (x1, y1))), height, width),
+    )
+    contacts = [
+        (depth, -attachment) for face, attachment, depth in faces
+        if attachment > tolerance
+        and face.intersection(current.boundary).length + tolerance >= attachment
+    ]
+    if not contacts:
+        return {"expansion_flexibility": 0.0, "micro_repair": False}
+    depth, negative_width = min(contacts)
+    attachment = -negative_width
+    relative_area = patch.area / max(current.area, tolerance)
+    headroom = float(info["area_headroom"])
+    general = float(info["score"])
+    capacity_used = min(1.0, patch.area / max(headroom, tolerance))
+    micro = (
+        depth <= config.micro_repair_max_depth + tolerance
+        and relative_area <= config.micro_repair_max_relative_area + tolerance
+        and depth <= attachment * config.max_partial_depth_to_width + tolerance
+    )
+    if micro:
+        # Small dimensional corrections are primarily judged by their impact;
+        # a naturally low-flexibility room can still be a good recipient.
+        score = 0.10 * general + 0.70 * (1 - min(1.0, relative_area)) + 0.20 * (1 - capacity_used)
+    else:
+        # Preserve room-type preference for substantial extensions, while
+        # discounting candidates that consume most of the available headroom.
+        score = general * (1 - 0.50 * capacity_used)
+    return {
+        "expansion_flexibility": round(score, 4),
+        "micro_repair": micro,
+        "room_flexibility": general,
+        "attachment_width": attachment,
+        "expansion_depth": depth,
+        "relative_patch_area": relative_area,
+        "area_capacity_used": capacity_used,
+    }
+
+
 def extension_quality(original, candidate, room_type, rule, config, tolerance):
     """Count geometrically distinct strips on original walls, not iterations.
 

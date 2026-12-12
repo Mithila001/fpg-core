@@ -28,7 +28,80 @@ from ..contracts import (
 )
 from ..geometry import from_shapely, to_shapely
 from ..protection import candidate_protection
-from .extension_quality import extension_quality, room_flexibility
+from .extension_quality import expansion_flexibility, extension_quality, room_flexibility
+
+
+def _bad_section(section, config, tolerance):
+    return (
+        section.depth > section.width * config.max_recess_ratio + tolerance
+        or section.level > config.max_recess_levels
+    )
+
+
+def _rectangular_sections(geometry, tolerance):
+    """Partition rectilinear regions without adding space or overlapping targets.
+
+    Sweep in both axes, coalescing adjacent slabs with identical cross-sections.
+    Prefer fewer rectangles, then a partition that isolates thinner sections.
+    """
+    result = []
+    for polygon in polygons(geometry):
+        polygon = polygon.simplify(0)
+        if polygon.area <= tolerance:
+            continue
+        bounding_box = box(*polygon.bounds)
+        if polygon.equals(bounding_box):
+            result.append(bounding_box)
+            continue
+        partitions = []
+        for axis in (0, 1):
+            normal = 1 - axis
+            bounds = polygon.bounds
+            cuts = sorted({p[axis] for ring in (polygon.exterior, *polygon.interiors)
+                           for p in ring.coords})
+            finished = []
+            active = {}
+            for start, end in zip(cuts, cuts[1:], strict=False):
+                slab = (box(start, bounds[1], end, bounds[3]) if axis == 0
+                        else box(bounds[0], start, bounds[2], end))
+                next_active = {}
+                for part in polygons(polygon.intersection(slab)):
+                    if part.area <= tolerance:
+                        continue
+                    p = part.bounds
+                    key = (p[normal], p[normal + 2])
+                    previous = active.pop(key, None)
+                    if previous is not None and abs(previous.bounds[axis + 2] - p[axis]) <= tolerance:
+                        old = previous.bounds
+                        p = (min(old[0], p[0]), min(old[1], p[1]),
+                             max(old[2], p[2]), max(old[3], p[3]))
+                    elif previous is not None:
+                        finished.append(previous)
+                    next_active[key] = box(*p)
+                finished.extend(active.values())
+                active = next_active
+            finished.extend(active.values())
+            # Never approximate a non-rectilinear target with bounding boxes.
+            if unary_union(finished).symmetric_difference(polygon).area <= tolerance:
+                partitions.append(finished)
+        if not partitions:
+            # Defensive fallback: retain the original region rather than add
+            # area outside it. Normal processor input is rectilinear.
+            result.append(polygon)
+            continue
+        def partition_key(parts):
+            return (len(parts), tuple(sorted(
+                min(p.bounds[2] - p.bounds[0], p.bounds[3] - p.bounds[1])
+                for p in parts)), tuple(sorted(p.bounds for p in parts)))
+        result.extend(min(partitions, key=partition_key))
+    return sorted(result, key=lambda p: p.bounds)
+
+
+def _recess_defect_geometry(recess, config, tolerance):
+    # A blind narrow arm can make an otherwise acceptable bay fail the
+    # overall depth or nesting test. Repair the offending sections first.
+    sections = [s.polygon for s in recess.sections if _bad_section(s, config, tolerance)]
+    return unary_union(sections) if sections else recess.polygon
 
 
 def _bad_recesses(footprint, config, tolerance):
@@ -37,11 +110,7 @@ def _bad_recesses(footprint, config, tolerance):
         if (
             recess.depth > recess.entrance.length * config.max_recess_ratio + tolerance
             or recess.branch_count > config.max_recess_levels
-            or any(
-                section.depth > section.width * config.max_recess_ratio + tolerance
-                or section.level > config.max_recess_levels
-                for section in recess.sections
-            )
+            or any(_bad_section(section, config, tolerance) for section in recess.sections)
         )
     ]
 
@@ -83,17 +152,25 @@ def _exterior_step_targets(footprint, policy, tolerance):
 
 
 def _problems(footprint, config, tolerance):
-    pockets = [
+    pocket_geometry = unary_union([
         p for p in detect_voids(footprint)
         if p.area + tolerance >= config.min_pocket_area
-    ]
-    recesses = [r.polygon for r in _bad_recesses(footprint, config, tolerance)]
+    ])
+    bad_recesses = _bad_recesses(footprint, config, tolerance)
+    recess_geometry = unary_union([
+        _recess_defect_geometry(r, config, tolerance) for r in bad_recesses
+    ])
     steps = []
     for policy in config.exterior_steps:
         for region in _exterior_step_targets(footprint, policy, tolerance):
-            if not any(region.intersection(r).area > tolerance for r in recesses):
+            # Do not reintroduce the acceptable part of a recess as a step.
+            if not any(region.intersection(r.polygon).area > tolerance for r in bad_recesses):
                 steps.append(region)
-    return pockets, recesses, list(polygons(unary_union(steps)))
+    return (
+        _rectangular_sections(pocket_geometry, tolerance),
+        _rectangular_sections(recess_geometry, tolerance),
+        _rectangular_sections(unary_union(steps), tolerance),
+    )
 
 
 def _recess_severity(footprint, config, tolerance):
@@ -331,6 +408,7 @@ class WallExtensionProcessor(FloorPlanProcessor):
                 return False
             reduction = 1.0
             quality = sum(option[3] for option in options) / len(options)
+            micro = all(option[4].get("micro_repair", False) for option in options)
             score = 0.75 * reduction + 0.25 * quality - 0.06 * (len(options) - 1)
             for room, patch, _, _, metrics in options:
                 walls = tuple((room.id, tuple(line.coords)) for line in
@@ -338,7 +416,7 @@ class WallExtensionProcessor(FloorPlanProcessor):
                 record("candidate", room.id, patch, "valid repair", iteration=iteration,
                        transaction=evaluated, walls=walls, score=score,
                        room_count=len(options), reduction=reduction, **metrics)
-            rank = (-category, score, -len(options), -sum(o[1].area for o in options))
+            rank = (-category, micro, score, -len(options), -sum(o[1].area for o in options))
             if best is None or rank > best[0]:
                 best = (rank, options, score, evaluated)
             return True
@@ -354,8 +432,13 @@ class WallExtensionProcessor(FloorPlanProcessor):
             severity = _recess_severity(footprint, config, tolerance)
             best = None
 
+            def target_order(item):
+                x0, y0, x1, y1 = item.bounds
+                thin = min(x1 - x0, y1 - y0) <= config.micro_repair_max_depth + tolerance
+                return (not thin, -item.area, item.bounds)
+
             targets = [(category, target) for category, group in enumerate(problems)
-                       for target in sorted(group, key=lambda item: (-item.area, item.bounds))]
+                       for target in sorted(group, key=target_order)]
             round_budget = min(config.max_round_candidate_evaluations, budget - evaluated)
             if round_budget <= 0:
                 termination = "candidate budget exhausted"
@@ -427,8 +510,9 @@ class WallExtensionProcessor(FloorPlanProcessor):
                     if reason:
                         reject(room.id, patch, reason, iteration)
                         return None
-                    quality = 0.8 * quality + 0.2 * float(info["score"])
-                    return room, patch, candidate, quality, dict(metrics, wall_score=quality)
+                    local = expansion_flexibility(current, patch, info, config, tolerance)
+                    quality = 0.8 * quality + 0.2 * float(local["expansion_flexibility"])
+                    return room, patch, candidate, quality, dict(metrics, **local, wall_score=quality)
 
                 pools = {room.id: [] for room, *_ in participants}
                 singles = _round_robin(patches_for(*entry) for entry in participants)

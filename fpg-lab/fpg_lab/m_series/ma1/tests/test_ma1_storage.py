@@ -142,9 +142,9 @@ def test_existing_wall_extension_profile_adopts_new_defaults(tmp_path):
     old = Store(tmp_path).profile("research-default")
     old_wall = next(item["config"] for item in old["post_processing"]["processors"]
                     if item["processor_id"] == "wall_extension")
-    old_wall["transformation_version"] = "wall_extension:v4"
-    old_wall["max_candidate_evaluations"] = 1000
-    old_wall.pop("max_round_candidate_evaluations", None)
+    old_wall["transformation_version"] = "wall_extension:v5"
+    old_wall.pop("micro_repair_max_depth", None)
+    old_wall.pop("micro_repair_max_relative_area", None)
     old_wall["rules"][3]["max_distance"] = 2
     write_json(tmp_path / "state.json", {"profiles": {"custom": old}, "setup": {}})
     updated = Store(tmp_path).profile("custom")
@@ -153,6 +153,8 @@ def test_existing_wall_extension_profile_adopts_new_defaults(tmp_path):
                     if item["processor_id"] == "wall_extension")
     assert new_wall["max_candidate_evaluations"] == 4000
     assert new_wall["max_round_candidate_evaluations"] == 1000
+    assert new_wall["micro_repair_max_depth"] == 2
+    assert new_wall["micro_repair_max_relative_area"] == 0.10
     assert new_wall["hallway_max_widening_width"] == 40
     assert new_wall["hallway_max_widening_depth"] == 10
     assert next(r for r in new_wall["rules"] if r["room_type"] == "hallway")["max_distance"] == 50

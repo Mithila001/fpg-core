@@ -89,7 +89,7 @@ choices rather than settled architectural rules.
 
 ## Current implementation boundary
 
-The v5 wall-extension approach is a bounded local search over target-contained
+The v6 wall-extension approach is a bounded local search over target-contained
 rectangular additions. It assesses area headroom and type preference, then
 checks each actual candidate against cumulative shape limits and constraint
 protections. It ranks valid candidates by defect reduction and shape quality,
@@ -99,8 +99,14 @@ fallback where no single-room candidate resolves a target.
 Isolated normal exterior offsets and acceptable shallow bays are not repair targets.
 Only short inward shelves in crowded local clusters or small staircase offsets are
 eligible, alongside pockets and unacceptable recesses. A committed transaction must
-resolve its target rather than merely reduce its area; acceptable outdoor space may
-remain. Search rotates among targets and eligible rooms, reserves opportunities
+resolve its local target rather than merely reduce its area; acceptable outdoor space may
+remain. Complex pockets and recesses are decomposed into rectangular sections.
+Unacceptable recess arms are targeted separately from otherwise acceptable bays.
+Shallow additions (at most 2 units deep and 10% of the current room area, with
+the required attachment/depth ratio) receive micro-repair ranking, emphasizing
+small impact and capacity use over general room preference. Normal additions
+also account for their use of the receiving room's remaining area allowance.
+All existing hard-constraint and cumulative extension checks remain unchanged. Search rotates among targets and eligible rooms, reserves opportunities
 for joint repairs, and is bounded by 1000 evaluations per round and 4000 total.
 This is intentionally not exhaustive. The search budget and sampled cuts may
 miss a possible repair. Normal partial additions now require a depth/attachment-width ratio of at most
@@ -110,10 +116,10 @@ reach 50 units; wider attachments may reach 40 units in width and 10 in depth.
 Narrower-than-corridor additions are rejected. The original corridor and existing
 contacts remain protected, and hallway pair/contact limits are rechecked.
 The ordinary 35% relative area growth cap does not apply to hallways.
-MA1 replaces older active wall-extension settings with the v5 defaults once;
+MA1 replaces older active wall-extension settings with the v6 defaults once;
 unrelated saved settings and historical results are not rewritten. The separately discussed ideas of wall retraction, space redistribution,
-arbitrary multi-room moves and dedicated micro-pocket absorption are possible
-future directions, not capabilities promised by v5. Do not relax hard rules or
+and arbitrary multi-room moves are possible future directions, not capabilities
+promised by v6. Do not relax hard rules or
 broaden the search solely to force every target to be repaired.
 
 ## What M-A-1 should reveal

@@ -5,6 +5,7 @@ from fpg_core.floor_plan_post_processing.processors.wall_extension import (
     _patches,
     _problems,
     _remaining_defect_area,
+    _rectangular_sections,
     _round_robin,
 )
 
@@ -86,3 +87,31 @@ def test_fair_search_rotates_and_reuses_unused_slots():
     assert list(islice(_round_robin(sources), 4)) == ["a1", "b1", "c1", "a2"]
     sources = (iter(["a1", "a2", "a3"]), iter(["b1"]), iter(["c1", "c2"]))
     assert list(_round_robin(sources)) == ["a1", "b1", "c1", "a2", "c2", "a3"]
+
+
+def test_complex_pocket_partition_covers_exact_area_without_overlap():
+    from shapely.ops import unary_union
+
+    gap = unary_union([box(10, 10, 25, 27), box(25, 26, 45, 27)])
+    rectangles = _rectangular_sections(gap, 1e-6)
+    assert len(rectangles) == 2
+    assert all(p.equals(box(*p.bounds)) for p in rectangles)
+    assert unary_union(rectangles).equals(gap)
+    assert sum(p.area for p in rectangles) == gap.area
+
+
+def test_thin_recess_arm_can_be_repaired_without_filling_acceptable_bay():
+    from shapely.ops import unary_union
+
+    config = WallExtensionConfig()
+    bay = box(0, 20, 15, 37)
+    arm = box(15, 36, 45, 37)
+    footprint = box(0, 0, 60, 60).difference(unary_union([bay, arm]))
+    pockets, recesses, steps = _problems(footprint, config, 1e-6)
+    assert not pockets
+    assert unary_union(recesses).equals(arm)
+    assert not steps
+    assert not any(_problems(footprint.union(arm), config, 1e-6))
+    # Either long wall can propose a shallow, complete repair.
+    for room in (box(15, 37, 45, 60), box(15, 20, 45, 36)):
+        assert any(p.equals(arm) for p in _patches(room, arm, 5, 3, 1, 1e-6))
