@@ -27,6 +27,12 @@ and disabled room center line. M-A-1 owns the hardcoded kitchen/dining and
 one-intermediate-hallway connectivity rules; the shared default registry is not
 changed for existing hard constraint behavior.
 
+Every bathroom and attached bathroom must have one complete wall exposed toward
+the generation boundary during initial solving and refinement. A clear path
+through empty space qualifies; boundary contact is not required. Active profiles
+adopt these rules on upgrade; historical run snapshots keep their original rules.
+Post-processing can change the resulting exposure.
+
 Coverage is estimated as non-hallway maximum room areas plus selected hallway
 count times the configured average hallway area (400 square project units by
 default). Divide by the preprocessed floor area, cap at 100%, subtract the
@@ -106,6 +112,8 @@ chime and a failed run plays a descending three-note tone. Terminated runs and
 opening an already-finished run do not play a sound.
 
 ## Post Process inspection
+
+The default wall-extension profile targets shallow recesses as well as deeper ones by setting `max_recess_ratio` to 0; candidate repairs must still pass the normal protections. Scoring keeps its own recess settings. Existing saved profiles retain their settings.
 
 The run workspace has a Post Process view with Before/After geometry, room flexibility, targets and contact walls, candidate alternatives and applied repairs. The measurements come from the saved wall-extension DEBUG trace; older runs may lack the new diagnostics. Room flexibility uses a labelled low/moderate/high scale out of 100, square metres for area and remaining allowance, and distinct states for disabled rooms, exhausted capacity and unavailable diagnostics. It measures expansion potential, not the probability of a valid repair; wall suitability and hard constraints are evaluated separately. The shipped M-A-1 default enables a 10% maximum size excess and two cumulative distinct extensions per room. Existing saved profiles retain their own values; edit or recreate the profile to adopt the new defaults.
 

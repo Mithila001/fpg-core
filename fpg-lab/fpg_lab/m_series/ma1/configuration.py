@@ -68,6 +68,20 @@ def _upgrade_sizing(payload, default):
 def upgrade_profile(payload, default):
     """Upgrade active profiles only; historical run snapshots keep their settings."""
     result = _upgrade_sizing(payload, default)
+    result = deepcopy(result)
+    for name, stage in result["floor_plan_solver"].items():
+        template = next(item for item in default["floor_plan_solver"][name]["hard_constraints"]
+                        if item["key"] == "exterior_wall_exposure")
+        exposure = next((item for item in stage["hard_constraints"]
+                         if item["key"] == "exterior_wall_exposure"), None)
+        if exposure is None:
+            exposure = {"key": "exterior_wall_exposure", "settings": {"rules": []}}
+            stage["hard_constraints"].append(exposure)
+        rules = exposure["settings"]["rules"]
+        for rule in template["settings"]["rules"]:
+            if rule["id"] in ("bathroom_exterior", "attached_bathroom_exterior"):
+                rules[:] = [item for item in rules if item["id"] != rule["id"]]
+                rules.append(deepcopy(rule))
     if "veranda_side_exposure" not in result["ma1"]:
         result = deepcopy(result)
         result["ma1"]["veranda_side_exposure"] = True

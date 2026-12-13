@@ -108,7 +108,6 @@ def _validate_processor_config(config: object) -> None:
             ):
                 raise ConfigurationError("invalid exterior step policy")
         positive = (
-            config.max_recess_ratio,
             config.min_contact_length,
             config.min_residual_edge,
             config.min_extension_width,
@@ -117,6 +116,7 @@ def _validate_processor_config(config: object) -> None:
             config.hallway_min_extension_depth,
         )
         nonnegative = (
+            config.max_recess_ratio,
             config.min_pocket_area,
             config.max_area_excess,
             config.max_width_excess,

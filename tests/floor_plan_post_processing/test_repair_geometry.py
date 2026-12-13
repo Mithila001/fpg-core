@@ -61,6 +61,13 @@ def test_normal_exterior_bay_and_spaced_steps_are_not_repair_targets():
     assert not any(_problems(staircase, config, 1e-6))
 
 
+def test_zero_recess_ratio_targets_shallow_bay():
+    bay = box(0, 0, 80, 100).difference(box(70, 30, 80, 70))
+    config = WallExtensionConfig(max_recess_ratio=0)
+    _, recesses, _ = _problems(bay, config, 1e-6)
+    assert len(recesses) == 1 and recesses[0].equals(box(70, 30, 80, 70))
+
+
 def test_only_short_local_shelf_is_targeted():
     config = WallExtensionConfig()
     stair = Polygon(((0, 0), (40, 0), (40, 30), (43, 30),
@@ -115,3 +122,4 @@ def test_thin_recess_arm_can_be_repaired_without_filling_acceptable_bay():
     # Either long wall can propose a shallow, complete repair.
     for room in (box(15, 37, 45, 60), box(15, 20, 45, 36)):
         assert any(p.equals(arm) for p in _patches(room, arm, 5, 3, 1, 1e-6))
+

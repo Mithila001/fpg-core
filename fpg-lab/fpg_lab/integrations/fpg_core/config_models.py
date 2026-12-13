@@ -412,7 +412,7 @@ class ExteriorStepPolicyDocument(StrictModel):
 class WallExtensionSettingsDocument(StrictModel):
     rules: list[WallExtensionRuleDocument]
     exterior_steps: list[ExteriorStepPolicyDocument]
-    max_recess_ratio: float = Field(gt=0, allow_inf_nan=False)
+    max_recess_ratio: float = Field(ge=0, allow_inf_nan=False)
     max_recess_levels: int = Field(gt=0)
     min_pocket_area: float = Field(ge=0, allow_inf_nan=False)
     min_contact_length: float = Field(gt=0, allow_inf_nan=False)

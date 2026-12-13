@@ -58,7 +58,8 @@ Post-processing does not inherit or revalidate solver constraints.
   bedroom 10 units. Directional `ExteriorStepPolicy` defaults are left/right
   `(10, 10, 2)`, back `(8, 8, 3)` and front `(5, 5, 4)`: shallow-offset threshold,
   short intermediate wall threshold and preferred local cluster step count. Recess depth/width
-  defaults to 1 and nesting/branching to 1; minimum pocket area is 1 square unit.
+  defaults to 1 and nesting/branching to 1; set the recess ratio to 0 to target
+  every detected positive-depth recess. Minimum pocket area is 1 square unit.
   Contact and residual edge minimums are 3 and 1 units; ordinary extension width and
   depth are 3 and 1. Normal partial extension depth is at most 0.75 times attachment
   width; shallow additions (depth at most the minimum extension width) need not
