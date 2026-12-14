@@ -142,6 +142,9 @@ def test_preparation_and_pipeline_retry(tmp_path, monkeypatch):
         assert snapshot["coverage"]["required_area_buffer"] == 500
         assert snapshot["coverage"]["floor_area_buffer"] == 1000
         assert snapshot["coverage"]["minimum_ratio"] == .8
+        for stage in snapshot["effective_solver"].values():
+            rule = next(use for use in stage["hard_constraints"] if use["key"] == "room_relations")
+            assert rule["settings"]["veranda_living_minimum_overlap"] == 14
         assert export_stage(record, case, case["stages"][-1])["source"]["experiment"] == "ma1"
         retry_id = flow.retry(runtime, run_id)
         retried = wait(runtime, retry_id)

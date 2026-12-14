@@ -8,6 +8,7 @@ from fpg_lab.core.serialization import to_jsonable
 from fpg_lab.integrations.fpg_core.adapter import FpgCoreAdapter
 from fpg_lab.integrations.fpg_core.config_codec import CoreConfigCodec
 
+from .configuration import OPENING_GENERATION_VERSION
 from .openings import decode_opening_config
 from .preprocessing import coverage_settings, hallway_widths
 from .sizing import SIZING_VERSION, compile_profile, without_derived_fields
@@ -72,6 +73,26 @@ class Runtime:
             # Keep the MA1 policy independent from shared Lab profiles.
             normalized["ma1"]["opening_generation"] = to_jsonable(opening_config)
             resolved = replace(resolved, openings=opening_config)
+            version = payload["ma1"].get("opening_generation_version", 1)
+            if type(version) is not int or version not in (1, OPENING_GENERATION_VERSION):
+                raise ValueError("Unsupported M-A-1 opening generation version")
+            if version == OPENING_GENERATION_VERSION:
+                normalized["ma1"]["opening_generation_version"] = version
+                # Derive the geometry requirement from the configured front door.
+                # Older snapshots intentionally retain the original 10-unit rule.
+                main = opening_config.main_entrance_policy
+                overlap = max(14, main.minimum_shared_wall,
+                              main.door_width + 2 * main.minimum_clearance) if main else 14
+                catalog = resolved.floor_plan_solver
+                stages = {}
+                for name in ("initial", "refinement_a", "refinement_b"):
+                    profile = getattr(catalog, name)
+                    stages[name] = replace(profile, hard_constraints=tuple(
+                        replace(use, settings={**use.settings, "veranda_living_minimum_overlap": overlap})
+                        if use.key == "room_relations" else use
+                        for use in profile.hard_constraints
+                    ))
+                resolved = replace(resolved, floor_plan_solver=replace(catalog, **stages))
         return replace(validated, config=resolved, payload=normalized,
                        config_hash=self.codec.hash_payload(normalized))
 
@@ -80,6 +101,8 @@ class Runtime:
             raise ValueError("M-A-1 requires the local room_sizing configuration")
         if "opening_generation" not in payload["ma1"]:
             raise ValueError("M-A-1 requires an opening_generation configuration")
+        if payload["ma1"].get("opening_generation_version") != OPENING_GENERATION_VERSION:
+            raise ValueError("Reload the profile to adopt the current opening generation version")
         payload = {**payload, "ma1": {**payload["ma1"], "room_sizing_version": SIZING_VERSION}}
         validated = self.validate_profile(payload)
         return self.store.save_profile(name, validated.payload, expected)

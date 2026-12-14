@@ -102,6 +102,15 @@ class RoomRelationships(HardRoomRelationsConstraint):
         dining_rooms = _rooms(context, RoomType.DINING_ROOM)
         halls = _rooms(context, RoomType.HALLWAY)
 
+        # A main entrance must fit between the veranda and living room.
+        # The effective setting is added for new profiles, not historical runs.
+        veranda_contact = settings.get("veranda_living_minimum_overlap")
+        if veranda_contact is not None and living:
+            minimum = max(1, context.problem.scale.minimum_length(veranda_contact))
+            for veranda in _rooms(context, RoomType.VERANDA):
+                options = [adjacency_literal(context, veranda, room, minimum) for room in living]
+                context.require(context.model.AddBoolOr(options)).OnlyEnforceIf(veranda.present)
+
         def adjacent(a, b):
             return adjacency_literal(context, a, b, overlap)
 

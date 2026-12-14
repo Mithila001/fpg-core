@@ -147,10 +147,17 @@ room access, window counts and placement diagnostics. Copy floor plan from
 this view retains the generated openings. No hinge side or door swing is
 simulated.
 
-Defaults: ordinary doors 10 units, bathroom doors 8 (preferred and minimum wall
-space 1), front entrances 12, back entrances 10, cased openings 10–25 (target
-15). Other provisional minimum clearances are 1 unit. Living–hallway and
-living–dining use cased passages. Secondary entrance is optional, with a
+Defaults: all doors except the front entrance are 8 units with 1 unit of
+minimum clearance at each end (10-unit shared wall). Bathroom doors also
+prefer 1-unit clearance. The front entrance remains 12 units with 1 unit
+of minimum clearance at each end; initial and refinement geometry solvers
+require at least 14 units of veranda–living room shared wall (or more if
+the configured front entrance requires it). Cased openings allow 9–25 units
+(target 15) with zero hard minimum clearance; the preferred clearance is
+unchanged. Living–hallway and living–dining use cased passages. Other geometry
+contact rules retain their existing minimums. Active profiles are migrated
+once to `ma1.opening_generation_version: 2`; historical snapshots retain their
+previous opening and geometry policies. Secondary entrance is optional, with a
 warning when omitted. Passage caps include exterior doors; dining rooms allow
 one passage per continuous physical wall. Attached bathroom access is restricted
 to bedrooms, not a specific bedroom identity.

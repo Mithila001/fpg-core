@@ -2336,8 +2336,9 @@
     "required_area_buffer": 500
   },
   "ma1": {
+    "opening_generation_version": 2,
     "opening_generation": {
-      "name": "ma1-openings-v1",
+      "name": "ma1-openings-v2",
       "enabled_features": [
         "interior_doors",
         "exterior_doors",
@@ -2355,16 +2356,16 @@
         "window_spacing": 5
       },
       "dimensions": {
-        "door_width": 10,
+        "door_width": 8,
         "window_width": 8,
         "minimum_shared_wall": 10
       },
       "interior_doors": {
         "default": {
-          "door_width": 10,
+          "door_width": 8,
           "preferred_clearance": 5,
           "minimum_clearance": 1,
-          "minimum_shared_wall": 12,
+          "minimum_shared_wall": 10,
           "placement_preference": "wall_end"
         },
         "overrides": [
@@ -2398,21 +2399,21 @@
         "placement_preference": "wall_end"
       },
       "secondary_entrance_policy": {
-        "door_width": 10,
+        "door_width": 8,
         "preferred_clearance": 4,
         "minimum_clearance": 1,
-        "minimum_shared_wall": 12,
+        "minimum_shared_wall": 10,
         "placement_preference": "wall_end"
       },
       "cased_opening_policy": {
         "door_width": 15,
         "preferred_clearance": 5,
-        "minimum_clearance": 1,
-        "minimum_shared_wall": 12,
+        "minimum_clearance": 0,
+        "minimum_shared_wall": 9,
         "placement_preference": "wall_span"
       },
       "cased_opening_width_range": [
-        10,
+        9,
         25
       ],
       "policy": {

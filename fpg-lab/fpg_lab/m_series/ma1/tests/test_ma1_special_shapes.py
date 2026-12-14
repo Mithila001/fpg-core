@@ -68,3 +68,29 @@ def test_veranda_side_exposure(width, length, blocked, expected):
         hints += (RoomPlacementHint(right.id, 30 + width, 0, 20, length),)
     result = generate_floor_plan(FloorPlanSolveRequest(spec, profile, hints), registry=build_registry()).result
     assert result.solved is expected
+
+
+
+@pytest.mark.parametrize("contact,minimum,expected", [(10, None, True), (13, 14, False), (14, 14, True)])
+def test_veranda_living_minimum_contact(contact, minimum, expected):
+    from fpg_core.domain import ConstraintStrength, MatchPolicy, RoomRelationSpec
+
+    size = RoomSizeSpec(10, 30, 100, 900, RoomWidthAxis.ANY)
+    veranda = RoomSpec(RoomId("veranda"), RoomType.VERANDA, "Veranda", size)
+    living = RoomSpec(RoomId("living"), RoomType.LIVING_ROOM, "Living", size)
+    relation = RoomRelationSpec(veranda.id, (living.id,), MatchPolicy.OR, ConstraintStrength.HARD)
+    spec = FloorPlanGenerationSpec(FloorSpec(80, 80), (veranda, living), (relation,))
+    settings = {"minimum_overlap": 10}
+    if minimum is not None:
+        settings["veranda_living_minimum_overlap"] = minimum
+    profile = FloorPlanSolverConfig(
+        name="veranda-contact", hard_constraints=(HardConstraintUse("room_relations", settings),),
+        soft_constraints=(), solver=SolverConfig(max_time_seconds=2, num_search_workers=1),
+        preparation=PreparationConfig(coordinate_scale=1),
+        seed=SeedPolicy(source=SeedSource.CANDIDATE_HINTS, require_source=True,
+                        apply_hints=False, position_tolerance=0, size_tolerance=0),
+    )
+    hints = (RoomPlacementHint(veranda.id, 0, 0, 20, 10),
+             RoomPlacementHint(living.id, 20 - contact, 10, 30, 20))
+    result = generate_floor_plan(FloorPlanSolveRequest(spec, profile, hints), registry=build_registry()).result
+    assert result.solved is expected

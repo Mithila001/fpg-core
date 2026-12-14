@@ -3,6 +3,43 @@ from copy import deepcopy
 
 from .sizing import SIZING_VERSION, without_derived_fields
 
+OPENING_GENERATION_VERSION = 2
+
+
+def upgrade_opening_policy(local, default):
+    """Migrate active opening profiles once, without resetting unrelated preferences."""
+    if "opening_generation" not in local:
+        local["opening_generation"] = deepcopy(default["opening_generation"])
+        local["opening_generation_version"] = OPENING_GENERATION_VERSION
+        return
+    if local.get("opening_generation_version", 1) != 1:
+        return
+
+    openings = local["opening_generation"]
+    template = default["opening_generation"]
+    openings["dimensions"]["door_width"] = 8
+    interior = openings["interior_doors"]
+    if openings.get("secondary_entrance_policy") is None:
+        openings["secondary_entrance_policy"] = deepcopy(template["secondary_entrance_policy"])
+    for policy in (interior["default"], *(value for _, value in interior["overrides"]),
+                   openings["secondary_entrance_policy"]):
+        policy.update(door_width=8, minimum_clearance=1, minimum_shared_wall=10)
+        policy["preferred_clearance"] = max(1, policy["preferred_clearance"])
+    if openings.get("cased_opening_policy") is None:
+        openings["cased_opening_policy"] = deepcopy(template["cased_opening_policy"])
+    openings["cased_opening_policy"].update(minimum_clearance=0, minimum_shared_wall=9)
+    openings["cased_opening_width_range"] = [
+        9, openings.get("cased_opening_width_range", template["cased_opening_width_range"])[1]
+    ]
+    if openings.get("main_entrance_policy") is None:
+        openings["main_entrance_policy"] = deepcopy(template["main_entrance_policy"])
+    main = openings["main_entrance_policy"]
+    main["minimum_shared_wall"] = max(14, main["minimum_shared_wall"],
+                                      main["door_width"] + 2 * main["minimum_clearance"])
+    if openings["name"] == "ma1-openings-v1":
+        openings["name"] = template["name"]
+    local["opening_generation_version"] = OPENING_GENERATION_VERSION
+
 
 def _upgrade_legacy_profile(payload, default):
     if "ma1" in payload and payload.get("preprocessing") is not None:
@@ -131,6 +168,5 @@ def upgrade_profile(payload, default):
         result = deepcopy(result)
         for name, preference in missing:
             result["floor_plan_solver"][name]["soft_constraints"].append(deepcopy(preference))
-    if "opening_generation" not in result["ma1"]:
-        result["ma1"]["opening_generation"] = deepcopy(default["ma1"]["opening_generation"])
+    upgrade_opening_policy(result["ma1"], default["ma1"])
     return result

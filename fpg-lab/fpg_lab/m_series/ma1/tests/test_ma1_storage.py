@@ -178,3 +178,49 @@ def test_v6_upgrade_preserves_custom_wall_extension_limits(tmp_path):
                    if item["processor_id"] == "wall_extension")
     assert current["transformation_version"] == "wall_extension:v7"
     assert current["micro_repair_max_depth"] == 3
+
+
+def test_opening_policy_upgrade_preserves_old_snapshots(tmp_path):
+    from copy import deepcopy
+
+    from fpg_lab.m_series.ma1.configuration import upgrade_profile
+    from fpg_lab.m_series.ma1.storage import ROOT, read_json, write_json
+
+    default = read_json(ROOT / "configuration.default.json")
+    old = deepcopy(default)
+    old["ma1"].pop("opening_generation_version")
+    openings = old["ma1"]["opening_generation"]
+    openings["name"] = "custom-openings"
+    openings["dimensions"]["door_width"] = 10
+    openings["interior_doors"]["default"].update(door_width=10, minimum_shared_wall=12)
+    openings["secondary_entrance_policy"].update(door_width=10, minimum_shared_wall=12)
+    openings["cased_opening_policy"].update(minimum_clearance=1, minimum_shared_wall=12)
+    openings["cased_opening_width_range"][0] = 10
+    openings["solver"]["max_time_seconds"] = 23
+    original = deepcopy(old)
+    write_json(tmp_path / "state.json", {"profiles": {"old": old}, "setup": {}})
+    with RuntimeContext(tmp_path) as runtime:
+        upgraded = runtime.store.profile("old")
+        assert upgraded["ma1"]["opening_generation_version"] == 2
+        config = upgraded["ma1"]["opening_generation"]
+        assert config["name"] == "custom-openings"
+        assert config["solver"]["max_time_seconds"] == 23
+        assert config["dimensions"]["door_width"] == 8
+        assert config["interior_doors"]["default"]["minimum_shared_wall"] == 10
+        assert config["secondary_entrance_policy"]["door_width"] == 8
+        assert config["cased_opening_width_range"] == [9, 25]
+        assert config["cased_opening_policy"]["minimum_clearance"] == 0
+        assert upgrade_profile(upgraded, default) == upgraded
+        previous = runtime.validate_profile(old)
+        current = runtime.validate_profile(upgraded)
+        assert old == original
+        assert previous.config.openings.interior_doors.default.door_width == 10
+        assert "opening_generation_version" not in previous.payload["ma1"]
+        for name in ("initial", "refinement_a", "refinement_b"):
+            old_use = next(u for u in getattr(previous.config.floor_plan_solver, name).hard_constraints
+                           if u.key == "room_relations")
+            new_use = next(u for u in getattr(current.config.floor_plan_solver, name).hard_constraints
+                           if u.key == "room_relations")
+            assert "veranda_living_minimum_overlap" not in old_use.settings
+            assert new_use.settings["veranda_living_minimum_overlap"] == 14
+            assert new_use.settings["minimum_overlap"] == old_use.settings["minimum_overlap"]
