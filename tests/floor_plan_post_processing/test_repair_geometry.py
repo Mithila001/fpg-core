@@ -123,3 +123,38 @@ def test_thin_recess_arm_can_be_repaired_without_filling_acceptable_bay():
     for room in (box(15, 37, 45, 60), box(15, 20, 45, 36)):
         assert any(p.equals(arm) for p in _patches(room, arm, 5, 3, 1, 1e-6))
 
+
+
+def test_footprint_analysis_reuses_recesses_for_severity(monkeypatch):
+    from importlib import import_module
+
+    wall = import_module("fpg_core.floor_plan_post_processing.processors.wall_extension")
+    footprint = box(0, 0, 60, 60).difference(box(20, 30, 40, 60))
+    config = WallExtensionConfig(max_recess_ratio=0)
+    expected = wall._problems(footprint, config, 1e-6)
+    detect = wall.detect_recesses
+    calls = []
+
+    def counted(*args, **kwargs):
+        calls.append(args[0])
+        return detect(*args, **kwargs)
+
+    monkeypatch.setattr(wall, "detect_recesses", counted)
+    groups, recesses = wall._analyze_footprint(footprint, config, 1e-6)
+    assert groups == expected
+    assert wall._recess_severity(recesses)[0] > 0
+    assert len(calls) == 1
+
+
+def test_patch_generation_reuses_contact_and_buffer_without_changing_order():
+    from fpg_core.geometry_analysis import shared_boundary
+
+    room = box(0, 0, 60, 10)
+    target = box(0, 10, 60, 60)
+    kwargs = dict(hallway_width=10, hallway_widening_width=40,
+                  hallway_widening_depth=10)
+    expected = list(_patches(room, target, 50, 10, 1, 1e-6, **kwargs))
+    actual = list(_patches(room, target, 50, 10, 1, 1e-6,
+                           contact_geometry=shared_boundary(room, target),
+                           target_buffer=target.buffer(1e-6), **kwargs))
+    assert actual == expected

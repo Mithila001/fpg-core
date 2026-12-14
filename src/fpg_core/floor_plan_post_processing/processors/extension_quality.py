@@ -92,13 +92,26 @@ def expansion_flexibility(current, patch, info, config, tolerance):
     }
 
 
-def extension_quality(original, candidate, room_type, rule, config, tolerance):
+def _original_geometry(original):
+    """Measurements and wall geometry invariant for one post-processing call."""
+    original = original.simplify(0)
+    points = list(orient(original, sign=1.0).exterior.coords)
+    walls = tuple((a, b, LineString((a, b)))
+                  for a, b in zip(points, points[1:], strict=False))
+    return (original, measure_room_shape(original), walls,
+            original.symmetric_difference(box(*original.bounds)).area)
+
+
+def extension_quality(original, candidate, room_type, rule, config, tolerance, *,
+                      original_geometry=None):
     """Count geometrically distinct strips on original walls, not iterations.
 
     Reject fragmented and unanchored shapes. A filled corner between two full
     wall strips is allowed if the final room is rectangular.
     """
-    original = original.simplify(0)
+    if original_geometry is None:
+        original_geometry = _original_geometry(original)
+    original, old, walls, rectangle_difference = original_geometry
     candidate = candidate.simplify(0)
     added = candidate.difference(original)
     if added.area <= tolerance:
@@ -107,9 +120,8 @@ def extension_quality(original, candidate, room_type, rule, config, tolerance):
     hallway = room_type is RoomType.HALLWAY
     if not hallway and growth > config.max_relative_area_growth + tolerance:
         return "cumulative room area growth", 0.0, {"area_growth": growth}
-    old = measure_room_shape(original)
     corridor_width = min(old.width, old.height)
-    if hallway and original.symmetric_difference(box(*original.bounds)).area > tolerance:
+    if hallway and rectangle_difference > tolerance:
         return "hallway requires a rectangular original corridor", 0.0, {}
     minimum_width = max(corridor_width, config.hallway_min_extension_width) if hallway else config.min_extension_width
     minimum_depth = config.hallway_min_extension_depth if hallway else config.min_extension_depth
@@ -122,13 +134,11 @@ def extension_quality(original, candidate, room_type, rule, config, tolerance):
     if old_sections and new_sections and min(new_sections) + tolerance < min(minimum_width, min(old_sections)):
         return "narrow room section", 0.0, {}
 
-    points = list(orient(original, sign=1.0).exterior.coords)
     strips = []
     central_count = full_count = 0
     max_depth = 0.0
     penalties = []
-    for a, b in zip(points, points[1:], strict=False):
-        wall = LineString((a, b))
+    for a, b, wall in walls:
         horizontal = abs(a[1] - b[1]) <= tolerance
         axis = 0 if horizontal else 1
         normal = 1 - axis

@@ -88,3 +88,33 @@ def test_shallow_addition_with_excessive_relative_area_is_not_micro():
     )
     assert result["relative_patch_area"] == 0.2
     assert not result["micro_repair"]
+
+
+def test_original_room_measurements_can_be_reused_across_candidates(monkeypatch):
+    from importlib import import_module
+
+    module = import_module("fpg_core.floor_plan_post_processing.processors.extension_quality")
+    original = box(0, 0, 40, 40)
+    candidates = [
+        original.union(box(0, 40, 20, 45)),
+        original.union(box(0, 40, 20, 51)),
+        unary_union([original, box(0, 40, 40, 45), box(40, 0, 45, 40)]),
+    ]
+    config = WallExtensionConfig()
+    rule = WallExtensionRule(RoomType.LIVING_ROOM, 10, 0.9)
+    expected = [extension_quality(original, c, RoomType.LIVING_ROOM, rule, config, 1e-6)
+                for c in candidates]
+    measure = module.measure_room_shape
+    calls = []
+
+    def counted(shape):
+        calls.append(shape)
+        return measure(shape)
+
+    monkeypatch.setattr(module, "measure_room_shape", counted)
+    prepared = module._original_geometry(original)
+    actual = [extension_quality(original, c, RoomType.LIVING_ROOM, rule, config, 1e-6,
+                                original_geometry=prepared)
+              for c in candidates]
+    assert actual == expected
+    assert sum(shape.equals(original) for shape in calls) == 1

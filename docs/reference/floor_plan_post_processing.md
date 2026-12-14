@@ -94,6 +94,14 @@ repairs within the same problem category. Both modes enforce the same post-proce
 indentation is not required to be filled. Each round rotates between targets and
 eligible rooms; joint trials share the remaining budget with further single trials.
 Budget exhaustion does not establish that no valid repair exists.
+
+Wall extension reuses recess detection for target construction and severity,
+shares silhouette probes between opposite directions, and reuses unchanged
+original-room measurements, current-state contacts, boundary buffers and defect
+unions. Current-state caches are local to a processor call and invalidated after
+a committed repair; trial contacts and footprint validation still use the entire
+transaction. These are internal performance optimizations, not changes to repair
+rules, ordering, evaluation budgets or diagnostic semantics.
 Post-processing checks room dimensions and area from the shared specification,
 using its own configured excess allowances. It preserves existing room geometry
 and shared-wall contacts, but permits new contacts. Hallway repair uses its own

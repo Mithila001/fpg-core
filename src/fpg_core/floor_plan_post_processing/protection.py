@@ -7,7 +7,7 @@ from ..geometry_analysis import shared_boundary
 
 def candidate_protection(
     floor_plan, context, before, after, changed_id, *, area_excess, width_excess,
-    allow_corridor_expansion=False,
+    allow_corridor_expansion=False, old_contacts=None,
 ):
     """Preserve room size limits, existing geometry and wall contacts.
 
@@ -48,7 +48,15 @@ def candidate_protection(
     for other in rooms:
         if other.id == changed_id:
             continue
-        old = shared_boundary(before[changed_id], before[other.id])
+        # Only the before-state contacts are invariant within a repair round.
+        # A joint trial must still measure contacts using both trial geometries.
+        if old_contacts is None:
+            old = shared_boundary(before[changed_id], before[other.id])
+        else:
+            key = (changed_id, other.id)
+            if key not in old_contacts:
+                old_contacts[key] = shared_boundary(before[changed_id], before[other.id])
+            old = old_contacts[key]
         new = shared_boundary(shape, after[other.id])
         if old.difference(new).length > tolerance:
             return "shared-wall contact removed"
