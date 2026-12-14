@@ -68,6 +68,14 @@ class Store:
                 backup = self.root / "state.pre-room-sizing.json"
                 if not backup.exists():
                     write_json(backup, original)
+                if any(
+                    profile.get("ma1", {}).get("room_sizing_version") != 3
+                    or "room_sizing" not in profile.get("ma1", {})
+                    for profile in original["profiles"].values()
+                ):
+                    generation_backup = self.root / "state.pre-generation-v3.json"
+                    if not generation_backup.exists():
+                        write_json(generation_backup, original)
                 write_json(path, state)
         else:
             state = {"profiles": {"research-default": default}, "setup": {}}

@@ -8,7 +8,7 @@ from pydantic import TypeAdapter
 from fpg_lab.core.serialization import to_jsonable
 
 from .constraints import build_registry
-from .flow import SEED_LIMIT, SPEC, effective_profiles
+from .flow import SEED_LIMIT, SPEC, active_specification, effective_profiles
 from .storage import ACTIVE
 
 PLAN = TypeAdapter(FloorPlan)
@@ -70,7 +70,7 @@ def analyze_run(runtime, run_id, max_time_seconds):
     config = runtime.validate_profile(snapshot["configuration"]).config
     initial, refinement = effective_profiles(
         config, snapshot["coverage"]["minimum_ratio"],
-        snapshot["initial_time_limit"], snapshot["random_seed"],
+        snapshot["initial_time_limit"], snapshot["random_seed"], snapshot.get("hallway_selection"),
     )
     spec = SPEC.validate_python(snapshot["input"]["specification"])
     if target["stage"] == "Initial":
@@ -87,10 +87,10 @@ def analyze_run(runtime, run_id, max_time_seconds):
         previous = stages[index - 1]["data"].get("result") or {}
         if previous.get("status") not in ("feasible", "optimal") or not previous.get("floor_plan"):
             raise ValueError("The failed refinement's seed floor plan is unavailable")
-        request = FloorPlanSolveRequest(
-            specification=spec, config=refinement,
-            existing_floor_plan=PLAN.validate_python(previous["floor_plan"]),
-        )
+        plan = PLAN.validate_python(previous["floor_plan"])
+        if initial.hallway_count_range is not None and refinement.hallway_count_range is None:
+            spec = active_specification(spec, plan)
+        request = FloorPlanSolveRequest(specification=spec, config=refinement, existing_floor_plan=plan)
 
     result = analyze_infeasibility(
         request, registry=build_registry(), max_time_seconds=max_time_seconds,

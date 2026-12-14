@@ -51,7 +51,11 @@ The feature root also exports all request/config/result dataclasses, enums,
 - `RoomRelationReference`: type-level targets, `AND`/`OR`, `HARD`/`SOFT`, and whether
   missing targets invalidate preparation.
 - `mandatory_room_types` inserts/validates required types.
-- `floor_area_buffer` and `hallway_area_buffer` add square project units to sizing.
+- `floor_area_buffer` and `hallway_area_buffer` add square project units to legacy sizing.
+- Optional `required_area_buffer` (default `None`) enables count-independent floor
+  allocation: add it to both total non-hallway area bounds and add `floor_area_buffer`
+  only to the upper bound. In this mode `hallway_area_buffer` remains the individual
+  hallway minimum area, not a per-candidate floor allocation.
 - `max_hallway_room_count` creates that many potential hallway specs; minimum is
   always one. `hallway_min_width` sets their width constraint and must be at least 10 project units.
 - `candidate_search_grid_spacing` sets the uniform candidate grid interval; it must

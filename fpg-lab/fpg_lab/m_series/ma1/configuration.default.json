@@ -549,7 +549,8 @@
         "apply_hints": false,
         "position_tolerance": null,
         "size_tolerance": null
-      }
+      },
+      "hallway_count_range": null
     },
     "refinement_a": {
       "name": "refinement_a",
@@ -1106,7 +1107,8 @@
         "apply_hints": true,
         "position_tolerance": 20,
         "size_tolerance": 10
-      }
+      },
+      "hallway_count_range": null
     },
     "refinement_b": {
       "name": "refinement_b",
@@ -1650,7 +1652,8 @@
         "apply_hints": true,
         "position_tolerance": 5,
         "size_tolerance": 5
-      }
+      },
+      "hallway_count_range": null
     }
   },
   "post_processing": {
@@ -1790,7 +1793,7 @@
       }
     ],
     "numeric": {
-      "tolerance": 1e-06,
+      "tolerance": 0.000001,
       "grid_size": 1
     },
     "reject_existing_openings": true
@@ -1819,7 +1822,7 @@
         "minimum_score": 100,
         "key": "geometry_integrity",
         "settings": {
-          "tolerance": 1e-06
+          "tolerance": 0.000001
         }
       },
       {
@@ -1830,7 +1833,7 @@
         "minimum_score": 100,
         "key": "enclosed_voids",
         "settings": {
-          "area_tolerance": 1e-06
+          "area_tolerance": 0.000001
         }
       },
       {
@@ -1843,7 +1846,7 @@
         "settings": {
           "max_depth_to_width_ratio": 1,
           "max_recess_levels": 1,
-          "tolerance": 1e-06
+          "tolerance": 0.000001
         }
       },
       {
@@ -2323,16 +2326,16 @@
       "living_room",
       "kitchen"
     ],
-    "floor_area_buffer": 200,
+    "floor_area_buffer": 1000,
     "max_hallway_room_count": 10,
     "candidate_search_grid_spacing": 10,
     "max_aspect_residual_units": 20,
     "min_aspect_ratio": 0.5,
     "max_aspect_ratio": 2,
-    "excess_attached_bathrooms": "reject"
+    "excess_attached_bathrooms": "reject",
+    "required_area_buffer": 500
   },
   "ma1": {
-    "coverage_reduction_percentage_points": 20,
     "veranda_side_exposure": true,
     "room_sizing": {
       "regular_rooms": {
@@ -2505,12 +2508,23 @@
         },
         "hallway": {
           "minimum_width": 10,
-          "maximum_width": 20,
+          "maximum_width": 12,
           "minimum_area": 120,
-          "average_area": 400
+          "sizes": {
+            "small": {
+              "maximum_length": 20
+            },
+            "medium": {
+              "maximum_length": 30
+            },
+            "large": {
+              "maximum_length": 50
+            }
+          }
         }
       }
     },
-    "room_sizing_version": 2
+    "room_sizing_version": 3,
+    "minimum_coverage_ratio": 0.8
   }
 }

@@ -6,8 +6,9 @@
 
 Builds and solves a CP-SAT floor-plan model from request-specific generation data and
 an explicit reusable solver configuration. Every room supplied by the generation
-specification remains mandatory; the solver may move/resize a hallway but does not
-remove a hallway room that upstream stages supplied.
+specification is required by default. An explicit `hallway_count_range=(minimum,
+maximum)` makes supplied hallway candidates optional; non-hallway rooms remain
+mandatory.
 
 ## Public API
 
@@ -50,7 +51,8 @@ RoomPlacementHint(
 )
 ```
 
-`specification` defines the floor and every room that must be placed. Candidate hints
+`specification` defines the floor and the supplied room inventory, including optional
+hallway candidates when a range is configured. Candidate hints
 are optional seed geometry. `existing_floor_plan` is optional unless the selected seed
 policy requires it. Unknown/duplicate hint room IDs are invalid; hint sizes, when
 provided, must be positive. Prepared hints are clamped to feasible floor/room bounds.
@@ -66,13 +68,17 @@ their original geometry semantics.
 
 These are solver-model invariants rather than selectable registry constraints:
 
-- every `FloorPlanGenerationSpec.rooms` entry is present in the result;
-- every room stays inside the floor boundary;
-- every room satisfies its prepared dimension and area bounds;
-- rooms do not overlap.
+- every supplied non-hallway room is present, and every hallway is required unless
+  a count range is configured;
+- present rooms stay inside the floor and satisfy their prepared dimensions and areas;
+- present rooms do not overlap.
 
-Therefore hallway-count/removal decisions belong upstream. The solver cannot label a
-supplied hallway “unnecessary” and delete it.
+The optional count range has positive integer bounds, with the upper bound no greater
+than the number of supplied hallway candidates. Inactive candidates occupy zero area,
+are excluded from the solution and do not take part in the physical geometry.
+Built-in profiles retain the default of requiring every supplied room. Consumers
+must use the selected room IDs and corresponding relationships for later stages that
+require a fixed inventory. Custom constraints should account for room presence.
 
 ## Configuration
 
@@ -124,7 +130,7 @@ FloorPlanSolverConfig(
 `None` leaves that dimension unbounded and uses hints only, `0` fixes the seeded
 value, and positive values bound movement or size.
 
-`FloorPlanSolverConfig` requires a non-empty name and unique hard/soft constraint keys.
+`FloorPlanSolverConfig` requires a non-empty name and unique hard/soft constraint keys. Its optional `hallway_count_range` defaults to `None` (all rooms required).
 Each profile supplies a finite numeric `SoftConstraintUse.weight` from 0 to 10.
 Extra digits round up to the next tenth (2.42 becomes 2.5). A zero weight skips
 the constraint. Built-in profiles start at 1.0. `SolverConfig.max_time_seconds` must be
@@ -150,7 +156,7 @@ The shipped default profiles enable:
 | `attached_bathroom_pairing` | minimum shared wall `10`; attached-bathroom type paired with bedroom type |
 | `minimum_coverage` | `ratio=0.6` |
 | `hallway_connectivity` | `minimum_overlap=10`; hallway type must touch an anchor type and a non-hallway/non-anchor destination; default anchor is living room |
-| `hallway_dimensions` | corridor width is `10..10`; long dimension is capped at half the non-hallway room span, configurable by orientation |
+| `hallway_dimensions` | corridor width is `10..10`; long dimension is capped at half the non-hallway room span, configurable by orientation; optional `maximum_length` adds an absolute cap |
 | `hallway_parallel_overlap` | projected overlap caps for same-orientation hallways: horizontal `40`, vertical `30` units, even when offset |
 | `hallway_shared_wall` | hallway pairs may touch/connect, but their collinear shared-wall overlap may not exceed `maximum_shared_wall=12.0` project units; corner-only contact has zero shared-wall length |
 | `exterior_wall_exposure` | Back exposure for at least one hallway or kitchen, full front and side exposure for garages, and full front exposure for verandas |
@@ -578,9 +584,10 @@ floor_plan = execution.result.floor_plan
 
 ## Important behavioral notes
 
-Upstream search/circulation decides which hallway rooms reach the solver. The solver
-keeps every supplied hallway and can make its geometry smaller through the soft
-hallway-efficiency objective while still satisfying hard width/connectivity rules.
+Upstream stages provide the potential hallway inventory. The solver keeps all
+supplied hallways by default, or selects a subset when `hallway_count_range`
+is configured. The soft hallway-efficiency objective balances occupied area and
+unshared walls while hard width/connectivity rules still apply.
 Connected hallways may later be merged by `floor_plan_post_processing`; that is a
 separate responsibility from solver-side compaction.
 

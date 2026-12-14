@@ -27,6 +27,7 @@ class SoftFullySharedWallConstraint:
 
     def build_penalty(self, context: ModelContext, settings: ConstraintSettings):
         penalties = []
+        active = []
         model = context.model
         floor = context.problem.floor
         limit = 2 * (floor.width + floor.length)
@@ -43,14 +44,15 @@ class SoftFullySharedWallConstraint:
                 if count == 2 and rule["arrangement"] == "adjacent" and group[1] - group[0] == 2:
                     continue
                 total = model.NewIntVar(1, limit, context.new_name("shared_wall_total"))
-                model.Add(total == sum(lengths[i] for i in group))
+                model.AddMaxEquality(total, [1, sum(lengths[i] for i in group)])
                 missing = []
                 for i in group:
                     # A side without contact still incurs a penalty even if tolerance
                     # would otherwise cover the entire side.
                     absent = model.NewBoolVar(context.new_name("shared_wall_absent"))
                     model.Add(shared[i] == 0).OnlyEnforceIf(absent)
-                    model.Add(shared[i] >= 1).OnlyEnforceIf(absent.Not())
+                    model.Add(shared[i] >= 1).OnlyEnforceIf([room.present, absent.Not()])
+                    model.AddImplication(absent, room.present)
                     missing.append(absent)
                 excess = model.NewIntVar(0, limit, context.new_name("shared_wall_excess"))
                 model.AddMaxEquality(excess, [
@@ -65,7 +67,12 @@ class SoftFullySharedWallConstraint:
             best = model.NewIntVar(0, PENALTY_MAX, context.new_name("shared_wall_best"))
             model.AddMinEquality(best, options)
             penalties.append(best)
-        return ceil_ratio(context, sum(penalties), len(penalties), PENALTY_MAX) if penalties else 0
+            active.append(room.present)
+        if not penalties:
+            return 0
+        count = model.NewIntVar(1, len(active), context.new_name("shared_wall_active_count"))
+        model.AddMaxEquality(count, [1, sum(active)])
+        return ceil_ratio(context, sum(penalties), count, PENALTY_MAX, denominator_max=len(active))
 
 
 def _shared_wall_groups(context: ModelContext, settings: ConstraintSettings):
@@ -193,7 +200,7 @@ def _require_wall_group(
     model = context.model
     choices = []
     for group in groups:
-        enforced_by = []
+        enforced_by = [room.present]
         if len(groups) > 1:
             choice = model.NewBoolVar(
                 context.new_name("shared_wall_group", room.room.id_key)
@@ -206,4 +213,4 @@ def _require_wall_group(
             model.Add(sum(uncovered[side] for side in group) <= allowance)
         ).OnlyEnforceIf(enforced_by)
     if choices:
-        context.require(model.AddBoolOr(choices))
+        context.require(model.AddBoolOr(choices)).OnlyEnforceIf(room.present)

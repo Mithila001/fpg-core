@@ -6,6 +6,7 @@ from math import isfinite
 from ..exceptions import InvalidProfileError
 from ..model import ModelContext
 from .base import PENALTY_MAX, ConstraintSettings, average_penalties, ceil_ratio
+from .geometry import active_linear_penalty
 
 
 class SeedStabilityConstraint:
@@ -114,5 +115,9 @@ class SeedStabilityConstraint:
                         (average_penalties(context, sizes), size_multiplier)
                     )
             if components:
-                penalties.append((average_penalties(context, components), 1))
+                penalty = active_linear_penalty(
+                    context, average_penalties(context, components), PENALTY_MAX,
+                    variables.present, "seed_stability_active",
+                )
+                penalties.append((penalty, 1))
         return average_penalties(context, penalties)

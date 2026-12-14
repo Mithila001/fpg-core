@@ -21,18 +21,23 @@ def hallway_selection(mode, fixed, minimum, maximum, seed):
 
     if mode == "fixed":
         return check(fixed)
-    if mode != "random":
-        raise ValueError("Hallway mode must be fixed or random")
+    if mode not in ("random", "solver"):
+        raise ValueError("Hallway mode must be fixed, random or solver")
     minimum, maximum = check(minimum), check(maximum)
     if minimum > maximum:
         raise ValueError("Minimum hallway count cannot exceed maximum")
-    return Random(seed).randint(minimum, maximum)
+    return maximum if mode == "solver" else Random(seed).randint(minimum, maximum)
 
 
 def coverage_settings(payload):
     settings = payload.get("ma1")
     if not isinstance(settings, dict):
         raise ValueError("Missing M-A-1 coverage settings")
+    if "minimum_coverage_ratio" in settings:
+        ratio = settings["minimum_coverage_ratio"]
+        if type(ratio) not in (int, float) or not isfinite(ratio) or not 0 <= ratio <= 1:
+            raise ValueError("Minimum coverage ratio must be between 0 and 1")
+        return {"minimum_coverage_ratio": ratio}
     if "room_sizing" in settings:
         area = settings["room_sizing"]["special_rooms"]["hallway"]["average_area"]
     else:
@@ -59,6 +64,14 @@ def calculate_coverage(spec, settings):
     halls = sum(room.room_type is RoomType.HALLWAY for room in spec.rooms)
     floor_area = spec.floor.width * spec.floor.length
     room_maximum = sum(room.size.max_area for room in spec.rooms if room.room_type is not RoomType.HALLWAY)
+    if "minimum_coverage_ratio" in settings:
+        return {
+            "floor_area": floor_area,
+            "non_hallway_maximum_area": room_maximum,
+            "hallway_count": halls,
+            "minimum_ratio": settings["minimum_coverage_ratio"],
+            "is_estimate": False,
+        }
     estimated = room_maximum + halls * settings["average_hallway_area"]
     ratio = min(1.0, estimated / floor_area)
     minimum = round(max(0.0, ratio - settings["coverage_reduction_percentage_points"] / 100), 12)
@@ -75,12 +88,11 @@ def calculate_coverage(spec, settings):
     }
 
 
-def prepare_input(config, request, hallway_count, settings):
+def prepare_input(config, request, hallway_count, settings, *, maximum_length=None):
     request = validate_preset(request)
     policy = config.preprocessing
     minimum, maximum = hallway_widths(config.floor_plan_solver.initial)
-    # The selected count is determined BEFORE preprocessing so its floor sizing
-    # and its derived room IDs/relationships use the same count.
+    # In solver mode this is the candidate count, not the final inventory.
     references = tuple(
         replace(rule, required=False)
         if rule.source_room_type is RoomType.GARAGE and rule.match_policy is MatchPolicy.OR
@@ -102,7 +114,9 @@ def prepare_input(config, request, hallway_count, settings):
     # The legacy preprocessor derives a narrower hallway max-width from the
     # area buffer. Override only the M-A-1 solver-facing specification.
     spec = replace(spec, rooms=tuple(
-        replace(room, size=replace(room.size, min_width=minimum, max_width=maximum))
+        replace(room, size=replace(room.size, min_width=minimum, max_width=maximum,
+                                   max_area=min(room.size.max_area, maximum * maximum_length)
+                                   if maximum_length is not None else room.size.max_area))
         if room.room_type is RoomType.HALLWAY else room for room in spec.rooms
     ))
     aspect = next(use for use in config.floor_plan_solver.initial.hard_constraints
@@ -120,8 +134,20 @@ def prepare_input(config, request, hallway_count, settings):
                 raise ValueError("Selected floor is shorter than the required garage length")
     if sum(room.room_type is RoomType.HALLWAY for room in spec.rooms) != hallway_count:
         raise ValueError("Preprocessing returned an unexpected hallway count")
-    return request, spec, calculate_coverage(spec, settings), to_jsonable(prepared.details)
+    coverage = calculate_coverage(spec, settings)
+    if policy.required_area_buffer is not None:
+        coverage.update(required_area_buffer=policy.required_area_buffer,
+                        floor_area_buffer=policy.floor_area_buffer)
+    return request, spec, coverage, to_jsonable(prepared.details)
 
 
 def with_coverage(profile, ratio):
     return profile.with_hard_constraints(HardConstraintUse("minimum_coverage", {"ratio": ratio}))
+
+def with_hallway_length(profile, maximum_length):
+    if maximum_length is None:
+        return profile
+    use = next(item for item in profile.hard_constraints if item.key == "hallway_dimensions")
+    return profile.with_hard_constraints(HardConstraintUse(use.key, {
+        **use.settings, "maximum_length": maximum_length,
+    }))

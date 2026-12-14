@@ -40,4 +40,4 @@ class FrontWallSetbackConstraint:
             )
             for room in rooms:
                 if room.room.room_type in rule["room_types"]:
-                    context.require(context.model.Add(room.y - front_y <= allowance))
+                    context.require(context.model.Add(room.y - front_y <= allowance)).OnlyEnforceIf(room.present)

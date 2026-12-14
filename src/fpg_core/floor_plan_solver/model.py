@@ -5,7 +5,8 @@ from typing import Any
 
 from ortools.sat.python import cp_model
 
-from ..domain import RoomWidthAxis
+from ..domain import RoomType, RoomWidthAxis
+from .exceptions import InvalidSpecificationError
 from .config import FloorPlanSolverConfig
 from .preparation import PreparedProblem, PreparedRoom
 
@@ -72,14 +73,14 @@ def _create_room_variables(
     model: Any,
     problem: PreparedProblem,
     room: PreparedRoom,
+    optional: bool = False,
 ) -> RoomVariables:
     prefix = room.variable_name
     floor = problem.floor
 
-    # Presence is retained as an internal literal for constraint composition,
-    # but it is an invariant: every supplied room must exist in the solution.
     present = model.NewBoolVar(f"{prefix}_present")
-    model.Add(present == 1)
+    if not optional:
+        model.Add(present == 1)
     x = model.NewIntVar(0, floor.width, f"{prefix}_x")
     y = model.NewIntVar(0, floor.length, f"{prefix}_y")
     width = model.NewIntVar(0, room.max_width, f"{prefix}_width")
@@ -92,10 +93,14 @@ def _create_room_variables(
     model.Add(y_end == y + length)
     model.AddMultiplicationEquality(area, [width, length])
 
-    model.Add(width >= room.min_width)
-    model.Add(length >= room.min_length)
-    model.Add(area >= room.min_area)
+    model.Add(width >= room.min_width).OnlyEnforceIf(present)
+    model.Add(length >= room.min_length).OnlyEnforceIf(present)
+    model.Add(area >= room.min_area).OnlyEnforceIf(present)
     model.Add(area <= room.max_area)
+    if optional:
+        # Missing candidates have no occupied geometry, area or wall length.
+        for value in (x, y, width, length):
+            model.Add(value == 0).OnlyEnforceIf(present.Not())
 
     if room.width_axis is RoomWidthAxis.X:
         # The reference min_width/max_width range applies to the X span.
@@ -116,8 +121,12 @@ def _create_room_variables(
 
         model.AddBoolOr([width_is_short, length_is_short])
 
-    x_interval = model.NewIntervalVar(x, width, x_end, f"{prefix}_x_interval")
-    y_interval = model.NewIntervalVar(y, length, y_end, f"{prefix}_y_interval")
+    if optional:
+        x_interval = model.NewOptionalIntervalVar(x, width, x_end, present, f"{prefix}_x_interval")
+        y_interval = model.NewOptionalIntervalVar(y, length, y_end, present, f"{prefix}_y_interval")
+    else:
+        x_interval = model.NewIntervalVar(x, width, x_end, f"{prefix}_x_interval")
+        y_interval = model.NewIntervalVar(y, length, y_end, f"{prefix}_y_interval")
 
     return RoomVariables(
         room=room,
@@ -145,10 +154,20 @@ def create_model_context(
     """
 
     model: Any = cp_model.CpModel()
+    bounds = config.hallway_count_range
     room_variables = {
-        room.id_key: _create_room_variables(model, problem, room)
+        room.id_key: _create_room_variables(
+            model, problem, room, bounds is not None and room.room_type is RoomType.HALLWAY
+        )
         for room in problem.rooms
     }
+    if bounds is not None:
+        hallways = [r.present for r in room_variables.values() if r.room.room_type is RoomType.HALLWAY]
+        minimum, maximum = bounds
+        if maximum > len(hallways):
+            raise InvalidSpecificationError("Hallway selection range exceeds the supplied candidate count")
+        model.Add(sum(hallways) >= minimum)
+        model.Add(sum(hallways) <= maximum)
 
     model.AddNoOverlap2D(
         [variables.x_interval for variables in room_variables.values()],
@@ -168,9 +187,10 @@ def _bounded_constraint(
     variable: Any,
     lower: int,
     upper: int,
+    present: Any,
 ) -> None:
-    model.Add(variable >= min(lower, upper))
-    model.Add(variable <= max(lower, upper))
+    model.Add(variable >= min(lower, upper)).OnlyEnforceIf(present)
+    model.Add(variable <= max(lower, upper)).OnlyEnforceIf(present)
 
 
 def apply_seed_policy(context: ModelContext) -> None:
@@ -211,31 +231,33 @@ def apply_seed_policy(context: ModelContext) -> None:
                 context.model.Add(
                     2 * variables.x + variables.width
                     >= 2 * (room_seed.center_x - position_delta)
-                )
+                ).OnlyEnforceIf(variables.present)
                 context.model.Add(
                     2 * variables.x + variables.width
                     <= 2 * (room_seed.center_x + position_delta)
-                )
+                ).OnlyEnforceIf(variables.present)
                 context.model.Add(
                     2 * variables.y + variables.length
                     >= 2 * (room_seed.center_y - position_delta)
-                )
+                ).OnlyEnforceIf(variables.present)
                 context.model.Add(
                     2 * variables.y + variables.length
                     <= 2 * (room_seed.center_y + position_delta)
-                )
+                ).OnlyEnforceIf(variables.present)
             else:
                 _bounded_constraint(
                     context.model,
                     variables.x,
                     max(0, room_seed.x - position_delta),
                     min(floor.width - room.min_width, room_seed.x + position_delta),
+                    variables.present,
                 )
                 _bounded_constraint(
                     context.model,
                     variables.y,
                     max(0, room_seed.y - position_delta),
                     min(floor.length - room.min_length, room_seed.y + position_delta),
+                    variables.present,
                 )
 
         if size_delta is not None and room_seed.width is not None:
@@ -244,6 +266,7 @@ def apply_seed_policy(context: ModelContext) -> None:
                 variables.width,
                 max(room.min_width, room_seed.width - size_delta),
                 min(room.max_width, room_seed.width + size_delta),
+                variables.present,
             )
         if size_delta is not None and room_seed.length is not None:
             _bounded_constraint(
@@ -251,4 +274,5 @@ def apply_seed_policy(context: ModelContext) -> None:
                 variables.length,
                 max(room.min_length, room_seed.length - size_delta),
                 min(room.max_length, room_seed.length + size_delta),
+                variables.present,
             )

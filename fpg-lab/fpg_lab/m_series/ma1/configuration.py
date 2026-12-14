@@ -39,29 +39,28 @@ def _upgrade_legacy_profile(payload, default):
 
 
 def _upgrade_sizing(payload, default):
-    """Upgrade the existing room sizing schema."""
-    if "room_sizing" in payload.get("ma1", {}) and payload.get("preprocessing") is not None:
-        if payload["ma1"].get("room_sizing_version") == SIZING_VERSION:
-            return payload
-        result = deepcopy(payload)
-        result["ma1"]["room_sizing_version"] = SIZING_VERSION
-        return without_derived_fields(result)
+    """Migrate active profiles to the count-independent generation policy."""
     result = deepcopy(_upgrade_legacy_profile(payload, default))
-    if "room_sizing" not in result["ma1"]:
-        sizing = deepcopy(default["ma1"]["room_sizing"])
-        hall = sizing["special_rooms"]["hallway"]
-        # Preserve legacy circulation sizing; ordinary room ranges intentionally
-        # adopt the new defaults. Store keeps a pre-migration backup.
-        initial = result["floor_plan_solver"]["initial"]
-        use = next((item for item in initial["hard_constraints"]
-                    if item["key"] == "hallway_dimensions"), None)
-        if use:
-            for key in ("minimum_width", "maximum_width"):
-                hall[key] = use["settings"].get(key, hall[key])
-        hall["minimum_area"] = result["preprocessing"].get("hallway_area_buffer", hall["minimum_area"])
-        hall["average_area"] = result["ma1"].get("average_hallway_area", hall["average_area"])
-        result["ma1"]["room_sizing"] = sizing
-    result["ma1"]["room_sizing_version"] = SIZING_VERSION
+    local = result["ma1"]
+    if local.get("room_sizing_version") == SIZING_VERSION and "room_sizing" in local:
+        return result
+    sizing = local.get("room_sizing") or deepcopy(default["ma1"]["room_sizing"])
+    old_hall = sizing["special_rooms"]["hallway"]
+    hall = deepcopy(default["ma1"]["room_sizing"]["special_rooms"]["hallway"])
+    old_minimum = (old_hall["minimum_area"] if "room_sizing" in local
+                   else result["preprocessing"].get("hallway_area_buffer", 120))
+    if 0 < old_minimum <= hall["maximum_width"] * hall["sizes"]["small"]["maximum_length"]:
+        hall["minimum_area"] = old_minimum
+    sizing["special_rooms"]["hallway"] = hall
+    local["room_sizing"] = sizing
+    local["room_sizing_version"] = SIZING_VERSION
+    local["minimum_coverage_ratio"] = default["ma1"]["minimum_coverage_ratio"]
+    local.pop("coverage_reduction_percentage_points", None)
+    local.pop("average_hallway_area", None)
+    for key in ("required_area_buffer", "floor_area_buffer"):
+        result["preprocessing"][key] = default["preprocessing"][key]
+    for stage in result["floor_plan_solver"].values():
+        stage.setdefault("hallway_count_range", None)
     return without_derived_fields(result)
 
 

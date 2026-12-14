@@ -112,7 +112,10 @@ def test_migrate_old_preset_and_profile_without_losing_state(tmp_path):
 
     profile = compile_profile(read_json(ROOT / "configuration.default.json"))
     profile["ma1"].pop("room_sizing")
+    profile["ma1"].pop("minimum_coverage_ratio")
+    profile["ma1"]["coverage_reduction_percentage_points"] = 20
     profile["ma1"]["average_hallway_area"] = 420
+    profile["preprocessing"].pop("required_area_buffer")
     profile["preprocessing"]["hallway_area_buffer"] = 120.5
     preset = read_json(ROOT / "requirements.average.json")
     preset.pop("size")
@@ -127,7 +130,8 @@ def test_migrate_old_preset_and_profile_without_losing_state(tmp_path):
     assert all("requested_size" not in room for room in store.presets()["Old"]["rooms"])
     assert store.setup()["ma1_preset_draft"]["expected"] == store.presets()["Old"]
     assert store.setup()["ma1_hallway_count"] == 3
-    assert store.profile("old")["ma1"]["room_sizing"]["special_rooms"]["hallway"]["average_area"] == 420
+    assert store.profile("old")["ma1"]["room_sizing"]["special_rooms"]["hallway"]["maximum_width"] == 12
+    assert store.profile("old")["ma1"]["minimum_coverage_ratio"] == .8
     assert read_json(tmp_path / "state.pre-room-sizing.json") == original
     with RuntimeContext(tmp_path) as runtime:
         assert runtime.validate_profile(profile).payload["ma1"]["average_hallway_area"] == 420

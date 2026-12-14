@@ -31,7 +31,7 @@ def test_default_sizing_compiles_without_mutating_source():
             "side_exposure": True,
         }
         assert settings["hallway_dimensions"]["minimum_width"] == 10
-        assert settings["hallway_dimensions"]["maximum_width"] == 20
+        assert settings["hallway_dimensions"]["maximum_width"] == 12
 
 
 def test_invalid_sizing():

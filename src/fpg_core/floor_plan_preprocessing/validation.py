@@ -161,6 +161,10 @@ def validate_policy(policy: PreprocessingPolicy) -> None:
     _finite_number(policy.floor_area_buffer, "floor_area_buffer")
     if policy.floor_area_buffer < 0:
         raise InputValidationError("floor_area_buffer cannot be negative")
+    if policy.required_area_buffer is not None:
+        _finite_number(policy.required_area_buffer, "required_area_buffer")
+        if policy.required_area_buffer < 0:
+            raise InputValidationError("required_area_buffer cannot be negative")
     _finite_number(policy.hallway_area_buffer, "hallway_area_buffer", positive=True)
     _positive_integer(
         policy.max_hallway_room_count,

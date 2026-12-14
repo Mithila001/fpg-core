@@ -133,6 +133,7 @@ class PreprocessingDocument(StrictModel):
     room_relations: list[RoomRelationReferenceDocument] = Field(default_factory=list)
     mandatory_room_types: list[RoomTypeValue] = Field(min_length=1)
     floor_area_buffer: float = Field(ge=0, allow_inf_nan=False)
+    required_area_buffer: float | None = Field(default=None, ge=0, allow_inf_nan=False)
     hallway_area_buffer: float = Field(gt=0, allow_inf_nan=False)
     max_hallway_room_count: int = Field(ge=1)
     hallway_min_width: float = Field(ge=10, allow_inf_nan=False)
@@ -383,6 +384,7 @@ class SolverStageDocument(StrictModel):
     solver: SolverRuntimeDocument
     preparation: SolverPreparationDocument
     seed: SolverSeedDocument
+    hallway_count_range: tuple[int, int] | None = None
 
 
 class FloorPlanSolverDocument(StrictModel):

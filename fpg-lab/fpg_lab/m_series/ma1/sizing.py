@@ -2,7 +2,7 @@
 from copy import deepcopy
 from math import isfinite, isqrt, sqrt
 
-SIZING_VERSION = 2
+SIZING_VERSION = 3
 SPECIAL_DIMENSIONS = "ma1_special_dimensions"
 SIZE_CATEGORIES = ("small", "medium", "large")
 REGULAR_ROOMS = ("bedroom", "living_room", "dining_room", "kitchen", "bathroom", "attached_bathroom")
@@ -101,15 +101,28 @@ def compile_sizing(sizing, *, legacy=False):
         elongation=1 if legacy else ratios["veranda"]["min_ratio"], legacy=legacy,
     ))
 
-    hall = _object(special["hallway"], ("minimum_width", "maximum_width", "minimum_area", "average_area"), "hallway")
+    hall = special["hallway"]
+    categorized = isinstance(hall, dict) and "sizes" in hall
+    _object(hall, ("minimum_width", "maximum_width", "minimum_area",
+                   "sizes" if categorized else "average_area"), "hallway")
     for key in ("minimum_width", "maximum_width"):
         _positive_integer(hall[key], f"hallway.{key}")
-    for key in ("minimum_area", "average_area"):
+    for key in (("minimum_area",) if categorized else ("minimum_area", "average_area")):
         area = hall[key]
         if type(area) not in (int, float) or not isfinite(area) or area <= 0:
             raise ValueError(f"hallway.{key} must be positive and finite")
     if not 10 <= hall["minimum_width"] <= hall["maximum_width"]:
         raise ValueError("Hallway width limits must satisfy 10 <= minimum <= maximum")
+    if categorized:
+        _object(hall["sizes"], SIZE_CATEGORIES, "hallway.sizes")
+        previous = 0
+        for category in SIZE_CATEGORIES:
+            row = _object(hall["sizes"][category], ("maximum_length",), f"hallway.sizes.{category}")
+            length = _positive_integer(row["maximum_length"], f"hallway.sizes.{category}.maximum_length")
+            if (length < hall["maximum_width"] or length < previous
+                    or length * hall["maximum_width"] < hall["minimum_area"]):
+                raise ValueError(f"Invalid hallway length/area for {category}")
+            previous = length
     return rows, ratios, hall
 
 
@@ -136,10 +149,17 @@ def compile_profile(payload):
     """Produce a separate legacy-compatible Core document, never mutate the local profile."""
     local = payload["ma1"]
     version = local.get("room_sizing_version", 1)
-    if type(version) is not int or version not in (1, SIZING_VERSION):
+    if type(version) is not int or version not in (1, 2, SIZING_VERSION):
         raise ValueError("Unsupported M-A-1 room sizing version")
     legacy = version == 1
     rows, ratios, hall = compile_sizing(local["room_sizing"], legacy=legacy)
+    if version == SIZING_VERSION:
+        if "sizes" not in hall:
+            raise ValueError("Current M-A-1 hallway sizing requires size categories")
+        if payload["preprocessing"].get("required_area_buffer") is None:
+            raise ValueError("M-A-1 requires a nonnegative required_area_buffer")
+        if "minimum_coverage_ratio" not in local:
+            raise ValueError("M-A-1 requires minimum_coverage_ratio")
     result = deepcopy(payload)
     result["preprocessing"].update(
         room_sizes=rows, default_room_size="medium", room_size_strategy="majority",

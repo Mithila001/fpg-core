@@ -57,6 +57,7 @@ def wait(runtime, run_id):
 def test_hallway_selection():
     assert hallway_selection("fixed", 10, 1, 10, 19) == 10
     assert hallway_selection("random", 1, 10, 10, 19) == 10
+    assert hallway_selection("solver", 1, 1, 3, 19) == 3
     assert hallway_selection("random", 1, 1, 10, 19) == hallway_selection("random", 1, 1, 10, 19)
     for count in (0, 11, True):
         with pytest.raises(ValueError):
@@ -122,14 +123,14 @@ def test_preparation_and_pipeline_retry(tmp_path, monkeypatch):
         assert initial.config.solver.random_seed == 19
         halls = [r for r in initial.specification.rooms if r.room_type is RoomType.HALLWAY]
         assert len(halls) == 2
-        assert all((h.size.min_width, h.size.max_width) == (10, 20) for h in halls)
+        assert all((h.size.min_width, h.size.max_width, h.size.max_area) == (10, 12, 360) for h in halls)
         assert options["registry"].hard["room_relations"].__class__.__module__.endswith("ma1.constraints")
         assert calls[1][0].config.seed.source is SeedSource.EXISTING_FLOOR_PLAN
         snapshot = record["snapshot"]
         assert "maps" not in snapshot
-        assert snapshot["coverage"]["estimated_hallway_area"] == 800
-        assert snapshot["coverage"]["minimum_ratio"] == pytest.approx(
-            max(0, snapshot["coverage"]["estimated_maximum_ratio"] - .2))
+        assert snapshot["coverage"]["required_area_buffer"] == 500
+        assert snapshot["coverage"]["floor_area_buffer"] == 1000
+        assert snapshot["coverage"]["minimum_ratio"] == .8
         assert export_stage(record, case, case["stages"][-1])["source"]["experiment"] == "ma1"
         retry_id = flow.retry(runtime, run_id)
         retried = wait(runtime, retry_id)
@@ -198,3 +199,22 @@ def test_unproven_or_invalid_run_is_not_diagnosable(status):
     record = {"status": "failed", "snapshot": {"workflow_version": 2}, "cases": [case]}
     assert solver_outcomes(case)[-1]["status"] == status
     assert diagnostic_target(record) is None
+
+
+def test_solver_range_and_count_independent_floor(tmp_path):
+    runtime = Runtime(tmp_path)
+    try:
+        request = read_json(ROOT / "requirements.average.json")
+        fixed = flow.prepare(runtime, request, hallway_count=1, random_seed=7)
+        optional = flow.prepare(runtime, request, hallway_mode="solver", hallway_min=1,
+                                hallway_max=3, random_seed=7)
+        assert fixed["input"]["specification"]["floor"] == optional["input"]["specification"]["floor"]
+        assert fixed["coverage"]["minimum_ratio"] == optional["coverage"]["minimum_ratio"] == .8
+        assert optional["hallway_selection"]["selected"] is None
+        assert optional["effective_solver"]["initial"]["hallway_count_range"] == [1, 3]
+        assert optional["effective_solver"]["refinement"]["hallway_count_range"] is None
+        halls = [r for r in optional["input"]["specification"]["rooms"] if r["room_type"] == "hallway"]
+        assert len(halls) == 3
+        assert all(r["size"]["max_area"] == 360 for r in halls)
+    finally:
+        runtime.close()

@@ -10,17 +10,19 @@ From the Lab environment: `python -m fpg_lab.m_series.ma1` (default port 8081).
 Choose a local requirements preset (Full by default, or Average), edit it in the
 requirements editor, select one house size (Small, Medium or Large), and use
 Save, New or Delete to manage presets. The size selector applies to all requested
-rooms except hallways; room IDs, names and composition stay unchanged. Reset restores
-the selected saved request. Select a fixed count
-or a random inclusive range from 1 to 10 hallways. Random selection occurs before
-preprocessing; the resolved count, seed, requirements, specification and effective
-profiles are snapshotted. Retry uses the snapshot, not a new hallway selection.
+rooms, including the hallway maximum-length category; required room IDs, names
+and composition stay unchanged. Reset restores the selected saved request.
+Select Fixed, Random range, or Solver range (1–10 hallways). Random selection
+occurs before preprocessing; Solver range supplies the maximum candidate count
+and lets CP-SAT choose the active count. The selected IDs are preserved during
+refinement by default. The seed, requirements, candidate specification and
+effective profiles are snapshotted. Retry uses the snapshot.
 
 Default floor aspect ratios are 1:1, 4:3, 3:2, 9:16 and 16:9. Existing active
 profiles receive the two new ratios on upgrade; historical run snapshots retain
 their original settings.
 
-Local profile settings include 10–20 unit hallway width, 20-unit shared hallway
+Local profile settings include 10–12 unit hallway width, 20-unit shared hallway
 wall limit, 30-unit garage/veranda front setback, conditional living exposure
 (minimum of 40 units and frontal wall length), soft fully shared walls (weight 1)
 and disabled room center line. M-A-1 owns the hardcoded kitchen/dining and
@@ -33,11 +35,15 @@ through empty space qualifies; boundary contact is not required. Active profiles
 adopt these rules on upgrade; historical run snapshots keep their original rules.
 Post-processing can change the resulting exposure.
 
-Coverage is estimated as non-hallway maximum room areas plus selected hallway
-count times the configured average hallway area (400 square project units by
-default). Divide by the preprocessed floor area, cap at 100%, subtract the
-configurable reduction (20 percentage points), and floor at zero. This is an
-estimate, not a proof of geometric feasibility.
+Hallway maximum lengths are 20, 30 and 50 units for small, medium and large
+houses, with maximum areas derived from length × maximum width. Floor sizing
+excludes hallway candidates: `required_area_buffer` (500 units²) increases both
+non-hallway area bounds and `floor_area_buffer` (1000 units²) increases only the
+maximum. The largest allowed rectangle is selected. `ma1.minimum_coverage_ratio`
+(default 0.8) directly controls occupied area in initial generation and refinement.
+High coverage is not a proof of geometric feasibility.
+
+See the [generation and allocation rationale](../../../docs/experiments/ma1-generation.md).
 
 ## Local data
 
@@ -55,8 +61,8 @@ estimate, not a proof of geometric feasibility.
   placement rules remain unchanged. Post-processing uses the solved veranda's
   orientation for its existing expansion protection and checks the final special
   room dimensions. Existing wall-extension area/width tolerances remain in effect.
-  Older run snapshots without the current sizing version retain their original
-  directional sizing behavior for retry and diagnostics.
+  Older run snapshots retain their original sizing and coverage inputs for
+  retry and diagnostics.
   A veranda longer along Y must also have a fully exposed left or right side;
   front exposure remains required in both orientations. Wall extension protects
   that side exposure. For multiple verandas of mixed orientations, extension
@@ -71,9 +77,10 @@ estimate, not a proof of geometric feasibility.
   Average presets, seeded independently of the shared Lab template database.
 - `data/state.json`: named requirements presets, profiles and setup controls; old local profiles are
   upgraded on read. Legacy presets resolve their previous majority size once;
-  old room sizing profiles adopt the new defaults while retaining unrelated
-  settings and hallway sizing. A copy of the previous local state is kept as
-  `data/state.pre-room-sizing.json` before migration. Historical run snapshots
+  old profiles adopt the new generation defaults while retaining unrelated
+  settings. A valid legacy minimum hallway area is retained. A copy of the
+  state before the new generation migration is kept as
+  `data/state.pre-generation-v3.json`. Historical run snapshots
   retain their original configuration and remain retryable. Legacy hint-map
   data is preserved but not used.
 - `data/runs/<id>.zlib`: losslessly compressed JSON run snapshots and results.

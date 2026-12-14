@@ -330,6 +330,7 @@ class CoreConfigCodec:
             ),
             mandatory_room_types=tuple(RoomType(v) for v in source.mandatory_room_types),
             floor_area_buffer=source.floor_area_buffer,
+            required_area_buffer=source.required_area_buffer,
             hallway_area_buffer=source.hallway_area_buffer,
             max_hallway_room_count=source.max_hallway_room_count,
             hallway_min_width=source.hallway_min_width,
@@ -523,6 +524,7 @@ class CoreConfigCodec:
                 ),
                 solver=SolverConfig(**item.solver.model_dump()),
                 preparation=PreparationConfig(**item.preparation.model_dump()),
+                hallway_count_range=item.hallway_count_range,
                 seed=SeedPolicy(
                     source=SeedSource(item.seed.source),
                     require_source=item.seed.require_source,

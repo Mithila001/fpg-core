@@ -149,10 +149,19 @@ class FloorPlanSolverConfig:
     solver: SolverConfig = field(default_factory=SolverConfig)
     preparation: PreparationConfig = field(default_factory=PreparationConfig)
     seed: SeedPolicy = field(default_factory=SeedPolicy)
+    # None keeps every supplied room required; a range makes only hallways optional.
+    hallway_count_range: tuple[int, int] | None = None
 
     def __post_init__(self) -> None:
         if not self.name.strip():
             raise InvalidProfileError("Configuration name cannot be empty")
+        if self.hallway_count_range is not None:
+            bounds = self.hallway_count_range
+            if (not isinstance(bounds, (tuple, list)) or len(bounds) != 2
+                    or any(type(value) is not int for value in bounds)
+                    or not 1 <= bounds[0] <= bounds[1]):
+                raise InvalidProfileError("hallway_count_range must contain ordered positive integer bounds")
+            object.__setattr__(self, "hallway_count_range", tuple(bounds))
         self._validate_unique_keys(self.hard_constraints, "hard")
         self._validate_unique_keys(self.soft_constraints, "soft")
 

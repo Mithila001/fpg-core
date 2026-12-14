@@ -47,7 +47,7 @@ async def main_page(runtime, *, standalone=False):
     with ui.element("div").classes("ma1-workspace"):
         with ui.column().classes("lab-setup-sidebar"):
             ui.label("Hallways").classes("text-base font-semibold")
-            hallway_mode = ui.radio({"fixed": "Fixed", "random": "Random range"},
+            hallway_mode = ui.radio({"fixed": "Fixed", "random": "Random range", "solver": "Solver range"},
                                     value=setup.get("ma1_hallway_mode", "fixed")).props("inline dense")
             count_options = {i: str(i) for i in range(1, 11)}
             hallway_count = ui.select(count_options, value=setup.get("ma1_hallway_count", 2),
@@ -58,7 +58,7 @@ async def main_page(runtime, *, standalone=False):
                                         label="Minimum").props("outlined dense").classes("flex-1")
                 hallway_max = ui.select(count_options, value=setup.get("ma1_hallway_max", 3),
                                         label="Maximum").props("outlined dense").classes("flex-1")
-            hallway_range.bind_visibility_from(hallway_mode, "value", lambda v: v == "random")
+            hallway_range.bind_visibility_from(hallway_mode, "value", lambda v: v in ("random", "solver"))
             ui.separator()
             ui.label("Solver settings").classes("text-base font-semibold")
             with ui.row().classes("w-full items-center no-wrap"):
@@ -331,11 +331,18 @@ async def main_page(runtime, *, standalone=False):
             floor = snapshot["input"]["specification"]["floor"]
             preview.clear()
             with preview:
+                selection = snapshot["hallway_selection"]
+                halls = (f"{selection['minimum']}–{selection['maximum']} hallways (solver selects)"
+                         if selection["mode"] == "solver" else f"{coverage['hallway_count']} hallways")
                 ui.label(f"{snapshot['input']['request']['size'].title()} · Floor: {floor['width']} × {floor['length']} units · "
-                         f"{coverage['hallway_count']} hallways").classes("font-semibold")
-                ui.label(f"Estimated coverage {coverage['estimated_maximum_ratio']:.1%} · "
-                         f"Required coverage {coverage['minimum_ratio']:.1%}")
-                ui.label("Coverage is an estimate, not a feasibility guarantee. Random selection "
+                         f"{halls}").classes("font-semibold")
+                ui.label(f"Required coverage {coverage['minimum_ratio']:.1%}")
+                if "required_area_buffer" in coverage:
+                    ui.label(f"Required buffer {coverage['required_area_buffer'] / 100:g} m² · "
+                             f"Additional buffer {coverage['floor_area_buffer'] / 100:g} m²")
+                if selection.get("maximum_length") is not None:
+                    ui.label(f"Hallway maximum length {selection['maximum_length']} units")
+                ui.label("Coverage is not a feasibility guarantee. Random selection "
                          "may differ on Run unless a seed is specified.").classes("text-xs lab-muted")
                 json_panel("Prepared specification", snapshot["input"]["specification"])
             feedback.set_text("Requirements and configuration are valid.")
@@ -558,12 +565,23 @@ async def run_page(runtime, experiment_id, *, standalone=False):
         scoring = (case.get("scoring") or {}) if case else {}
         scoring_details = scoring.get("details") or {}
         document = (snapshot.get("input") or snapshot.get("maps", {}).get(case["name"])) if case else None
+        if document and case.get("active_specification") and (
+            workspace.active_view == "Post Process" or (stage and stage["name"] == "Post-process")
+        ):
+            document = {**document, "specification": case["active_specification"]}
         if workspace.active_view == "Post Process":
             repair_view.update(case, document)
         canvas_title.set_text(stage["name"] if stage else "Floor plan")
         coverage = snapshot.get("coverage")
+        selection = snapshot.get("hallway_selection") or {}
+        if plan:
+            hall_label = str(sum(room["room_type"] == "hallway" for room in plan["rooms"]))
+        elif selection.get("mode") == "solver":
+            hall_label = f"{selection['minimum']}–{selection['maximum']}"
+        else:
+            hall_label = str(coverage["hallway_count"]) if coverage else ""
         canvas_meta.set_text(
-            f"{coverage['hallway_count']} hallways · Minimum coverage {coverage['minimum_ratio']:.1%}"
+            f"{hall_label} hallways · Minimum coverage {coverage['minimum_ratio']:.1%}"
             if coverage else (case["name"] if case else "")
         )
         is_post = bool(plan and stage and stage["name"] == "Post-process")

@@ -5,7 +5,7 @@ from random import SystemRandom
 from time import perf_counter
 from typing import Any
 
-from fpg_core.domain import FloorPlanGenerationSpec
+from fpg_core.domain import FloorPlanGenerationSpec, RoomType
 from fpg_core.floor_plan_solver import FloorPlanSolveRequest, SeedPolicy, SeedSource, generate_floor_plan
 from pydantic import TypeAdapter
 
@@ -14,13 +14,14 @@ from fpg_lab.core.serialization import to_jsonable
 from fpg_lab.integrations.fpg_core.solver import refinement_profile
 
 from .constraints import build_registry
-from .preprocessing import coverage_settings, hallway_selection, prepare_input, with_coverage
+from .preprocessing import coverage_settings, hallway_selection, prepare_input, with_coverage, with_hallway_length
+from .presets import validate_preset
 
 SPEC = TypeAdapter(FloorPlanGenerationSpec)
 SEED_LIMIT = 2147483647
 
 
-def effective_profiles(config, coverage, initial_time_limit=None, random_seed=None):
+def effective_profiles(config, coverage, initial_time_limit=None, random_seed=None, selection=None):
     initial = config.floor_plan_solver.initial
     initial = replace(initial, seed=SeedPolicy(source=SeedSource.NONE, apply_hints=False))
     initial = replace(initial, solver=replace(
@@ -31,7 +32,28 @@ def effective_profiles(config, coverage, initial_time_limit=None, random_seed=No
     refine = refinement_profile(config)
     if random_seed is not None:
         refine = replace(refine, solver=replace(refine.solver, random_seed=random_seed))
+    if selection is not None:
+        bounds = (selection["minimum"], selection["maximum"]) if selection["mode"] == "solver" else None
+        initial = replace(initial, hallway_count_range=bounds)
+        initial = with_hallway_length(initial, selection.get("maximum_length"))
+        refine = with_hallway_length(refine, selection.get("maximum_length"))
     return with_coverage(initial, coverage), with_coverage(refine, coverage)
+
+
+def active_specification(spec, plan):
+    """Remove inactive hallway candidates and references, retaining all other room IDs."""
+    active_ids = {str(room.id) for room in plan.rooms}
+    rooms = tuple(room for room in spec.rooms
+                  if room.room_type is not RoomType.HALLWAY or str(room.id) in active_ids)
+    retained = {str(room.id) for room in rooms}
+    relations = []
+    for relation in spec.room_relations:
+        if str(relation.source_room_id) not in retained:
+            continue
+        targets = tuple(target for target in relation.target_room_ids if str(target) in retained)
+        if targets:
+            relations.append(replace(relation, target_room_ids=targets))
+    return replace(spec, rooms=rooms, room_relations=tuple(relations))
 
 
 def prepare(runtime, request, hallway_mode="fixed", hallway_count=2, hallway_min=1, hallway_max=3,
@@ -62,10 +84,17 @@ def prepare(runtime, request, hallway_mode="fixed", hallway_count=2, hallway_min
     if not 0 <= seed < SEED_LIMIT:
         raise ValueError("Profile random seed must be a nonnegative 31-bit integer")
     count = hallway_selection(hallway_mode, hallway_count, hallway_min, hallway_max, seed)
+    request = validate_preset(request)
+    hall = validated.payload.get("ma1", {}).get("room_sizing", {}).get("special_rooms", {}).get("hallway", {})
+    maximum_length = hall.get("sizes", {}).get(request["size"], {}).get("maximum_length")
+    selection = {"mode": hallway_mode, "fixed": hallway_count,
+                 "minimum": hallway_min, "maximum": hallway_max,
+                 "selected": None if hallway_mode == "solver" else count,
+                 "candidate_count": count, "maximum_length": maximum_length}
     requirements, spec, coverage, preprocessing = prepare_input(
-        config, request, count, coverage_settings(validated.payload)
+        config, request, count, coverage_settings(validated.payload), maximum_length=maximum_length
     )
-    initial, refine = effective_profiles(config, coverage["minimum_ratio"], initial_time_limit, seed)
+    initial, refine = effective_profiles(config, coverage["minimum_ratio"], initial_time_limit, seed, selection)
     return {
         "workflow_version": 2,
         "configuration_id": profile_id, "configuration": validated.payload,
@@ -73,8 +102,7 @@ def prepare(runtime, request, hallway_mode="fixed", hallway_count=2, hallway_min
         "refinement_rounds": refinement_rounds, "initial_time_limit": initial_time_limit,
         "random_seed": seed, "retry_until_feasible": retry_until_feasible,
         "maximum_attempts": int(maximum_attempts) if retry_until_feasible else 1,
-        "hallway_selection": {"mode": hallway_mode, "fixed": hallway_count,
-                              "minimum": hallway_min, "maximum": hallway_max, "selected": count},
+        "hallway_selection": selection,
         "coverage": coverage, "preprocessing": preprocessing,
         "effective_solver": to_jsonable({"initial": initial, "refinement": refine}),
         "input": {"request": requirements, "specification": to_jsonable(spec),
@@ -123,7 +151,8 @@ def execute(runtime, run_id):
         save(status="running")
         config = runtime.validate_profile(snapshot["configuration"]).config
         initial, refine = effective_profiles(
-            config, snapshot["coverage"]["minimum_ratio"], snapshot["initial_time_limit"], snapshot["random_seed"]
+            config, snapshot["coverage"]["minimum_ratio"], snapshot["initial_time_limit"], snapshot["random_seed"],
+            snapshot.get("hallway_selection"),
         )
         config = replace(config, floor_plan_solver=replace(
             config.floor_plan_solver, initial=initial, refinement_a=refine
@@ -174,15 +203,29 @@ def execute(runtime, run_id):
             if not execution.result.solved:
                 raise RuntimeError(f"{status}: {execution.result.message}")
             plan = execution.result.floor_plan
+            candidate_spec = spec
+            if initial.hallway_count_range is not None:
+                spec = active_specification(candidate_spec, plan)
+            case["selected_hallway_count"] = sum(r.room_type is RoomType.HALLWAY for r in plan.rooms)
+            case["active_specification"] = to_jsonable(spec)
+            save(cases)
             for index in range(snapshot["refinement_rounds"]):
                 stage = f"refinement_{index + 1}"
                 execution = record(
                     f"Refinement {index + 1}", generate_floor_plan,
-                    FloorPlanSolveRequest(specification=spec, config=refine, existing_floor_plan=plan),
+                    FloorPlanSolveRequest(
+                        specification=candidate_spec if refine.hallway_count_range is not None else spec,
+                        config=refine, existing_floor_plan=plan,
+                    ),
                     registry=registry, mode=adapter.execution_mode(debug=True),
                 )
                 if execution.result.solved:
                     plan = execution.result.floor_plan
+                    if refine.hallway_count_range is not None:
+                        spec = active_specification(candidate_spec, plan)
+                    case["selected_hallway_count"] = sum(r.room_type is RoomType.HALLWAY for r in plan.rooms)
+                    case["active_specification"] = to_jsonable(spec)
+                    save(cases)
             stage = "post_processing"
             execution = record(
                 "Post-process", adapter.post_process_floor_plan, spec, plan,

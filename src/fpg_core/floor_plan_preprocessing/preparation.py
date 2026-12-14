@@ -91,17 +91,16 @@ def _select_floor(
     policy: PreprocessingPolicy,
 ) -> tuple[FloorSpec, float, float]:
     hallway_count = sum(r.room_type is RoomType.HALLWAY for r in request.rooms)
-    hallway_area = policy.hallway_area_buffer
-    minimum = (
-        sum(room.size.min_area for room in rooms)
-        + hallway_count * hallway_area
-        + policy.floor_area_buffer
-    )
-    maximum = (
-        sum(room.size.max_area for room in rooms)
-        + hallway_count * hallway_area
-        + policy.floor_area_buffer
-    )
+    minimum = sum(room.size.min_area for room in rooms)
+    maximum = sum(room.size.max_area for room in rooms)
+    if policy.required_area_buffer is None:
+        # Preserve the original formula for consumers that have not opted in.
+        allowance = hallway_count * policy.hallway_area_buffer + policy.floor_area_buffer
+        minimum += allowance
+        maximum += allowance
+    else:
+        minimum += policy.required_area_buffer
+        maximum += policy.required_area_buffer + policy.floor_area_buffer
 
     minimum_axis = max(
         [room.size.min_width for room in rooms]

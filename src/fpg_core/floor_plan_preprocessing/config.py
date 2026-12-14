@@ -75,6 +75,9 @@ class PreprocessingConfig:
         ExcessAttachedBathroomPolicy.REJECT
     )
 
+    # None retains legacy per-hallway floor budgeting for existing callers.
+    required_area_buffer: float | None = None
+
     @property
     def client_room_count_rules(self) -> tuple[RoomCountRule, ...]:
         return tuple(rule for rule in self.room_count_rules if rule.client_selectable)

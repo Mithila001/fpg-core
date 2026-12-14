@@ -7,13 +7,16 @@ from ..model import ModelContext, RoomVariables
 
 
 def frontmost_wall_y(context: ModelContext) -> Any:
-    """Return the minimum front-edge Y across the mandatory supplied rooms."""
-    front = context.model.NewIntVar(
-        0, context.problem.floor.length, context.new_name("floor_plan_front_y")
-    )
-    context.model.AddMinEquality(
-        front, [room.y for room in context.room_variables.values()]
-    )
+    """Return the minimum front-edge Y across the present rooms."""
+    limit = context.problem.floor.length
+    front = context.model.NewIntVar(0, limit, context.new_name("floor_plan_front_y"))
+    candidates = []
+    for room in context.room_variables.values():
+        candidate = context.model.NewIntVar(0, limit, context.new_name("front_candidate"))
+        context.model.Add(candidate == room.y).OnlyEnforceIf(room.present)
+        context.model.Add(candidate == limit).OnlyEnforceIf(room.present.Not())
+        candidates.append(candidate)
+    context.model.AddMinEquality(front, candidates)
     return front
 
 
