@@ -10,7 +10,7 @@ From the Lab environment: `python -m fpg_lab.m_series.ma1` (default port 8081).
 Choose a local requirements preset (Full by default, or Average), edit it in the
 requirements editor, select one house size (Small, Medium or Large), and use
 Save, New or Delete to manage presets. The size selector applies to all requested
-rooms, including the hallway maximum-length category; required room IDs, names
+rooms, including the hallway reference-length category; required room IDs, names
 and composition stay unchanged. Reset restores the selected saved request.
 Select Fixed, Random range, or Solver range (1–10 hallways). Random selection
 occurs before preprocessing; Solver range supplies the maximum candidate count
@@ -35,9 +35,14 @@ through empty space qualifies; boundary contact is not required. Active profiles
 adopt these rules on upgrade; historical run snapshots keep their original rules.
 Post-processing can change the resulting exposure.
 
-Hallway maximum lengths are 20, 30 and 50 units for small, medium and large
-houses, with maximum areas derived from length × maximum width. Floor sizing
-excludes hallway candidates: `required_area_buffer` (500 units²) increases both
+Hallway reference lengths are 20, 30 and 50 units for small, medium and large
+houses. The existing configuration key `maximum_length` in each size category
+is retained for compatibility, but its value is an estimate, not a solver
+constraint. The preview shows the reference area per candidate and the total
+reference area, derived from length × maximum width × candidate count. Neither
+the length nor the area estimate restricts actual hallway size or adds to the
+floor budget. Width, minimum area and the existing hallway span constraints
+remain in effect. Floor sizing excludes hallway candidates: `required_area_buffer` (500 units²) increases both
 non-hallway area bounds and `floor_area_buffer` (1000 units²) increases only the
 maximum. The largest allowed rectangle is selected. `ma1.minimum_coverage_ratio`
 (default 0.8) directly controls occupied area in initial generation and refinement.
@@ -62,7 +67,8 @@ See the [generation and allocation rationale](../../../docs/experiments/ma1-gene
   orientation for its existing expansion protection and checks the final special
   room dimensions. Existing wall-extension area/width tolerances remain in effect.
   Older run snapshots retain their original sizing and coverage inputs for
-  retry and diagnostics.
+  retry and diagnostics, including any previously applied category limits.
+  Start a fresh run to use the new reference-only policy.
   A veranda longer along Y must also have a fully exposed left or right side;
   front exposure remains required in both orientations. Wall extension protects
   that side exposure. For multiple verandas of mixed orientations, extension

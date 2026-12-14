@@ -14,11 +14,25 @@ the run. Refinement profiles default to null; changing inventory during
 refinement is a future research direction.
 
 Hallways have 10–12 project-unit width and a minimum area of 120 square project
-units. Small, medium and large use respective maximum lengths 20, 30 and 50.
-The house size category selects the length limit; the maximum area is derived
-from maximum width × maximum length (240, 360, 600 units²). Existing hallway
-span, adjacency and connectivity rules remain in effect. These are experimental
-solver bounds; post-processing has its own independent geometric policy.
+units. Small, medium and large use reference lengths 20, 30 and 50. Reference
+areas are maximum width × reference length (240, 360, 600 units²), and the
+total estimate multiplies by the prepared candidate count (the maximum count
+in Solver range mode). The category's existing `maximum_length` configuration
+key is retained, but it supplies reference values only.
+
+The initial experiment applied each reference as a hard length limit and as an
+individual room-area cap. Restrictive circulation geometry may contribute to
+the failure to find feasible layouts within the time limit. New runs restore
+the previous floor-area upper bound for each hallway's room specification and
+do not inject a category-specific maximum length into either solver stage.
+This allows fewer, longer hallways, within the existing width, minimum area,
+relative span, adjacency and connectivity requirements. There is no new shared
+hallway-area constraint or extra floor allocation. The estimates are recorded
+for inspection only. The existing hallway efficiency objective is unchanged.
+Post-processing retains its independent geometric policy.
+
+Historical snapshots retain the previous area/length bounds for retry and
+diagnostics. Create a fresh run to evaluate the reference-only policy.
 
 ## Area allocation and coverage
 

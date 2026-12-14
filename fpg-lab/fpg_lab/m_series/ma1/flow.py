@@ -35,6 +35,8 @@ def effective_profiles(config, coverage, initial_time_limit=None, random_seed=No
     if selection is not None:
         bounds = (selection["minimum"], selection["maximum"]) if selection["mode"] == "solver" else None
         initial = replace(initial, hallway_count_range=bounds)
+        # Only older snapshots carry the enforced maximum_length field.
+        # New selections carry reference_length instead, never a solver limit.
         initial = with_hallway_length(initial, selection.get("maximum_length"))
         refine = with_hallway_length(refine, selection.get("maximum_length"))
     return with_coverage(initial, coverage), with_coverage(refine, coverage)
@@ -86,13 +88,17 @@ def prepare(runtime, request, hallway_mode="fixed", hallway_count=2, hallway_min
     count = hallway_selection(hallway_mode, hallway_count, hallway_min, hallway_max, seed)
     request = validate_preset(request)
     hall = validated.payload.get("ma1", {}).get("room_sizing", {}).get("special_rooms", {}).get("hallway", {})
-    maximum_length = hall.get("sizes", {}).get(request["size"], {}).get("maximum_length")
+    reference_length = hall.get("sizes", {}).get(request["size"], {}).get("maximum_length")
     selection = {"mode": hallway_mode, "fixed": hallway_count,
                  "minimum": hallway_min, "maximum": hallway_max,
                  "selected": None if hallway_mode == "solver" else count,
-                 "candidate_count": count, "maximum_length": maximum_length}
+                 "candidate_count": count, "reference_length": reference_length}
+    if reference_length is not None:
+        reference_area = reference_length * hall["maximum_width"]
+        selection.update(reference_area_per_hallway=reference_area,
+                         reference_total_area=reference_area * count)
     requirements, spec, coverage, preprocessing = prepare_input(
-        config, request, count, coverage_settings(validated.payload), maximum_length=maximum_length
+        config, request, count, coverage_settings(validated.payload)
     )
     initial, refine = effective_profiles(config, coverage["minimum_ratio"], initial_time_limit, seed, selection)
     return {

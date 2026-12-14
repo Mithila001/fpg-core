@@ -123,7 +123,13 @@ def test_preparation_and_pipeline_retry(tmp_path, monkeypatch):
         assert initial.config.solver.random_seed == 19
         halls = [r for r in initial.specification.rooms if r.room_type is RoomType.HALLWAY]
         assert len(halls) == 2
-        assert all((h.size.min_width, h.size.max_width, h.size.max_area) == (10, 12, 360) for h in halls)
+        floor_area = initial.specification.floor.width * initial.specification.floor.length
+        assert all((h.size.min_width, h.size.max_width, h.size.min_area) == (10, 12, 120) for h in halls)
+        assert all(h.size.max_area == floor_area for h in halls)
+        for request, _ in calls[:2]:
+            dimensions = next(use.settings for use in request.config.hard_constraints
+                              if use.key == "hallway_dimensions")
+            assert "maximum_length" not in dimensions
         assert options["registry"].hard["room_relations"].__class__.__module__.endswith("ma1.constraints")
         assert calls[1][0].config.seed.source is SeedSource.EXISTING_FLOOR_PLAN
         snapshot = record["snapshot"]
@@ -215,6 +221,25 @@ def test_solver_range_and_count_independent_floor(tmp_path):
         assert optional["effective_solver"]["refinement"]["hallway_count_range"] is None
         halls = [r for r in optional["input"]["specification"]["rooms"] if r["room_type"] == "hallway"]
         assert len(halls) == 3
-        assert all(r["size"]["max_area"] == 360 for r in halls)
+        floor = optional["input"]["specification"]["floor"]
+        assert all(r["size"]["max_area"] == floor["width"] * floor["length"] for r in halls)
+        selection = optional["hallway_selection"]
+        assert "maximum_length" not in selection
+        assert selection["reference_length"] == 30
+        assert selection["reference_area_per_hallway"] == 360
+        assert selection["reference_total_area"] == 1080
+        for stage in optional["effective_solver"].values():
+            dimensions = next(use["settings"] for use in stage["hard_constraints"]
+                              if use["key"] == "hallway_dimensions")
+            assert "maximum_length" not in dimensions
+            assert dimensions["horizontal_span_ratio"] == dimensions["vertical_span_ratio"] == .5
+
+        # Historical retries retain the previously recorded category limit.
+        config = runtime.validate_profile(optional["configuration"]).config
+        legacy_selection = {**selection, "maximum_length": 30}
+        for profile in flow.effective_profiles(config, .8, selection=legacy_selection):
+            dimensions = next(use.settings for use in profile.hard_constraints
+                              if use.key == "hallway_dimensions")
+            assert dimensions["maximum_length"] == 30
     finally:
         runtime.close()

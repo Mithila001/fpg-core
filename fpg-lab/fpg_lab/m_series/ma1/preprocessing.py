@@ -88,7 +88,7 @@ def calculate_coverage(spec, settings):
     }
 
 
-def prepare_input(config, request, hallway_count, settings, *, maximum_length=None):
+def prepare_input(config, request, hallway_count, settings):
     request = validate_preset(request)
     policy = config.preprocessing
     minimum, maximum = hallway_widths(config.floor_plan_solver.initial)
@@ -114,9 +114,7 @@ def prepare_input(config, request, hallway_count, settings, *, maximum_length=No
     # The legacy preprocessor derives a narrower hallway max-width from the
     # area buffer. Override only the M-A-1 solver-facing specification.
     spec = replace(spec, rooms=tuple(
-        replace(room, size=replace(room.size, min_width=minimum, max_width=maximum,
-                                   max_area=min(room.size.max_area, maximum * maximum_length)
-                                   if maximum_length is not None else room.size.max_area))
+        replace(room, size=replace(room.size, min_width=minimum, max_width=maximum))
         if room.room_type is RoomType.HALLWAY else room for room in spec.rooms
     ))
     aspect = next(use for use in config.floor_plan_solver.initial.hard_constraints
@@ -145,6 +143,7 @@ def with_coverage(profile, ratio):
     return profile.with_hard_constraints(HardConstraintUse("minimum_coverage", {"ratio": ratio}))
 
 def with_hallway_length(profile, maximum_length):
+    """Reconstruct an explicit category limit only for older run snapshots."""
     if maximum_length is None:
         return profile
     use = next(item for item in profile.hard_constraints if item.key == "hallway_dimensions")

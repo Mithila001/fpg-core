@@ -340,8 +340,13 @@ async def main_page(runtime, *, standalone=False):
                 if "required_area_buffer" in coverage:
                     ui.label(f"Required buffer {coverage['required_area_buffer'] / 100:g} m² · "
                              f"Additional buffer {coverage['floor_area_buffer'] / 100:g} m²")
-                if selection.get("maximum_length") is not None:
-                    ui.label(f"Hallway maximum length {selection['maximum_length']} units")
+                if selection.get("reference_length") is not None:
+                    ui.label(
+                        f"Hallway reference: {selection['reference_length']} units length · "
+                        f"{selection['reference_area_per_hallway'] / 100:g} m² each · "
+                        f"{selection['reference_total_area'] / 100:g} m² total for "
+                        f"{selection['candidate_count']} candidates (estimate only)"
+                    ).classes("text-xs lab-muted")
                 ui.label("Coverage is not a feasibility guarantee. Random selection "
                          "may differ on Run unless a seed is specified.").classes("text-xs lab-muted")
                 json_panel("Prepared specification", snapshot["input"]["specification"])
