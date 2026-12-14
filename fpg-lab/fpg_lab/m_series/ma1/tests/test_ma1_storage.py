@@ -224,3 +224,33 @@ def test_opening_policy_upgrade_preserves_old_snapshots(tmp_path):
             assert "veranda_living_minimum_overlap" not in old_use.settings
             assert new_use.settings["veranda_living_minimum_overlap"] == 14
             assert new_use.settings["minimum_overlap"] == old_use.settings["minimum_overlap"]
+
+
+
+def test_opening_placement_preferences_upgrade_existing_profile(tmp_path):
+    from copy import deepcopy
+
+    from fpg_lab.m_series.ma1.configuration import upgrade_profile
+    from fpg_lab.m_series.ma1.storage import ROOT, read_json, write_json
+
+    default = read_json(ROOT / "configuration.default.json")
+    old = deepcopy(default)
+    keys = ("cased_opening_center_threshold", "secondary_entrance_prefer_rear_end")
+    for key in keys:
+        old["ma1"]["opening_generation"].pop(key)
+    old["ma1"]["opening_generation"]["solver"]["max_time_seconds"] = 23
+    write_json(tmp_path / "state.json", {"profiles": {"old": old}, "setup": {}})
+    with RuntimeContext(tmp_path) as runtime:
+        upgraded = runtime.store.profile("old")
+        current = runtime.validate_profile(upgraded).config.openings
+        historical = runtime.validate_profile(old).config.openings
+        assert current.cased_opening_center_threshold == 20
+        assert current.secondary_entrance_prefer_rear_end
+        assert current.solver.max_time_seconds == 23
+        assert historical.cased_opening_center_threshold is None
+        assert not historical.secondary_entrance_prefer_rear_end
+
+        settings = upgraded["ma1"]["opening_generation"]
+        settings["cased_opening_center_threshold"] = None
+        settings["secondary_entrance_prefer_rear_end"] = False
+        assert upgrade_profile(upgraded, default) == upgraded

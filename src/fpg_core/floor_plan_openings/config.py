@@ -394,6 +394,9 @@ class FloorPlanOpeningsConfig:
     secondary_entrance_policy: InteriorDoorPolicy | None = None
     cased_opening_policy: InteriorDoorPolicy | None = None
     cased_opening_width_range: tuple[float, float] = (10.0, 25.0)
+    # Opt-in soft positioning preferences (project units; None disables centering).
+    cased_opening_center_threshold: float | None = None
+    secondary_entrance_prefer_rear_end: bool = False
 
     def door_policy(
         self, room_types: tuple[RoomType, ...], purpose: OpeningPurpose, *, shared: bool
@@ -415,6 +418,9 @@ class FloorPlanOpeningsConfig:
         )
 
     def __post_init__(self) -> None:
+        threshold = self.cased_opening_center_threshold
+        if threshold is not None and (not isfinite(threshold) or threshold < 0):
+            raise OpeningConfigurationError("cased opening center threshold must be finite and nonnegative")
         lower, upper = self.cased_opening_width_range
         if not all(isfinite(v) for v in (lower, upper)) or not 0 < lower <= upper:
             raise OpeningConfigurationError("invalid cased opening width range")

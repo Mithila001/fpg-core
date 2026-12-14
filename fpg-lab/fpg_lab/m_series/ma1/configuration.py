@@ -169,4 +169,10 @@ def upgrade_profile(payload, default):
         for name, preference in missing:
             result["floor_plan_solver"][name]["soft_constraints"].append(deepcopy(preference))
     upgrade_opening_policy(result["ma1"], default["ma1"])
+    # Add the new soft preferences to active profiles only. Explicit null/false
+    # disables them, and historical run snapshots keep their original defaults.
+    openings = result["ma1"]["opening_generation"]
+    template = default["ma1"]["opening_generation"]
+    for key in ("cased_opening_center_threshold", "secondary_entrance_prefer_rear_end"):
+        openings.setdefault(key, template[key])
     return result

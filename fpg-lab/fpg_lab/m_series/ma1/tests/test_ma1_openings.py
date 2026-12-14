@@ -1,5 +1,6 @@
 """Exercise the actual Core opening solver using MA1's stored policy."""
 from copy import deepcopy
+from dataclasses import replace
 from math import hypot
 
 import pytest
@@ -35,6 +36,8 @@ def test_local_opening_policy():
     assert config.cased_opening_policy is not None
     assert config.cased_opening_policy.minimum_clearance == 0
     assert config.cased_opening_policy.minimum_shared_wall == 9
+    assert config.cased_opening_center_threshold == 20
+    assert config.secondary_entrance_prefer_rear_end
     assert config.policy.group_windows_by_wall
     assert config.policy.hallway_minimum_window_exposure == 50
     assert not config.policy.secondary_entrance_required
@@ -110,3 +113,66 @@ def test_minimum_opening_contacts(room_type, contact, expected):
                           if set(o.connected_room_ids) == {"living", "other"} and o.opening_type is OpeningType.DOOR)
         expected_width = {RoomType.BEDROOM: 8, RoomType.HALLWAY: 9, RoomType.VERANDA: 12}[room_type]
         assert hypot(connection.end.x - connection.start.x, connection.end.y - connection.start.y) == expected_width
+
+
+
+@pytest.mark.parametrize("span,threshold,centered", [
+    (16, 20, True), (20, 20, True), (21, 20, False),
+    (16, 15, False), (16, None, False),
+])
+def test_short_cased_passage_centering(span, threshold, centered):
+    config = decode_opening_config(read_json(ROOT / "configuration.default.json")["ma1"]["opening_generation"])
+    assert config.cased_opening_policy is not None
+    # Fix width and remove the soft clearance cost to isolate positioning.
+    config = replace(
+        config, enabled_features=("interior_doors", "exterior_doors"),
+        cased_opening_width_range=(10, 10),
+        cased_opening_policy=replace(config.cased_opening_policy, door_width=10, preferred_clearance=0),
+        cased_opening_center_threshold=threshold,
+    )
+    source = FloorPlan(rectangle(0, 0, 40, 40), [
+        FloorPlanRoom(RoomId("living"), RoomType.LIVING_ROOM, "Living", rectangle(0, 0, 40, 20)),
+        FloorPlanRoom(RoomId("dining"), RoomType.DINING_ROOM, "Dining", rectangle(0, 20, span, 40)),
+    ])
+    result = generate_openings(OpeningGenerationRequest(source, config)).result
+    assert result.status is OpeningGenerationStatus.OPTIMAL, result
+    assert result.floor_plan is not None
+    opening = next(o for o in result.floor_plan.openings if o.purpose is OpeningPurpose.CASED_OPENING)
+    left, right = sorted((opening.start.x, opening.end.x))
+    if centered:
+        assert left == pytest.approx((span - 10) / 2)
+        assert right == pytest.approx((span + 10) / 2)
+    else:
+        assert min(left, span - right) == pytest.approx(0)
+
+
+@pytest.mark.parametrize("side", ["west", "east"])
+@pytest.mark.parametrize("prefer_rear", [False, True])
+def test_secondary_entrance_prefers_rear_end(side, prefer_rear):
+    config = decode_opening_config(read_json(ROOT / "configuration.default.json")["ma1"]["opening_generation"])
+    config = replace(
+        config, enabled_features=("interior_doors", "exterior_doors"),
+        secondary_entrance_prefer_rear_end=prefer_rear,
+    )
+    # Surround the kitchen on three sides so its only exterior wall is vertical.
+    if side == "west":
+        kitchen = rectangle(0, 10, 10, 30)
+        points = ((0, 0), (40, 0), (40, 40), (0, 40), (0, 30), (10, 30), (10, 10), (0, 10))
+        wall_x = 0
+    else:
+        kitchen = rectangle(30, 10, 40, 30)
+        points = ((0, 0), (40, 0), (40, 10), (30, 10), (30, 30), (40, 30), (40, 40), (0, 40))
+        wall_x = 40
+    source = FloorPlan(rectangle(0, 0, 40, 40), [
+        FloorPlanRoom(RoomId("living"), RoomType.LIVING_ROOM, "Living",
+                      Polygon(tuple(Point(x, y) for x, y in points))),
+        FloorPlanRoom(RoomId("kitchen"), RoomType.KITCHEN, "Kitchen", kitchen),
+    ])
+    result = generate_openings(OpeningGenerationRequest(source, config)).result
+    assert result.status is OpeningGenerationStatus.OPTIMAL, result
+    assert result.floor_plan is not None
+    door = next(o for o in result.floor_plan.openings if o.purpose is OpeningPurpose.SECONDARY_ENTRANCE)
+    assert door.start.x == door.end.x == wall_x
+    low, high = sorted((door.start.y, door.end.y))
+    # Existing preferred clearance of 4 units still applies as a soft cost.
+    assert (low, high) == pytest.approx((18, 26) if prefer_rear else (14, 22))

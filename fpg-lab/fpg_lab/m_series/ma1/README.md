@@ -157,7 +157,14 @@ the configured front entrance requires it). Cased openings allow 9–25 units
 unchanged. Living–hallway and living–dining use cased passages. Other geometry
 contact rules retain their existing minimums. Active profiles are migrated
 once to `ma1.opening_generation_version: 2`; historical snapshots retain their
-previous opening and geometry policies. Secondary entrance is optional, with a
+previous opening and geometry policies. The default `cased_opening_center_threshold`
+is 20 units: cased openings prefer the center of a contiguous shared span at or
+below that total length, and retain the configured wall-span preference above
+it. Set the threshold to null to disable the override. The optional secondary
+entrance prefers the rearward (+Y) end of a side wall when
+`secondary_entrance_prefer_rear_end` is true. Both are soft position costs;
+minimum clearances, access, window spacing and wall-side priorities are unchanged.
+Secondary entrance is optional, with a
 warning when omitted. Passage caps include exterior doors; dining rooms allow
 one passage per continuous physical wall. Attached bathroom access is restricted
 to bedrooms, not a specific bedroom identity.

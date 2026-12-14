@@ -199,10 +199,23 @@ def _create_position_cost(
         )
         if demand.opening_type is OpeningType.DOOR else None
     )
-    if demand.opening_type is OpeningType.DOOR and (
-        policy is None or policy.placement_preference == "wall_end"
+    placement = policy.placement_preference if policy else "wall_end"
+    threshold = context.config.cased_opening_center_threshold
+    if (
+        demand.purpose is OpeningPurpose.CASED_OPENING
+        and threshold is not None
+        and wall.length <= threshold * context.prepared.scale
     ):
-        preferred_end = _preferred_door_end(context, demand, wall)
+        # Compare the whole contiguous shared span, including the opening itself.
+        placement = "center"
+    rear_end = (
+        context.config.secondary_entrance_prefer_rear_end
+        and demand.purpose is OpeningPurpose.SECONDARY_ENTRANCE
+        and wall.orientation is WallOrientation.VERTICAL
+    )
+    if demand.opening_type is OpeningType.DOOR and (placement == "wall_end" or rear_end):
+        # Vertical wall coordinates increase towards the back (+Y).
+        preferred_end = "end" if rear_end else _preferred_door_end(context, demand, wall)
         edge_deviation = context.model.NewIntVar(
             0,
             wall.length,
@@ -213,7 +226,7 @@ def _create_position_cost(
         else:
             context.model.Add(edge_deviation == start - clearance)
         full_position_cost = edge_deviation
-    elif policy is not None and policy.placement_preference == "wall_span":
+    elif policy is not None and placement == "wall_span":
         # Preserve one useful continuous wall remainder, without imposing a room corner.
         edge_deviation = context.model.NewIntVar(0, wall.length, context.new_name("wall_span", option.id))
         context.model.AddMinEquality(edge_deviation, [start, wall.length - start - option.width])
