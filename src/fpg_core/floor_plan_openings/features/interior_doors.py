@@ -145,10 +145,19 @@ class InteriorDoorFeature:
             )
         if not config.policy.prevent_duplicate_connections:
             return tuple(demands)
-        grouped: dict[tuple[RoomId, ...], OpeningDemand] = {}
+        grouped: dict[tuple[tuple[RoomId, ...], str | None], OpeningDemand] = {}
         for demand in demands:
-            previous = grouped.get(demand.room_ids)
-            grouped[demand.room_ids] = (
+            per_wall = (
+                config.policy.prefer_living_hallway_cased_opening_per_wall
+                and demand.purpose is OpeningPurpose.CASED_OPENING
+                and {prepared.rooms_by_id[r].room_type for r in demand.room_ids}
+                == {RoomType.LIVING_ROOM, RoomType.HALLWAY}
+            )
+            # The analyzer already merges contiguous collinear spans with the
+            # same owners. Each original demand represents one distinct span.
+            key = (demand.room_ids, demand.id if per_wall else None)
+            previous = grouped.get(key)
+            grouped[key] = (
                 replace(previous, options=previous.options + demand.options)
                 if previous
                 else demand

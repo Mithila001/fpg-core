@@ -196,6 +196,17 @@ even when an indirect route is available. It does not make the model infeasible
 when there is no qualifying shared wall or other hard rules prevent the opening.
 Existing profiles acquire the preference, and explicit false disables it.
 
+With `prefer_living_hallway_cased_opening_per_wall` enabled (the MA1 default),
+each distinct contiguous shared wall segment between a living room and hallway
+has its own cased-opening demand. This allows, for example, two openings to the
+same L-shaped hallway on perpendicular living-room walls. At most one opening
+is selected per segment; the normal one-connection-per-room-pair rule remains
+for all other pairs. The coverage objective rewards these segments at the same
+priority as the living-dining preference. Width, clearance, room opening caps
+and existing hard accessibility constraints remain unchanged. If a segment
+cannot fit an opening, or a hard rule prevents selecting all of them, the model
+can still return a feasible layout.
+
 Opening status is separate from the geometry solver. The post-processed plan
 is retained even if the opening model fails or times out, and the run can still
 complete with a geometry-only score. A successful opening stage is scored

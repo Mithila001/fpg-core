@@ -177,6 +177,10 @@ def upgrade_profile(payload, default):
         openings.setdefault(key, template[key])
     # Add new access and connection policies to active profiles only.
     # Explicit false is retained; historical snapshots keep legacy behavior.
-    for key in ("require_living_hallway_connectivity", "prefer_living_dining_cased_opening"):
+    for key in (
+        "require_living_hallway_connectivity",
+        "prefer_living_dining_cased_opening",
+        "prefer_living_hallway_cased_opening_per_wall",
+    ):
         openings["policy"].setdefault(key, template["policy"][key])
     return result

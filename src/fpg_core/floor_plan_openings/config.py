@@ -253,6 +253,7 @@ class FeaturePolicy:
     room_wall_passage_caps: tuple[tuple[RoomType, int], ...] = ()
     require_living_hallway_connectivity: bool = False
     prefer_living_dining_cased_opening: bool = False
+    prefer_living_hallway_cased_opening_per_wall: bool = False
 
     def __post_init__(self) -> None:
         if not isfinite(self.hallway_minimum_window_exposure) or self.hallway_minimum_window_exposure < 0:

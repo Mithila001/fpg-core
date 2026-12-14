@@ -2421,6 +2421,7 @@
       "policy": {
         "require_living_hallway_connectivity": true,
         "prefer_living_dining_cased_opening": true,
+        "prefer_living_hallway_cased_opening_per_wall": true,
         "allowed_room_pairs": [
           [
             "bedroom",

@@ -294,3 +294,23 @@ def test_living_dining_preference_upgrade_is_local(tmp_path):
         assert not runtime.validate_profile(historical).config.openings.policy.prefer_living_dining_cased_opening
         upgraded["ma1"]["opening_generation"]["policy"][key] = False
         assert upgrade_profile(upgraded, default) == upgraded
+
+
+
+def test_living_hallway_per_wall_preference_upgrade(tmp_path):
+    from copy import deepcopy
+
+    from fpg_lab.m_series.ma1.configuration import upgrade_profile
+    from fpg_lab.m_series.ma1.storage import ROOT, read_json, write_json
+
+    default = read_json(ROOT / "configuration.default.json")
+    historical = deepcopy(default)
+    key = "prefer_living_hallway_cased_opening_per_wall"
+    historical["ma1"]["opening_generation"]["policy"].pop(key)
+    write_json(tmp_path / "state.json", {"profiles": {"old": historical}, "setup": {}})
+    with RuntimeContext(tmp_path) as runtime:
+        upgraded = runtime.store.profile("old")
+        assert runtime.validate_profile(upgraded).config.openings.policy.prefer_living_hallway_cased_opening_per_wall
+        assert not runtime.validate_profile(historical).config.openings.policy.prefer_living_hallway_cased_opening_per_wall
+        upgraded["ma1"]["opening_generation"]["policy"][key] = False
+        assert upgrade_profile(upgraded, default) == upgraded

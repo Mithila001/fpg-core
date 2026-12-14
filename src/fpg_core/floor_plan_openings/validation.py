@@ -194,7 +194,7 @@ def validate_generated_floor_plan(
             elif count != 1:
                 raise OpeningExtractionError(f"expected exactly one {purpose.value}")
 
-    pairs: set[frozenset[RoomId]] = set()
+    pairs: dict[frozenset[RoomId], OpeningPurpose] = {}
     adjacency: dict[RoomId, set[RoomId]] = {
         room_id: set() for room_id in prepared.rooms_by_id
     }
@@ -224,9 +224,17 @@ def validate_generated_floor_plan(
             RoomType.ATTACHED_BATHROOM,
         }:
             raise OpeningExtractionError("attached bathroom must connect to a bedroom")
-        if config.policy.prevent_duplicate_connections and pair in pairs:
+        per_wall = (
+            config.policy.prefer_living_hallway_cased_opening_per_wall
+            and opening.purpose is OpeningPurpose.CASED_OPENING
+            and room_types == {RoomType.LIVING_ROOM, RoomType.HALLWAY}
+        )
+        if (
+            config.policy.prevent_duplicate_connections and pair in pairs
+            and not (per_wall and pairs[pair] is OpeningPurpose.CASED_OPENING)
+        ):
             raise OpeningExtractionError("duplicate connection between rooms")
-        pairs.add(pair)
+        pairs[pair] = opening.purpose
         adjacency[left].add(right)
         adjacency[right].add(left)
         for room_id, other_id in ((left, right), (right, left)):
@@ -290,6 +298,7 @@ def validate_generated_floor_plan(
             )
 
     walls = prepared.walls
+    living_hallway_walls: set[str] = set()
     placements: list[tuple[FloorPlanOpening, AnalyzedWall, tuple[int, int]]] = []
     for opening in generated.openings:
         expected_type = (
@@ -358,6 +367,14 @@ def validate_generated_floor_plan(
                 )
         if opening.opening_type is OpeningType.DOOR:
             room_types = tuple(prepared.rooms_by_id[room_id].room_type for room_id in match[0].room_ids)
+            if (
+                config.policy.prefer_living_hallway_cased_opening_per_wall
+                and opening.purpose is OpeningPurpose.CASED_OPENING
+                and set(room_types) == {RoomType.LIVING_ROOM, RoomType.HALLWAY}
+            ):
+                if match[0].id in living_hallway_walls:
+                    raise OpeningExtractionError("duplicate living-hallway cased opening on one wall")
+                living_hallway_walls.add(match[0].id)
             policy = config.door_policy(room_types, opening.purpose, shared=match[0].kind is WallKind.SHARED)
             if opening.purpose is OpeningPurpose.CASED_OPENING:
                 if not any(frozenset(room_types) == frozenset(pair) for pair in config.policy.cased_opening_pairs):

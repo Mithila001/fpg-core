@@ -40,6 +40,7 @@ def test_local_opening_policy():
     assert config.secondary_entrance_prefer_rear_end
     assert config.policy.require_living_hallway_connectivity
     assert config.policy.prefer_living_dining_cased_opening
+    assert config.policy.prefer_living_hallway_cased_opening_per_wall
     assert config.policy.group_windows_by_wall
     assert config.policy.hallway_minimum_window_exposure == 50
     assert not config.policy.secondary_entrance_required
@@ -290,3 +291,46 @@ def test_no_living_dining_shared_wall_remains_feasible():
     assert result.solved, result
     assert result.floor_plan is not None
     assert not any(set(o.connected_room_ids) == {"living", "dining"} for o in result.floor_plan.openings)
+
+
+
+@pytest.mark.parametrize("length,prefer_per_wall,living_cap,expected", [
+    (30, True, 12, 2),   # two eligible perpendicular walls
+    (30, False, 12, 1),  # original pair-based duplicate prevention
+    (8, True, 12, 1),    # side wall shorter than the 9-unit hard minimum
+    (30, True, 2, 1),    # one main entrance and one passage use the living-room cap
+])
+def test_living_hallway_cased_opening_per_wall(length, prefer_per_wall, living_cap, expected):
+    config = decode_opening_config(read_json(ROOT / "configuration.default.json")["ma1"]["opening_generation"])
+    config = replace(
+        config,
+        enabled_features=("interior_doors", "exterior_doors"),
+        policy=replace(
+            config.policy,
+            prefer_living_hallway_cased_opening_per_wall=prefer_per_wall,
+            room_door_caps=tuple(
+                (kind, living_cap if kind is RoomType.LIVING_ROOM else cap)
+                for kind, cap in config.policy.room_door_caps
+            ),
+        ),
+    )
+    # One L-shaped hallway shares the top and right walls of the living room.
+    source = FloorPlan(rectangle(0, 0, 40, length + 10), [
+        FloorPlanRoom(RoomId("living"), RoomType.LIVING_ROOM, "Living", rectangle(0, 0, 30, length)),
+        FloorPlanRoom(RoomId("hall"), RoomType.HALLWAY, "Hall", Polygon(tuple(
+            Point(x, y) for x, y in ((0, length), (30, length), (30, 0),
+                                    (40, 0), (40, length + 10), (0, length + 10))
+        ))),
+    ])
+    execution = generate_openings(OpeningGenerationRequest(source, config), mode=ExecutionMode.DEBUG)
+    assert execution.result.status is OpeningGenerationStatus.OPTIMAL, execution.details
+    assert execution.result.floor_plan is not None
+    passages = [o for o in execution.result.floor_plan.openings
+                if o.purpose is OpeningPurpose.CASED_OPENING
+                and set(o.connected_room_ids) == {"living", "hall"}]
+    assert len(passages) == expected
+    assert all(9 <= hypot(o.end.x - o.start.x, o.end.y - o.start.y) <= 25 for o in passages)
+    if expected == 2:
+        assert sum(o.start.y == o.end.y == length for o in passages) == 1
+        assert sum(o.start.x == o.end.x == 30 for o in passages) == 1
+    assert reachable_rooms(to_jsonable(execution.result.floor_plan)) == {"living", "hall"}
