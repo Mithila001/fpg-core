@@ -39,6 +39,7 @@ def test_local_opening_policy():
     assert config.cased_opening_center_threshold == 20
     assert config.secondary_entrance_prefer_rear_end
     assert config.policy.require_living_hallway_connectivity
+    assert config.policy.prefer_living_dining_cased_opening
     assert config.policy.group_windows_by_wall
     assert config.policy.hallway_minimum_window_exposure == 50
     assert not config.policy.secondary_entrance_required
@@ -243,3 +244,49 @@ def test_direct_hallway_passage_when_other_room_route_exists():
     assert frozenset(("living", "hall")) in edges
     # Dining still needs access: the rule does not prohibit other room connections.
     assert any("dining" in edge for edge in edges)
+
+
+
+@pytest.mark.parametrize("living_cap,expected_passage", [(12, True), (2, False)])
+def test_prefer_direct_living_dining_cased_opening(living_cap, expected_passage):
+    config = decode_opening_config(read_json(ROOT / "configuration.default.json")["ma1"]["opening_generation"])
+    config = replace(
+        config,
+        enabled_features=("interior_doors", "exterior_doors"),
+        policy=replace(config.policy, room_door_caps=tuple(
+            (kind, living_cap if kind is RoomType.LIVING_ROOM else cap)
+            for kind, cap in config.policy.room_door_caps
+        )),
+    )
+    # A legal indirect route exists via hallway and kitchen. With a living
+    # cap of two, its main entrance and required hall connection use both slots.
+    source = FloorPlan(rectangle(0, 0, 40, 40), [
+        FloorPlanRoom(RoomId("living"), RoomType.LIVING_ROOM, "Living", rectangle(20, 0, 40, 20)),
+        FloorPlanRoom(RoomId("dining"), RoomType.DINING_ROOM, "Dining", rectangle(0, 0, 20, 20)),
+        FloorPlanRoom(RoomId("kitchen"), RoomType.KITCHEN, "Kitchen", rectangle(0, 20, 20, 40)),
+        FloorPlanRoom(RoomId("hall"), RoomType.HALLWAY, "Hallway", rectangle(20, 20, 40, 40)),
+    ])
+    execution = generate_openings(OpeningGenerationRequest(source, config), mode=ExecutionMode.DEBUG)
+    assert execution.result.status is OpeningGenerationStatus.OPTIMAL, execution.details
+    assert execution.result.floor_plan is not None
+    assert execution.details is not None
+    assert "living_dining_cased_opening" in execution.details.objective_terms
+    openings = execution.result.floor_plan.openings
+    direct = [o for o in openings if o.purpose is OpeningPurpose.CASED_OPENING
+              and set(o.connected_room_ids) == {"living", "dining"}]
+    assert len(direct) == int(expected_passage)
+    assert reachable_rooms(to_jsonable(execution.result.floor_plan)) == {"living", "dining", "kitchen", "hall"}
+
+
+def test_no_living_dining_shared_wall_remains_feasible():
+    config = decode_opening_config(read_json(ROOT / "configuration.default.json")["ma1"]["opening_generation"])
+    config = replace(config, enabled_features=("interior_doors", "exterior_doors"))
+    source = FloorPlan(rectangle(0, 0, 20, 60), [
+        FloorPlanRoom(RoomId("living"), RoomType.LIVING_ROOM, "Living", rectangle(0, 0, 20, 20)),
+        FloorPlanRoom(RoomId("hall"), RoomType.HALLWAY, "Hall", rectangle(0, 20, 20, 40)),
+        FloorPlanRoom(RoomId("dining"), RoomType.DINING_ROOM, "Dining", rectangle(0, 40, 20, 60)),
+    ])
+    result = generate_openings(OpeningGenerationRequest(source, config)).result
+    assert result.solved, result
+    assert result.floor_plan is not None
+    assert not any(set(o.connected_room_ids) == {"living", "dining"} for o in result.floor_plan.openings)

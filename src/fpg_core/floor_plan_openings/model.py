@@ -6,7 +6,7 @@ from typing import Any
 
 from ortools.sat.python import cp_model
 
-from ..domain import OpeningPurpose, OpeningType, RoomId
+from ..domain import OpeningPurpose, OpeningType, RoomId, RoomType
 from .config import FloorPlanOpeningsConfig
 from .constraints import OPENING_CONSTRAINT_TYPES
 from .constraints.base import OpeningConstraint
@@ -386,6 +386,7 @@ def _coverage_objective(context: OpeningModelContext) -> tuple[bool, Any]:
     preference_bound = 0
     passage_terms = []
     secondary_terms = []
+    dining_connections: dict[RoomId, list[Any]] = defaultdict(list)
     for item in context.all_variables:
         if item.demand.opening_type is OpeningType.WINDOW:
             room_type = context.prepared.rooms_by_id[item.demand.room_ids[0]].room_type
@@ -400,6 +401,19 @@ def _coverage_objective(context: OpeningModelContext) -> tuple[bool, Any]:
                 secondary_terms.append(item.selected)
             elif item.demand.purpose is not OpeningPurpose.MAIN_ENTRANCE:
                 passage_terms.append(item.selected)
+            if (
+                context.config.policy.prefer_living_dining_cased_opening
+                and item.demand.purpose is OpeningPurpose.CASED_OPENING
+                and len(item.wall.room_ids) == 2
+            ):
+                rooms = context.prepared.rooms_by_id
+                left, right = item.wall.room_ids
+                for dining, living in ((left, right), (right, left)):
+                    if (
+                        rooms[dining].room_type is RoomType.DINING_ROOM
+                        and rooms[living].room_type is RoomType.LIVING_ROOM
+                    ):
+                        dining_connections[dining].append(item.selected)
         option_cost = item.option_cost * scale + 1
         costs.append(item.position_cost + option_cost * item.selected
                      + 4 * item.clearance_deficit + 2 * item.window_clearance_deficit)
@@ -415,16 +429,29 @@ def _coverage_objective(context: OpeningModelContext) -> tuple[bool, Any]:
         selected = sum(item.selected for item in context.variables_by_demand.get(demand.id, ()))
         (first_windows if demand.objective_tier == "window" else extra_windows).append(selected)
     first_weight = extra_weight * (len(extra_windows) + 1)
-    if first_weight * (len(first_windows) + 1) >= (1 << 60):
+    dining_weight = first_weight * (len(first_windows) + 1)
+    if dining_weight * (len(dining_connections) + 1) >= (1 << 60):
         raise OpeningConfigurationError("opening coverage objective exceeds safe integer limits")
+
+    # Reward a direct living-room passage once per dining room, not once per
+    # candidate or living room. This dominates the ordinary passage penalty,
+    # without changing the set of feasible opening layouts.
+    direct_dining = []
+    for room_id, selections in sorted(dining_connections.items()):
+        connected = context.model.NewBoolVar(context.new_name("living_dining_passage", room_id))
+        context.model.AddMaxEquality(connected, selections)
+        direct_dining.append(connected)
     # Normal passage quality matters after avoiding extra passages. Window count
     # rewards stop at the configured target, never simply fill the available walls.
     objective = (
-        first_weight * sum(first_windows) + extra_weight * sum(extra_windows)
+        dining_weight * sum(direct_dining)
+        + first_weight * sum(first_windows) + extra_weight * sum(extra_windows)
         + secondary_weight * sum(secondary_terms) - passage_weight * sum(passage_terms)
         - sum(costs)
     )
     context.model.Maximize(objective)
+    if direct_dining:
+        context.objective_terms.append("living_dining_cased_opening")
     context.objective_terms.extend(("window_coverage", "preferred_window_count",
                                     "secondary_entrance", "passage_economy", "placement_quality"))
     return True, objective

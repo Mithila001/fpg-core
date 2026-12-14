@@ -175,10 +175,8 @@ def upgrade_profile(payload, default):
     template = default["ma1"]["opening_generation"]
     for key in ("cased_opening_center_threshold", "secondary_entrance_prefer_rear_end"):
         openings.setdefault(key, template[key])
-    # Add the hard hallway-access policy only to active profiles. An explicit
-    # false is retained; historical snapshots without the flag keep legacy access.
-    openings["policy"].setdefault(
-        "require_living_hallway_connectivity",
-        template["policy"]["require_living_hallway_connectivity"],
-    )
+    # Add new access and connection policies to active profiles only.
+    # Explicit false is retained; historical snapshots keep legacy behavior.
+    for key in ("require_living_hallway_connectivity", "prefer_living_dining_cased_opening"):
+        openings["policy"].setdefault(key, template["policy"][key])
     return result

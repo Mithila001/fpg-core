@@ -188,6 +188,14 @@ possible, opening generation is infeasible; DEBUG diagnostics report hallways
 without a candidate route. Existing active profiles acquire this setting;
 historical snapshots and other Core profiles retain legacy behavior unless enabled.
 
+The coverage objective also enables `prefer_living_dining_cased_opening`.
+It prioritizes one direct living-room cased opening per dining room, when a
+candidate can be selected within all hard rules, ahead of windows, optional
+secondary entrances and passage economy. This preserves the direct connection
+even when an indirect route is available. It does not make the model infeasible
+when there is no qualifying shared wall or other hard rules prevent the opening.
+Existing profiles acquire the preference, and explicit false disables it.
+
 Opening status is separate from the geometry solver. The post-processed plan
 is retained even if the opening model fails or times out, and the run can still
 complete with a geometry-only score. A successful opening stage is scored

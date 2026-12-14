@@ -2420,6 +2420,7 @@
       "secondary_entrance_prefer_rear_end": true,
       "policy": {
         "require_living_hallway_connectivity": true,
+        "prefer_living_dining_cased_opening": true,
         "allowed_room_pairs": [
           [
             "bedroom",
