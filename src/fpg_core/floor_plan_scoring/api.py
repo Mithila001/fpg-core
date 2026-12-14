@@ -68,6 +68,23 @@ from .evaluators import (
     RoomSizeRelationRule,
     RoomTypeConsistencyRule,
 )
+from .evaluators.architectural import (
+    ARCHITECTURAL_RELATIONSHIP_KEY,
+    ARCHITECTURAL_TRAFFIC_KEY,
+    EXTERIOR_SHAPE_QUALITY_KEY,
+    LIVING_SPACE_QUALITY_KEY,
+    ROOM_SIZE_QUALITY_KEY,
+    ArchitecturalRelationshipEvaluator,
+    ArchitecturalRelationshipSettings,
+    ArchitecturalTrafficEvaluator,
+    ArchitecturalTrafficSettings,
+    ExteriorShapeQualityEvaluator,
+    ExteriorShapeQualitySettings,
+    LivingSpaceQualityEvaluator,
+    LivingSpaceQualitySettings,
+    RoomSizeQualityEvaluator,
+    RoomSizeQualitySettings,
+)
 from .manager import FloorPlanScoreManager
 from .registry import EvaluatorRegistry
 from .types import (
@@ -167,6 +184,21 @@ def diagnose_skipped_evaluators(
 
 
 __all__ = [
+    "ARCHITECTURAL_RELATIONSHIP_KEY",
+    "ARCHITECTURAL_TRAFFIC_KEY",
+    "EXTERIOR_SHAPE_QUALITY_KEY",
+    "LIVING_SPACE_QUALITY_KEY",
+    "ROOM_SIZE_QUALITY_KEY",
+    "ArchitecturalRelationshipEvaluator",
+    "ArchitecturalRelationshipSettings",
+    "ArchitecturalTrafficEvaluator",
+    "ArchitecturalTrafficSettings",
+    "ExteriorShapeQualityEvaluator",
+    "ExteriorShapeQualitySettings",
+    "LivingSpaceQualityEvaluator",
+    "LivingSpaceQualitySettings",
+    "RoomSizeQualityEvaluator",
+    "RoomSizeQualitySettings",
     "FLOOR_TRAFFIC_QUALITY_KEY",
     "FloorTrafficQualityEvaluator",
     "FloorTrafficQualitySettings",

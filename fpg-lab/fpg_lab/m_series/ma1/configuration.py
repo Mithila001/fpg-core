@@ -168,6 +168,9 @@ def upgrade_profile(payload, default):
         result = deepcopy(result)
         for name, preference in missing:
             result["floor_plan_solver"][name]["soft_constraints"].append(deepcopy(preference))
+    if result["ma1"].get("evaluation_version") != default["ma1"]["evaluation_version"]:
+        result["floor_plan_scoring"] = deepcopy(default["floor_plan_scoring"])
+        result["ma1"]["evaluation_version"] = default["ma1"]["evaluation_version"]
     upgrade_opening_policy(result["ma1"], default["ma1"])
     # Add the new soft preferences to active profiles only. Explicit null/false
     # disables them, and historical run snapshots keep their original defaults.

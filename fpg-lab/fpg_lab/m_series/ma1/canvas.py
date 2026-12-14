@@ -291,6 +291,26 @@ class ResultCanvas(HintCanvas):
         payload["opening_mode"] = True
         self._receive(payload)
 
+    def show_evaluation(self, plan, document, case_name, *, overlays=(), heatmap=None,
+                        coverage=None, message=""):
+        payload = result_payload(plan, document, case_name, {}, message)
+        if plan:
+            payload["opening_mode"] = True
+            payload["overlays"] = list(overlays)
+            payload["heatmap"] = heatmap
+            for room in payload.get("rooms", []):
+                info = (coverage or {}).get(room["id"])
+                if info is not None:
+                    ratio = min(1.0, max(0.0, info["coverage_ratio"]))
+                    transit = info["private_transit_ratio"]
+                    room["color"] = "#e57385" if transit > 0 else (
+                        "#e8ad60" if ratio >= .5 else "#78a9b8" if ratio >= .2 else "#8793a2"
+                    )
+                    room["evaluation_detail"] = (
+                        f"Traffic coverage {ratio:.1%} · Private transit {transit:.1%}"
+                    )
+        self._receive(payload)
+
     def select_opening(self, opening_id):
         self._call("selectOpening", opening_id)
 
@@ -472,6 +492,24 @@ _SCRIPT = r"""
       c.strokeStyle=d.opening_mode?"#83909d":room.color;
       c.lineWidth=room.id===s.hover?2.5:1.5;c.stroke();
     }
+    if(d.heatmap?.cells?.length) {
+      // Clip coverage cells to occupied room polygons, not the bounding plot.
+      const occupied=new Path2D();
+      for(const room of d.rooms) {
+        room.ring.forEach((p,i)=>{const [x,y]=screen(s,p[0],p[1]);if(i)occupied.lineTo(x,y);else occupied.moveTo(x,y);});
+        occupied.closePath();
+      }
+      c.save();c.clip(occupied);
+      const size=d.heatmap.cell_size*s.scale;
+      const max=Math.max(1,...d.heatmap.cells.map(cell=>cell[2]));
+      for(const [x,y,value] of d.heatmap.cells) {
+        const [left,top]=screen(s,x,y+d.heatmap.cell_size);
+        const intensity=Math.min(1,value/max);
+        c.fillStyle=`hsla(${45*(1-intensity)},90%,56%,${.28+.55*intensity})`;
+        c.fillRect(left,top,size+.3,size+.3);
+      }
+      c.restore();
+    }
     trace(s,d.boundary);c.strokeStyle="#aeb9c4";c.lineWidth=1.4;c.stroke();
     for(const room of d.rooms) {
       const label=roomLabel(room.ring),[x,y]=screen(s,label.x,label.y);
@@ -508,11 +546,22 @@ _SCRIPT = r"""
     }
     if(s.layers.recesses) {
       for(const overlay of d.overlays) {
-        trace(s,overlay.ring,!overlay.dashed);
-        c.strokeStyle=overlay.color;c.lineWidth=2;
+        const closed=overlay.closed??!overlay.dashed;
+        trace(s,overlay.ring,closed);
+        if(overlay.world_width) {
+          c.save();c.strokeStyle=overlay.color+"32";c.lineWidth=overlay.world_width*s.scale;
+          c.lineJoin="round";c.lineCap="round";c.stroke();c.restore();
+        }
+        c.strokeStyle=overlay.color;c.lineWidth=overlay.line_width??2;
         c.setLineDash(overlay.dashed?[6,4]:[]);
-        if(!overlay.dashed){c.fillStyle=overlay.color+"16";c.fill();}
+        if(closed&&!overlay.dashed){c.fillStyle=overlay.color+(overlay.fill_alpha??"30");c.fill();}
         c.stroke();c.setLineDash([]);
+        if(overlay.endpoints&&overlay.ring.length>1) {
+          const [a,b]=[overlay.ring[0],overlay.ring.at(-1)].map(p=>screen(s,p[0],p[1]));
+          c.fillStyle=overlay.color;c.beginPath();c.arc(a[0],a[1],3.5,0,Math.PI*2);c.fill();
+          c.beginPath();c.moveTo(b[0],b[1]-5);c.lineTo(b[0]+5,b[1]);c.lineTo(b[0],b[1]+5);
+          c.lineTo(b[0]-5,b[1]);c.closePath();c.fill();
+        }
       }
     }
     const [left,bottom]=screen(s,0,0),[right,top]=screen(s,width,length);
@@ -531,6 +580,7 @@ _SCRIPT = r"""
         number(area(room.ring)/(u*u))+" m²":number(area(room.ring))+" u²");
       if(room.flexibility_label)detail+=" · Flexibility: "+room.flexibility_label;
       if(room.flexibility_detail)detail+=" · "+room.flexibility_detail;
+      if(room.evaluation_detail)detail+=" · "+room.evaluation_detail;
     }
     if(overlay)detail=overlay.label+" · "+overlay.detail;
     if(d.opening_mode) {
@@ -716,7 +766,7 @@ _SCRIPT = r"""
             for(let i=s.data.overlays.length-1;i>=0;i--) {
               const o=s.data.overlays[i];
               const near=o.ring.some((p,j)=>j>0&&segmentDistance(wx,wy,o.ring[j-1],p)*s.scale<7);
-              if(near||(!o.dashed&&contains(o.ring,wx,wy))){s.overlay=i;break;}
+              if(near||((o.closed??!o.dashed)&&contains(o.ring,wx,wy))){s.overlay=i;break;}
             }
           }
           canvas.style.cursor="grab";

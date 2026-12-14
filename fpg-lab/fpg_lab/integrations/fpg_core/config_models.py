@@ -3,9 +3,14 @@ from __future__ import annotations
 from typing import Annotated, Any, Literal
 
 from fpg_core.floor_plan_scoring import (
+    ArchitecturalRelationshipSettings,
+    ArchitecturalTrafficSettings,
+    ExteriorShapeQualitySettings,
     FloorTrafficQualitySettings,
+    LivingSpaceQualitySettings,
     RoomRelationshipQualitySettings,
     RoomSizeConsistencySettings,
+    RoomSizeQualitySettings,
 )
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -688,6 +693,31 @@ class RoomSizeConsistencyEvaluatorDocument(FloorEvaluatorBaseDocument):
     settings: RoomSizeConsistencySettings
 
 
+class ExteriorShapeQualityEvaluatorDocument(FloorEvaluatorBaseDocument):
+    key: Literal["exterior_shape_quality"]
+    settings: ExteriorShapeQualitySettings
+
+
+class RoomSizeQualityEvaluatorDocument(FloorEvaluatorBaseDocument):
+    key: Literal["room_size_quality"]
+    settings: RoomSizeQualitySettings
+
+
+class ArchitecturalRelationshipEvaluatorDocument(FloorEvaluatorBaseDocument):
+    key: Literal["architectural_room_relationship_quality"]
+    settings: ArchitecturalRelationshipSettings
+
+
+class ArchitecturalTrafficEvaluatorDocument(FloorEvaluatorBaseDocument):
+    key: Literal["architectural_floor_traffic_quality"]
+    settings: ArchitecturalTrafficSettings
+
+
+class LivingSpaceQualityEvaluatorDocument(FloorEvaluatorBaseDocument):
+    key: Literal["living_space_quality"]
+    settings: LivingSpaceQualitySettings
+
+
 FloorEvaluatorDocument = Annotated[
     GeometryIntegrityEvaluatorDocument
     | EnclosedVoidsEvaluatorDocument
@@ -696,12 +726,18 @@ FloorEvaluatorDocument = Annotated[
     | BedroomQualityEvaluatorDocument
     | RoomRelationshipQualityEvaluatorDocument
     | FloorTrafficQualityEvaluatorDocument
-    | RoomSizeConsistencyEvaluatorDocument,
+    | RoomSizeConsistencyEvaluatorDocument
+    | ExteriorShapeQualityEvaluatorDocument
+    | RoomSizeQualityEvaluatorDocument
+    | ArchitecturalRelationshipEvaluatorDocument
+    | ArchitecturalTrafficEvaluatorDocument
+    | LivingSpaceQualityEvaluatorDocument,
     Field(discriminator="key"),
 ]
 
 
 class FloorPlanScoringDocument(StrictModel):
+    critical_gates_only: bool = False
     groups: list[ScoringGroupDocument] = Field(min_length=1)
     evaluators: list[FloorEvaluatorDocument] = Field(min_length=1)
 

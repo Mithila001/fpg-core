@@ -84,6 +84,7 @@ EvaluatorRule(
 FloorPlanScoringConfig(
     groups: tuple[ScoringGroupRule, ...],
     evaluators: tuple[EvaluatorRule, ...],
+    critical_gates_only: bool = False,
 )
 ```
 
@@ -93,6 +94,31 @@ positive. Keys must be unique, each enabled group must have an enabled evaluator
 one enabled `critical` group acts as the gate before later groups.
 
 Built-in group keys are `critical`, `functional`, `aesthetic`, and `extra`.
+
+## Opt-in architectural quality
+
+The default registry also includes five architectural evaluators. These are
+not enabled by the default configuration. The MA1 experiment owns its own
+quality weights and thresholds. Set `critical_gates_only=True` to allocate no
+points to the critical group: failure returns zero and skips the quality
+groups; success allocates the full score to applicable quality evaluators.
+
+| Evaluator key | Settings | Measurement |
+| --- | --- | --- |
+| `exterior_shape_quality` | `ExteriorShapeQualitySettings` | Gradual recess severity, local step clusters, size-normalized exterior turns, and perimeter excess relative to an equal-area rectangle of the bounding aspect. |
+| `room_size_quality` | `RoomSizeQualitySettings` | Area compliance and existing feasibility-aware relative-size rules in one evaluator; merged hallway area is not compared with a single original specification. |
+| `architectural_room_relationship_quality` | `ArchitecturalRelationshipSettings` | Existing proximity and clustering rules scaled by residential footprint span. |
+| `architectural_floor_traffic_quality` | `ArchitecturalTrafficSettings` | Clearance-aware routes and detours plus unrelated private-room transit penalties. DEBUG provides routes, coverage and a bounded sparse heatmap. |
+| `living_space_quality` | `LivingSpaceQualitySettings` | Two-sided living area share of residential rooms, excluding garage and veranda; preferences relax when specification bounds make them impossible. |
+
+The settings compose the existing relative-size, relationship and route
+settings rather than duplicating those contracts. Traffic coverage is a
+geometric approximation of preset trips, not occupancy or furniture
+simulation. Exterior quality is a heuristic, not a style or regulatory
+determination. No evaluator mutates the plan or imports the solver/repair
+policy. All thresholds are configurable in project units or dimensionless
+ratios. See [MA1 evaluation](../../fpg-lab/docs/experiments/ma1-evaluation.md)
+for the experimental profile.
 
 ## Room-size consistency
 
@@ -469,7 +495,7 @@ Floor-plan scoring uses structured `ScoreFinding` values instead of free-form wa
 
 ## Public Export Inventory
 
-### `fpg_core.floor_plan_scoring` exports (75)
+### `fpg_core.floor_plan_scoring` exports (90)
 
 | Export | Kind | Exact contract/value | Coverage |
 |---|---|---|---|
@@ -505,7 +531,7 @@ Floor-plan scoring uses structured `ScoreFinding` values instead of free-form wa
 | `EvaluatorRule` | dataclass/contract | `(key: 'EvaluatorKey', group_key: 'GroupKey', settings: 'object', enabled: 'bool' = True, order: 'int' = 0, weight: 'float' = 1.0, minimum_score: 'float \| None' = None) -> None` | Configuration for one registered evaluator inside a scoring group. |
 | `FindingSeverity` | enum | `INFO='info'; WARNING='warning'; ERROR='error'` | Documented in the corresponding feature/shared section. |
 | `FloorPlanEvaluator` | class/interface/registry | `()` | Common contract for all floor-plan evaluators. |
-| `FloorPlanScoringConfig` | dataclass/contract | `(groups: 'tuple[ScoringGroupRule, ...]', evaluators: 'tuple[EvaluatorRule, ...]') -> None` | Reusable configuration controlling how a floor plan is scored. |
+| `FloorPlanScoringConfig` | dataclass/contract | `(groups: 'tuple[ScoringGroupRule, ...]', evaluators: 'tuple[EvaluatorRule, ...]', critical_gates_only: 'bool' = False) -> None` | Reusable configuration controlling how a floor plan is scored. |
 | `FloorPlanScoringDetails` | dataclass/contract | `(group_results: 'tuple[ScoringGroupResult, ...]', evaluator_results: 'tuple[EvaluatorExecutionResult, ...]', findings: 'tuple[ScoreFinding, ...]' = ()) -> None` | DEBUG-only scoring breakdown and evaluator diagnostics. |
 | `FloorPlanScoringError` | exception | `constructor has no separately inspectable signature` | Base exception for the floor-plan scoring package. |
 | `FloorPlanScoringExecution` | constant/type alias | `_GenericAlias instance` | Documented in the corresponding feature/shared section. |
@@ -539,7 +565,7 @@ Floor-plan scoring uses structured `ScoreFinding` values instead of free-form wa
 | `ScoringGroupResult` | dataclass/contract | `(group_key: 'GroupKey', status: 'GroupStatus', normalized_maximum: 'float', raw_score: 'float \| None', contribution: 'float') -> None` | ScoringGroupResult(group_key: 'GroupKey', status: 'GroupStatus', normalized_maximum: 'float', raw_score: 'float \| None', contribution: 'float') |
 | `ScoringGroupRule` | dataclass/contract | `(key: 'GroupKey', enabled: 'bool' = True, order: 'int' = 0, weight: 'float' = 1.0) -> None` | Configuration for one scoring group. |
 | `ScoringInputError` | exception | `constructor has no separately inspectable signature` | Raised when floor-plan or specification data is structurally broken. |
-| `ScoringProfile` | dataclass/contract | `(groups: 'tuple[ScoringGroupRule, ...]', evaluators: 'tuple[EvaluatorRule, ...]') -> None` | Reusable configuration controlling how a floor plan is scored. |
+| `ScoringProfile` | dataclass/contract | `(groups: 'tuple[ScoringGroupRule, ...]', evaluators: 'tuple[EvaluatorRule, ...]', critical_gates_only: 'bool' = False) -> None` | Reusable configuration controlling how a floor plan is scored. |
 | `create_default_config` | function | `create_default_config() -> 'FloorPlanScoringConfig'` | Documented in the corresponding feature/shared section. |
 | `create_default_profile` | function | `create_default_profile() -> 'ScoringProfile'` | Compatibility alias for create_default_config(). |
 | `create_default_registry` | function | `create_default_registry() -> 'EvaluatorRegistry'` | Documented in the corresponding feature/shared section. |
@@ -548,6 +574,22 @@ Floor-plan scoring uses structured `ScoreFinding` values instead of free-form wa
 | `diagnose_skipped_evaluators` | function | `(scoring_input, official, *, registry=None)` | Evaluate enabled evaluators skipped by the matching official DEBUG run. |
 | `validate_scoring_config` | function | `(config) -> None` | Validate configuration against the built-in registry. |
 | `validate_scoring_input` | function | `(floor_plan, specification) -> None` | Validate structural compatibility for scoring. |
+
+| `ARCHITECTURAL_RELATIONSHIP_KEY` | constant/type alias | See [Opt-in architectural quality](#opt-in-architectural-quality). | architectural_room_relationship_quality |
+| `ARCHITECTURAL_TRAFFIC_KEY` | constant/type alias | See [Opt-in architectural quality](#opt-in-architectural-quality). | architectural_floor_traffic_quality |
+| `EXTERIOR_SHAPE_QUALITY_KEY` | constant/type alias | See [Opt-in architectural quality](#opt-in-architectural-quality). | exterior_shape_quality |
+| `LIVING_SPACE_QUALITY_KEY` | constant/type alias | See [Opt-in architectural quality](#opt-in-architectural-quality). | living_space_quality |
+| `ROOM_SIZE_QUALITY_KEY` | constant/type alias | See [Opt-in architectural quality](#opt-in-architectural-quality). | room_size_quality |
+| `ArchitecturalRelationshipEvaluator` | class/interface | See [Opt-in architectural quality](#opt-in-architectural-quality). | Size-aware proximity and clustering. |
+| `ArchitecturalRelationshipSettings` | dataclass/contract | See [Opt-in architectural quality](#opt-in-architectural-quality). | Existing relationship settings and bounded scale. |
+| `ArchitecturalTrafficEvaluator` | class/interface | See [Opt-in architectural quality](#opt-in-architectural-quality). | Walking routes, coverage and private transit. |
+| `ArchitecturalTrafficSettings` | dataclass/contract | See [Opt-in architectural quality](#opt-in-architectural-quality). | Existing route settings, weights, transit and grid thresholds. |
+| `ExteriorShapeQualityEvaluator` | class/interface | See [Opt-in architectural quality](#opt-in-architectural-quality). | Gradual footprint complexity and recess assessment. |
+| `ExteriorShapeQualitySettings` | dataclass/contract | See [Opt-in architectural quality](#opt-in-architectural-quality). | Recess, wall-step, turn and perimeter preferences. |
+| `LivingSpaceQualityEvaluator` | class/interface | See [Opt-in architectural quality](#opt-in-architectural-quality). | Two-sided residential living-space allocation. |
+| `LivingSpaceQualitySettings` | dataclass/contract | See [Opt-in architectural quality](#opt-in-architectural-quality). | Preferred and zero-score living-space share ranges. |
+| `RoomSizeQualityEvaluator` | class/interface | See [Opt-in architectural quality](#opt-in-architectural-quality). | Combined area compliance and relative-size quality. |
+| `RoomSizeQualitySettings` | dataclass/contract | See [Opt-in architectural quality](#opt-in-architectural-quality). | Existing relative-size settings and component weights. |
 
 ## API Compatibility
 

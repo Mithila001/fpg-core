@@ -361,12 +361,15 @@ class FloorPlanScoreManager:
             key=lambda rule: (rule.order, str(rule.key)),
         )
 
-    @staticmethod
-    def _group_allocations(groups: list[ScoringGroupRule]) -> dict[str, float]:
-        total_weight = sum(group.weight for group in groups)
-        if total_weight <= 0:
-            return {}
-        return {str(group.key): 100.0 * group.weight / total_weight for group in groups}
+    def _group_allocations(self, groups: list[ScoringGroupRule]) -> dict[str, float]:
+        weights = {
+            str(group.key): (0.0 if self._config.critical_gates_only and group.key == CRITICAL_GROUP
+                             else group.weight)
+            for group in groups
+        }
+        total_weight = sum(weights.values())
+        return {key: (100.0 * weight / total_weight if total_weight else 0.0)
+                for key, weight in weights.items()}
 
 
 def _unavailable_inputs(rule: EvaluatorRule, context: ScoringContext) -> str | None:

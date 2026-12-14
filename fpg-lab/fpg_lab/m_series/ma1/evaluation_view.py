@@ -1,0 +1,310 @@
+"""Inspect completed architectural evaluation without recomputing any scores."""
+from nicegui import ui
+
+from fpg_lab.ui.components import action_button, json_panel
+
+from .canvas import ResultCanvas
+from .openings import OPENING_STAGE
+
+EVALUATORS = {
+    "geometry_integrity": "Geometry Integrity",
+    "enclosed_voids": "Enclosed Voids",
+    "exterior_shape_quality": "Exterior Shape Quality",
+    "room_size_quality": "Room Size Quality",
+    "architectural_room_relationship_quality": "Room Relationship Quality",
+    "architectural_floor_traffic_quality": "Floor Traffic Quality",
+    "living_space_quality": "Living Room Balance",
+}
+TRAFFIC = "architectural_floor_traffic_quality"
+EXTERIOR = "exterior_shape_quality"
+ROUTE_COLORS = ("#79d7a6", "#8cb9ff", "#f1cf76", "#c7a5fb", "#71cbd3", "#e6a2c4")
+
+
+def evaluation_rows(case):
+    scoring = (case or {}).get("scoring") or {}
+    rows = {row["evaluator_key"]: row for row in (scoring.get("details") or {}).get("evaluator_results", [])}
+    for diagnostic in (case or {}).get("evaluation_diagnostics", []):
+        key = diagnostic["evaluator_key"]
+        if key not in rows or rows[key].get("status") == "skipped":
+            if diagnostic.get("evaluation"):
+                rows[key] = {**diagnostic["evaluation"], "diagnostic": True}
+            else:
+                rows[key] = {**rows.get(key, {}), "status": diagnostic["status"],
+                             "diagnostic": True, "error": diagnostic.get("error")}
+    return rows
+
+
+def score_label(row):
+    if row.get("status") != "completed":
+        return row.get("status", "not run").replace("_", " ").capitalize()
+    if row.get("passed_threshold") is not None:
+        return "Pass" if row["passed_threshold"] else "Fail"
+    value = row.get("raw_score")
+    return f"{value:.1f}" if isinstance(value, (int, float)) else "—"
+
+
+def route_rows(payload):
+    return [dict(route, rule_id=rule["rule"]["rule_id"])
+            for rule in payload.get("rules", []) for route in rule.get("routes", [])]
+
+
+def evaluation_overlays(key, payload, routes=(), selected_route="all"):
+    overlays = []
+
+    def append(ring, color, label, detail, **style):
+        if ring:
+            overlays.append({"ring": ring, "color": color, "label": label,
+                             "detail": detail, "dashed": False, **style})
+
+    if key == "enclosed_voids":
+        for i, void in enumerate(payload.get("voids", []), 1):
+            append(void["points"], "#f38ba8" if void["affects_score"] else "#dcdcaa",
+                   f"Void {i}", f"Area {void['area'] / 100:.2f} m²", fill_alpha="65")
+    elif key == EXTERIOR:
+        for i, recess in enumerate(payload.get("recesses", []), 1):
+            color = "#f38ba8" if recess["severity"] > 0 else "#dcdcaa"
+            detail = (f"Width {recess['width'] / 10:.2f} m · depth {recess['depth'] / 10:.2f} m"
+                      f" · ratio {recess['ratio']:.2f} · severity {recess['severity']:.2f}")
+            for ring in recess["rings"]:
+                append(ring, color, f"Recess {i}", detail, fill_alpha="42")
+            append(recess["entrance"], color, f"Recess {i} entrance", detail,
+                   closed=False, line_width=2, dashed=True)
+        for i, cluster in enumerate(payload.get("clusters", []), 1):
+            detail = f"{cluster['step_count']} nearby steps · excess {cluster['excess']}"
+            for ring in cluster["steps"]:
+                append(ring, "#f38ba8", f"Exterior cluster {i}", detail, closed=False, line_width=3)
+            for ring in cluster["short_walls"]:
+                append(ring, "#f5b971", f"Short wall · cluster {i}", detail,
+                       closed=False, line_width=3)
+    elif key == TRAFFIC:
+        for i, route in enumerate(routes):
+            if selected_route not in ("all", str(i)) or route.get("distance") is None:
+                continue
+            color = "#f38ba8" if route.get("private_transit_ids") else ROUTE_COLORS[i % len(ROUTE_COLORS)]
+            append(route.get("points"), color,
+                   f"{route['source_id']} → {route['destination_id']}",
+                   f"Walk {route['distance'] / 10:.2f} m · score {route['score']:.1f}",
+                   closed=False, line_width=2.5, endpoints=True,
+                   world_width=2 * payload.get("clearance", 3))
+    return overlays
+
+
+def _metric_value(metric):
+    value = metric["value"]
+    unit = metric.get("unit")
+    if unit == "square_units":
+        return f"{value / 100:.2f} m²"
+    if unit in ("units", "project_units"):
+        return f"{value / 10:.2f} m"
+    return f"{value:.3g}" + (f" {unit}" if unit else "")
+
+
+def _item(label, value, *, color=""):
+    with ui.row().classes("w-full justify-between items-start gap-2 flex-nowrap"):
+        ui.label(label).classes("text-xs lab-muted min-w-0 break-words")
+        ui.label(str(value)).classes("text-xs font-medium tabular-nums text-right " + color)
+
+
+class EvaluationView:
+    def __init__(self, workspace):
+        self.case = None
+        self.document = None
+        self.plan = None
+        self.rows = {}
+        self.names = {}
+        self.updating = False
+        with workspace.main("Evaluation").classes("ma1-result-pane"):
+            with ui.row().classes("w-full items-center justify-between gap-2"):
+                with ui.column().classes("gap-0 min-w-0"):
+                    self.title = ui.label("Final floor plan evaluation").classes("text-base font-semibold")
+                    self.caption = ui.label().classes("text-xs lab-muted")
+                with ui.row().classes("items-center gap-1"):
+                    self.mode = ui.toggle(["Paths", "Heatmap", "Coverage"], value="Paths").props("dense no-caps")
+                    self.mode.set_visibility(False)
+                    for icon, action, label in (
+                        ("remove", "out", "Zoom out"), ("add", "in", "Zoom in"),
+                        ("fit_screen", "fit", "Fit floor"),
+                    ):
+                        action_button(icon=icon, role="subtle", on_click=lambda action=action: self.canvas.camera(action)).props(
+                            f'dense aria-label="{label}"').tooltip(label)
+            self.canvas = ResultCanvas()
+            self.legend = ui.label("Hover to inspect · Wheel to zoom · Drag to pan").classes("text-xs lab-muted")
+        with workspace.context("Evaluation"):
+            self.summary = ui.column().classes("w-full gap-1")
+            ui.separator()
+            self.selector = ui.radio(EVALUATORS, value=EXTERIOR).props("dense").classes("w-full")
+            self.route_picker = ui.select({"all": "All routes"}, value="all", label="Walking route").props(
+                "dense outlined").classes("w-full")
+            self.route_picker.set_visibility(False)
+            ui.separator()
+            self.inspector = ui.column().classes("w-full gap-2")
+        self.selector.on_value_change(lambda _: self.render_selected())
+        self.mode.on_value_change(lambda _: self.render_selected())
+        self.route_picker.on_value_change(lambda _: self.render_selected())
+
+    def update(self, case, document):
+        self.updating = True
+        try:
+            self.case, self.document = case, document
+            case = case or {}
+            opening = next((stage for stage in case.get("stages", []) if stage["name"] == OPENING_STAGE), None)
+            self.plan = ((opening or {}).get("data", {}).get("result") or {}).get("floor_plan")
+            self.rows = evaluation_rows(case) if self.plan and case.get("scoring_basis") == "openings" else {}
+            self.names = {r["id"]: r.get("name", r["id"]) for r in (self.plan or {}).get("rooms", [])}
+            keys = EVALUATORS if not self.rows or any(k in self.rows for k in (EXTERIOR, TRAFFIC)) else {
+                k: EVALUATORS.get(k, k.replace("_", " ").title()) for k in self.rows
+            }
+            self.selector.options = {key: f"{label} · {score_label(self.rows.get(key, {}))}"
+                                     for key, label in keys.items()}
+            if self.selector.value not in keys:
+                self.selector.value = next(iter(keys))
+            self.selector.update()
+            self.summary.clear()
+            with self.summary:
+                result = (case.get("scoring") or {}).get("result") or {}
+                status = case.get("evaluation_status")
+                if self.rows and result.get("passed_critical") is False:
+                    ui.label("Invalid floor plan").classes("text-lg font-semibold text-rose-300")
+                    ui.label("Quality score withheld · independent diagnostics where available").classes("text-xs lab-muted")
+                elif self.rows and isinstance(result.get("total_score"), (int, float)):
+                    ui.label(f"{result['total_score']:.1f} / 100").classes("text-2xl font-semibold tabular-nums")
+                    ui.label("Architectural quality" if EXTERIOR in self.rows else "Legacy quality score").classes("text-xs lab-muted")
+                else:
+                    text = {"running": "Evaluating…", "error": "Evaluation error",
+                            "unavailable": "Evaluation unavailable"}.get(status, "Waiting for openings")
+                    ui.label(text).classes("text-base font-semibold")
+                    if status == "unavailable":
+                        ui.label("A completed opening layout is required.").classes("text-xs lab-muted")
+                if case.get("evaluation_duration_ms") is not None:
+                    ui.label(f"Evaluation time: {case['evaluation_duration_ms'] / 1000:.2f} s").classes("text-xs lab-muted")
+                if case.get("evaluation_error"):
+                    ui.label(case["evaluation_error"]["message"]).classes("text-xs text-rose-300 whitespace-normal")
+                if case.get("evaluation_diagnostic_error"):
+                    ui.label("Some independent diagnostics failed: " + case["evaluation_diagnostic_error"]["message"]).classes("text-xs text-amber-300 whitespace-normal")
+        finally:
+            self.updating = False
+        self.render_selected()
+
+    def render_selected(self):
+        if self.updating:
+            return
+        key = self.selector.value
+        row = self.rows.get(key, {})
+        payload = row.get("visualization_payload") or {}
+        is_traffic = key == TRAFFIC
+        self.mode.set_visibility(is_traffic and bool(payload))
+        self.route_picker.set_visibility(is_traffic and bool(payload) and self.mode.value == "Paths")
+        routes = route_rows(payload) if is_traffic else []
+        self.updating = True
+        try:
+            options = {"all": "All routes", **{str(i): self._route_name(route) for i, route in enumerate(routes)}}
+            self.route_picker.options = options
+            if self.route_picker.value not in options:
+                self.route_picker.value = "all"
+            self.route_picker.update()
+        finally:
+            self.updating = False
+        self.title.set_text(EVALUATORS.get(key, str(key).replace("_", " ").title()))
+        self.caption.set_text("Independent diagnostic · not counted in the score" if row.get("diagnostic")
+                              else "Final plan with openings · " + score_label(row))
+        selected_route = self.route_picker.value
+        mode = self.mode.value
+        overlays = evaluation_overlays(key, payload, routes, selected_route) if not is_traffic or mode == "Paths" else []
+        heatmap = payload.get("heatmap") if is_traffic and mode == "Heatmap" else None
+        coverage = {r["room_id"]: r for r in payload.get("rooms", [])} if is_traffic and mode == "Coverage" else None
+        self.canvas.show_evaluation(self.plan, self.document, (self.case or {}).get("name"),
+                                    overlays=overlays, heatmap=heatmap, coverage=coverage,
+                                    message="No completed opening layout available")
+        legend = "Hover to inspect · Wheel to zoom · Drag to pan"
+        if key == EXTERIOR:
+            legend = "Yellow: acceptable recess · Pink: problematic recess / turns · Orange: short walls"
+        elif key == "enclosed_voids":
+            legend = "Pink: enclosed void · Yellow: below area tolerance"
+        elif is_traffic and mode == "Paths":
+            legend = "Circle: start · Diamond: destination · Pink: private-room transit · Shaded band: walking clearance"
+        elif is_traffic and mode == "Heatmap":
+            maximum = max((c[2] for c in (heatmap or {}).get("cells", [])), default=0)
+            legend = f"Yellow → red: increasing accumulated trip coverage · Peak {maximum:.1f} trips"
+        elif is_traffic:
+            legend = "Gray: <20% coverage · Blue: 20–50% · Amber: ≥50% · Pink: private-room transit"
+        self.legend.set_text(legend)
+        self.inspector.clear()
+        with self.inspector:
+            ui.label(EVALUATORS.get(key, str(key).replace("_", " ").title())).classes("text-sm font-semibold")
+            ui.label(score_label(row)).classes("text-lg font-semibold tabular-nums")
+            if not row:
+                ui.label("No evaluation result for this view.").classes("text-xs lab-muted")
+                return
+            if row.get("diagnostic"):
+                ui.label("Diagnostic only; not included in the final score.").classes("text-xs text-amber-300")
+            if row.get("error"):
+                ui.label(row["error"]).classes("text-xs text-rose-300")
+            if row.get("status") != "completed":
+                for finding in row.get("findings", []):
+                    ui.label(finding["message"]).classes("text-xs lab-muted")
+                return
+            if row.get("passed_threshold") is None and not row.get("diagnostic"):
+                _item("Contribution", f"{row.get('contribution', 0):.1f} points")
+            if key == EXTERIOR:
+                for label, score, _weight in payload.get("components", []):
+                    _item(label, f"{score:.1f} / 100")
+                if payload.get("recesses"):
+                    with ui.expansion("Recess measurements", value=False).props("dense").classes("w-full"):
+                        for i, recess in enumerate(payload["recesses"], 1):
+                            _item(f"Recess {i}", f"{recess['width']/10:.1f} × {recess['depth']/10:.1f} m · ratio {recess['ratio']:.2f}")
+            elif key == "room_size_quality":
+                with ui.expansion("Room area compliance", value=True).props("dense").classes("w-full"):
+                    for area in payload.get("areas", []):
+                        _item(area["name"], f"{area['area']/100:.1f} m² · {area['score']:.0f}/100",
+                              color="text-amber-300" if area["score"] < 100 else "")
+                with ui.expansion("Relative size rules", value=False).props("dense").classes("w-full"):
+                    for rule in payload.get("rules", []):
+                        setting = rule["rule"]
+                        label = (f"{setting['compared_type']} / {setting['reference_type']}"
+                                 if "compared_type" in setting else f"{setting['room_type']} spread")
+                        _item(label.replace("_", " "), f"{rule['actual']:.2f} · {rule['score']:.0f}/100")
+            elif key == "architectural_room_relationship_quality":
+                for rule in payload.get("rules", []):
+                    _item(rule["rule"]["rule_id"].replace("_", " "), f"{rule['score']:.1f}/100")
+                    for pair in rule.get("pairs", []):
+                        _item(f"{self.names.get(pair['source_id'], pair['source_id'])} → {self.names.get(pair['target_id'], pair['target_id'])}",
+                              f"{pair['distance']/10:.2f} m")
+                    if "distance" in rule:
+                        _item("Maximum separation", f"{rule['distance']/10:.2f} m")
+            elif is_traffic:
+                with ui.expansion("Walking routes", value=True).props("dense").classes("w-full"):
+                    for i, route in enumerate(routes):
+                        if selected_route != "all" and mode == "Paths" and selected_route != str(i):
+                            continue
+                        _item(self._route_name(route), f"{route['score']:.0f}/100")
+                        if route.get("distance") is None:
+                            ui.label(route.get("reason") or "Unreachable").classes("text-xs text-rose-300")
+                        else:
+                            ratio = route.get("detour_ratio")
+                            ui.label(f"Walk {route['distance']/10:.2f} m · detour {ratio:.2f}×" if ratio is not None
+                                     else f"Walk {route['distance']/10:.2f} m").classes("text-xs lab-muted")
+                            if route.get("private_transit_ids"):
+                                ui.label("Via private room: " + ", ".join(self.names.get(i, i) for i in route["private_transit_ids"])).classes("text-xs text-rose-300")
+                with ui.expansion("Room traffic coverage", value=mode == "Coverage").props("dense").classes("w-full"):
+                    for room in payload.get("rooms", []):
+                        _item(room["name"], f"{room['coverage_ratio']:.0%} covered")
+                        if "mean_trip_coverage" in room:
+                            _item("Mean trip coverage", f"{room['mean_trip_coverage']:.2f} trips")
+                        if room["private_transit_ratio"]:
+                            _item("Unrelated transit", f"{room['private_transit_ratio']:.1%}", color="text-rose-300")
+            with ui.expansion("Measurements", value=key in ("geometry_integrity", "enclosed_voids", "living_space_quality")).props("dense").classes("w-full"):
+                for metric in row.get("metrics", []):
+                    _item(metric["name"].replace("_", " ").replace(".", " · "), _metric_value(metric))
+            findings = row.get("findings", [])
+            if findings:
+                with ui.expansion(f"Findings ({len(findings)})", value=True).props("dense").classes("w-full"):
+                    for finding in findings:
+                        ui.label(finding["message"]).classes("text-xs whitespace-normal " + (
+                            "text-rose-300" if finding.get("severity") == "error" else "text-amber-300"
+                            if finding.get("severity") == "warning" else "lab-muted"))
+            # Do not duplicate the large heatmap in another browser widget.
+            raw = {**row, "visualization_payload": {k: v for k, v in payload.items() if k != "heatmap"}} if is_traffic else row
+            json_panel("Raw evaluation details", raw)
+
+    def _route_name(self, route):
+        return f"{self.names.get(route['source_id'], route['source_id'])} → {self.names.get(route['destination_id'], route['destination_id'])}"

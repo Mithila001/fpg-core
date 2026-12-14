@@ -134,7 +134,7 @@ class CoreConfigCodec:
                         scoring,
                         evaluators=tuple(
                             replace(rule, enabled=False)
-                            if rule.key == "floor_traffic_quality"
+                            if rule.key in {"floor_traffic_quality", "architectural_floor_traffic_quality"}
                             else rule
                             for rule in scoring.evaluators
                         ),
@@ -173,6 +173,11 @@ class CoreConfigCodec:
                 f"fpg-core rejected the mapped configuration: {exc}"
             ) from exc
         normalized = document.model_dump(mode="json")
+        # Keep existing E/P profile payloads and hashes unchanged when the
+        # opt-in quality policy is not present in their source document.
+        scoring_document = document_data.get("floor_plan_scoring")
+        if isinstance(scoring_document, Mapping) and "critical_gates_only" not in scoring_document:
+            normalized["floor_plan_scoring"].pop("critical_gates_only", None)
         if not full:
             normalized = {key: normalized[key] for key in document_data}
         return ValidatedCoreConfiguration(
@@ -682,6 +687,7 @@ class CoreConfigCodec:
             "bedroom_quality": BedroomQualitySettings,
         }
         config = FloorPlanScoringConfig(
+            critical_gates_only=source.critical_gates_only,
             groups=tuple(
                 ScoringGroupRule(
                     key=GroupKey(x.key), enabled=x.enabled, order=x.order, weight=x.weight
@@ -698,6 +704,11 @@ class CoreConfigCodec:
                         "room_size_consistency",
                         "room_relationship_quality",
                         "floor_traffic_quality",
+                        "exterior_shape_quality",
+                        "room_size_quality",
+                        "architectural_room_relationship_quality",
+                        "architectural_floor_traffic_quality",
+                        "living_space_quality",
                     }
                     else setting_types[x.key](**x.settings.model_dump()),
                     enabled=x.enabled,

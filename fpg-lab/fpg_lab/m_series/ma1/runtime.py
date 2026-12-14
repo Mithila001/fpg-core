@@ -67,6 +67,12 @@ class Runtime:
             if "room_sizing_version" in payload["ma1"]:
                 normalized["ma1"]["room_sizing_version"] = payload["ma1"]["room_sizing_version"]
             normalized = without_derived_fields(normalized)
+        if "evaluation_version" in payload["ma1"]:
+            if type(payload["ma1"]["evaluation_version"]) is not int or payload["ma1"]["evaluation_version"] != 1:
+                raise ValueError("Unsupported M-A-1 evaluation version")
+            normalized["ma1"]["evaluation_version"] = 1
+            if not compiled["floor_plan_scoring"].get("critical_gates_only"):
+                raise ValueError("M-A-1 architectural evaluation requires gate-only scoring")
         resolved = validated.config
         if "opening_generation" in payload["ma1"]:
             opening_config = decode_opening_config(payload["ma1"]["opening_generation"])
@@ -103,6 +109,8 @@ class Runtime:
             raise ValueError("M-A-1 requires an opening_generation configuration")
         if payload["ma1"].get("opening_generation_version") != OPENING_GENERATION_VERSION:
             raise ValueError("Reload the profile to adopt the current opening generation version")
+        if payload["ma1"].get("evaluation_version") != 1:
+            raise ValueError("Reload the profile to adopt the current evaluation settings")
         payload = {**payload, "ma1": {**payload["ma1"], "room_sizing_version": SIZING_VERSION}}
         validated = self.validate_profile(payload)
         return self.store.save_profile(name, validated.payload, expected)

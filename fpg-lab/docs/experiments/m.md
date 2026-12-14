@@ -34,3 +34,8 @@ M-A-1 is also the inspection workspace for bounded wall-extension repair. The
 [wall-extension design rationale](ma1-post-processing.md) records why this
 approach was selected, which geometric outcomes are desirable and which
 limitations are intentional.
+
+The [architectural evaluation policy](ma1-evaluation.md) applies only to MA1's
+completed plans after successful openings. The Core algorithms are opt-in;
+geometry and voids are gates and the Evaluation view exposes individual quality
+measurements and E01A-inspired walking coverage.

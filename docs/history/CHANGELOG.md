@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added opt-in architectural quality evaluators and `critical_gates_only` scoring. MA1 adopts them after successful openings, with a new Evaluation view; other experiment defaults remain unchanged.
+
 ### Breaking changes
 
 - Breaking: post-processing no longer accepts a solver configuration or inherits CP-SAT constraints. Remove the `solver_config` argument from `PostProcessingRequest`, `PostProcessingContext` and Lab adapter calls. Supply the shared room specification and independent repair settings instead. MA1 no longer projects solver-specific garage, veranda or other constraints into post-processing. Existing wall-extension geometry and size policies remain in force.

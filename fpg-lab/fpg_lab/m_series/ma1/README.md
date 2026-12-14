@@ -1,7 +1,7 @@
 # M-A-1 — Hint-free flagship solver workspace
 
 Requirements → shared preprocessing → CP-SAT → optional refinement →
-post-processing → opening generation → final scoring. Phase 1 is absent: no hint-map input, candidate
+post-processing → opening generation → final architectural evaluation. Phase 1 is absent: no hint-map input, candidate
 search, candidate circulation or candidate scoring. E-02-A remains unchanged.
 
 ## Setup
@@ -214,3 +214,7 @@ using the configured evaluators (including traffic if enabled). This makes
 new final scores potentially different from geometry-only historical scores.
 The opening solve is bounded by its local solver configuration (10 seconds
 by default).
+
+## Architectural evaluation
+
+The Evaluation tab follows Openings and replaces Scores. See the [quality profile and inspection guide](../../../docs/experiments/ma1-evaluation.md). Evaluation is unavailable if openings fail; the completed geometry remains inspectable. Active profiles adopt the new evaluation defaults independently of their generation settings.

@@ -37,6 +37,11 @@ def validate_config(
         if group.enabled:
             enabled_groups.add(key)
 
+    if type(profile.critical_gates_only) is not bool:
+        raise ScoringConfigurationError("critical_gates_only must be a boolean.")
+    if profile.critical_gates_only and not (enabled_groups - {str(CRITICAL_GROUP)}):
+        raise ScoringConfigurationError("Gate-only scoring requires an enabled quality group.")
+
     if str(CRITICAL_GROUP) not in enabled_groups:
         raise ScoringConfigurationError(
             "Exactly one enabled 'critical' gate group is required."

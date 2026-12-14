@@ -121,6 +121,8 @@ def test_preparation_and_pipeline_retry(tmp_path, monkeypatch):
         assert [s["name"] for s in case["stages"]] == ["Initial", "Refinement 1", "Post-process", "Openings"]
         assert case["opening_status"] == "optimal"
         assert case["scoring_basis"] == "openings"
+        assert case["evaluation_status"] == "completed"
+        assert case["evaluation_duration_ms"] >= 0
         assert case["scoring"]["result"]["total_score"] == 90
         initial, options = calls[0]
         assert not initial.candidate_hints
@@ -268,6 +270,8 @@ def test_opening_failure_preserves_post_processed_geometry(tmp_path, monkeypatch
         assert record["status"] == "completed"
         assert case["opening_status"] == "error"
         assert case["scoring_basis"] == "geometry"
+        assert case["evaluation_status"] == "unavailable"
+        assert case["scoring"] is None
         assert case["stages"][-2]["name"] == "Post-process"
         assert case["stages"][-2]["data"]["result"]["floor_plan"] is not None
         assert case["stages"][-1]["data"]["result"]["floor_plan"] is None

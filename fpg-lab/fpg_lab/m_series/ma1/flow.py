@@ -6,6 +6,7 @@ from time import perf_counter
 from typing import Any
 
 from fpg_core.domain import FloorPlanGenerationSpec, RoomType
+from fpg_core.floor_plan_scoring import FloorPlanScoringInput, diagnose_skipped_evaluators
 from fpg_core.floor_plan_solver import FloorPlanSolveRequest, SeedPolicy, SeedSource, generate_floor_plan
 from pydantic import TypeAdapter
 
@@ -241,9 +242,8 @@ def execute(runtime, run_id):
             if getattr(execution.result.status, "value", execution.result.status) != "success":
                 raise RuntimeError(str(execution.result.failure))
             plan = execution.result.floor_plan
-            score_adapter = adapter
             case["scoring_basis"] = "geometry"
-            # Historical snapshots deliberately keep their original geometry-only workflow.
+            # Historical snapshots may not have an opening profile.
             if config.openings is not None:
                 stage = "openings"
                 case["opening_status"] = "running"
@@ -271,15 +271,40 @@ def execute(runtime, run_id):
                             "duration_ms": int((perf_counter() - begin) * 1000),
                         })
                 save(cases)
-            stage = "scoring"
+            stage = "evaluation"
+            case["evaluation_status"] = "unavailable"
             if case["scoring_basis"] == "openings":
-                # Use the configured traffic evaluator only when real passages exist.
-                scoring = runtime.codec.decode_floor_scoring(snapshot["configuration"]["floor_plan_scoring"])
-                score_adapter = runtime.adapter_factory(replace(config, floor_plan_scoring=scoring))
-            save(cases)
-            case["scoring"] = result_document(score_adapter.score_completed_floor_plan(
-                plan, spec, debug=True
-            ))
+                case["evaluation_status"] = "running"
+                save(cases)
+                evaluation_start = perf_counter()
+                try:
+                    # Traffic and architectural scoring require actual openings.
+                    scoring = runtime.codec.decode_floor_scoring(snapshot["configuration"]["floor_plan_scoring"])
+                    score_adapter = runtime.adapter_factory(replace(config, floor_plan_scoring=scoring))
+                    official = score_adapter.score_completed_floor_plan(plan, spec, debug=True)
+                    case["scoring"] = result_document(official)
+                    invalid = getattr(official.result, "passed_critical", None) is False
+                    case["evaluation_status"] = "invalid" if invalid else "completed"
+                    # A void can invalidate the score without making its room
+                    # polygons unsafe to inspect. Never run quality diagnostics
+                    # when geometry integrity itself failed.
+                    if invalid and official.details is not None and any(
+                        row.evaluator_key == "geometry_integrity" and row.passed_threshold is True
+                        for row in official.details.evaluator_results
+                    ):
+                        try:
+                            case["evaluation_diagnostics"] = to_jsonable(
+                                diagnose_skipped_evaluators(FloorPlanScoringInput(plan, spec, scoring), official)
+                            )
+                        except Exception as exc:
+                            case["evaluation_diagnostic_error"] = error_payload(exc, stage=stage)
+                except InterruptedError:
+                    raise
+                except Exception as exc:
+                    case["evaluation_status"] = "error"
+                    case["evaluation_error"] = error_payload(exc, stage=stage)
+                finally:
+                    case["evaluation_duration_ms"] = int((perf_counter() - evaluation_start) * 1000)
             case["status"] = "completed"
         except InterruptedError:
             case["status"] = "terminated"

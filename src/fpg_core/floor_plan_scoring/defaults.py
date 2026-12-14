@@ -44,6 +44,13 @@ from .evaluators import (
     RoomSizeRelationRule,
     RoomTypeConsistencyRule,
 )
+from .evaluators.architectural import (
+    ArchitecturalRelationshipEvaluator,
+    ArchitecturalTrafficEvaluator,
+    ExteriorShapeQualityEvaluator,
+    LivingSpaceQualityEvaluator,
+    RoomSizeQualityEvaluator,
+)
 from .registry import EvaluatorRegistry
 from .types import CRITICAL_GROUP, FUNCTIONAL_GROUP
 
@@ -61,6 +68,11 @@ def create_default_registry() -> EvaluatorRegistry:
             RoomSizeConsistencyEvaluator(),
             RoomRelationshipQualityEvaluator(),
             FloorTrafficQualityEvaluator(),
+            ExteriorShapeQualityEvaluator(),
+            RoomSizeQualityEvaluator(),
+            ArchitecturalRelationshipEvaluator(),
+            ArchitecturalTrafficEvaluator(),
+            LivingSpaceQualityEvaluator(),
         )
     )
 

@@ -12,11 +12,11 @@ from fpg_lab.ui.components import (
     action_button, editor_value, json_panel, notify_error, set_editor, shell,
 )
 from .canvas import ResultCanvas, install
+from .evaluation_view import EvaluationView
 from .opening_view import OpeningView
 from .openings import OPENING_STAGE
 from .post_process_view import PostProcessView
 from fpg_lab.ui.result_layout import ResultWorkspace
-from fpg_lab.visualization import figures
 
 
 def _completion_sound(previous_status, current_status):
@@ -402,7 +402,7 @@ async def run_page(runtime, experiment_id, *, standalone=False):
     workspace = ResultWorkspace(
         f"M-A-1 run #{experiment_id}",
         back_link="/experiments/ma1",
-        views=("Canvas", "Scores", "Post Process", "Openings", "Diagnostics"),
+        views=("Canvas", "Post Process", "Openings", "Evaluation", "Diagnostics"),
         with_shell=not standalone,
     )
     install()
@@ -429,8 +429,7 @@ async def run_page(runtime, experiment_id, *, standalone=False):
             ui.label("Wheel to zoom · Drag to pan").classes("text-xs lab-muted")
     repair_view = PostProcessView(workspace)
     opening_view = OpeningView(workspace)
-    with workspace.main("Scores"):
-        scores = ui.column().classes("w-full")
+    evaluation_view = EvaluationView(workspace)
     with workspace.main("Diagnostics"):
         ui.label("Solver outcomes").classes("text-base font-semibold")
         outcome_rows = ui.column().classes("w-full gap-1")
@@ -554,6 +553,8 @@ async def run_page(runtime, experiment_id, *, standalone=False):
         render_solver_status(item, case)
         if case and case.get("opening_status") not in (None, "optimal", "feasible", "running"):
             status.set_text(status.text + " · Openings: " + case["opening_status"].replace("_", " "))
+        if case and case.get("evaluation_status") in ("invalid", "error", "unavailable"):
+            status.set_text(status.text + " · Evaluation: " + case["evaluation_status"])
         stages = case["stages"] if case else []
         stage_picker.options = {
             stage["name"]: stage["name"] + (
@@ -563,12 +564,12 @@ async def run_page(runtime, experiment_id, *, standalone=False):
         }
         if stage_picker.value not in stage_picker.options:
             stage_picker.value = stages[0]["name"] if stages else None
-        stage_selectable = workspace.active_view not in ("Post Process", "Openings")
+        stage_selectable = workspace.active_view not in ("Post Process", "Openings", "Evaluation")
         stage_label.set_visibility(bool(stages) and stage_selectable)
         stage_picker.set_visibility(bool(stages) and stage_selectable)
         copy_button.set_visibility(workspace.active_view != "Post Process")
         stage_picker.update()
-        selected_stage = OPENING_STAGE if workspace.active_view == "Openings" else stage_picker.value
+        selected_stage = OPENING_STAGE if workspace.active_view in ("Openings", "Evaluation") else stage_picker.value
         stage = next((entry for entry in stages if entry["name"] == selected_stage), None)
         state["case"], state["stage"] = case, stage
         data = stage["data"] if stage else {}
@@ -578,7 +579,7 @@ async def run_page(runtime, experiment_id, *, standalone=False):
         scoring_details = scoring.get("details") or {}
         document = (snapshot.get("input") or snapshot.get("maps", {}).get(case["name"])) if case else None
         if document and case.get("active_specification") and (
-            workspace.active_view in ("Post Process", "Openings")
+            workspace.active_view in ("Post Process", "Openings", "Evaluation")
             or (stage and stage["name"] in ("Post-process", OPENING_STAGE))
         ):
             document = {**document, "specification": case["active_specification"]}
@@ -586,6 +587,8 @@ async def run_page(runtime, experiment_id, *, standalone=False):
             repair_view.update(case, document)
         elif workspace.active_view == "Openings":
             opening_view.update(case, document, snapshot.get("configuration") or {})
+        elif workspace.active_view == "Evaluation":
+            evaluation_view.update(case, document)
         canvas_title.set_text(stage["name"] if stage else "Floor plan")
         coverage = snapshot.get("coverage")
         selection = snapshot.get("hallway_selection") or {}
@@ -599,7 +602,9 @@ async def run_page(runtime, experiment_id, *, standalone=False):
             f"{hall_label} hallways · Minimum coverage {coverage['minimum_ratio']:.1%}"
             if coverage else (case["name"] if case else "")
         )
-        is_post = bool(plan and stage and stage["name"] == "Post-process")
+        is_post = bool(plan and stage and stage["name"] == "Post-process"
+                       and any(row.get("evaluator_key") == "inward_recess"
+                               for row in scoring_details.get("evaluator_results", [])))
         recess_toggle.set_visibility(is_post)
         canvas.show_plan(
             plan,
@@ -616,7 +621,8 @@ async def run_page(runtime, experiment_id, *, standalone=False):
                 if case["status"] == "running" and case.get("current_attempt"):
                     ui.label(f"Generation attempt {case['current_attempt']}")
                 score = ((case.get("scoring") or {}).get("result") or {}).get("total_score")
-                score_text = f"{score:.2f}" if isinstance(score, (float, int)) else "—"
+                score_text = ("Invalid" if scoring.get("result", {}).get("passed_critical") is False
+                              else f"{score:.2f}" if isinstance(score, (float, int)) else "—")
                 ui.label(
                     f"{case['status']} · Score {score_text} · {case.get('duration_ms', 0) / 1000:.2f} s"
                 )
@@ -628,17 +634,6 @@ async def run_page(runtime, experiment_id, *, standalone=False):
                 ui.label("Waiting for a case.")
             if item.get("error"):
                 ui.label(item["error"]["message"]).classes("text-rose-300")
-        scores.clear()
-        with scores:
-            if case and case.get("scoring"):
-                if case.get("scoring_basis") == "openings":
-                    ui.label("Final plan with openings").classes("text-xs lab-muted")
-                elif case.get("opening_status"):
-                    ui.label("Geometry-only score · opening generation did not produce a solution").classes("text-xs text-amber-300")
-                ui.plotly(figures.score_breakdown(scoring_details)).classes("w-full h-[32rem]")
-                json_panel("Scoring details", case["scoring"])
-            else:
-                ui.label("No score recorded.")
         diagnostics.clear()
         with diagnostics:
             json_panel("Run snapshot", item["snapshot"])
