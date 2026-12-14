@@ -163,6 +163,56 @@ class RoomDoorLimitConstraint:
                 context.model.Add(sum(terms) <= cap)
 
 
+def _require_living_hallway_connectivity(context: OpeningModelContext) -> None:
+    """Require selected openings, not merely touching room boundaries."""
+    rooms = context.prepared.rooms_by_id
+    living = {room_id for room_id, room in rooms.items() if room.room_type is RoomType.LIVING_ROOM}
+    halls = {room_id for room_id, room in rooms.items() if room.room_type is RoomType.HALLWAY}
+    if not halls:
+        return
+
+    # Keep the full access graph unchanged. Only this additional requirement
+    # ignores edges involving any room other than a hallway or living room.
+    neighbors: dict[RoomId, dict[RoomId, list[Any]]] = {hall: {} for hall in sorted(halls)}
+    for item in context.all_variables:
+        if (
+            item.demand.opening_type is not OpeningType.DOOR
+            or item.wall.kind is not WallKind.SHARED
+            or len(item.wall.room_ids) != 2
+        ):
+            continue
+        left, right = item.wall.room_ids
+        for hall, other in ((left, right), (right, left)):
+            if hall in halls and (other in halls or other in living):
+                neighbors[hall].setdefault(other, []).append(item.selected)
+
+    # Direct witnesses are true exactly when a real living-hall opening is
+    # selected. Reusing them prevents circular hallway chains satisfying access.
+    direct: dict[RoomId, Any] = {}
+    for hall, connections in neighbors.items():
+        candidates = [
+            selected for other, selections in connections.items()
+            if other in living for selected in selections
+        ]
+        witness = context.model.NewBoolVar(context.new_name("hallway_direct_living", hall))
+        if candidates:
+            context.model.AddMaxEquality(witness, candidates)
+        else:
+            context.model.Add(witness == 0)
+        direct[hall] = witness
+
+    for hall, connections in neighbors.items():
+        routes = [direct[hall]]
+        for other, candidates in connections.items():
+            if other not in halls:
+                continue
+            via = context.model.NewBoolVar(context.new_name("hallway_via_hall", hall, other))
+            context.model.AddBoolOr(candidates).OnlyEnforceIf(via)
+            context.model.AddImplication(via, direct[other])
+            routes.append(via)
+        context.model.AddBoolOr(routes)
+
+
 class RequiredRoomAccessConstraint:
     """Require a main entrance and graph connectivity for configured room types.
 
@@ -170,7 +220,8 @@ class RequiredRoomAccessConstraint:
     deliver one unit to every room whose type is listed in
     `required_access_room_types`. Selected shared-wall doors are the only edges
     that can carry that flow, so a room cannot satisfy the rule with an isolated
-    or purely local door connection.
+    or purely local door connection. An opt-in hallway rule additionally limits
+    valid living-to-hallway routes to a direct opening or one intermediary hall.
     """
 
     constraint_id = "required_room_access"
@@ -179,6 +230,9 @@ class RequiredRoomAccessConstraint:
         rooms = context.prepared.rooms_by_id
         if not rooms:
             return
+
+        if context.config.policy.require_living_hallway_connectivity:
+            _require_living_hallway_connectivity(context)
 
         main_variables = [
             item

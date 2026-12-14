@@ -17,9 +17,16 @@ from ..domain import (
     RoomType,
 )
 from .config import FloorPlanOpeningsConfig
-from .domain import AnalyzedWall, PreparedFloorPlan, WallKind, WallOrientation, physical_wall_key
-from .features.windows import eligible_window_walls
+from .domain import (
+    AnalyzedWall,
+    PreparedFloorPlan,
+    WallKind,
+    WallOrientation,
+    hallways_without_living_route,
+    physical_wall_key,
+)
 from .exceptions import OpeningExtractionError, OpeningInputError
+from .features.windows import eligible_window_walls
 
 
 def _shape(points: tuple[Point, ...]) -> ShapelyPolygon:
@@ -272,6 +279,14 @@ def validate_generated_floor_plan(
         ):
             raise OpeningExtractionError(
                 "required rooms or secondary entrance are not accessible from the main entrance"
+            )
+
+    if config.policy.require_living_hallway_connectivity:
+        missing = hallways_without_living_route(prepared.rooms_by_id, adjacency)
+        if missing:
+            raise OpeningExtractionError(
+                "Hallways lack a direct living-room connection or one intermediary hallway: "
+                + ", ".join(missing)
             )
 
     walls = prepared.walls

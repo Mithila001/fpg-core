@@ -177,6 +177,17 @@ and garages/verandas do not receive windows. Missing windows are soft quality
 warnings, not a reason for infeasibility. Coverage takes precedence over
 preferred counts and placement preferences, subject to all hard access rules.
 
+The default `ma1.opening_generation.policy.require_living_hallway_connectivity`
+is true. In addition to general room access, every hallway must have an actual
+selected opening to a living room, or a selected opening to one other hallway
+that connects directly to a living room. Dining rooms, kitchens, bedrooms and
+other room types cannot act as intermediaries for this hard requirement.
+Their ordinary door connections remain available, and a direct opening is not
+mandatory when the one-intermediary hallway route exists. If no legal route is
+possible, opening generation is infeasible; DEBUG diagnostics report hallways
+without a candidate route. Existing active profiles acquire this setting;
+historical snapshots and other Core profiles retain legacy behavior unless enabled.
+
 Opening status is separate from the geometry solver. The post-processed plan
 is retained even if the opening model fails or times out, and the run can still
 complete with a geometry-only score. A successful opening stage is scored

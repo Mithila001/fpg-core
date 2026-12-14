@@ -254,3 +254,23 @@ def test_opening_placement_preferences_upgrade_existing_profile(tmp_path):
         settings["cased_opening_center_threshold"] = None
         settings["secondary_entrance_prefer_rear_end"] = False
         assert upgrade_profile(upgraded, default) == upgraded
+
+
+
+def test_living_hallway_connectivity_upgrade_is_local(tmp_path):
+    from copy import deepcopy
+
+    from fpg_lab.m_series.ma1.configuration import upgrade_profile
+    from fpg_lab.m_series.ma1.storage import ROOT, read_json, write_json
+
+    default = read_json(ROOT / "configuration.default.json")
+    historical = deepcopy(default)
+    key = "require_living_hallway_connectivity"
+    historical["ma1"]["opening_generation"]["policy"].pop(key)
+    write_json(tmp_path / "state.json", {"profiles": {"old": historical}, "setup": {}})
+    with RuntimeContext(tmp_path) as runtime:
+        upgraded = runtime.store.profile("old")
+        assert runtime.validate_profile(upgraded).config.openings.policy.require_living_hallway_connectivity
+        assert not runtime.validate_profile(historical).config.openings.policy.require_living_hallway_connectivity
+        upgraded["ma1"]["opening_generation"]["policy"][key] = False
+        assert upgrade_profile(upgraded, default) == upgraded

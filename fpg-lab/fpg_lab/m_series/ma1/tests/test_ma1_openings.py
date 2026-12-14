@@ -38,6 +38,7 @@ def test_local_opening_policy():
     assert config.cased_opening_policy.minimum_shared_wall == 9
     assert config.cased_opening_center_threshold == 20
     assert config.secondary_entrance_prefer_rear_end
+    assert config.policy.require_living_hallway_connectivity
     assert config.policy.group_windows_by_wall
     assert config.policy.hallway_minimum_window_exposure == 50
     assert not config.policy.secondary_entrance_required
@@ -176,3 +177,69 @@ def test_secondary_entrance_prefers_rear_end(side, prefer_rear):
     low, high = sorted((door.start.y, door.end.y))
     # Existing preferred clearance of 4 units still applies as a soft cost.
     assert (low, high) == pytest.approx((18, 26) if prefer_rear else (14, 22))
+
+
+
+@pytest.mark.parametrize("room_types,expected", [
+    ((RoomType.LIVING_ROOM, RoomType.HALLWAY), True),
+    ((RoomType.LIVING_ROOM, RoomType.HALLWAY, RoomType.HALLWAY), True),
+    ((RoomType.LIVING_ROOM, RoomType.HALLWAY, RoomType.HALLWAY, RoomType.HALLWAY), False),
+    ((RoomType.LIVING_ROOM, RoomType.DINING_ROOM, RoomType.HALLWAY), False),
+    ((RoomType.LIVING_ROOM, RoomType.KITCHEN, RoomType.HALLWAY), False),
+])
+def test_living_hallway_connectivity(room_types, expected):
+    config = decode_opening_config(read_json(ROOT / "configuration.default.json")["ma1"]["opening_generation"])
+    config = replace(
+        config,
+        enabled_features=("interior_doors", "exterior_doors"),
+        # Isolate hallway connectivity from the independent kitchen door cap.
+        policy=replace(config.policy, normal_connection_caps=tuple(
+            (kind, 2 if kind is RoomType.KITCHEN else cap)
+            for kind, cap in config.policy.normal_connection_caps
+        )),
+    )
+    # A chain of rooms with no nonconsecutive contact isolates the route rule.
+    source = FloorPlan(rectangle(0, 0, 20, 20 * len(room_types)), [
+        FloorPlanRoom(RoomId(str(i)), kind, f"{kind.value} {i}", rectangle(0, 20 * i, 20, 20 * (i + 1)))
+        for i, kind in enumerate(room_types)
+    ])
+    legacy = replace(config, policy=replace(config.policy, require_living_hallway_connectivity=False))
+    old = generate_openings(OpeningGenerationRequest(source, legacy)).result
+    assert old.solved, old
+    execution = generate_openings(OpeningGenerationRequest(source, config), mode=ExecutionMode.DEBUG)
+    assert execution.result.solved is expected, execution.details
+    if not expected:
+        assert execution.result.status is OpeningGenerationStatus.INFEASIBLE
+        assert execution.details is not None
+        assert any(issue.code == "hallway_living_route_unavailable" for issue in execution.details.issues)
+        # General accessibility alone is insufficient for extraction validation.
+        from fpg_core.floor_plan_openings.analysis import analyze_floor_plan
+        from fpg_core.floor_plan_openings.exceptions import OpeningExtractionError
+        from fpg_core.floor_plan_openings.validation import validate_generated_floor_plan
+
+        assert old.floor_plan is not None
+        with pytest.raises(OpeningExtractionError, match="Hallways lack"):
+            validate_generated_floor_plan(source, old.floor_plan, analyze_floor_plan(source, config), config)
+    else:
+        assert execution.result.floor_plan is not None
+        edges = {frozenset(o.connected_room_ids) for o in execution.result.floor_plan.openings
+                 if o.opening_type is OpeningType.DOOR}
+        assert all(frozenset((str(i), str(i + 1))) in edges for i in range(len(room_types) - 1))
+
+
+def test_direct_hallway_passage_when_other_room_route_exists():
+    config = decode_opening_config(read_json(ROOT / "configuration.default.json")["ma1"]["opening_generation"])
+    config = replace(config, enabled_features=("interior_doors", "exterior_doors"))
+    # Both direct and indirect (via dining) routes are geometrically possible.
+    source = FloorPlan(rectangle(0, 0, 40, 40), [
+        FloorPlanRoom(RoomId("living"), RoomType.LIVING_ROOM, "Living", rectangle(0, 0, 40, 20)),
+        FloorPlanRoom(RoomId("dining"), RoomType.DINING_ROOM, "Dining", rectangle(0, 20, 20, 40)),
+        FloorPlanRoom(RoomId("hall"), RoomType.HALLWAY, "Hallway", rectangle(20, 20, 40, 40)),
+    ])
+    result = generate_openings(OpeningGenerationRequest(source, config)).result
+    assert result.solved and result.floor_plan is not None, result
+    edges = {frozenset(o.connected_room_ids) for o in result.floor_plan.openings
+             if o.opening_type is OpeningType.DOOR}
+    assert frozenset(("living", "hall")) in edges
+    # Dining still needs access: the rule does not prohibit other room connections.
+    assert any("dining" in edge for edge in edges)

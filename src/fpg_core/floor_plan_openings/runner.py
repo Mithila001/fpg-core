@@ -14,9 +14,10 @@ from .contracts import (
     OpeningGenerationStatus,
     OpeningIssue,
 )
+from .domain import hallways_without_living_route
 from .extractor import extract_floor_plan
-from .model import BuiltOpeningModel
 from .features.windows import eligible_window_walls
+from .model import BuiltOpeningModel
 from .validation import validate_generated_floor_plan
 
 
@@ -113,6 +114,23 @@ def _issues(
                 OpeningIssue(
                     "secondary_entrance_unreachable",
                     "No secondary entrance candidate can connect to a main entrance through available interior doors.",
+                )
+            )
+
+    if not solved and built.context.config.policy.require_living_hallway_connectivity:
+        rooms = built.context.prepared.rooms_by_id
+        adjacency: dict[RoomId, set[RoomId]] = {room_id: set() for room_id in rooms}
+        for item in built.context.all_variables:
+            if item.demand.opening_type is OpeningType.DOOR and len(item.wall.room_ids) == 2:
+                left, right = item.wall.room_ids
+                adjacency[left].add(right)
+                adjacency[right].add(left)
+        for room_id in hallways_without_living_route(rooms, adjacency):
+            result.append(
+                OpeningIssue(
+                    "hallway_living_route_unavailable",
+                    f"{rooms[room_id].name} ({room_id!s}) has no possible opening route to a living room "
+                    "directly or via one other hallway. Other room types cannot satisfy hallway connectivity.",
                 )
             )
 

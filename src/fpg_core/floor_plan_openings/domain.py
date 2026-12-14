@@ -9,6 +9,7 @@ from ..domain import (
     OpeningPurpose,
     OpeningType,
     RoomId,
+    RoomType,
 )
 
 
@@ -100,3 +101,16 @@ def physical_wall_key(
         (wall.start, wall.end),
     )
     return wall.orientation, wall.fixed_coordinate, start, end
+
+
+
+def hallways_without_living_route(
+    rooms: Mapping[RoomId, FloorPlanRoom],
+    adjacency: Mapping[RoomId, set[RoomId]],
+) -> tuple[RoomId, ...]:
+    """Hallways lacking a living-room route with at most one intermediary hall."""
+    living = {room_id for room_id, room in rooms.items() if room.room_type is RoomType.LIVING_ROOM}
+    halls = {room_id for room_id, room in rooms.items() if room.room_type is RoomType.HALLWAY}
+    direct = {hall for hall in halls if adjacency.get(hall, set()) & living}
+    reached = direct | {hall for hall in halls if adjacency.get(hall, set()) & direct}
+    return tuple(sorted(halls - reached))

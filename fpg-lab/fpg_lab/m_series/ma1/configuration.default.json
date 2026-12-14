@@ -2419,6 +2419,7 @@
       "cased_opening_center_threshold": 20,
       "secondary_entrance_prefer_rear_end": true,
       "policy": {
+        "require_living_hallway_connectivity": true,
         "allowed_room_pairs": [
           [
             "bedroom",
