@@ -26,7 +26,12 @@ evaluators are normalized. Other experiments keep their previous profiles.
 
 ## Inspection
 
-The Evaluation view follows Openings. Select an evaluator in the right panel.
+The Evaluation view follows Openings. The right panel is dedicated to the
+quality summary, evaluator selector, findings and rule details. Run management
+remains on the other tabs; only legacy multi-case results retain case navigation
+in Evaluation. The canvas toolbar can hide or restore all openings without
+changing the stored plan or evaluation overlays. Select an evaluator in the
+right panel.
 Void and exterior views highlight measured regions and wall-step clusters.
 Traffic provides a selectable route view, aggregate heatmap and room coverage
 view. The remaining evaluators retain the ordinary plan canvas and show

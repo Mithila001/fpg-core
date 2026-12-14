@@ -59,6 +59,32 @@ def install():
             .ma1-result-pane { height: 100%; min-height: 0; flex-wrap: nowrap; }
             .ma1-result-pane .ma1-canvas-shell { min-height: 240px; }
             .ma1-result-pane > .nicegui-row { flex-shrink: 0; }
+            .ma1-evaluation-context { gap: 12px; }
+            .ma1-evaluation-selector.q-option-group {
+                display: flex; flex-direction: column; gap: 3px;
+            }
+            .ma1-evaluation-selector.q-option-group > div { margin-left: 0; }
+            .ma1-evaluation-selector .q-radio {
+                width: 100%; min-height: 32px; padding: 3px 7px;
+                border: 1px solid transparent; border-radius: 4px;
+            }
+            .ma1-evaluation-selector .q-radio__label {
+                flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere;
+                font-size: 13px; font-variant-numeric: tabular-nums;
+            }
+            .ma1-evaluation-selector .q-radio:hover { background: #ffffff08; }
+            .ma1-evaluation-selector .q-radio[aria-checked="true"] {
+                background: #75beff12; border-color: #75beff40;
+            }
+            .ma1-evaluation-context .q-expansion-item {
+                border-radius: 4px; min-width: 0;
+            }
+            .ma1-evaluation-context .q-expansion-item__content > .nicegui-row {
+                padding: 3px 6px;
+            }
+            .ma1-evaluation-opening-toggle[aria-pressed="true"] {
+                background: #75beff16;
+            }
             .ma1-hint-canvas {
                 position: absolute; inset: 0; width: 100%; height: 100%;
                 display: block; touch-action: none; cursor: grab; outline: none;
@@ -445,8 +471,8 @@ _SCRIPT = r"""
     return {x:(span[0]+span[1])/2,y,width:best,height:t-b};
   }
   function openingVisible(s,o) {
-    return o.category==="window"?s.layers.windows:
-      o.category==="cased"?s.layers.passages:s.layers.doors;
+    return s.layers.openings && (o.category==="window"?s.layers.windows:
+      o.category==="cased"?s.layers.passages:s.layers.doors);
   }
   function drawOpening(s,o) {
     if(!openingVisible(s,o))return;
@@ -541,6 +567,7 @@ _SCRIPT = r"""
       c.restore();
     }
     for(const opening of d.openings) {
+      if(!openingVisible(s,opening))continue;
       if(d.opening_mode)drawOpening(s,opening);
       else {trace(s,opening.ring,false);c.strokeStyle=opening.color;c.lineWidth=4;c.stroke();}
     }
@@ -721,7 +748,7 @@ _SCRIPT = r"""
     const s={canvas,hud,eventName,ctx:canvas.getContext("2d"),data:{points:[]},
       w:0,h:0,scale:1,fit:1,ox:0,oy:0,frame:0,room:null,hover:null,drag:null,
       message:"",locked:false,overlay:null,hoverOpening:null,selectedOpening:null,
-      layers:{grid:true,recesses:true,doors:true,passages:true,windows:true}};
+      layers:{grid:true,recesses:true,openings:true,doors:true,passages:true,windows:true}};
     canvas._ma1=s;
     const observer=new ResizeObserver(()=>resize(s));observer.observe(canvas);
     canvas.addEventListener("wheel",e=>{
@@ -821,7 +848,11 @@ _SCRIPT = r"""
     },
     setLayer(canvas,name,visible) {
       const s=canvas?._ma1;
-      if(s&&Object.hasOwn(s.layers,name)){s.layers[name]=!!visible;s.overlay=null;schedule(s);}
+      if(s&&Object.hasOwn(s.layers,name)){
+        s.layers[name]=!!visible;s.overlay=null;
+        if(name==="openings"&&!visible){s.hoverOpening=null;s.selectedOpening=null;}
+        schedule(s);
+      }
     },
     camera(canvas,action) {
       const s=canvas?._ma1;if (!s) return;

@@ -58,7 +58,7 @@ class ResultWorkspace:
                         self._main[name] = pane
                 with ui.column().classes("lab-result-sidebar"):
                     self.controls = ui.column().classes("lab-result-controls")
-                    ui.separator().classes("lab-result-divider")
+                    self.controls_divider = ui.separator().classes("lab-result-divider")
                     self._contexts = {}
                     for name in views:
                         context = ui.column().classes("lab-result-context")

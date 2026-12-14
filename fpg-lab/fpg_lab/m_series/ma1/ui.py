@@ -453,7 +453,7 @@ async def run_page(runtime, experiment_id, *, standalone=False):
         solver_message = ui.label().classes("text-sm whitespace-normal")
         open_analysis = action_button("Analyze infeasibility", role="general", icon="search").props("dense outline no-caps")
         open_analysis.set_visibility(False)
-        ui.label("Cases").classes("font-semibold text-sm")
+        case_label = ui.label("Cases").classes("font-semibold text-sm")
         case_picker = ui.radio({}).props("dense").classes("w-full max-h-48 overflow-auto")
         stage_label = ui.label("Stage").classes("font-semibold text-sm")
         stage_picker = ui.radio({}, value=None).props("dense").classes("w-full")
@@ -534,6 +534,17 @@ async def run_page(runtime, experiment_id, *, standalone=False):
 
     def render():
         item = state["record"]
+        evaluation_active = workspace.active_view == "Evaluation"
+        # Evaluation owns its inspector. Keep only case navigation for legacy
+        # multi-case runs; management actions remain available in other tabs.
+        show_case_controls = not evaluation_active or bool(item and len(item["cases"]) > 1)
+        workspace.controls.set_visibility(show_case_controls)
+        workspace.controls_divider.set_visibility(show_case_controls)
+        for control in (status, sound_button, solver_status, solver_stage,
+                        solver_message, terminate, retry_button):
+            control.set_visibility(not evaluation_active)
+        case_label.set_visibility(show_case_controls)
+        case_picker.set_visibility(show_case_controls)
         if not item:
             return
         cases = item["cases"]
@@ -551,6 +562,8 @@ async def run_page(runtime, experiment_id, *, standalone=False):
         case_picker.update()
         case = cases[case_picker.value] if case_picker.value is not None else None
         render_solver_status(item, case)
+        if evaluation_active:
+            open_analysis.set_visibility(False)
         if case and case.get("opening_status") not in (None, "optimal", "feasible", "running"):
             status.set_text(status.text + " · Openings: " + case["opening_status"].replace("_", " "))
         if case and case.get("evaluation_status") in ("invalid", "error", "unavailable"):
@@ -567,7 +580,7 @@ async def run_page(runtime, experiment_id, *, standalone=False):
         stage_selectable = workspace.active_view not in ("Post Process", "Openings", "Evaluation")
         stage_label.set_visibility(bool(stages) and stage_selectable)
         stage_picker.set_visibility(bool(stages) and stage_selectable)
-        copy_button.set_visibility(workspace.active_view != "Post Process")
+        copy_button.set_visibility(workspace.active_view not in ("Post Process", "Evaluation"))
         stage_picker.update()
         selected_stage = OPENING_STAGE if workspace.active_view in ("Openings", "Evaluation") else stage_picker.value
         stage = next((entry for entry in stages if entry["name"] == selected_stage), None)

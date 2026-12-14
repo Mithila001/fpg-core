@@ -113,6 +113,7 @@ class EvaluationView:
         self.rows = {}
         self.names = {}
         self.updating = False
+        self.openings_visible = True
         with workspace.main("Evaluation").classes("ma1-result-pane"):
             with ui.row().classes("w-full items-center justify-between gap-2"):
                 with ui.column().classes("gap-0 min-w-0"):
@@ -121,6 +122,11 @@ class EvaluationView:
                 with ui.row().classes("items-center gap-1"):
                     self.mode = ui.toggle(["Paths", "Heatmap", "Coverage"], value="Paths").props("dense no-caps")
                     self.mode.set_visibility(False)
+                    self.openings_button = action_button(
+                        "Openings", icon="visibility", role="subtle", on_click=self.toggle_openings
+                    ).props('dense no-caps aria-pressed="true"').classes(
+                        "ma1-evaluation-opening-toggle"
+                    ).tooltip("Show or hide doors, windows and passages")
                     for icon, action, label in (
                         ("remove", "out", "Zoom out"), ("add", "in", "Zoom in"),
                         ("fit_screen", "fit", "Fit floor"),
@@ -129,10 +135,14 @@ class EvaluationView:
                             f'dense aria-label="{label}"').tooltip(label)
             self.canvas = ResultCanvas()
             self.legend = ui.label("Hover to inspect · Wheel to zoom · Drag to pan").classes("text-xs lab-muted")
-        with workspace.context("Evaluation"):
+        with workspace.context("Evaluation").classes("ma1-evaluation-context"):
             self.summary = ui.column().classes("w-full gap-1")
             ui.separator()
-            self.selector = ui.radio(EVALUATORS, value=EXTERIOR).props("dense").classes("w-full")
+            with ui.column().classes("w-full gap-1"):
+                ui.label("Evaluators").classes("text-sm font-semibold")
+                self.selector = ui.radio(EVALUATORS, value=EXTERIOR).props("dense").classes(
+                    "w-full ma1-evaluation-selector"
+                )
             self.route_picker = ui.select({"all": "All routes"}, value="all", label="Walking route").props(
                 "dense outlined").classes("w-full")
             self.route_picker.set_visibility(False)
@@ -142,6 +152,13 @@ class EvaluationView:
         self.mode.on_value_change(lambda _: self.render_selected())
         self.route_picker.on_value_change(lambda _: self.render_selected())
 
+    def toggle_openings(self):
+        self.openings_visible = not self.openings_visible
+        icon = "visibility" if self.openings_visible else "visibility_off"
+        self.openings_button.set_text("Openings" if self.openings_visible else "Openings off")
+        self.openings_button.props(f'icon={icon} aria-pressed="{str(self.openings_visible).lower()}"')
+        self.canvas.set_layer("openings", self.openings_visible)
+
     def update(self, case, document):
         self.updating = True
         try:
@@ -149,6 +166,7 @@ class EvaluationView:
             case = case or {}
             opening = next((stage for stage in case.get("stages", []) if stage["name"] == OPENING_STAGE), None)
             self.plan = ((opening or {}).get("data", {}).get("result") or {}).get("floor_plan")
+            self.openings_button.set_enabled(bool(self.plan and self.plan.get("openings")))
             self.rows = evaluation_rows(case) if self.plan and case.get("scoring_basis") == "openings" else {}
             self.names = {r["id"]: r.get("name", r["id"]) for r in (self.plan or {}).get("rooms", [])}
             keys = EVALUATORS if not self.rows or any(k in self.rows for k in (EXTERIOR, TRAFFIC)) else {
@@ -163,20 +181,28 @@ class EvaluationView:
             with self.summary:
                 result = (case.get("scoring") or {}).get("result") or {}
                 status = case.get("evaluation_status")
+                with ui.row().classes("w-full items-center justify-between gap-2"):
+                    ui.label("Architectural quality" if EXTERIOR in self.rows or not self.rows
+                             else "Legacy quality score").classes("text-sm font-medium lab-muted")
+                    if case.get("evaluation_duration_ms") is not None:
+                        ui.label(f"{case['evaluation_duration_ms'] / 1000:.2f} s").classes(
+                            "text-xs lab-muted tabular-nums"
+                        ).tooltip("Evaluation time")
                 if self.rows and result.get("passed_critical") is False:
                     ui.label("Invalid floor plan").classes("text-lg font-semibold text-rose-300")
                     ui.label("Quality score withheld · independent diagnostics where available").classes("text-xs lab-muted")
                 elif self.rows and isinstance(result.get("total_score"), (int, float)):
-                    ui.label(f"{result['total_score']:.1f} / 100").classes("text-2xl font-semibold tabular-nums")
-                    ui.label("Architectural quality" if EXTERIOR in self.rows else "Legacy quality score").classes("text-xs lab-muted")
+                    with ui.row().classes("items-baseline gap-2"):
+                        ui.label(f"{result['total_score']:.1f}").classes("text-3xl font-semibold tabular-nums")
+                        ui.label("/ 100").classes("text-sm lab-muted")
                 else:
                     text = {"running": "Evaluating…", "error": "Evaluation error",
                             "unavailable": "Evaluation unavailable"}.get(status, "Waiting for openings")
                     ui.label(text).classes("text-base font-semibold")
                     if status == "unavailable":
                         ui.label("A completed opening layout is required.").classes("text-xs lab-muted")
-                if case.get("evaluation_duration_ms") is not None:
-                    ui.label(f"Evaluation time: {case['evaluation_duration_ms'] / 1000:.2f} s").classes("text-xs lab-muted")
+                if status == "unavailable" and case.get("opening_error"):
+                    ui.label(case["opening_error"]["message"]).classes("text-xs text-amber-300 whitespace-normal")
                 if case.get("evaluation_error"):
                     ui.label(case["evaluation_error"]["message"]).classes("text-xs text-rose-300 whitespace-normal")
                 if case.get("evaluation_diagnostic_error"):
@@ -205,8 +231,8 @@ class EvaluationView:
         finally:
             self.updating = False
         self.title.set_text(EVALUATORS.get(key, str(key).replace("_", " ").title()))
-        self.caption.set_text("Independent diagnostic · not counted in the score" if row.get("diagnostic")
-                              else "Final plan with openings · " + score_label(row))
+        self.caption.set_visibility(bool(row.get("diagnostic")))
+        self.caption.set_text("Independent diagnostic · not counted in the score" if row.get("diagnostic") else "")
         selected_route = self.route_picker.value
         mode = self.mode.value
         overlays = evaluation_overlays(key, payload, routes, selected_route) if not is_traffic or mode == "Paths" else []
@@ -230,8 +256,11 @@ class EvaluationView:
         self.legend.set_text(legend)
         self.inspector.clear()
         with self.inspector:
-            ui.label(EVALUATORS.get(key, str(key).replace("_", " ").title())).classes("text-sm font-semibold")
-            ui.label(score_label(row)).classes("text-lg font-semibold tabular-nums")
+            with ui.row().classes("w-full justify-between items-center gap-2 flex-nowrap"):
+                ui.label(EVALUATORS.get(key, str(key).replace("_", " ").title())).classes(
+                    "text-sm font-semibold min-w-0"
+                )
+                ui.label(score_label(row)).classes("text-lg font-semibold tabular-nums shrink-0")
             if not row:
                 ui.label("No evaluation result for this view.").classes("text-xs lab-muted")
                 return
@@ -245,6 +274,13 @@ class EvaluationView:
                 return
             if row.get("passed_threshold") is None and not row.get("diagnostic"):
                 _item("Contribution", f"{row.get('contribution', 0):.1f} points")
+            findings = row.get("findings", [])
+            if findings:
+                with ui.expansion(f"Findings ({len(findings)})", value=True).props("dense").classes("w-full"):
+                    for finding in findings:
+                        ui.label(finding["message"]).classes("text-xs whitespace-normal " + (
+                            "text-rose-300" if finding.get("severity") == "error" else "text-amber-300"
+                            if finding.get("severity") == "warning" else "lab-muted"))
             if key == EXTERIOR:
                 for label, score, _weight in payload.get("components", []):
                     _item(label, f"{score:.1f} / 100")
@@ -295,13 +331,6 @@ class EvaluationView:
             with ui.expansion("Measurements", value=key in ("geometry_integrity", "enclosed_voids", "living_space_quality")).props("dense").classes("w-full"):
                 for metric in row.get("metrics", []):
                     _item(metric["name"].replace("_", " ").replace(".", " · "), _metric_value(metric))
-            findings = row.get("findings", [])
-            if findings:
-                with ui.expansion(f"Findings ({len(findings)})", value=True).props("dense").classes("w-full"):
-                    for finding in findings:
-                        ui.label(finding["message"]).classes("text-xs whitespace-normal " + (
-                            "text-rose-300" if finding.get("severity") == "error" else "text-amber-300"
-                            if finding.get("severity") == "warning" else "lab-muted"))
             # Do not duplicate the large heatmap in another browser widget.
             raw = {**row, "visualization_payload": {k: v for k, v in payload.items() if k != "heatmap"}} if is_traffic else row
             json_panel("Raw evaluation details", raw)
