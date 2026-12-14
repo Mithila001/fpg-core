@@ -74,3 +74,29 @@ class OpeningDemand:
     options: tuple[PlacementOption, ...]
     objective_tier: str
     category: str
+
+
+def physical_wall_key(
+    prepared: PreparedFloorPlan, wall: AnalyzedWall, room_id: RoomId
+) -> tuple[WallOrientation, int, int, int]:
+    """Identify a continuous physical room edge, independent of atomic shared spans."""
+    points = prepared.rooms_by_id[room_id].boundary.points
+    spans = []
+    for first, second in zip(points, (*points[1:], points[0]), strict=True):
+        x1, y1 = round(first.x * prepared.scale), round(first.y * prepared.scale)
+        x2, y2 = round(second.x * prepared.scale), round(second.y * prepared.scale)
+        if wall.orientation is WallOrientation.HORIZONTAL and y1 == y2 == wall.fixed_coordinate:
+            spans.append(tuple(sorted((x1, x2))))
+        elif wall.orientation is WallOrientation.VERTICAL and x1 == x2 == wall.fixed_coordinate:
+            spans.append(tuple(sorted((y1, y2))))
+    merged: list[tuple[int, int]] = []
+    for start, end in sorted(spans):
+        if merged and start <= merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(end, merged[-1][1]))
+        else:
+            merged.append((start, end))
+    start, end = next(
+        ((start, end) for start, end in merged if start <= wall.start and wall.end <= end),
+        (wall.start, wall.end),
+    )
+    return wall.orientation, wall.fixed_coordinate, start, end

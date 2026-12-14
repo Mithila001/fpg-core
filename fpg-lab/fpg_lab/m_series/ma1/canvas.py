@@ -6,6 +6,8 @@ from nicegui import ui
 
 from fpg_lab.visualization.figures import ROOM_COLORS
 
+from .openings import OPENING_STYLE, opening_category
+
 
 def install():
     ui.add_head_html("<script>" + _SCRIPT + "</script>")
@@ -211,6 +213,7 @@ def result_payload(plan, document, case_name, scoring_details, message):
     boundary = boundary or [[0, 0], [width, 0], [width, length], [0, length]]
     all_points = boundary + [point for room in rooms for point in room["ring"]]
     all_points += [point for overlay in overlays for point in overlay["ring"]]
+    room_index = {room["id"]: room for room in plan.get("rooms", [])}
     data.update(
         floor={"width": width, "length": length},
         boundary=boundary,
@@ -228,7 +231,14 @@ def result_payload(plan, document, case_name, scoring_details, message):
             {
                 "ring": [[opening["start"]["x"], opening["start"]["y"]],
                          [opening["end"]["x"], opening["end"]["y"]]],
-                "color": "#75beff" if opening["opening_type"] == "window" else "#dcdcaa",
+                "color": OPENING_STYLE[opening_category(opening, room_index)][1],
+                "category": opening_category(opening, room_index),
+                "id": str(opening["id"]),
+                "label": OPENING_STYLE[opening_category(opening, room_index)][0],
+                "rooms": " / ".join(
+                    room_index.get(room_id, {}).get("name", str(room_id))
+                    for room_id in opening.get("connected_room_ids", ())
+                ),
             }
             for opening in plan.get("openings", [])
         ],
@@ -275,6 +285,14 @@ def format_area(area, units=10):
 class ResultCanvas(HintCanvas):
     def show_plan(self, plan, document, case_name, scoring_details, *, message):
         self._receive(result_payload(plan, document, case_name, scoring_details, message))
+
+    def show_openings(self, plan, document, case_name, *, message):
+        payload = result_payload(plan, document, case_name, {}, message)
+        payload["opening_mode"] = True
+        self._receive(payload)
+
+    def select_opening(self, opening_id):
+        self._call("selectOpening", opening_id)
 
     def show_repair(self, plan, document, case_name, overlays, flexibility, *,
                     show_flexibility=False):
@@ -406,6 +424,36 @@ _SCRIPT = r"""
     }
     return {x:(span[0]+span[1])/2,y,width:best,height:t-b};
   }
+  function openingVisible(s,o) {
+    return o.category==="window"?s.layers.windows:
+      o.category==="cased"?s.layers.passages:s.layers.doors;
+  }
+  function drawOpening(s,o) {
+    if(!openingVisible(s,o))return;
+    const c=s.ctx, [a,b]=o.ring, [x1,y1]=screen(s,...a),[x2,y2]=screen(s,...b);
+    const len=Math.hypot(x2-x1,y2-y1);
+    if(len<.01)return;
+    const nx=-(y2-y1)/len,ny=(x2-x1)/len;
+    const selected=o.id===s.selectedOpening||o.id===s.hoverOpening;
+    c.save();
+    c.lineCap="butt";
+    // Knock out the drawn wall, so an opening reads as an actual gap.
+    c.strokeStyle="#191b20";c.lineWidth=selected?13:9;
+    line(c,x1,y1,x2,y2);
+    c.strokeStyle=o.color;c.lineWidth=selected?3.5:2;
+    if(o.category==="window") {
+      line(c,x1+nx*2.3,y1+ny*2.3,x2+nx*2.3,y2+ny*2.3);
+      line(c,x1-nx*2.3,y1-ny*2.3,x2-nx*2.3,y2-ny*2.3);
+    } else {
+      if(o.category==="cased")c.setLineDash([4,3]);
+      line(c,x1,y1,x2,y2);
+      c.setLineDash([]);
+    }
+    const cap=selected?6:4.5;
+    line(c,x1-nx*cap,y1-ny*cap,x1+nx*cap,y1+ny*cap);
+    line(c,x2-nx*cap,y2-ny*cap,x2+nx*cap,y2+ny*cap);
+    c.restore();
+  }
   function drawPlan(s) {
     const c=s.ctx,d=s.data, {width,length}=d.floor;
     trace(s,d.boundary);c.fillStyle="#20252d";c.fill();
@@ -420,8 +468,9 @@ _SCRIPT = r"""
     }
     for(const room of d.rooms) {
       trace(s,room.ring);
-      c.fillStyle=room.color+(room.id===s.hover?"85":"45");c.fill();
-      c.strokeStyle=room.color;c.lineWidth=room.id===s.hover?2.5:1.5;c.stroke();
+      c.fillStyle=room.color+(room.id===s.hover?"85":d.opening_mode?"30":"45");c.fill();
+      c.strokeStyle=d.opening_mode?"#83909d":room.color;
+      c.lineWidth=room.id===s.hover?2.5:1.5;c.stroke();
     }
     trace(s,d.boundary);c.strokeStyle="#aeb9c4";c.lineWidth=1.4;c.stroke();
     for(const room of d.rooms) {
@@ -454,7 +503,8 @@ _SCRIPT = r"""
       c.restore();
     }
     for(const opening of d.openings) {
-      trace(s,opening.ring,false);c.strokeStyle=opening.color;c.lineWidth=4;c.stroke();
+      if(d.opening_mode)drawOpening(s,opening);
+      else {trace(s,opening.ring,false);c.strokeStyle=opening.color;c.lineWidth=4;c.stroke();}
     }
     if(s.layers.recesses) {
       for(const overlay of d.overlays) {
@@ -483,6 +533,14 @@ _SCRIPT = r"""
       if(room.flexibility_detail)detail+=" · "+room.flexibility_detail;
     }
     if(overlay)detail=overlay.label+" · "+overlay.detail;
+    if(d.opening_mode) {
+      const opening=d.openings.find(o=>o.id===(s.hoverOpening||s.selectedOpening)&&openingVisible(s,o));
+      if(opening) {
+        const [a,b]=opening.ring, width=Math.hypot(a[0]-b[0],a[1]-b[1]);
+        detail=opening.label+" · "+(u?number(width/u)+" m":number(width)+" u")+
+          (opening.rooms?" · "+opening.rooms:"");
+      }
+    }
     s.hud.textContent=[dimensions,d.rooms.length+" rooms",
       Math.round(100*s.scale/s.fit)+"% zoom",detail].filter(Boolean).join(" · ");
   }
@@ -612,7 +670,8 @@ _SCRIPT = r"""
   function mount(canvas,hud,eventName) {
     const s={canvas,hud,eventName,ctx:canvas.getContext("2d"),data:{points:[]},
       w:0,h:0,scale:1,fit:1,ox:0,oy:0,frame:0,room:null,hover:null,drag:null,
-      message:"",locked:false,overlay:null,layers:{grid:true,recesses:true}};
+      message:"",locked:false,overlay:null,hoverOpening:null,selectedOpening:null,
+      layers:{grid:true,recesses:true,doors:true,passages:true,windows:true}};
     canvas._ma1=s;
     const observer=new ResizeObserver(()=>resize(s));observer.observe(canvas);
     canvas.addEventListener("wheel",e=>{
@@ -651,6 +710,8 @@ _SCRIPT = r"""
           const [wx,wy]=world(s,x,y);
           s.hover=[...s.data.rooms].reverse().find(r=>contains(r.ring,wx,wy))?.id??null;
           s.overlay=null;
+          s.hoverOpening=s.data.opening_mode?
+            s.data.openings.find(o=>openingVisible(s,o)&&segmentDistance(wx,wy,o.ring[0],o.ring[1])*s.scale<8)?.id??null:null;
           if(s.layers.recesses) {
             for(let i=s.data.overlays.length-1;i>=0;i--) {
               const o=s.data.overlays[i];
@@ -676,7 +737,7 @@ _SCRIPT = r"""
       canvas.style.cursor="grab";schedule(s);
     });
     canvas.addEventListener("pointercancel",()=>{s.drag=null;s.message="";schedule(s);});
-    canvas.addEventListener("pointerleave",()=>{s.hover=null;s.overlay=null;schedule(s);});
+    canvas.addEventListener("pointerleave",()=>{s.hover=null;s.overlay=null;s.hoverOpening=null;schedule(s);});
     canvas.addEventListener("keydown",e=>{
       if (e.key==="Home") {e.preventDefault();fit(s);return;}
       if (e.key==="+"||e.key==="="||e.key==="-") {
@@ -699,9 +760,14 @@ _SCRIPT = r"""
       const old=s.data;
       const preserve=data.result&&old.result&&data.floor&&old.floor&&data.case===old.case&&
         JSON.stringify(data.bounds)===JSON.stringify(old.bounds);
-      s.data=data;s.room=null;s.hover=null;s.overlay=null;s.message="";
+      s.data=data;s.room=null;s.hover=null;s.overlay=null;s.hoverOpening=null;s.message="";
+      if(!data.openings?.some(o=>o.id===s.selectedOpening))s.selectedOpening=null;
       if(!preserve)s.drag=null;
       if (!s.w) resize(s);else if(preserve)schedule(s);else fit(s);
+    },
+    selectOpening(canvas,id) {
+      const s=canvas?._ma1;
+      if(s){s.selectedOpening=id;schedule(s);}
     },
     setLayer(canvas,name,visible) {
       const s=canvas?._ma1;

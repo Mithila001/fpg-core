@@ -221,8 +221,11 @@ FloorPlan(
 The displayed mutable defaults are created per instance by factories. `RoomRole`
 values are `standard` and `solver_placeholder`.
 `RoomMetadata(source_room_ids=(), applied_transformations=())` records provenance.
-Opening types are `door` and `window`; purposes are `room_connection`,
-`main_entrance`, `secondary_entrance`, and `daylight`. Geometry-changing post-processing
+Opening types are `door` (traversable opening family) and `window`; purposes are
+`room_connection`, `cased_opening`, `main_entrance`, `secondary_entrance`,
+and `daylight`. A cased opening has no door leaf and participates in traversal
+like a room connection. Consumers rendering physical doors must distinguish
+its purpose. Geometry-changing post-processing
 mutates the supplied `FloorPlan`; opening generation and both scoring features do not.
 
 ## Shared Public Export Inventory
@@ -284,7 +287,7 @@ mutates the supplied `FloorPlan`; opening generation and both scoring features d
 | `MatchPolicy` | enum | `AND='and'; OR='or'` | Documented in the corresponding feature/shared section. |
 | `NormalizedLand` | dataclass/contract | `(boundary: 'Polygon', edges: 'tuple[LandEdge, ...]', main_entry_road: 'RoadAttachment') -> None` | NormalizedLand(boundary: 'Polygon', edges: 'tuple[LandEdge, ...]', main_entry_road: 'RoadAttachment') |
 | `OpeningId` | constant/type alias | `NewType instance` | NewType creates simple unique types with almost zero runtime overhead. |
-| `OpeningPurpose` | enum | `ROOM_CONNECTION='room_connection'; MAIN_ENTRANCE='main_entrance'; SECONDARY_ENTRANCE='secondary_entrance'; DAYLIGHT='daylight'` | Documented in the corresponding feature/shared section. |
+| `OpeningPurpose` | enum | `ROOM_CONNECTION='room_connection'; CASED_OPENING='cased_opening'; MAIN_ENTRANCE='main_entrance'; SECONDARY_ENTRANCE='secondary_entrance'; DAYLIGHT='daylight'` | Documented in the corresponding feature/shared section. |
 | `OpeningType` | enum | `DOOR='door'; WINDOW='window'` | Documented in the corresponding feature/shared section. |
 | `Point` | dataclass/contract | `(x: 'float', y: 'float') -> None` | Point(x: 'float', y: 'float') |
 | `Polygon` | dataclass/contract | `(points: 'tuple[Point, ...]') -> None` | Polygon(points: 'tuple[Point, ...]') |

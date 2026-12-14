@@ -6,7 +6,7 @@ from typing import Any
 
 from ortools.sat.python import cp_model
 
-from ..domain import OpeningType, RoomId
+from ..domain import OpeningPurpose, OpeningType, RoomId
 from .config import FloorPlanOpeningsConfig
 from .constraints import OPENING_CONSTRAINT_TYPES
 from .constraints.base import OpeningConstraint
@@ -192,16 +192,12 @@ def _create_position_cost(
         context.new_name("position_cost", option.id),
     )
 
-    interior = demand.opening_type is OpeningType.DOOR and wall.kind is WallKind.SHARED
     policy = (
-        context.config.interior_doors.resolve(
-            tuple(
-                context.prepared.rooms_by_id[room_id].room_type
-                for room_id in wall.room_ids
-            )
+        context.config.door_policy(
+            tuple(context.prepared.rooms_by_id[room_id].room_type for room_id in wall.room_ids),
+            demand.purpose, shared=wall.kind is WallKind.SHARED,
         )
-        if interior
-        else None
+        if demand.opening_type is OpeningType.DOOR else None
     )
     if demand.opening_type is OpeningType.DOOR and (
         policy is None or policy.placement_preference == "wall_end"
@@ -216,6 +212,11 @@ def _create_position_cost(
             context.model.Add(edge_deviation == latest - start)
         else:
             context.model.Add(edge_deviation == start - clearance)
+        full_position_cost = edge_deviation
+    elif policy is not None and policy.placement_preference == "wall_span":
+        # Preserve one useful continuous wall remainder, without imposing a room corner.
+        edge_deviation = context.model.NewIntVar(0, wall.length, context.new_name("wall_span", option.id))
+        context.model.AddMinEquality(edge_deviation, [start, wall.length - start - option.width])
         full_position_cost = edge_deviation
     else:
         center_expression = 2 * start + option.width - wall.length
@@ -237,22 +238,16 @@ def _create_variables(context: OpeningModelContext) -> None:
     for demand in context.demands:
         for option_index, option in enumerate(demand.options):
             wall = walls[option.wall_id]
-            interior = (
-                demand.opening_type is OpeningType.DOOR and wall.kind is WallKind.SHARED
-            )
             policy = (
-                context.config.interior_doors.resolve(
-                    tuple(
-                        context.prepared.rooms_by_id[room_id].room_type
-                        for room_id in wall.room_ids
-                    )
+                context.config.door_policy(
+                    tuple(context.prepared.rooms_by_id[room_id].room_type for room_id in wall.room_ids),
+                    demand.purpose, shared=wall.kind is WallKind.SHARED,
                 )
-                if interior
-                else None
+                if demand.opening_type is OpeningType.DOOR else None
             )
             window_policy = (
                 context.config.window_policy(
-                    context.prepared.rooms_by_id[wall.room_ids[0]].room_type
+                    context.prepared.rooms_by_id[demand.room_ids[0]].room_type
                 )
                 if demand.opening_type is OpeningType.WINDOW
                 else None
@@ -371,7 +366,60 @@ def _apply_constraints(context: OpeningModelContext) -> None:
         context.applied_constraints.append(constraint_id)
 
 
+def _coverage_objective(context: OpeningModelContext) -> tuple[bool, Any]:
+    """Prefer room daylight coverage and useful access without rewarding redundant passages."""
+    scale = context.prepared.scale
+    costs = []
+    preference_bound = 0
+    passage_terms = []
+    secondary_terms = []
+    for item in context.all_variables:
+        if item.demand.opening_type is OpeningType.WINDOW:
+            room_type = context.prepared.rooms_by_id[item.demand.room_ids[0]].room_type
+            preferred = context.config.window_policy(room_type).preferred_clearance
+        else:
+            policy = context.config.door_policy(
+                tuple(context.prepared.rooms_by_id[r].room_type for r in item.wall.room_ids),
+                item.demand.purpose, shared=item.wall.kind is WallKind.SHARED,
+            )
+            preferred = policy.preferred_clearance if policy else 0.0
+            if item.demand.purpose is OpeningPurpose.SECONDARY_ENTRANCE:
+                secondary_terms.append(item.selected)
+            elif item.demand.purpose is not OpeningPurpose.MAIN_ENTRANCE:
+                passage_terms.append(item.selected)
+        option_cost = item.option_cost * scale + 1
+        costs.append(item.position_cost + option_cost * item.selected
+                     + 4 * item.clearance_deficit + 2 * item.window_clearance_deficit)
+        preference_bound += item.wall.length + option_cost + 8 * round(preferred * scale)
+    passage_weight = preference_bound + 1
+    secondary_weight = passage_weight * (len(passage_terms) + 1)
+    extra_weight = secondary_weight * (len(secondary_terms) + 1)
+    first_windows = []
+    extra_windows = []
+    for demand in context.demands:
+        if demand.opening_type is not OpeningType.WINDOW:
+            continue
+        selected = sum(item.selected for item in context.variables_by_demand.get(demand.id, ()))
+        (first_windows if demand.objective_tier == "window" else extra_windows).append(selected)
+    first_weight = extra_weight * (len(extra_windows) + 1)
+    if first_weight * (len(first_windows) + 1) >= (1 << 60):
+        raise OpeningConfigurationError("opening coverage objective exceeds safe integer limits")
+    # Normal passage quality matters after avoiding extra passages. Window count
+    # rewards stop at the configured target, never simply fill the available walls.
+    objective = (
+        first_weight * sum(first_windows) + extra_weight * sum(extra_windows)
+        + secondary_weight * sum(secondary_terms) - passage_weight * sum(passage_terms)
+        - sum(costs)
+    )
+    context.model.Maximize(objective)
+    context.objective_terms.extend(("window_coverage", "preferred_window_count",
+                                    "secondary_entrance", "passage_economy", "placement_quality"))
+    return True, objective
+
+
 def _apply_objective(context: OpeningModelContext) -> tuple[bool, Any]:
+    if context.config.objective.strategy == "coverage" and context.all_variables:
+        return _coverage_objective(context)
     if not context.all_variables:
         return False, 0
     maximum_position = sum(item.wall.length for item in context.all_variables)
@@ -385,7 +433,7 @@ def _apply_objective(context: OpeningModelContext) -> tuple[bool, Any]:
         2
         * round(
             context.config.window_policy(
-                context.prepared.rooms_by_id[item.wall.room_ids[0]].room_type
+                context.prepared.rooms_by_id[item.demand.room_ids[0]].room_type
             ).preferred_clearance
             * context.prepared.scale
         )

@@ -15,6 +15,7 @@ from fpg_lab.integrations.fpg_core.solver import refinement_profile
 
 from .constraints import build_registry
 from .preprocessing import coverage_settings, hallway_selection, prepare_input, with_coverage, with_hallway_length
+from .openings import OPENING_STAGE
 from .presets import validate_preset
 
 SPEC = TypeAdapter(FloorPlanGenerationSpec)
@@ -239,10 +240,45 @@ def execute(runtime, run_id):
             )
             if getattr(execution.result.status, "value", execution.result.status) != "success":
                 raise RuntimeError(str(execution.result.failure))
+            plan = execution.result.floor_plan
+            score_adapter = adapter
+            case["scoring_basis"] = "geometry"
+            # Historical snapshots deliberately keep their original geometry-only workflow.
+            if config.openings is not None:
+                stage = "openings"
+                case["opening_status"] = "running"
+                save(cases)
+                begin = perf_counter()
+                try:
+                    openings = record(OPENING_STAGE, adapter.generate_floor_plan_openings, plan, debug=True)
+                    case["opening_status"] = getattr(openings.result.status, "value", openings.result.status)
+                    if openings.result.solved and openings.result.floor_plan is not None:
+                        plan = openings.result.floor_plan
+                        case["scoring_basis"] = "openings"
+                    else:
+                        case["opening_error"] = {"message": openings.result.message}
+                except InterruptedError:
+                    raise
+                except Exception as exc:
+                    # A failed opening stage never discards the completed geometry.
+                    case["opening_status"] = "error"
+                    case["opening_error"] = error_payload(exc, stage=stage)
+                    if not any(s["name"] == OPENING_STAGE for s in case["stages"]):
+                        case["stages"].append({
+                            "name": OPENING_STAGE,
+                            "data": {"result": {"status": "error", "floor_plan": None,
+                                                "message": str(exc)}, "details": None},
+                            "duration_ms": int((perf_counter() - begin) * 1000),
+                        })
+                save(cases)
             stage = "scoring"
+            if case["scoring_basis"] == "openings":
+                # Use the configured traffic evaluator only when real passages exist.
+                scoring = runtime.codec.decode_floor_scoring(snapshot["configuration"]["floor_plan_scoring"])
+                score_adapter = runtime.adapter_factory(replace(config, floor_plan_scoring=scoring))
             save(cases)
-            case["scoring"] = result_document(adapter.score_completed_floor_plan(
-                execution.result.floor_plan, spec, debug=True
+            case["scoring"] = result_document(score_adapter.score_completed_floor_plan(
+                plan, spec, debug=True
             ))
             case["status"] = "completed"
         except InterruptedError:

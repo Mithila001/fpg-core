@@ -131,4 +131,6 @@ def upgrade_profile(payload, default):
         result = deepcopy(result)
         for name, preference in missing:
             result["floor_plan_solver"][name]["soft_constraints"].append(deepcopy(preference))
+    if "opening_generation" not in result["ma1"]:
+        result["ma1"]["opening_generation"] = deepcopy(default["ma1"]["opening_generation"])
     return result

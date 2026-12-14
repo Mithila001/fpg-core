@@ -69,7 +69,7 @@ class WalkingNavigation:
             seen.add(opening.id)
             if (
                 opening.opening_type is OpeningType.DOOR
-                and opening.purpose is OpeningPurpose.ROOM_CONNECTION
+                and opening.purpose in {OpeningPurpose.ROOM_CONNECTION, OpeningPurpose.CASED_OPENING}
                 and len(ids) == 2
             ):
                 doors.append(line)

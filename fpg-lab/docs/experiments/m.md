@@ -23,7 +23,7 @@ as T does. A flagship can evolve independently; it is not a production Core API.
 isolated, requirements-driven solver workspace. It reuses preprocessing directly,
 selects a fixed or random hallway count (1–10), estimates minimum coverage and
 runs CP-SAT without Phase 1. It owns its experimental constraint policies,
-optional refinement, post-processing, scoring, result inspection and export.
+optional refinement, post-processing, opening generation, scoring, result inspection and export. Opening policies and the dedicated Openings view are local to M-A-1; reusable Core support is opt-in.
 
 Profiles and setup settings are owned by M-A-1 as JSON; run snapshots and results
 are stored as compressed JSON. No data is read from or written to shared SQLite. The ordinary Lab host

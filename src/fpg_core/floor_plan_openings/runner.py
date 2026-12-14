@@ -16,6 +16,7 @@ from .contracts import (
 )
 from .extractor import extract_floor_plan
 from .model import BuiltOpeningModel
+from .features.windows import eligible_window_walls
 from .validation import validate_generated_floor_plan
 
 
@@ -136,13 +137,9 @@ def _issues(
         if not variables:
             if demand.feature_id == "windows":
                 room = built.context.prepared.rooms_by_id[demand.room_ids[0]]
-                exterior = [
-                    wall
-                    for wall in built.context.prepared.walls
-                    if wall.kind.value == "exterior" and room.id in wall.room_ids
-                ]
+                exterior = eligible_window_walls(built.context.prepared, built.context.config, room.id)
                 reason = (
-                    "no exterior exposure"
+                    "no eligible window wall (exposure or room policy)"
                     if not exterior
                     else "insufficient exterior wall length for the configured window and minimum clearance"
                 )
@@ -155,10 +152,11 @@ def _issues(
                     )
                 )
                 continue
-            required = demand.purpose in {
-                OpeningPurpose.MAIN_ENTRANCE,
-                OpeningPurpose.SECONDARY_ENTRANCE,
-            }
+            required = (
+                demand.purpose is OpeningPurpose.MAIN_ENTRANCE
+                or (demand.purpose is OpeningPurpose.SECONDARY_ENTRANCE
+                    and built.context.config.policy.secondary_entrance_required)
+            )
             result.append(
                 OpeningIssue(
                     "no_required_candidate" if required else "no_candidate",
@@ -193,7 +191,7 @@ def _issues(
                 )
             for item in selected:
                 if item.demand.feature_id == "windows":
-                    room = built.context.prepared.rooms_by_id[item.wall.room_ids[0]]
+                    room = built.context.prepared.rooms_by_id[item.demand.room_ids[0]]
                     policy = built.context.config.window_policy(room.room_type)
                     scale = built.context.prepared.scale
                     start = solver.Value(item.start) / scale
@@ -211,13 +209,15 @@ def _issues(
                                 item.wall.id,
                             )
                         )
-                if item.demand.feature_id == "interior_doors":
-                    door_policy = built.context.config.interior_doors.resolve(
-                        tuple(
-                            built.context.prepared.rooms_by_id[room_id].room_type
-                            for room_id in item.wall.room_ids
-                        )
+                if (item.demand.feature_id == "interior_doors"
+                        or (item.demand.purpose is OpeningPurpose.MAIN_ENTRANCE and built.context.config.main_entrance_policy is not None)
+                        or (item.demand.purpose is OpeningPurpose.SECONDARY_ENTRANCE and built.context.config.secondary_entrance_policy is not None)):
+                    door_policy = built.context.config.door_policy(
+                        tuple(built.context.prepared.rooms_by_id[room_id].room_type for room_id in item.wall.room_ids),
+                        item.demand.purpose, shared=item.wall.kind.value == "shared",
                     )
+                    if door_policy is None:
+                        continue
                     scale = built.context.prepared.scale
                     start = solver.Value(item.start) / scale
                     end = (item.wall.length - solver.Value(item.end)) / scale
@@ -268,7 +268,7 @@ def solve_opening_model(
 
     started = perf_counter()
     status_code = solver.Solve(built.context.model)
-    if status_code == cp_model.OPTIMAL and built.has_objective:
+    if status_code == cp_model.OPTIMAL and built.has_objective and config.objective.strategy == "legacy":
         deficit = sum(
             solver.Value(value) if not isinstance(value, int) else value
             for value in built.clearance_deficits
@@ -292,9 +292,6 @@ def solve_opening_model(
                 status_code = cp_model.FEASIBLE
         else:
             status_code = cp_model.FEASIBLE
-    elif status_code == cp_model.FEASIBLE:
-        # The best clearance was not proven, so do not prioritize optional openings.
-        pass
     status = _map_status(status_code)
     solved = status.has_solution
     floor_plan = None

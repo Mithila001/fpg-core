@@ -40,6 +40,9 @@ class Adapter:
     def post_process_floor_plan(self, *_, **__):
         return Execution(Result(floor_plan=empty_plan()))
 
+    def generate_floor_plan_openings(self, plan, **_):
+        return Execution(Result(status="optimal", floor_plan=plan))
+
     def score_completed_floor_plan(self, *_, **__):
         return Execution(Result())
 
@@ -96,7 +99,7 @@ def test_refinement_failures_keep_latest_plan(tmp_path, monkeypatch, outcomes):
         assert seeds[2] is plans[0]
         assert seeds[3] is (plans[2] if outcomes[1] else plans[0])
         assert used[0] is (plans[2] if outcomes[1] else plans[0])
-        assert len(record["cases"][0]["stages"]) == 5
+        assert len(record["cases"][0]["stages"]) == 6
         assert record["cases"][0]["scoring"] is not None
     finally:
         runtime.close()
@@ -115,7 +118,9 @@ def test_preparation_and_pipeline_retry(tmp_path, monkeypatch):
         record = wait(runtime, run_id)
         assert record["status"] == "completed", record["error"]
         case = record["cases"][0]
-        assert [s["name"] for s in case["stages"]] == ["Initial", "Refinement 1", "Post-process"]
+        assert [s["name"] for s in case["stages"]] == ["Initial", "Refinement 1", "Post-process", "Openings"]
+        assert case["opening_status"] == "optimal"
+        assert case["scoring_basis"] == "openings"
         assert case["scoring"]["result"]["total_score"] == 90
         initial, options = calls[0]
         assert not initial.candidate_hints
@@ -241,5 +246,27 @@ def test_solver_range_and_count_independent_floor(tmp_path):
             dimensions = next(use.settings for use in profile.hard_constraints
                               if use.key == "hallway_dimensions")
             assert dimensions["maximum_length"] == 30
+    finally:
+        runtime.close()
+
+
+def test_opening_failure_preserves_post_processed_geometry(tmp_path, monkeypatch):
+    class FailingOpenings(Adapter):
+        def generate_floor_plan_openings(self, plan, **_):
+            raise RuntimeError("opening test failure")
+
+    monkeypatch.setattr(flow, "generate_floor_plan",
+                        lambda *_args, **_kwargs: Execution(Result(floor_plan=empty_plan())))
+    runtime = Runtime(tmp_path, adapter_factory=FailingOpenings)
+    try:
+        record = wait(runtime, flow.start(runtime, read_json(ROOT / "requirements.default.json"),
+                                          hallway_count=2, random_seed=19))
+        case = record["cases"][0]
+        assert record["status"] == "completed"
+        assert case["opening_status"] == "error"
+        assert case["scoring_basis"] == "geometry"
+        assert case["stages"][-2]["name"] == "Post-process"
+        assert case["stages"][-2]["data"]["result"]["floor_plan"] is not None
+        assert case["stages"][-1]["data"]["result"]["floor_plan"] is None
     finally:
         runtime.close()

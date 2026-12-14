@@ -22,6 +22,15 @@ class InteriorDoorFeature:
             for configured in config.policy.allowed_room_pairs
         )
 
+    @staticmethod
+    def _purpose(room_types: tuple[RoomType, ...], config: FloorPlanOpeningsConfig) -> OpeningPurpose:
+        pair = frozenset(room_types)
+        if pair == {RoomType.LIVING_ROOM, RoomType.VERANDA}:
+            return OpeningPurpose.MAIN_ENTRANCE
+        if any(pair == frozenset(allowed) for allowed in config.policy.cased_opening_pairs):
+            return OpeningPurpose.CASED_OPENING
+        return OpeningPurpose.ROOM_CONNECTION
+
     def build_demands(
         self,
         prepared: PreparedFloorPlan,
@@ -38,7 +47,9 @@ class InteriorDoorFeature:
                 right.room_type,
             } != {RoomType.BEDROOM, RoomType.ATTACHED_BATHROOM}:
                 continue
-            policy = config.interior_doors.resolve((left.room_type, right.room_type))
+            room_types = (left.room_type, right.room_type)
+            policy = config.door_policy(room_types, self._purpose(room_types, config), shared=True)
+            assert policy is not None
             if wall.length >= round(
                 policy.minimum_shared_wall * prepared.scale
             ) and self._allowed(left.room_type, right.room_type, config):
@@ -69,7 +80,7 @@ class InteriorDoorFeature:
         demands: list[OpeningDemand] = []
         for index, (wall, left, right) in enumerate(candidates):
             pair = frozenset((left.room_type, right.room_type))
-            purpose = OpeningPurpose.ROOM_CONNECTION
+            purpose = self._purpose((left.room_type, right.room_type), config)
             category = "other_interior"
             tier = "other_interior"
             if has_veranda and pair == frozenset(
@@ -99,19 +110,26 @@ class InteriorDoorFeature:
                     category = "preferred_hallway"
                     tier = "preferred_hallway"
 
-            policy = config.interior_doors.resolve((left.room_type, right.room_type))
+            policy = config.door_policy((left.room_type, right.room_type), purpose, shared=True)
+            assert policy is not None
             width = round(policy.door_width * prepared.scale)
             clearance = round(policy.minimum_clearance * prepared.scale)
-            options = (
-                (
-                    PlacementOption(
-                        id=f"interior:{index}:{wall.id}",
-                        wall_id=wall.id,
-                        width=width,
-                    ),
+            usable = wall.length - 2 * clearance
+            widths = (width,) if usable >= width else ()
+            if purpose is OpeningPurpose.CASED_OPENING:
+                minimum = round(config.cased_opening_width_range[0] * prepared.scale)
+                # Prefer the configured width; smaller candidates leave space for other openings.
+                maximum = round(config.cased_opening_width_range[1] * prepared.scale)
+                widths = tuple(dict.fromkeys(v for v in (min(width, usable), minimum, min(maximum, usable))
+                                             if minimum <= v <= usable))
+            options = tuple(
+                PlacementOption(
+                    id=f"interior:{index}:{wall.id}:{candidate_width}",
+                    wall_id=wall.id,
+                    width=candidate_width,
+                    preference_rank=abs(width - candidate_width) // prepared.scale,
                 )
-                if wall.length >= width + 2 * clearance
-                else ()
+                for candidate_width in widths
             )
             demands.append(
                 OpeningDemand(

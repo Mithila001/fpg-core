@@ -4,7 +4,7 @@ from itertools import combinations
 from typing import TYPE_CHECKING, Any
 
 from ...domain import OpeningPurpose, OpeningType, RoomId, RoomType
-from ..domain import WallKind
+from ..domain import WallKind, physical_wall_key
 
 if TYPE_CHECKING:
     from ..model import OpeningModelContext
@@ -56,6 +56,29 @@ class SharedPlacementConstraint:
                 <= right.wall.start + right.start
             ).OnlyEnforceIf([left.selected, right.selected])
 
+        if context.config.objective.strategy == "coverage":
+            window_demands: dict[RoomId, list[Any]] = {}
+            for demand in context.demands:
+                if demand.opening_type is OpeningType.WINDOW:
+                    selected = sum(item.selected for item in context.variables_by_demand.get(demand.id, ()))
+                    window_demands.setdefault(demand.room_ids[0], []).append(selected)
+            for selections in window_demands.values():
+                for previous, following in zip(selections, selections[1:], strict=False):
+                    context.model.Add(following <= previous)
+
+        if context.config.policy.group_windows_by_wall:
+            groups: dict[RoomId, dict[str, list[Any]]] = {}
+            for item in context.all_variables:
+                if item.demand.opening_type is OpeningType.WINDOW:
+                    groups.setdefault(item.demand.room_ids[0], {}).setdefault(item.wall.id, []).append(item.selected)
+            for room_id, walls in groups.items():
+                selectors = []
+                for wall_id, selections in walls.items():
+                    active = context.model.NewBoolVar(context.new_name("window_group", room_id, wall_id))
+                    context.model.AddMaxEquality(active, selections)
+                    selectors.append(active)
+                context.model.Add(sum(selectors) <= 1)
+
         main = [
             item
             for item in context.all_variables
@@ -93,7 +116,25 @@ class RoomDoorLimitConstraint:
                     normal_incident.setdefault(room_id, []).append(selected)
                 room_incident.setdefault(room_id, []).append(selected)
 
+        wall_caps = dict(context.config.policy.room_wall_passage_caps)
+        by_wall: dict[tuple, list[Any]] = {}
+        all_incident: dict[RoomId, list[Any]] = {}
+        for item in context.all_variables:
+            if item.demand.opening_type is not OpeningType.DOOR:
+                continue
+            for room_id in item.wall.room_ids:
+                all_incident.setdefault(room_id, []).append(item.selected)
+                if context.prepared.rooms_by_id[room_id].room_type in wall_caps:
+                    key = (room_id, physical_wall_key(context.prepared, item.wall, room_id))
+                    by_wall.setdefault(key, []).append(item.selected)
+        for (room_id, _), selections in by_wall.items():
+            context.model.Add(sum(selections) <= wall_caps[context.prepared.rooms_by_id[room_id].room_type])
+
         caps = context.config.policy.cap_by_room_type
+        if context.config.policy.strict_passage_caps:
+            for room_id, terms in all_incident.items():
+                room_type = context.prepared.rooms_by_id[room_id].room_type
+                context.model.Add(sum(terms) <= caps.get(room_type, 10))
         for room_id, terms in room_incident.items():
             room = context.prepared.rooms_by_id[room_id]
             allowance = sum(
@@ -152,7 +193,11 @@ class RequiredRoomAccessConstraint:
             for item in context.all_variables
             if item.demand.purpose is OpeningPurpose.SECONDARY_ENTRANCE
         ]
-        context.model.Add(sum(item.selected for item in secondary_variables) == 1)
+        secondary_count = sum(item.selected for item in secondary_variables)
+        if context.config.policy.secondary_entrance_required:
+            context.model.Add(secondary_count == 1)
+        else:
+            context.model.Add(secondary_count <= 1)
 
         required_types = set(context.config.policy.required_access_room_types)
         required_room_ids = {

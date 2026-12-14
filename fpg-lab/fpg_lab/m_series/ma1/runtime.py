@@ -4,12 +4,14 @@ from dataclasses import replace
 from concurrent.futures import ThreadPoolExecutor
 from threading import RLock
 
+from fpg_lab.core.serialization import to_jsonable
 from fpg_lab.integrations.fpg_core.adapter import FpgCoreAdapter
 from fpg_lab.integrations.fpg_core.config_codec import CoreConfigCodec
 
-from .storage import Store
+from .openings import decode_opening_config
 from .preprocessing import coverage_settings, hallway_widths
 from .sizing import SIZING_VERSION, compile_profile, without_derived_fields
+from .storage import Store
 
 
 class Runtime:
@@ -64,11 +66,20 @@ class Runtime:
             if "room_sizing_version" in payload["ma1"]:
                 normalized["ma1"]["room_sizing_version"] = payload["ma1"]["room_sizing_version"]
             normalized = without_derived_fields(normalized)
-        return replace(validated, payload=normalized, config_hash=self.codec.hash_payload(normalized))
+        resolved = validated.config
+        if "opening_generation" in payload["ma1"]:
+            opening_config = decode_opening_config(payload["ma1"]["opening_generation"])
+            # Keep the MA1 policy independent from shared Lab profiles.
+            normalized["ma1"]["opening_generation"] = to_jsonable(opening_config)
+            resolved = replace(resolved, openings=opening_config)
+        return replace(validated, config=resolved, payload=normalized,
+                       config_hash=self.codec.hash_payload(normalized))
 
     def save_profile(self, name, payload, expected=None):
         if "room_sizing" not in payload.get("ma1", {}):
             raise ValueError("M-A-1 requires the local room_sizing configuration")
+        if "opening_generation" not in payload["ma1"]:
+            raise ValueError("M-A-1 requires an opening_generation configuration")
         payload = {**payload, "ma1": {**payload["ma1"], "room_sizing_version": SIZING_VERSION}}
         validated = self.validate_profile(payload)
         return self.store.save_profile(name, validated.payload, expected)

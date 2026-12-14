@@ -16,6 +16,7 @@ class OpeningType(str, Enum):
 
 class OpeningPurpose(str, Enum):
     ROOM_CONNECTION = "room_connection"
+    CASED_OPENING = "cased_opening"
     MAIN_ENTRANCE = "main_entrance"
     SECONDARY_ENTRANCE = "secondary_entrance"
     DAYLIGHT = "daylight"

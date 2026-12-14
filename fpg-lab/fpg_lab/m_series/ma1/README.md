@@ -1,7 +1,7 @@
 # M-A-1 — Hint-free flagship solver workspace
 
 Requirements → shared preprocessing → CP-SAT → optional refinement →
-post-processing → final scoring. Phase 1 is absent: no hint-map input, candidate
+post-processing → opening generation → final scoring. Phase 1 is absent: no hint-map input, candidate
 search, candidate circulation or candidate scoring. E-02-A remains unchanged.
 
 ## Setup
@@ -53,7 +53,7 @@ See the [generation and allocation rationale](../../../docs/experiments/ma1-gene
 ## Local data
 
 - `configuration.default.json`: independent preprocessing, solver, post-processing,
-  scoring and M-A-1 coverage settings. `ma1.room_sizing` contains regular rooms
+  opening policies, scoring and M-A-1 coverage settings. `ma1.room_sizing` contains regular rooms
   (minimum width, aspect ratio and three area ranges) and special rooms (garage,
   veranda and hallway). Dimensions are in project units and areas in square units.
   Core's legacy room-size rows are generated on validation, not saved as duplicate
@@ -108,7 +108,7 @@ The result workspace separates the run lifecycle status from the latest CP-SAT
 outcome. Diagnostics lists each initial attempt and refinement outcome. For a
 successful initial solve, every requested refinement is attempted. An unsuccessful
 refinement is skipped and the next round uses the latest successful layout;
-post-processing and scoring use that layout after all rounds finish.
+post-processing, opening generation and scoring use that layout after all rounds finish.
 The stage selector and Diagnostics identify applied and skipped refinements. For a
 proven infeasible stage, open Diagnostics and select **Analyze** (default 30 s).
 The operation reconstructs the saved request, effective stage profile, selected
@@ -132,3 +132,41 @@ The run workspace has a Post Process view with Before/After geometry, room flexi
 
 For the reasons behind the repair strategy, geometric examples, agreed constraints
 and experimental limits, see the [M-A-1 wall-extension design rationale](../../../docs/experiments/ma1-post-processing.md).
+
+## Openings inspection
+
+New runs automatically generate openings after successful geometric post-processing,
+using the independent Core opening solver and the editable local
+`ma1.opening_generation` section. Active local profiles acquire this section on
+upgrade; old run snapshots without it remain geometry-only when retried.
+
+The result tabs are Canvas, Scores, Post Process, Openings and Diagnostics.
+Openings shows distinct door, bathroom, cased-passage, entrance and window
+symbols, visibility filters, zoom/pan, opening inspection, stage duration,
+room access, window counts and placement diagnostics. Copy floor plan from
+this view retains the generated openings. No hinge side or door swing is
+simulated.
+
+Defaults: ordinary doors 10 units, bathroom doors 8 (preferred and minimum wall
+space 1), front entrances 12, back entrances 10, cased openings 10–25 (target
+15). Other provisional minimum clearances are 1 unit. Living–hallway and
+living–dining use cased passages. Secondary entrance is optional, with a
+warning when omitted. Passage caps include exterior doors; dining rooms allow
+one passage per continuous physical wall. Attached bathroom access is restricted
+to bedrooms, not a specific bedroom identity.
+
+Windows target two per ordinary eligible room, one per bathroom, with maximum
+counts in the profile; the initial objective does not reward extras beyond the
+target. Window groups occupy one eligible wall; living rooms can use a shared
+veranda wall, hallways require at least 50 units of continuous outside exposure,
+and garages/verandas do not receive windows. Missing windows are soft quality
+warnings, not a reason for infeasibility. Coverage takes precedence over
+preferred counts and placement preferences, subject to all hard access rules.
+
+Opening status is separate from the geometry solver. The post-processed plan
+is retained even if the opening model fails or times out, and the run can still
+complete with a geometry-only score. A successful opening stage is scored
+using the configured evaluators (including traffic if enabled). This makes
+new final scores potentially different from geometry-only historical scores.
+The opening solve is bounded by its local solver configuration (10 seconds
+by default).

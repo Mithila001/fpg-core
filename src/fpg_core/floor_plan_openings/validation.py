@@ -17,7 +17,8 @@ from ..domain import (
     RoomType,
 )
 from .config import FloorPlanOpeningsConfig
-from .domain import AnalyzedWall, PreparedFloorPlan, WallKind, WallOrientation
+from .domain import AnalyzedWall, PreparedFloorPlan, WallKind, WallOrientation, physical_wall_key
+from .features.windows import eligible_window_walls
 from .exceptions import OpeningExtractionError, OpeningInputError
 
 
@@ -179,7 +180,11 @@ def validate_generated_floor_plan(
             OpeningPurpose.MAIN_ENTRANCE,
             OpeningPurpose.SECONDARY_ENTRANCE,
         ):
-            if sum(opening.purpose is purpose for opening in generated.openings) != 1:
+            count = sum(opening.purpose is purpose for opening in generated.openings)
+            if purpose is OpeningPurpose.SECONDARY_ENTRANCE and not config.policy.secondary_entrance_required:
+                if count > 1:
+                    raise OpeningExtractionError("expected at most one secondary entrance")
+            elif count != 1:
                 raise OpeningExtractionError(f"expected exactly one {purpose.value}")
 
     pairs: set[frozenset[RoomId]] = set()
@@ -258,13 +263,13 @@ def validate_generated_floor_plan(
             if room.room_type in config.policy.required_access_room_types
         }
         secondary = next(
-            opening
-            for opening in generated.openings
-            if opening.purpose is OpeningPurpose.SECONDARY_ENTRANCE
+            (opening for opening in generated.openings
+             if opening.purpose is OpeningPurpose.SECONDARY_ENTRANCE),
+            None,
         )
-        if not required.issubset(reachable) or not set(
-            secondary.connected_room_ids
-        ).issubset(reachable):
+        if not required.issubset(reachable) or (
+            secondary is not None and not set(secondary.connected_room_ids).issubset(reachable)
+        ):
             raise OpeningExtractionError(
                 "required rooms or secondary entrance are not accessible from the main entrance"
             )
@@ -286,6 +291,7 @@ def validate_generated_floor_plan(
             if opening.purpose
             in {
                 OpeningPurpose.ROOM_CONNECTION,
+                OpeningPurpose.CASED_OPENING,
             }
             else 1
         )
@@ -304,15 +310,17 @@ def validate_generated_floor_plan(
             )
 
         match = None
+        window_owner = opening.connected_room_ids[0] if opening.opening_type is OpeningType.WINDOW else None
+        if window_owner is not None and window_owner not in prepared.rooms_by_id:
+            raise OpeningExtractionError("window has an unknown owning room")
+        eligible = eligible_window_walls(prepared, config, window_owner) if window_owner is not None else ()
         for wall in walls:
-            if tuple(sorted(wall.room_ids)) != tuple(
-                sorted(opening.connected_room_ids)
-            ):
+            if window_owner is not None:
+                if wall not in eligible:
+                    continue
+            elif tuple(sorted(wall.room_ids)) != tuple(sorted(opening.connected_room_ids)):
                 continue
-            if (
-                len(opening.connected_room_ids) == 1
-                and wall.kind is not WallKind.EXTERIOR
-            ):
+            elif len(opening.connected_room_ids) == 1 and wall.kind is not WallKind.EXTERIOR:
                 continue
             interval = _opening_interval(opening, wall, prepared.scale)
             if interval is not None:
@@ -324,59 +332,35 @@ def validate_generated_floor_plan(
             )
         length = match[1][1] - match[1][0]
         door_width = round(config.dimensions.door_width * prepared.scale)
-        window_width = (
-            round(
-                config.window_policy(
-                    prepared.rooms_by_id[match[0].room_ids[0]].room_type
-                ).width
-                * prepared.scale
-            )
-            if opening.opening_type is OpeningType.WINDOW
-            else 0
-        )
-        if opening.opening_type is OpeningType.WINDOW and length != window_width:
-            raise OpeningExtractionError(
-                f"opening {opening.id!s} has an invalid window width"
-            )
-        if opening.opening_type is OpeningType.WINDOW:
-            minimum = round(
-                config.window_policy(
-                    prepared.rooms_by_id[match[0].room_ids[0]].room_type
-                ).minimum_clearance
-                * prepared.scale
-            )
+        if window_owner is not None:
+            window_policy = config.window_policy(prepared.rooms_by_id[window_owner].room_type)
+            if length != round(window_policy.width * prepared.scale):
+                raise OpeningExtractionError(f"opening {opening.id!s} has an invalid window width")
+            minimum = round(window_policy.minimum_clearance * prepared.scale)
             if match[1][0] < minimum or match[0].length - match[1][1] < minimum:
                 raise OpeningExtractionError(
                     f"opening {opening.id!s} violates minimum window clearance"
                 )
         if opening.opening_type is OpeningType.DOOR:
-            if match[0].kind is WallKind.SHARED:
-                policy = config.interior_doors.resolve(
-                    tuple(
-                        prepared.rooms_by_id[room_id].room_type
-                        for room_id in match[0].room_ids
-                    )
+            room_types = tuple(prepared.rooms_by_id[room_id].room_type for room_id in match[0].room_ids)
+            policy = config.door_policy(room_types, opening.purpose, shared=match[0].kind is WallKind.SHARED)
+            if opening.purpose is OpeningPurpose.CASED_OPENING:
+                if not any(frozenset(room_types) == frozenset(pair) for pair in config.policy.cased_opening_pairs):
+                    raise OpeningExtractionError("cased opening connects an ineligible room pair")
+                lower, upper = (round(v * prepared.scale) for v in config.cased_opening_width_range)
+                valid_width = lower <= length <= upper
+            elif policy is not None:
+                valid_width = length == round(policy.door_width * prepared.scale)
+            else:
+                valid_width = (
+                    length == door_width if opening.purpose is OpeningPurpose.SECONDARY_ENTRANCE
+                    else 0 < length <= door_width
                 )
-                minimum = round(policy.minimum_clearance * prepared.scale)
-                if length != round(policy.door_width * prepared.scale):
-                    raise OpeningExtractionError(
-                        f"opening {opening.id!s} has an invalid interior door width"
-                    )
-                if match[1][0] < minimum or match[0].length - match[1][1] < minimum:
-                    raise OpeningExtractionError(
-                        f"opening {opening.id!s} violates minimum interior clearance"
-                    )
-            if match[0].kind is WallKind.EXTERIOR and not (0 < length <= door_width):
-                raise OpeningExtractionError(
-                    f"opening {opening.id!s} has an invalid exterior door width"
-                )
-            if (
-                opening.purpose is OpeningPurpose.SECONDARY_ENTRANCE
-                and length != door_width
-            ):
-                raise OpeningExtractionError(
-                    f"opening {opening.id!s} has an invalid secondary entrance width"
-                )
+            if not valid_width:
+                raise OpeningExtractionError(f"opening {opening.id!s} has an invalid door or passage width")
+            minimum = round((policy.minimum_clearance if policy else config.geometry.corner_clearance) * prepared.scale)
+            if match[1][0] < minimum or match[0].length - match[1][1] < minimum:
+                raise OpeningExtractionError(f"opening {opening.id!s} violates minimum wall clearance")
             if opening.purpose is OpeningPurpose.SECONDARY_ENTRANCE and (
                 prepared.rooms_by_id[match[0].room_ids[0]].room_type
                 not in config.policy.secondary_room_priority
@@ -387,6 +371,35 @@ def validate_generated_floor_plan(
                     f"opening {opening.id!s} has an ineligible secondary entrance room"
                 )
         placements.append((opening, match[0], match[1]))
+
+    windows_by_room: dict[RoomId, list[str]] = {}
+    passages_by_wall: dict[tuple, int] = {}
+    all_passages: dict[RoomId, int] = {}
+    wall_caps = dict(config.policy.room_wall_passage_caps)
+    for opening, wall, _ in placements:
+        if opening.opening_type is OpeningType.WINDOW:
+            windows_by_room.setdefault(opening.connected_room_ids[0], []).append(wall.id)
+        else:
+            for room_id in wall.room_ids:
+                room_type = prepared.rooms_by_id[room_id].room_type
+                all_passages[room_id] = all_passages.get(room_id, 0) + 1
+                if room_type not in wall_caps or "room_door_limits" not in config.enabled_constraints:
+                    continue
+                key = (room_id, physical_wall_key(prepared, wall, room_id))
+                passages_by_wall[key] = passages_by_wall.get(key, 0) + 1
+                if passages_by_wall[key] > wall_caps[room_type]:
+                    raise OpeningExtractionError("room exceeds its physical wall passage limit")
+    if config.policy.strict_passage_caps and "room_door_limits" in config.enabled_constraints:
+        caps = config.policy.cap_by_room_type
+        for room_id, count in all_passages.items():
+            if count > caps.get(prepared.rooms_by_id[room_id].room_type, 10):
+                raise OpeningExtractionError("room exceeds its total passage limit")
+    for room_id, wall_ids in windows_by_room.items():
+        policy = config.window_policy(prepared.rooms_by_id[room_id].room_type)
+        if len(wall_ids) > (policy.maximum_count if policy.maximum_count is not None else policy.target_count):
+            raise OpeningExtractionError("room exceeds its window count limit")
+        if config.policy.group_windows_by_wall and len(set(wall_ids)) > 1:
+            raise OpeningExtractionError("room windows are not grouped on one wall")
 
     spacing = round(config.geometry.window_spacing * prepared.scale)
     for index, (left_opening, left_wall, left_interval) in enumerate(placements):

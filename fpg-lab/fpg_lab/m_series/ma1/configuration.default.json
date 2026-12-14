@@ -2336,6 +2336,406 @@
     "required_area_buffer": 500
   },
   "ma1": {
+    "opening_generation": {
+      "name": "ma1-openings-v1",
+      "enabled_features": [
+        "interior_doors",
+        "exterior_doors",
+        "windows"
+      ],
+      "enabled_constraints": [
+        "shared_placement",
+        "room_door_limits",
+        "required_room_access"
+      ],
+      "geometry": {
+        "coordinate_scale": 10,
+        "tolerance": 0.000001,
+        "corner_clearance": 5,
+        "window_spacing": 5
+      },
+      "dimensions": {
+        "door_width": 10,
+        "window_width": 8,
+        "minimum_shared_wall": 10
+      },
+      "interior_doors": {
+        "default": {
+          "door_width": 10,
+          "preferred_clearance": 5,
+          "minimum_clearance": 1,
+          "minimum_shared_wall": 12,
+          "placement_preference": "wall_end"
+        },
+        "overrides": [
+          [
+            "bathroom",
+            {
+              "door_width": 8,
+              "preferred_clearance": 1,
+              "minimum_clearance": 1,
+              "minimum_shared_wall": 10,
+              "placement_preference": "wall_end"
+            }
+          ],
+          [
+            "attached_bathroom",
+            {
+              "door_width": 8,
+              "preferred_clearance": 1,
+              "minimum_clearance": 1,
+              "minimum_shared_wall": 10,
+              "placement_preference": "wall_end"
+            }
+          ]
+        ]
+      },
+      "main_entrance_policy": {
+        "door_width": 12,
+        "preferred_clearance": 6,
+        "minimum_clearance": 1,
+        "minimum_shared_wall": 14,
+        "placement_preference": "wall_end"
+      },
+      "secondary_entrance_policy": {
+        "door_width": 10,
+        "preferred_clearance": 4,
+        "minimum_clearance": 1,
+        "minimum_shared_wall": 12,
+        "placement_preference": "wall_end"
+      },
+      "cased_opening_policy": {
+        "door_width": 15,
+        "preferred_clearance": 5,
+        "minimum_clearance": 1,
+        "minimum_shared_wall": 12,
+        "placement_preference": "wall_span"
+      },
+      "cased_opening_width_range": [
+        10,
+        25
+      ],
+      "policy": {
+        "allowed_room_pairs": [
+          [
+            "bedroom",
+            "living_room"
+          ],
+          [
+            "kitchen",
+            "living_room"
+          ],
+          [
+            "kitchen",
+            "dining_room"
+          ],
+          [
+            "bathroom",
+            "living_room"
+          ],
+          [
+            "bedroom",
+            "attached_bathroom"
+          ],
+          [
+            "veranda",
+            "living_room"
+          ],
+          [
+            "garage",
+            "living_room"
+          ],
+          [
+            "dining_room",
+            "living_room"
+          ],
+          [
+            "bedroom",
+            "hallway"
+          ],
+          [
+            "bathroom",
+            "hallway"
+          ],
+          [
+            "living_room",
+            "hallway"
+          ],
+          [
+            "kitchen",
+            "hallway"
+          ],
+          [
+            "dining_room",
+            "hallway"
+          ],
+          [
+            "veranda",
+            "hallway"
+          ],
+          [
+            "garage",
+            "hallway"
+          ],
+          [
+            "hallway",
+            "hallway"
+          ]
+        ],
+        "room_door_caps": [
+          [
+            "bedroom",
+            2
+          ],
+          [
+            "bathroom",
+            1
+          ],
+          [
+            "attached_bathroom",
+            1
+          ],
+          [
+            "living_room",
+            12
+          ],
+          [
+            "hallway",
+            12
+          ],
+          [
+            "kitchen",
+            3
+          ],
+          [
+            "dining_room",
+            2
+          ],
+          [
+            "veranda",
+            1
+          ],
+          [
+            "garage",
+            1
+          ]
+        ],
+        "normal_connection_caps": [
+          [
+            "bedroom",
+            1
+          ],
+          [
+            "kitchen",
+            1
+          ],
+          [
+            "bathroom",
+            1
+          ],
+          [
+            "attached_bathroom",
+            1
+          ]
+        ],
+        "secondary_room_priority": [
+          "kitchen",
+          "hallway"
+        ],
+        "main_entrance_room_types": [
+          "living_room"
+        ],
+        "window_room_types": [
+          "bedroom",
+          "bathroom",
+          "attached_bathroom",
+          "living_room",
+          "kitchen",
+          "dining_room",
+          "hallway"
+        ],
+        "window_policies": [
+          [
+            "bedroom",
+            {
+              "width": 8,
+              "target_count": 2,
+              "maximum_count": 4,
+              "preferred_clearance": 5,
+              "minimum_clearance": 1
+            }
+          ],
+          [
+            "living_room",
+            {
+              "width": 8,
+              "target_count": 2,
+              "maximum_count": 4,
+              "preferred_clearance": 5,
+              "minimum_clearance": 1
+            }
+          ],
+          [
+            "kitchen",
+            {
+              "width": 8,
+              "target_count": 2,
+              "maximum_count": 3,
+              "preferred_clearance": 5,
+              "minimum_clearance": 1
+            }
+          ],
+          [
+            "dining_room",
+            {
+              "width": 8,
+              "target_count": 2,
+              "maximum_count": 3,
+              "preferred_clearance": 5,
+              "minimum_clearance": 1
+            }
+          ],
+          [
+            "hallway",
+            {
+              "width": 8,
+              "target_count": 2,
+              "maximum_count": 2,
+              "preferred_clearance": 5,
+              "minimum_clearance": 1
+            }
+          ],
+          [
+            "bathroom",
+            {
+              "width": 5,
+              "target_count": 1,
+              "maximum_count": 1,
+              "preferred_clearance": 2,
+              "minimum_clearance": 1
+            }
+          ],
+          [
+            "attached_bathroom",
+            {
+              "width": 5,
+              "target_count": 1,
+              "maximum_count": 1,
+              "preferred_clearance": 2,
+              "minimum_clearance": 1
+            }
+          ]
+        ],
+        "prevent_duplicate_connections": true,
+        "main_side_priority": [
+          "south",
+          "east",
+          "west",
+          "north"
+        ],
+        "secondary_side_priority": [
+          "north",
+          "west",
+          "east",
+          "south"
+        ],
+        "window_side_priority": [
+          "east",
+          "north",
+          "south",
+          "west"
+        ],
+        "required_access_room_types": [
+          "bedroom",
+          "bathroom",
+          "attached_bathroom",
+          "living_room",
+          "kitchen",
+          "dining_room",
+          "hallway",
+          "veranda",
+          "garage"
+        ],
+        "door_placement_priority": [
+          [
+            "bedroom",
+            100
+          ],
+          [
+            "bathroom",
+            120
+          ],
+          [
+            "attached_bathroom",
+            120
+          ],
+          [
+            "kitchen",
+            80
+          ],
+          [
+            "dining_room",
+            60
+          ],
+          [
+            "garage",
+            60
+          ],
+          [
+            "veranda",
+            40
+          ],
+          [
+            "living_room",
+            20
+          ],
+          [
+            "hallway",
+            10
+          ]
+        ],
+        "strict_passage_caps": true,
+        "group_windows_by_wall": true,
+        "living_veranda_windows": true,
+        "hallway_minimum_window_exposure": 50,
+        "secondary_entrance_required": false,
+        "cased_opening_pairs": [
+          [
+            "living_room",
+            "hallway"
+          ],
+          [
+            "living_room",
+            "dining_room"
+          ]
+        ],
+        "room_wall_passage_caps": [
+          [
+            "dining_room",
+            1
+          ]
+        ]
+      },
+      "objective": {
+        "tier_order": [
+          "other_interior",
+          "preferred_hallway",
+          "bathroom_hallway",
+          "attached_bathroom",
+          "window",
+          "secondary_entrance",
+          "main_entrance"
+        ],
+        "strategy": "coverage"
+      },
+      "solver": {
+        "max_time_seconds": 10,
+        "num_search_workers": 1,
+        "random_seed": 0,
+        "cp_model_presolve": true,
+        "log_search_progress": false
+      }
+    },
     "veranda_side_exposure": true,
     "room_sizing": {
       "regular_rooms": {
