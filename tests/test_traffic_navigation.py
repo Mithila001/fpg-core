@@ -15,7 +15,7 @@ from fpg_core.domain import (
 from fpg_core.geometry_analysis import WalkingNavigation
 
 
-@pytest.mark.parametrize("purpose", [OpeningPurpose.ROOM_CONNECTION, OpeningPurpose.CASED_OPENING])
+@pytest.mark.parametrize("purpose", [OpeningPurpose.ROOM_CONNECTION, OpeningPurpose.CASED_OPENING, OpeningPurpose.MAIN_ENTRANCE])
 def test_navigation_requires_a_door(purpose):
     def rectangle(x1, y1, x2, y2):
         return Polygon(
@@ -41,3 +41,5 @@ def test_navigation_requires_a_door(purpose):
         )
     )
     assert WalkingNavigation(plan).route("a", "b").distance is not None
+    plan.openings[0].end = Point(20, 10)
+    assert WalkingNavigation(plan).route("a", "b").distance is None
