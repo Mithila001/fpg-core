@@ -84,7 +84,9 @@ class PostProcessView:
                 label = f"{i}. {entry['detail'].replace('_', ' ').title()}"
                 metrics = entry.get("metrics") or {}
                 detail = f"{metrics['area']:.1f} u²" if "area" in metrics else entry["detail"]
-                overlay(entry.get("geometry"), "#f38ba8", label, detail)
+                required = metrics.get("required", True)
+                label += " · Required" if required else " · Optional"
+                overlay(entry.get("geometry"), "#f38ba8" if required else "#e5b567", label, detail)
                 for ident, wall in entry.get("shared_walls", []):
                     overlay(wall, "#75beff", names.get(ident, ident), label, True)
                 rows.append((label, ", ".join(names.get(ident, ident)
@@ -93,15 +95,10 @@ class PostProcessView:
             kind = "candidate" if mode == "Candidates" else "accepted"
             selected = [e for e in diagnostics if e["kind"] == kind]
             if kind == "candidate":
-                # Display only a few complete alternatives from the recorded search.
+                # Display completed directional transactions in commit order.
                 if phase == "before":
                     selected = [e for e in selected if (e.get("metrics") or {}).get("iteration", 0) == 0]
-                groups = {}
-                for index, entry in enumerate(selected):
-                    metrics = entry.get("metrics") or {}
-                    groups.setdefault(metrics.get("transaction", f"legacy-{index}"), []).append(entry)
-                ranked = sorted(groups.values(), key=lambda group: (group[0].get("metrics") or {}).get("score", 0), reverse=True)
-                selected = [entry for group in ranked[:5] for entry in group]
+                # Each valid directional transaction is committed immediately.
             seen = set()
             for entry in selected:
                 ident = entry.get("room_id")
@@ -123,6 +120,8 @@ class PostProcessView:
                 local_score = metrics.get("expansion_flexibility")
                 if isinstance(local_score, (float, int)):
                     detail += f" · Fit {local_score*100:.0f}/100"
+                if metrics.get("full_wall_available"):
+                    detail += " · FWA"
                 if metrics.get("micro_repair"):
                     detail += " · Micro-repair"
                 rows.append((label, detail))
@@ -134,11 +133,17 @@ class PostProcessView:
             count = str(metrics.get("candidates_evaluated", 0))
             if "candidate_budget" in metrics:
                 count += f" / {metrics['candidate_budget']}"
-            ui.label(f"Evaluated {count} · Modified {metrics.get('rooms_modified', 0)}").classes("text-sm")
+            ui.label(f"Patch checks {count} · Modified {metrics.get('rooms_modified', 0)}").classes("text-sm")
+            if "footprint_evaluations" in metrics:
+                ui.label(f"Transactions {metrics['transactions_attempted']} · "
+                         f"Footprint analyses {metrics['footprint_evaluations']}").classes("text-xs lab-muted")
             if "repair_rounds" in metrics:
                 ui.label(f"Rounds {metrics['repair_rounds']} · {metrics['round_candidate_budget']} evaluations per round max").classes("text-xs lab-muted")
             ui.label(str(metrics.get("termination", "No repair trace"))).classes("text-xs lab-muted")
-            if "remaining_problems" in metrics:
+            if "remaining_required" in metrics:
+                ui.label(f"Remaining required: {metrics['remaining_required']} · "
+                         f"Optional: {metrics['remaining_optional']}").classes("text-sm")
+            elif "remaining_problems" in metrics:
                 ui.label(f"Remaining problems: {metrics['remaining_problems']}").classes("text-sm")
             ui.separator()
             if mode == "Room flexibility":
@@ -175,7 +180,7 @@ class PostProcessView:
                     ui.label("Available walls and hard constraints are checked separately.").classes("text-xs lab-muted")
             else:
                 if mode == "Candidates":
-                    ui.label("Top recorded valid alternatives. Later candidates use the intermediate repair geometry.").classes("text-xs lab-muted")
+                    ui.label("Validated directional transactions. Later repairs use the intermediate geometry.").classes("text-xs lab-muted")
                 if not rows:
                     ui.label("No geometry recorded for this view.").classes("text-xs lab-muted")
                 for label, detail in rows:

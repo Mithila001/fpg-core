@@ -1752,6 +1752,8 @@
             }
           ],
           "max_recess_ratio": 0,
+          "required_recess_ratio": 0.75,
+          "repair_optional_recesses": false,
           "max_recess_levels": 1,
           "min_pocket_area": 1,
           "min_contact_length": 3,
@@ -1764,7 +1766,7 @@
           "max_width_excess": 0.1,
           "max_iterations": 20,
           "max_candidate_evaluations": 4000,
-          "transformation_version": "wall_extension:v7",
+          "transformation_version": "wall_extension:v8",
           "max_extensions_per_room": 2,
           "max_relative_area_growth": 0.35,
           "max_partial_depth_to_width": 0.75,

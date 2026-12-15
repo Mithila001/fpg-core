@@ -183,3 +183,57 @@ def test_wall_extension_without_solver_profile_closes_bedroom_bathroom_gap():
     assert all(after[rid].covers(shape) for rid, shape in before.items())
     assert after[RoomId("bath")].boundary.intersection(
         after[RoomId("other_bedroom")].boundary).length >= 30
+
+
+@pytest.mark.parametrize("right_width, expected_first", [(10, "right"), (15, "left")])
+def test_directional_repair_prioritizes_full_wall_then_flexibility(right_width, expected_first):
+    """A complete pocket can be filled by either side; FWA precedes FS."""
+    from shapely.geometry import box
+    from fpg_core.domain import (
+        FloorPlanGenerationSpec, FloorPlanRoom, FloorSpec, Point, Polygon,
+        RoomId, RoomSizeSpec, RoomSpec, RoomType,
+    )
+    from fpg_core.floor_plan_post_processing import WallExtensionConfig, WallExtensionRule
+    from fpg_core.floor_plan_post_processing.geometry import to_shapely
+
+    def rectangle(x0, y0, x1, y1):
+        return Polygon(tuple(Point(x, y) for x, y in
+                             ((x0, y0), (x1, y0), (x1, y1), (x0, y1))))
+
+    # The 2 x 10 hole is between both sides. The right room is either
+    # 10 units tall (FWA) or 15 units tall (partial contact).
+    # Right has higher FS in both cases; left wins only when right is partial.
+    left_type = RoomType.LIVING_ROOM
+    right_type = RoomType.BEDROOM
+    left_flex, right_flex = .1, .9
+    rooms = [
+        FloorPlanRoom(id=RoomId("left"), name="Left", room_type=left_type,
+                      boundary=rectangle(0, 5, 10, 15)),
+        FloorPlanRoom(id=RoomId("right"), name="Right", room_type=right_type,
+                      boundary=rectangle(12, 5, 22, 5+right_width)),
+        FloorPlanRoom(id=RoomId("bottom"), name="Bottom", room_type=RoomType.KITCHEN,
+                      boundary=rectangle(0, 0, 22, 5)),
+        FloorPlanRoom(id=RoomId("top"), name="Top", room_type=RoomType.KITCHEN,
+                      boundary=rectangle(0, 15, 12 if right_width == 15 else 22, 20)),
+    ]
+    plan = FloorPlan(boundary=rectangle(0, 0, 22, 20), rooms=rooms)
+    spec = FloorPlanGenerationSpec(FloorSpec(22, 20),
+        tuple(RoomSpec(r.id, r.room_type, r.name, RoomSizeSpec(3, 30, 10, 400))
+              for r in rooms), ())
+    wall = WallExtensionConfig(rules=(
+        WallExtensionRule(left_type, 5, left_flex),
+        WallExtensionRule(right_type, 5, right_flex),
+    ))
+    profile = PostProcessingProfile("directional", (
+        ProcessorUse("wall_extension", wall, required=True, validate_after=True),))
+    execution = post_process_floor_plan(PostProcessingRequest(plan, profile, spec),
+                                        mode=ExecutionMode.DEBUG)
+    assert execution.result.status is PipelineStatus.SUCCESS
+    outcome = execution.details.executions[0].outcome
+    assert outcome.status is ProcessorStatus.CHANGED
+    assert outcome.metrics["remaining_required"] == 0
+    assert outcome.metrics["footprint_evaluations"] == 2
+    accepted = [d for d in outcome.diagnostics if d.kind == "accepted"]
+    assert [str(d.room_id) for d in accepted] == [expected_first]
+    assert to_shapely(plan.rooms[0 if expected_first == "left" else 1].boundary).covers(
+        box(10, 5, 12, 15))

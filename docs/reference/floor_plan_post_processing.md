@@ -57,9 +57,13 @@ Post-processing does not inherit or revalidate solver constraints.
   room types. Defaults are veranda 40, living room 20, kitchen 10, hallway 50 and
   bedroom 10 units. Directional `ExteriorStepPolicy` defaults are left/right
   `(10, 10, 2)`, back `(8, 8, 3)` and front `(5, 5, 4)`: shallow-offset threshold,
-  short intermediate wall threshold and preferred local cluster step count. Recess depth/width
-  defaults to 1 and nesting/branching to 1; set the recess ratio to 0 to target
-  every detected positive-depth recess. Minimum pocket area is 1 square unit.
+  short intermediate wall threshold and preferred local cluster step count.
+  Recess discovery is independent of required classification. `max_recess_ratio=0`
+  includes all detected positive-depth recesses in discovery; `required_recess_ratio=1`
+  sets the Core required depth/width threshold (MA1 uses 0.75). The nesting/branching
+  threshold remains 1. `repair_optional_recesses=False` leaves acceptable recesses
+  unfilled; enabling it permits optional improvement after required attempts.
+  Minimum pocket area is 1 square unit.
   Contact and residual edge minimums are 3 and 1 units; ordinary extension width and
   depth are 3 and 1. Normal partial extension depth is at most 0.75 times attachment
   width; shallow additions (depth at most the minimum extension width) need not
@@ -76,32 +80,31 @@ Post-processing does not inherit or revalidate solver constraints.
   more than 10% of the current room's area as micro-repairs. The attachment
   must also satisfy the configured depth-to-width ratio.
 
-Repair uses detected pockets, unacceptable recesses and localized step targets.
-Ordinary isolated offsets and simple acceptable bays are not targets. Short inward
-shelves are targeted only in crowded local step clusters or small staircase offsets;
-widely spaced steps do not trigger expansion just because their count is high.
-Wall-extension v7 evaluates cumulative additions against the original room: at most two distinct extensions by default (including full-wall movements), with configurable relative area growth, partial wall coverage, depth/width and central-depth limits. Repeated additions on the same contiguous original wall count once; the maximum extension distance is cumulative. A room rule can set a flexibility preference from 0 to 1. A bounded two-room repair is considered when no single room resolves a target. Debug traces include initial/final flexibility, target walls, valid candidate scores, rejection reasons and applied patch geometry. Older configuration documents use defaults for the additive fields.
-Complex targets are partitioned into non-overlapping rectangular sections;
-where a recess has individually unacceptable sections, those sections are targeted
-first rather than its entire envelope. Remaining geometry is reclassified after
-each repair. It tests rectangular additions or bounded two-room transactions
-against the local target, floor, room size and post-processing shape policies.
-It accepts only transactions that resolve the targeted local defect completely,
-without creating or worsening another detected defect. Expansion-specific fit
-considers the added area relative to available headroom; micro-repairs prioritize
-small geometric impact over the general room preference and outrank ordinary
-repairs within the same problem category. Both modes enforce the same post-processing safeguards. An acceptable remaining outdoor
-indentation is not required to be filled. Each round rotates between targets and
-eligible rooms; joint trials share the remaining budget with further single trials.
-Budget exhaustion does not establish that no valid repair exists.
+Wall extension v8 replaces the sampled candidate search with greedy target-driven
+directional expansion. Required pockets, unacceptable recess sections and local
+exterior steps precede optional recesses. Complex regions are partitioned into
+exact rectangular sections. Walls are ordered by full original-wall availability
+(FWA), calculated room flexibility, contact length and stable geometry/identity.
+Each wall proposes a bounded maximum directional rectangle and at most a shallow
+local adjustment per span; hallway spans can use the original corridor width or
+bounded widening. There is no old-search fallback or combinatorial backtracking.
 
-Wall extension reuses recess detection for target construction and severity,
-shares silhouette probes between opposite directions, and reuses unchanged
-original-room measurements, current-state contacts, boundary buffers and defect
-unions. Current-state caches are local to a processor call and invalidated after
-a committed repair; trial contacts and footprint validation still use the entire
-transaction. These are internal performance optimizations, not changes to repair
-rules, ordering, evaluation budgets or diagnostic semantics.
+The processor constructs a temporary transaction with at most two participating
+rooms and one patch per room. It preserves cumulative extensions against original
+walls, all shape and size safeguards and existing shared-wall contacts. A complete
+transaction must resolve its required subtarget, without creating or worsening
+required defects or their recess severity. Optional repairs must improve the
+optional target without degrading required defects. Acceptable remaining empty
+space does not invalidate a repair. The first valid transaction is committed;
+classification is refreshed after each commit. Shape and micro-repair scores are
+retained as diagnostics, not used for the former best-of-round ranking.
+
+The existing per-round and overall evaluation budgets now count local patch
+checks rather than exhaustive sampled transactions. Whole-footprint analyses
+and attempted transactions have separate counters. Recess analysis, opposite
+silhouette probes, original geometry and current-state contact reuse are retained.
+The greedy policy may miss repairs; budget exhaustion does not prove infeasibility.
+
 Post-processing checks room dimensions and area from the shared specification,
 using its own configured excess allowances. It preserves existing room geometry
 and shared-wall contacts, but permits new contacts. Hallway repair uses its own
@@ -109,8 +112,8 @@ corridor strip policy rather than bounding-box width limits; area and extension
 count limits still apply. Solver aspect ratios, bathroom pairing, exposure,
 setbacks and hallway constraint settings are not inherited. Final opening
 generation and scoring independently assess the resulting plan.
-Candidate widths use wall and target vertices and a
-small set of grid-aligned cuts, so the search is not exhaustive. A grid snap that
+Directional rectangles follow exact contact and target bounds on the existing
+numeric grid, so the search is not exhaustive. A grid snap that
 changes the floor boundary, removes room area, lacks required room specifications,
 or cannot prove applicable protections is rolled back. Because the built-in snap is
 required, its failure stops the pipeline.
@@ -210,7 +213,7 @@ Post-processing uses structured processor outcomes rather than a separate warnin
 | `RectilinearSimplificationConfig` | dataclass/contract | `() -> None` | RectilinearSimplificationConfig() |
 | `RollbackError` | exception | `constructor has no separately inspectable signature` | Documented in the corresponding feature/shared section. |
 | `ValidationError` | exception | `constructor has no separately inspectable signature` | Documented in the corresponding feature/shared section. |
-| `WallExtensionConfig` | dataclass/contract | `rules, exterior_steps, max_recess_ratio, max_recess_levels, min_pocket_area, min_contact_length, min_residual_edge, min_extension_width, min_extension_depth, hallway_min_extension_width, hallway_min_extension_depth, max_area_excess, max_width_excess, max_iterations, max_candidate_evaluations, transformation_version, max_extensions_per_room, max_relative_area_growth, max_partial_depth_to_width, min_partial_wall_coverage, max_central_depth_fraction, hallway_max_widening_width, hallway_max_widening_depth, max_round_candidate_evaluations, micro_repair_max_depth, micro_repair_max_relative_area` | Defaults and semantics are described in Configuration above. |
+| `WallExtensionConfig` | dataclass/contract | `rules, exterior_steps, max_recess_ratio, max_recess_levels, min_pocket_area, min_contact_length, min_residual_edge, min_extension_width, min_extension_depth, hallway_min_extension_width, hallway_min_extension_depth, max_area_excess, max_width_excess, max_iterations, max_candidate_evaluations, transformation_version, max_extensions_per_room, max_relative_area_growth, max_partial_depth_to_width, min_partial_wall_coverage, max_central_depth_fraction, hallway_max_widening_width, hallway_max_widening_depth, max_round_candidate_evaluations, micro_repair_max_depth, micro_repair_max_relative_area, required_recess_ratio, repair_optional_recesses` | Defaults and semantics are described in Configuration above. |
 | `WallExtensionRule` | dataclass/contract | `room_type, max_distance, flexibility` | See feature contract above. |
 | `create_default_registry` | function | `create_default_registry() -> 'ProcessorRegistry'` | Documented in the corresponding feature/shared section. |
 | `post_process_floor_plan` | function | `post_process_floor_plan(request: 'PostProcessingRequest', *, registry: 'ProcessorRegistry \| None' = None, mode: 'ExecutionMode' = <ExecutionMode.PRODUCTION: 'production'>) -> 'PostProcessingExecution'` | Run one configured post-processing pipeline on a typed floor plan. |

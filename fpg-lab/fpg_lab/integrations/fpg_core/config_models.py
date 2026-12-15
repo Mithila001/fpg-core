@@ -446,6 +446,8 @@ class WallExtensionSettingsDocument(StrictModel):
     max_round_candidate_evaluations: int = Field(default=1000, gt=0)
     micro_repair_max_depth: float = Field(default=2.0, gt=0, allow_inf_nan=False)
     micro_repair_max_relative_area: float = Field(default=0.10, gt=0, le=1, allow_inf_nan=False)
+    required_recess_ratio: float = Field(default=1.0, ge=0, allow_inf_nan=False)
+    repair_optional_recesses: bool = False
 
     @model_validator(mode="after")
     def validate_policies(self) -> WallExtensionSettingsDocument:

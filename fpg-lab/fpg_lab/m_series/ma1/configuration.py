@@ -140,10 +140,14 @@ def upgrade_profile(payload, default):
         elif processors[index]["config"].get("transformation_version") != current["config"]["transformation_version"]:
             result = deepcopy(result)
             previous = result["post_processing"]["processors"][index]["config"]
-            if (previous.get("transformation_version") == "wall_extension:v6"
-                    and current["config"]["transformation_version"] == "wall_extension:v7"):
-                # v7 removes solver inheritance; numerical repair settings are unchanged.
-                previous["transformation_version"] = "wall_extension:v7"
+            if previous.get("transformation_version") in ("wall_extension:v6", "wall_extension:v7"):
+                # Replace the search policy, preserving tuned geometric limits.
+                previous.update(
+                    transformation_version=current["config"]["transformation_version"],
+                    max_recess_ratio=current["config"]["max_recess_ratio"],
+                    required_recess_ratio=current["config"]["required_recess_ratio"],
+                    repair_optional_recesses=current["config"]["repair_optional_recesses"],
+                )
             else:
                 result["post_processing"]["processors"][index]["config"] = deepcopy(current["config"])
     ratios = result["preprocessing"]["supported_aspect_ratios"]

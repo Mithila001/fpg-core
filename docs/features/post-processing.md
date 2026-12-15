@@ -14,9 +14,10 @@
 
 The order matters; do not reorder processors based only on names. Each `ProcessorUse` specifies its typed config, `required` status, and `validate_after`. The profile also owns numeric tolerance/grid policy and whether existing openings are rejected. Geometry-changing profiles normally reject input plans with openings, so use post-processing **before** opening generation.
 
-Wall extension identifies unacceptable footprint conditions first, generates bounded
-rectangular additions and accepts only complete local repairs under its own
-geometric and room-size policies. Original room specifications are required for
+Wall extension classifies required and optional footprint regions, prioritizes full
+original-wall availability and calculated room flexibility, and constructs bounded
+directional rectangles in a greedy transaction. It accepts only valid local repairs
+under its own geometric and room-size policies. Original room specifications are required for
 repair, but solver configuration and solver constraints are not inherited. See the [consumer contract](../reference/floor_plan_post_processing.md).
 
 ## Mutation, rollback, and identity

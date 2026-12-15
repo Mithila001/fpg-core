@@ -117,12 +117,14 @@ def _validate_processor_config(config: object) -> None:
         )
         nonnegative = (
             config.max_recess_ratio,
+            config.required_recess_ratio,
             config.min_pocket_area,
             config.max_area_excess,
             config.max_width_excess,
         )
         if (
             any(not math.isfinite(value) or value <= 0 for value in positive)
+            or type(config.repair_optional_recesses) is not bool
             or any(not math.isfinite(value) or value < 0 for value in nonnegative)
             or any(
                 type(value) is not int or value < 1
@@ -130,6 +132,7 @@ def _validate_processor_config(config: object) -> None:
                     config.max_recess_levels,
                     config.max_iterations,
                     config.max_candidate_evaluations,
+                    config.max_round_candidate_evaluations,
                     config.max_extensions_per_room,
                 )
             )

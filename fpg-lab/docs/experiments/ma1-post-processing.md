@@ -89,39 +89,30 @@ choices rather than settled architectural rules.
 
 ## Current implementation boundary
 
-The v7 wall-extension approach is a bounded local search over target-contained
-rectangular additions. It assesses area headroom and type preference, then
-checks each actual candidate against cumulative shape limits and independent
-post-processing protections. It ranks valid candidates by defect reduction and shape quality,
-with a cost for additional participating rooms. It considers pairs only as a
-fallback where no single-room candidate resolves a target.
+The v8 experiment replaces the v7 sampled candidate search entirely. Recess
+discovery stays broad (`max_recess_ratio=0`). A separate required threshold of
+0.75, plus existing branching/nesting and exterior-step policies, classifies
+required regions. Pockets and required regions are attempted first. Optional
+bays are shown in diagnostics and can be filled by setting
+`repair_optional_recesses=true`; the initial experiment leaves this disabled.
 
-Isolated normal exterior offsets and acceptable shallow bays are not repair targets.
-Only short inward shelves in crowded local clusters or small staircase offsets are
-eligible, alongside pockets and unacceptable recesses. A committed transaction must
-resolve its local target rather than merely reduce its area; acceptable outdoor space may
-remain. Complex pockets and recesses are decomposed into rectangular sections.
-Unacceptable recess arms are targeted separately from otherwise acceptable bays.
-Shallow additions (at most 2 units deep and 10% of the current room area, with
-the required attachment/depth ratio) receive micro-repair ranking, emphasizing
-small impact and capacity use over general room preference. Normal additions
-also account for their use of the receiving room's remaining area allowance.
-Solver-constraint inheritance is removed; cumulative extension and room-specification checks remain unchanged. Search rotates among targets and eligible rooms, reserves opportunities
-for joint repairs, and is bounded by 1000 evaluations per round and 4000 total.
-This is intentionally not exhaustive. The search budget and sampled cuts may
-miss a possible repair. Normal partial additions now require a depth/attachment-width ratio of at most
-0.75, with 3-unit attachment and 1-unit depth minimums. Hallways have a dedicated
-policy: original-width lengthwise extensions and perpendicular branches may
-reach 50 units; wider attachments may reach 40 units in width and 10 in depth.
-Narrower-than-corridor additions are rejected. The original corridor and existing
-contacts remain protected. Solver hallway pair/contact restrictions are not inherited.
-The ordinary 35% relative area growth cap does not apply to hallways.
-MA1 upgrades v6 profiles to the v7 transformation marker without replacing their
-numerical repair settings; older profiles adopt the current defaults. Historical
-results are not rewritten. The separately discussed ideas of wall retraction, space redistribution,
-and arbitrary multi-room moves are possible future directions, not capabilities
-promised by v7. Do not relax independent geometric safeguards or
-broaden the search solely to force every target to be repaired.
+For each target, contacting original walls are prioritized by full-wall
+availability, then calculated flexibility. The search constructs a maximum
+bounded directional rectangle, optionally tries one shallow local adjustment,
+and continues into the remaining exact geometry if needed. At most two rooms
+participate in one transaction. All existing cumulative room, area, width,
+hallway and contact protections are retained. Required-target resolution and
+whole-footprint non-degradation are checked before atomic commit. A failed
+transaction is discarded rather than invoking the old search.
+
+The 20-round, 1000-local-check-per-round and 4000-total-check limits remain.
+Local patch checks, constructed transactions and footprint analyses are counted
+separately. The greedy search deliberately sacrifices exhaustive alternatives
+for speed; a failed target can remain unresolved. Existing v6/v7 active MA1
+profiles receive the v8 marker and classification defaults while preserving
+their geometric limits. Earlier versions adopt current defaults. Saved runs are
+not an executable baseline for the old algorithm; use its Git commit for comparison.
+
 
 ## What M-A-1 should reveal
 
