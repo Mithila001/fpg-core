@@ -13,9 +13,11 @@ EVALUATORS = {
     "room_size_quality": "Room Size Quality",
     "architectural_room_relationship_quality": "Room Relationship Quality",
     "architectural_floor_traffic_quality": "Floor Traffic Quality",
+    "private_zone_quality": "Private Zone Quality",
     "living_space_quality": "Living Room Balance",
 }
 TRAFFIC = "architectural_floor_traffic_quality"
+PRIVACY = "private_zone_quality"
 EXTERIOR = "exterior_shape_quality"
 ROUTE_COLORS = ("#79d7a6", "#8cb9ff", "#f1cf76", "#c7a5fb", "#71cbd3", "#e6a2c4")
 
@@ -44,6 +46,8 @@ def score_label(row):
 
 
 def route_rows(payload):
+    if "routes" in payload:
+        return payload["routes"]
     return [dict(route, rule_id=rule["rule"]["rule_id"])
             for rule in payload.get("rules", []) for route in rule.get("routes", [])]
 
@@ -76,14 +80,22 @@ def evaluation_overlays(key, payload, routes=(), selected_route="all"):
             for ring in cluster["short_walls"]:
                 append(ring, "#f5b971", f"Short wall · cluster {i}", detail,
                        closed=False, line_width=3)
-    elif key == TRAFFIC:
+    elif key in (TRAFFIC, PRIVACY):
         for i, route in enumerate(routes):
             if selected_route not in ("all", str(i)) or route.get("distance") is None:
                 continue
-            color = "#f38ba8" if route.get("private_transit_ids") else ROUTE_COLORS[i % len(ROUTE_COLORS)]
+            if key == PRIVACY:
+                color = "#79d7a6" if route["score"] == 100 else "#f1cf76" if route["score"] > 0 else "#f38ba8"
+                detail = f"Walk {route['distance'] / 10:.2f} m · privacy {route['score']:.1f} · penalty {route['penalty']:.1f}"
+                charged = [room["room_name"] for room in route.get("intermediate_rooms", [])
+                           if room["penalty"] > 0]
+                if charged:
+                    detail += " · via " + ", ".join(charged)
+            else:
+                color = "#f38ba8" if route.get("private_transit_ids") else ROUTE_COLORS[i % len(ROUTE_COLORS)]
+                detail = f"Walk {route['distance'] / 10:.2f} m · score {route['score']:.1f}"
             append(route.get("points"), color,
-                   f"{route['source_id']} → {route['destination_id']}",
-                   f"Walk {route['distance'] / 10:.2f} m · score {route['score']:.1f}",
+                   f"{route['source_id']} → {route['destination_id']}", detail,
                    closed=False, line_width=2.5, endpoints=True,
                    world_width=2 * payload.get("clearance", 3))
     return overlays
@@ -218,9 +230,12 @@ class EvaluationView:
         row = self.rows.get(key, {})
         payload = row.get("visualization_payload") or {}
         is_traffic = key == TRAFFIC
+        is_privacy = key == PRIVACY
         self.mode.set_visibility(is_traffic and bool(payload))
-        self.route_picker.set_visibility(is_traffic and bool(payload) and self.mode.value == "Paths")
-        routes = route_rows(payload) if is_traffic else []
+        self.route_picker.set_visibility(bool(payload) and (
+            is_privacy or (is_traffic and self.mode.value == "Paths")
+        ))
+        routes = route_rows(payload) if is_traffic or is_privacy else []
         self.updating = True
         try:
             options = {"all": "All routes", **{str(i): self._route_name(route) for i, route in enumerate(routes)}}
@@ -246,6 +261,8 @@ class EvaluationView:
             legend = "Yellow: acceptable recess · Pink: problematic recess / turns · Orange: short walls"
         elif key == "enclosed_voids":
             legend = "Pink: enclosed void · Yellow: below area tolerance"
+        elif is_privacy:
+            legend = "Green: fully private · Amber: exposure penalty · Pink: zero privacy · Shaded band: walking clearance"
         elif is_traffic and mode == "Paths":
             legend = "Circle: start · Diamond: destination · Pink: private-room transit · Shaded band: walking clearance"
         elif is_traffic and mode == "Heatmap":
@@ -307,6 +324,29 @@ class EvaluationView:
                               f"{pair['distance']/10:.2f} m")
                     if "distance" in rule:
                         _item("Maximum separation", f"{rule['distance']/10:.2f} m")
+            elif is_privacy:
+                ui.label("Privacy-first routes · lowest cumulative penalty, then shortest distance").classes(
+                    "text-xs lab-muted whitespace-normal"
+                )
+                with ui.expansion("Private trips", value=True).props("dense").classes("w-full"):
+                    for i, route in enumerate(routes):
+                        if selected_route not in ("all", str(i)):
+                            continue
+                        with ui.column().classes("w-full gap-1 py-1"):
+                            _item(self._route_name(route), f"{route['score']:.0f}/100",
+                                  color="text-green-300" if route["score"] == 100 else
+                                  "text-amber-300" if route["score"] > 0 else "text-rose-300")
+                            if route.get("distance") is None:
+                                ui.label(route.get("reason") or "Unreachable").classes("text-xs text-rose-300")
+                                continue
+                            _item("Walking distance", f"{route['distance']/10:.2f} m")
+                            _item("Cumulative penalty", f"{route['penalty']:.1f} points")
+                            for room in route.get("intermediate_rooms", []):
+                                if room["penalty"] > 0:
+                                    _item(room["room_name"], f"−{room['penalty']:.0f}",
+                                          color="text-rose-300" if room["penalty"] == 100 else "text-amber-300")
+                            if not route["penalty"]:
+                                ui.label("No privacy penalty").classes("text-xs text-green-300")
             elif is_traffic:
                 with ui.expansion("Walking routes", value=True).props("dense").classes("w-full"):
                     for i, route in enumerate(routes):

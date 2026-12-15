@@ -8,6 +8,7 @@ from fpg_core.floor_plan_scoring import (
     ExteriorShapeQualitySettings,
     FloorTrafficQualitySettings,
     LivingSpaceQualitySettings,
+    PrivateZoneQualitySettings,
     RoomRelationshipQualitySettings,
     RoomSizeConsistencySettings,
     RoomSizeQualitySettings,
@@ -713,6 +714,11 @@ class ArchitecturalTrafficEvaluatorDocument(FloorEvaluatorBaseDocument):
     settings: ArchitecturalTrafficSettings
 
 
+class PrivateZoneQualityEvaluatorDocument(FloorEvaluatorBaseDocument):
+    key: Literal["private_zone_quality"]
+    settings: PrivateZoneQualitySettings
+
+
 class LivingSpaceQualityEvaluatorDocument(FloorEvaluatorBaseDocument):
     key: Literal["living_space_quality"]
     settings: LivingSpaceQualitySettings
@@ -731,6 +737,7 @@ FloorEvaluatorDocument = Annotated[
     | RoomSizeQualityEvaluatorDocument
     | ArchitecturalRelationshipEvaluatorDocument
     | ArchitecturalTrafficEvaluatorDocument
+    | PrivateZoneQualityEvaluatorDocument
     | LivingSpaceQualityEvaluatorDocument,
     Field(discriminator="key"),
 ]

@@ -5,6 +5,7 @@ from fpg_lab.m_series.ma1.configuration import upgrade_profile
 from fpg_lab.m_series.ma1.evaluation_view import (
     EVALUATORS,
     EXTERIOR,
+    PRIVACY,
     TRAFFIC,
     evaluation_overlays,
     evaluation_rows,
@@ -25,7 +26,7 @@ def test_default_profile_and_upgrade(tmp_path):
     runtime = Runtime(tmp_path)
     try:
         profile = runtime.validate_profile(default)
-        assert profile.payload["ma1"]["evaluation_version"] == 1
+        assert profile.payload["ma1"]["evaluation_version"] == 2
         config = runtime.codec.decode_floor_scoring(profile.payload["floor_plan_scoring"])
         assert config.critical_gates_only
         assert {rule.key for rule in config.evaluators} == set(EVALUATORS)
@@ -67,3 +68,37 @@ def test_independent_diagnostic_does_not_replace_official_validity():
     assert rows[EXTERIOR]["diagnostic"]
     assert score_label(rows[EXTERIOR]) == "70.0"
     assert case["scoring"]["result"]["passed_critical"] is False
+
+
+def test_privacy_upgrade_preserves_existing_traffic_thresholds():
+    default = read_json(ROOT / "configuration.default.json")
+    previous = deepcopy(default)
+    previous["ma1"]["evaluation_version"] = 1
+    rules = previous["floor_plan_scoring"]["evaluators"]
+    rules[:] = [rule for rule in rules if rule["key"] != PRIVACY]
+    traffic = next(rule for rule in rules if rule["key"] == TRAFFIC)
+    traffic["weight"] = 25
+    settings = traffic["settings"]
+    settings.pop("complete_bedroom_routes")
+    settings.update(route_weight=70, interference_weight=30)
+    route_rules = settings["routes"]["route_rules"]
+    route_rules[:] = [rule for rule in route_rules if rule["rule_id"] != "bedroom_bedroom"]
+    route_rules[0]["preferred_maximum_distance"] = 71
+    upgraded = upgrade_profile(previous, default)
+    assert upgraded["ma1"]["evaluation_version"] == 2
+    by_key = {rule["key"]: rule for rule in upgraded["floor_plan_scoring"]["evaluators"]}
+    assert by_key[TRAFFIC]["weight"] == 15
+    assert by_key[PRIVACY]["weight"] == 10
+    assert by_key[TRAFFIC]["settings"]["routes"]["route_rules"][0]["preferred_maximum_distance"] == 71
+    assert by_key[TRAFFIC]["settings"]["complete_bedroom_routes"]
+    assert upgrade_profile(upgraded, default) == upgraded
+
+
+def test_privacy_route_overlay():
+    route = {"source_id": "a", "destination_id": "b", "distance": 30, "score": 70,
+             "penalty": 30, "points": [[0, 0], [30, 0]],
+             "intermediate_rooms": [{"room_name": "Living", "penalty": 30}]}
+    overlay, = evaluation_overlays(PRIVACY, {"clearance": 3}, [route])
+    assert overlay["color"] == "#f1cf76"
+    assert "Living" in overlay["detail"]
+    assert not evaluation_overlays(PRIVACY, {}, [route], "1")

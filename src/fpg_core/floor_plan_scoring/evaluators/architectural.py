@@ -346,11 +346,14 @@ class ArchitecturalTrafficSettings:
     interference_weight: float = 30.0
     private_coverage_zero_ratio: float = 0.30
     heatmap_cell_size: float = 2.0
+    complete_bedroom_routes: bool = False
 
     def __post_init__(self) -> None:
         if not isinstance(self.routes, FloorTrafficQualitySettings):
             raise ScoringConfigurationError("Expected walking route settings.")
         _weights(self.route_weight, self.interference_weight)
+        if type(self.complete_bedroom_routes) is not bool:
+            raise ScoringConfigurationError("complete_bedroom_routes must be a boolean.")
         require_positive(self.private_coverage_zero_ratio, "Private transit coverage")
         require_positive(self.heatmap_cell_size, "Traffic heatmap cell size")
         if self.private_coverage_zero_ratio > 1:
@@ -397,7 +400,9 @@ class ArchitecturalTrafficEvaluator(FloorPlanEvaluator):
         if occupied is None or occupied.is_empty or not occupied.is_valid:
             return _not_applicable(self.key)
         base = FloorTrafficQualityEvaluator().evaluate(
-            replace(context, mode=ExecutionMode.DEBUG), cfg.routes)
+            replace(context, mode=ExecutionMode.DEBUG), cfg.routes,
+            complete_bedroom_routes=cfg.complete_bedroom_routes,
+        )
         if base.score is None:
             return _not_applicable(self.key)
         payload = base.visualization_payload if isinstance(base.visualization_payload, dict) else {}

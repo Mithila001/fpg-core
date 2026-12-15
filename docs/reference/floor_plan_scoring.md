@@ -108,7 +108,8 @@ groups; success allocates the full score to applicable quality evaluators.
 | `exterior_shape_quality` | `ExteriorShapeQualitySettings` | Gradual recess severity, local step clusters, size-normalized exterior turns, and perimeter excess relative to an equal-area rectangle of the bounding aspect. |
 | `room_size_quality` | `RoomSizeQualitySettings` | Area compliance and existing feasibility-aware relative-size rules in one evaluator; merged hallway area is not compared with a single original specification. |
 | `architectural_room_relationship_quality` | `ArchitecturalRelationshipSettings` | Existing proximity and clustering rules scaled by residential footprint span. |
-| `architectural_floor_traffic_quality` | `ArchitecturalTrafficSettings` | Clearance-aware routes and detours plus unrelated private-room transit penalties. DEBUG provides routes, coverage and a bounded sparse heatmap. |
+| `architectural_floor_traffic_quality` | `ArchitecturalTrafficSettings` | Clearance-aware routes and detours with optional unrelated private-room transit weighting. `complete_bedroom_routes=True` evaluates all living/bedroom pairs and unique bedroom pairs; bedroom/bathroom trips use the nearest normal bathroom and omit en-suite bedrooms. DEBUG provides routes, coverage and a bounded sparse heatmap. |
+| `private_zone_quality` | `PrivateZoneQualitySettings` | Independent privacy-first paths for every unique bedroom pair and each non-en-suite bedroom's best reachable normal bathroom. Average equal-weight trip scores, charging distinct intermediate rooms once; hallway 0, dining 15, living 30, other 35, veranda 100. Unreachable trips score zero; no eligible trips are not applicable. |
 | `living_space_quality` | `LivingSpaceQualitySettings` | Two-sided living area share of residential rooms, excluding garage and veranda; preferences relax when specification bounds make them impossible. |
 
 The settings compose the existing relative-size, relationship and route
@@ -497,7 +498,7 @@ Floor-plan scoring uses structured `ScoreFinding` values instead of free-form wa
 
 ## Public Export Inventory
 
-### `fpg_core.floor_plan_scoring` exports (90)
+### `fpg_core.floor_plan_scoring` exports (93)
 
 | Export | Kind | Exact contract/value | Coverage |
 |---|---|---|---|
@@ -592,6 +593,10 @@ Floor-plan scoring uses structured `ScoreFinding` values instead of free-form wa
 | `LivingSpaceQualitySettings` | dataclass/contract | See [Opt-in architectural quality](#opt-in-architectural-quality). | Preferred and zero-score living-space share ranges. |
 | `RoomSizeQualityEvaluator` | class/interface | See [Opt-in architectural quality](#opt-in-architectural-quality). | Combined area compliance and relative-size quality. |
 | `RoomSizeQualitySettings` | dataclass/contract | See [Opt-in architectural quality](#opt-in-architectural-quality). | Existing relative-size settings and component weights. |
+
+| `PRIVATE_ZONE_QUALITY_KEY` | constant/type alias | See [Opt-in architectural quality](#opt-in-architectural-quality). | private_zone_quality |
+| `PrivateZoneQualityEvaluator` | class/interface | See [Opt-in architectural quality](#opt-in-architectural-quality). | Independent cumulative room-exposure scoring. |
+| `PrivateZoneQualitySettings` | dataclass/contract | See [Opt-in architectural quality](#opt-in-architectural-quality). | Clearance and ordered dining, living and other-room penalties. |
 
 ## API Compatibility
 

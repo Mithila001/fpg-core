@@ -6,7 +6,7 @@ This feature measures physical geometry without scoring policy, a generation spe
 
 Import the following from `fpg_core.geometry_analysis`:
 
-- `WalkingNavigation(plan, clearance=3.0)` accepts a canonical `FloorPlan`, validates its rooms and openings, and builds a reusable clearance-aware visibility graph. `route(source_id, destination_id)` returns a `WalkingRoute` with room IDs, walking and direct distances, path coordinates, and an unreachable reason. Only two-room connection doors permit crossings; windows and walls block travel. Clearance is the radius of the walking footprint in project units. Invalid geometry or opening references raise `ValueError`. The visibility graph has quadratic edge cost and ignores furniture.
+- `WalkingNavigation(plan, clearance=3.0)` accepts a canonical `FloorPlan`, validates its rooms and openings, and builds a reusable clearance-aware visibility graph. `route(source_id, destination_id)` returns a `WalkingRoute` with room IDs, walking and direct distances, path coordinates, and an unreachable reason. Only two-room connection doors permit crossings; windows and walls block travel. Clearance is the radius of the walking footprint in project units. Invalid geometry or opening references raise `ValueError`. The visibility graph has quadratic edge cost and ignores furniture. For privacy-aware analysis, `route_with_penalties(source_id, destination_id, room_penalties)` minimizes cumulative room penalties (capped at 100) before walking distance, charging each distinct intermediate room once. `traversed_room_ids(route)` reports room interiors crossed by the centerline, excluding boundary-only contacts. Both methods reuse the same clearance-aware graph.
 - `room_polygon(points)` constructs a Shapely `Polygon` from an iterable of `(x, y)` coordinates. For a canonical domain polygon use `((p.x, p.y) for p in room.boundary.points)`. Its `.area` and `.centroid` provide the room measurements.
 - `occupied_footprint(polygons)` unions the supplied Shapely geometries.
 - `shared_boundary(first, second)` returns the intersection of the two boundaries; its `.length` distinguishes wall contact from zero-length corner contact. It also measures contact between a region and a room. `boundary_distance(first, second)` measures the distance between their boundaries.
@@ -38,7 +38,7 @@ voids = detect_voids(footprint)
 
 | Export | Contract |
 | --- | --- |
-| `WalkingNavigation` | `plan`, `clearance`; `route(source_id, destination_id)` |
+| `WalkingNavigation` | `plan`, `clearance`; `route(source_id, destination_id)`; `route_with_penalties(source_id, destination_id, room_penalties)`; `traversed_room_ids(route)` |
 | `WalkingRoute` | `source_id`, `destination_id`, `distance`, `direct_distance`, `points`, `reason` |
 | `DirectionalExposure` | `exposed_length`, `longest_exposed_segment`, `exposed`, `obstructed`, `obstructing_room_ids`, `full_exposure` |
 | `ExteriorProfile` | `direction`, `segments`, `steps` |

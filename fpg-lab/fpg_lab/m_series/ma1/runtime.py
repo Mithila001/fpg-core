@@ -8,7 +8,7 @@ from fpg_lab.core.serialization import to_jsonable
 from fpg_lab.integrations.fpg_core.adapter import FpgCoreAdapter
 from fpg_lab.integrations.fpg_core.config_codec import CoreConfigCodec
 
-from .configuration import OPENING_GENERATION_VERSION
+from .configuration import EVALUATION_VERSION, OPENING_GENERATION_VERSION
 from .openings import decode_opening_config
 from .preprocessing import coverage_settings, hallway_widths
 from .sizing import SIZING_VERSION, compile_profile, without_derived_fields
@@ -68,9 +68,10 @@ class Runtime:
                 normalized["ma1"]["room_sizing_version"] = payload["ma1"]["room_sizing_version"]
             normalized = without_derived_fields(normalized)
         if "evaluation_version" in payload["ma1"]:
-            if type(payload["ma1"]["evaluation_version"]) is not int or payload["ma1"]["evaluation_version"] != 1:
+            evaluation_version = payload["ma1"]["evaluation_version"]
+            if type(evaluation_version) is not int or evaluation_version not in (1, EVALUATION_VERSION):
                 raise ValueError("Unsupported M-A-1 evaluation version")
-            normalized["ma1"]["evaluation_version"] = 1
+            normalized["ma1"]["evaluation_version"] = evaluation_version
             if not compiled["floor_plan_scoring"].get("critical_gates_only"):
                 raise ValueError("M-A-1 architectural evaluation requires gate-only scoring")
         resolved = validated.config
@@ -109,7 +110,7 @@ class Runtime:
             raise ValueError("M-A-1 requires an opening_generation configuration")
         if payload["ma1"].get("opening_generation_version") != OPENING_GENERATION_VERSION:
             raise ValueError("Reload the profile to adopt the current opening generation version")
-        if payload["ma1"].get("evaluation_version") != 1:
+        if payload["ma1"].get("evaluation_version") != EVALUATION_VERSION:
             raise ValueError("Reload the profile to adopt the current evaluation settings")
         payload = {**payload, "ma1": {**payload["ma1"], "room_sizing_version": SIZING_VERSION}}
         validated = self.validate_profile(payload)

@@ -81,13 +81,19 @@ class FloorTrafficQualityEvaluator(FloorPlanEvaluator):
     def settings_type(self) -> type[object]:
         return FloorTrafficQualitySettings
 
-    def evaluate(self, context: ScoringContext, settings: object) -> EvaluatorResult:
+    def evaluate(
+        self, context: ScoringContext, settings: object, *, complete_bedroom_routes: bool = False
+    ) -> EvaluatorResult:
         config = typed_settings(settings, FloorTrafficQualitySettings, str(self.key))
         navigation = WalkingNavigation(context.floor_plan, config.walking_clearance)
         debug = context.mode is ExecutionMode.DEBUG
         weighted_scores = []
         details = []
         findings = []
+        ensuite_ids = {
+            room.parent_room_id for room in context.floor_plan.rooms
+            if room.room_type is RoomType.ATTACHED_BATHROOM and room.parent_room_id is not None
+        }
         for rule in config.route_rules:
             if not rule.enabled:
                 continue
@@ -103,6 +109,21 @@ class FloorTrafficQualityEvaluator(FloorPlanEvaluator):
                     and r.room_type is RoomType.ATTACHED_BATHROOM
                 )
             ]
+            bedroom_bathroom = (
+                complete_bedroom_routes and rule.source_type is RoomType.BEDROOM
+                and rule.target_type is RoomType.BATHROOM
+            )
+            bedroom_pairs = (
+                complete_bedroom_routes and rule.source_type is RoomType.BEDROOM
+                and rule.target_type is RoomType.BEDROOM
+            )
+            every_destination = bedroom_pairs or (
+                complete_bedroom_routes and rule.source_type is RoomType.LIVING_ROOM
+                and rule.target_type is RoomType.BEDROOM
+            )
+            if bedroom_bathroom:
+                sources = [room for room in sources if room.id not in ensuite_ids]
+                targets = [room for room in targets if room.room_type is RoomType.BATHROOM]
             scores = []
             routes = []
             for source in sources:
@@ -110,6 +131,7 @@ class FloorTrafficQualityEvaluator(FloorPlanEvaluator):
                     r
                     for r in targets
                     if r.id != source.id
+                    and (not bedroom_pairs or r.id > source.id)
                     and (
                         r.room_type is not RoomType.ATTACHED_BATHROOM
                         or (
@@ -126,61 +148,61 @@ class FloorTrafficQualityEvaluator(FloorPlanEvaluator):
                 reachable = [
                     route for route in candidates if route.distance is not None
                 ]
-                route = (
+                selected = candidates if every_destination else [
                     min(reachable, key=lambda r: (r.distance, r.destination_id))
-                    if reachable
-                    else candidates[0]
-                )
-                ratio = None
-                score = 0.0
-                if route.distance is not None:
-                    direct = route.direct_distance or 0.0
-                    ratio = (
-                        route.distance / direct
-                        if direct > 1e-9
-                        else (1.0 if route.distance <= 1e-9 else None)
-                    )
-                    detour = (
-                        0.0
-                        if ratio is None
-                        else clamp_score(
-                            100
-                            * (config.zero_score_detour_ratio - ratio)
-                            / (
-                                config.zero_score_detour_ratio
-                                - config.ideal_detour_ratio
+                    if reachable else candidates[0]
+                ]
+                for route in selected:
+                    ratio = None
+                    score = 0.0
+                    if route.distance is not None:
+                        direct = route.direct_distance or 0.0
+                        ratio = (
+                            route.distance / direct
+                            if direct > 1e-9
+                            else (1.0 if route.distance <= 1e-9 else None)
+                        )
+                        detour = (
+                            0.0
+                            if ratio is None
+                            else clamp_score(
+                                100
+                                * (config.zero_score_detour_ratio - ratio)
+                                / (
+                                    config.zero_score_detour_ratio
+                                    - config.ideal_detour_ratio
+                                )
                             )
                         )
-                    )
-                    scale = max(config.distance_weight, config.detour_weight)
-                    dw, tw = (
-                        config.distance_weight / scale,
-                        config.detour_weight / scale,
-                    )
-                    score = (rule.score(route.distance) * dw + detour * tw) / (dw + tw)
-                scores.append(score)
-                if route.distance is None:
-                    findings.append(
-                        ScoreFinding(
-                            "TRAFFIC_ROUTE_UNREACHABLE",
-                            route.reason or "Route is unreachable",
-                            FindingSeverity.WARNING,
-                            (source.id, route.destination_id),
+                        scale = max(config.distance_weight, config.detour_weight)
+                        dw, tw = (
+                            config.distance_weight / scale,
+                            config.detour_weight / scale,
                         )
-                    )
-                if debug:
-                    routes.append(
-                        {
-                            "source_id": source.id,
-                            "destination_id": route.destination_id,
-                            "distance": route.distance,
-                            "direct_distance": route.direct_distance,
-                            "detour_ratio": ratio,
-                            "score": score,
-                            "points": route.points,
-                            "reason": route.reason,
-                        }
-                    )
+                        score = (rule.score(route.distance) * dw + detour * tw) / (dw + tw)
+                    scores.append(score)
+                    if route.distance is None:
+                        findings.append(
+                            ScoreFinding(
+                                "TRAFFIC_ROUTE_UNREACHABLE",
+                                route.reason or "Route is unreachable",
+                                FindingSeverity.WARNING,
+                                (source.id, route.destination_id),
+                            )
+                        )
+                    if debug:
+                        routes.append(
+                            {
+                                "source_id": source.id,
+                                "destination_id": route.destination_id,
+                                "distance": route.distance,
+                                "direct_distance": route.direct_distance,
+                                "detour_ratio": ratio,
+                                "score": score,
+                                "points": route.points,
+                                "reason": route.reason,
+                            }
+                        )
             if scores:
                 value = mean(scores)
                 weighted_scores.append((value, rule.weight))

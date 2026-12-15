@@ -2101,7 +2101,7 @@
         "group_key": "functional",
         "enabled": true,
         "order": 40,
-        "weight": 25,
+        "weight": 15,
         "minimum_score": null,
         "settings": {
           "routes": {
@@ -2113,6 +2113,15 @@
                 "weight": 1,
                 "enabled": true,
                 "source_type": "living_room",
+                "target_type": "bedroom"
+              },
+              {
+                "rule_id": "bedroom_bedroom",
+                "preferred_maximum_distance": 80,
+                "zero_score_distance": 160,
+                "weight": 1,
+                "enabled": true,
+                "source_type": "bedroom",
                 "target_type": "bedroom"
               },
               {
@@ -2176,10 +2185,25 @@
             "distance_weight": 0.8,
             "detour_weight": 0.2
           },
-          "route_weight": 70,
-          "interference_weight": 30,
+          "route_weight": 100,
+          "interference_weight": 0,
           "private_coverage_zero_ratio": 0.3,
-          "heatmap_cell_size": 2
+          "heatmap_cell_size": 2,
+          "complete_bedroom_routes": true
+        }
+      },
+      {
+        "key": "private_zone_quality",
+        "group_key": "functional",
+        "enabled": true,
+        "order": 45,
+        "weight": 10,
+        "minimum_score": null,
+        "settings": {
+          "walking_clearance": 3,
+          "dining_penalty": 15,
+          "living_penalty": 30,
+          "other_room_penalty": 35
         }
       },
       {
@@ -2965,6 +2989,6 @@
     },
     "room_sizing_version": 3,
     "minimum_coverage_ratio": 0.8,
-    "evaluation_version": 1
+    "evaluation_version": 2
   }
 }

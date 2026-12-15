@@ -29,6 +29,7 @@ from fpg_core.floor_plan_scoring import (
     FUNCTIONAL_GROUP,
     GEOMETRY_INTEGRITY_KEY,
     LIVING_SPACE_QUALITY_KEY,
+    PRIVATE_ZONE_QUALITY_KEY,
     ROOM_SIZE_QUALITY_KEY,
     ArchitecturalRelationshipSettings,
     ArchitecturalTrafficSettings,
@@ -38,6 +39,7 @@ from fpg_core.floor_plan_scoring import (
     FloorTrafficQualitySettings,
     FloorTrafficRule,
     LivingSpaceQualitySettings,
+    PrivateZoneQualitySettings,
     RoomProximityRule,
     RoomRelationshipQualitySettings,
     RoomSizeConsistencySettings,
@@ -47,6 +49,7 @@ from fpg_core.floor_plan_scoring import (
     diagnose_skipped_evaluators,
     score_floor_plan,
 )
+from fpg_core.geometry_analysis import WalkingNavigation
 
 
 def boundary(shape):
@@ -200,3 +203,133 @@ def test_living_share_penalizes_both_extremes():
     assert score(20) == pytest.approx(100)
     assert score(5) < 100
     assert score(75) < 100
+
+
+def connect(plan, a, b, start, end):
+    plan.openings.append(FloorPlanOpening(
+        OpeningId(f"{a}-{b}"), OpeningType.DOOR, OpeningPurpose.ROOM_CONNECTION,
+        Point(*start), Point(*end), (RoomId(a), RoomId(b)),
+    ))
+
+
+def expanded_traffic_settings():
+    return ArchitecturalTrafficSettings(
+        FloorTrafficQualitySettings(route_rules=tuple(
+            FloorTrafficRule(rule_id=name, source_type=source, target_type=target,
+                             preferred_maximum_distance=100, zero_score_distance=200)
+            for name, source, target in (
+                ("living_bedroom", RoomType.LIVING_ROOM, RoomType.BEDROOM),
+                ("bedroom_bedroom", RoomType.BEDROOM, RoomType.BEDROOM),
+                ("bedroom_bathroom", RoomType.BEDROOM, RoomType.BATHROOM),
+            )
+        )), route_weight=100, interference_weight=0, complete_bedroom_routes=True,
+    )
+
+
+def test_all_bedroom_pairs_and_ensuite_exclusion():
+    plan, spec = make_plan([
+        ("ensuite", RoomType.ATTACHED_BATHROOM, box(0, 0, 20, 20)),
+        ("a", RoomType.BEDROOM, box(20, 0, 40, 20)),
+        ("b", RoomType.BEDROOM, box(40, 0, 60, 20)),
+        ("c", RoomType.BEDROOM, box(60, 0, 80, 20)),
+        ("living", RoomType.LIVING_ROOM, box(80, 0, 100, 20)),
+        ("bath1", RoomType.BATHROOM, box(100, 0, 120, 20)),
+        ("bath2", RoomType.BATHROOM, box(120, 0, 140, 20)),
+        ("hall", RoomType.HALLWAY, box(20, 20, 140, 35)),
+    ])
+    plan.rooms[0].parent_room_id = RoomId("a")
+    connect(plan, "ensuite", "a", (20, 5), (20, 15))
+    for i, name in enumerate(("a", "b", "c", "living", "bath1", "bath2")):
+        x = 20 + i * 20
+        connect(plan, name, "hall", (x + 5, 20), (x + 15, 20))
+    _, _, traffic = evaluate(plan, spec, ARCHITECTURAL_TRAFFIC_KEY, expanded_traffic_settings())
+    assert isinstance(traffic.visualization_payload, dict)
+    rules = {r["rule"].rule_id: r["routes"] for r in traffic.visualization_payload["rules"]}
+    assert {r["destination_id"] for r in rules["living_bedroom"]} == {"a", "b", "c"}
+    assert {(r["source_id"], r["destination_id"]) for r in rules["bedroom_bedroom"]} == {
+        ("a", "b"), ("a", "c"), ("b", "c"),
+    }
+    assert {r["source_id"] for r in rules["bedroom_bathroom"]} == {"b", "c"}
+    assert all(r["destination_id"] == "bath1" for r in rules["bedroom_bathroom"])
+    _, _, privacy = evaluate(plan, spec, PRIVATE_ZONE_QUALITY_KEY, PrivateZoneQualitySettings())
+    assert privacy.raw_score == pytest.approx(100)
+    assert isinstance(privacy.visualization_payload, dict)
+    routes = privacy.visualization_payload["routes"]
+    assert len(routes) == 5
+    assert {r["source_id"] for r in routes if r["rule_id"] == "bedroom_bathroom"} == {"b", "c"}
+
+
+def test_privacy_uses_longer_hallway_route_instead_of_living_room():
+    plan, spec = make_plan([
+        ("a", RoomType.BEDROOM, box(0, 0, 20, 20)),
+        ("living", RoomType.LIVING_ROOM, box(20, 0, 40, 20)),
+        ("b", RoomType.BEDROOM, box(40, 0, 60, 20)),
+        ("hall", RoomType.HALLWAY, box(0, 20, 60, 35)),
+    ])
+    connect(plan, "a", "living", (20, 5), (20, 15))
+    connect(plan, "living", "b", (40, 5), (40, 15))
+    connect(plan, "a", "hall", (5, 20), (15, 20))
+    connect(plan, "b", "hall", (45, 20), (55, 20))
+    navigation = WalkingNavigation(plan)
+    shortest = navigation.route("a", "b")
+    assert "living" in navigation.traversed_room_ids(shortest)
+    _, _, privacy = evaluate(plan, spec, PRIVATE_ZONE_QUALITY_KEY, PrivateZoneQualitySettings())
+    assert privacy.raw_score == 100
+    assert isinstance(privacy.visualization_payload, dict)
+    route, = privacy.visualization_payload["routes"]
+    assert shortest.distance is not None and route["distance"] > shortest.distance
+    assert {r["room_id"] for r in route["intermediate_rooms"]} == {"hall"}
+
+
+def test_bathroom_destination_depends_on_evaluator_objective():
+    plan, spec = make_plan([
+        ("a", RoomType.BEDROOM, box(0, 0, 20, 20)),
+        ("living", RoomType.LIVING_ROOM, box(20, 0, 40, 20)),
+        ("near", RoomType.BATHROOM, box(40, 0, 60, 20)),
+        ("hall", RoomType.HALLWAY, box(0, 20, 60, 35)),
+        ("private", RoomType.BATHROOM, box(40, 35, 60, 55)),
+    ])
+    connect(plan, "a", "living", (20, 5), (20, 15))
+    connect(plan, "living", "near", (40, 5), (40, 15))
+    connect(plan, "a", "hall", (5, 20), (15, 20))
+    connect(plan, "hall", "private", (45, 35), (55, 35))
+    _, _, traffic = evaluate(plan, spec, ARCHITECTURAL_TRAFFIC_KEY, expanded_traffic_settings())
+    assert isinstance(traffic.visualization_payload, dict)
+    bathroom_rule = next(r for r in traffic.visualization_payload["rules"]
+                         if r["rule"].rule_id == "bedroom_bathroom")
+    assert bathroom_rule["routes"][0]["destination_id"] == "near"
+    _, _, privacy = evaluate(plan, spec, PRIVATE_ZONE_QUALITY_KEY, PrivateZoneQualitySettings())
+    assert isinstance(privacy.visualization_payload, dict)
+    route, = privacy.visualization_payload["routes"]
+    assert route["destination_id"] == "private"
+    assert route["score"] == 100
+
+
+@pytest.mark.parametrize(("middle", "score"), [
+    ((RoomType.HALLWAY,), 100),
+    ((RoomType.DINING_ROOM, RoomType.LIVING_ROOM), 55),
+    ((RoomType.KITCHEN,), 65),
+    ((RoomType.VERANDA,), 0),
+    ((RoomType.KITCHEN, RoomType.KITCHEN, RoomType.KITCHEN), 0),
+])
+def test_cumulative_private_zone_penalties(middle, score):
+    types = (RoomType.BEDROOM, *middle, RoomType.BEDROOM)
+    plan, spec = make_plan([
+        (str(i), kind, box(i * 20, 0, (i + 1) * 20, 20))
+        for i, kind in enumerate(types)
+    ])
+    for i in range(1, len(types)):
+        connect(plan, str(i - 1), str(i), (i * 20, 5), (i * 20, 15))
+    _, _, privacy = evaluate(plan, spec, PRIVATE_ZONE_QUALITY_KEY, PrivateZoneQualitySettings())
+    assert privacy.raw_score == pytest.approx(score)
+
+
+def test_unreachable_private_trip_is_zero():
+    plan, spec = make_plan([
+        ("a", RoomType.BEDROOM, box(0, 0, 20, 20)),
+        ("b", RoomType.BEDROOM, box(20, 0, 40, 20)),
+    ])
+    _, _, row = evaluate(plan, spec, PRIVATE_ZONE_QUALITY_KEY, PrivateZoneQualitySettings())
+    assert row.raw_score == 0
+    assert isinstance(row.visualization_payload, dict)
+    assert row.visualization_payload["routes"][0]["distance"] is None

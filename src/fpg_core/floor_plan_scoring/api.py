@@ -85,6 +85,11 @@ from .evaluators.architectural import (
     RoomSizeQualityEvaluator,
     RoomSizeQualitySettings,
 )
+from .evaluators.private_zone_quality import (
+    PRIVATE_ZONE_QUALITY_KEY,
+    PrivateZoneQualityEvaluator,
+    PrivateZoneQualitySettings,
+)
 from .manager import FloorPlanScoreManager
 from .registry import EvaluatorRegistry
 from .types import (
@@ -184,6 +189,9 @@ def diagnose_skipped_evaluators(
 
 
 __all__ = [
+    "PRIVATE_ZONE_QUALITY_KEY",
+    "PrivateZoneQualityEvaluator",
+    "PrivateZoneQualitySettings",
     "ARCHITECTURAL_RELATIONSHIP_KEY",
     "ARCHITECTURAL_TRAFFIC_KEY",
     "EXTERIOR_SHAPE_QUALITY_KEY",

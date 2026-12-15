@@ -134,7 +134,7 @@ class CoreConfigCodec:
                         scoring,
                         evaluators=tuple(
                             replace(rule, enabled=False)
-                            if rule.key in {"floor_traffic_quality", "architectural_floor_traffic_quality"}
+                            if rule.key in {"floor_traffic_quality", "architectural_floor_traffic_quality", "private_zone_quality"}
                             else rule
                             for rule in scoring.evaluators
                         ),
@@ -708,6 +708,7 @@ class CoreConfigCodec:
                         "room_size_quality",
                         "architectural_room_relationship_quality",
                         "architectural_floor_traffic_quality",
+                        "private_zone_quality",
                         "living_space_quality",
                     }
                     else setting_types[x.key](**x.settings.model_dump()),

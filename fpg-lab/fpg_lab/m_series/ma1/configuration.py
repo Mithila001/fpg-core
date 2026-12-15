@@ -4,6 +4,7 @@ from copy import deepcopy
 from .sizing import SIZING_VERSION, without_derived_fields
 
 OPENING_GENERATION_VERSION = 2
+EVALUATION_VERSION = 2
 
 
 def upgrade_opening_policy(local, default):
@@ -169,7 +170,30 @@ def upgrade_profile(payload, default):
         for name, preference in missing:
             result["floor_plan_solver"][name]["soft_constraints"].append(deepcopy(preference))
     if result["ma1"].get("evaluation_version") != default["ma1"]["evaluation_version"]:
-        result["floor_plan_scoring"] = deepcopy(default["floor_plan_scoring"])
+        # Preserve calibrated v1 thresholds and unrelated evaluator weights.
+        # Split the previous traffic allocation 60/40 into distance and privacy.
+        rules = (result.get("floor_plan_scoring") or {}).get("evaluators", [])
+        traffic = next((rule for rule in rules
+                        if rule["key"] == "architectural_floor_traffic_quality"), None)
+        if result["ma1"].get("evaluation_version") == 1 and traffic is not None:
+            templates = {rule["key"]: rule for rule in default["floor_plan_scoring"]["evaluators"]}
+            privacy = deepcopy(templates["private_zone_quality"])
+            weight = traffic["weight"]
+            traffic["weight"] = weight * .6
+            privacy["weight"] = weight * .4
+            settings = traffic["settings"]
+            settings.update(route_weight=100, interference_weight=0, complete_bedroom_routes=True)
+            route_rules = settings["routes"]["route_rules"]
+            if not any(rule["source_type"] == "bedroom" and rule["target_type"] == "bedroom"
+                       for rule in route_rules):
+                pair = next(rule for rule in templates["architectural_floor_traffic_quality"]
+                            ["settings"]["routes"]["route_rules"] if rule["rule_id"] == "bedroom_bedroom")
+                route_rules.append(deepcopy(pair))
+            privacy["settings"]["walking_clearance"] = settings["routes"]["walking_clearance"]
+            rules[:] = [rule for rule in rules if rule["key"] != "private_zone_quality"]
+            rules.insert(rules.index(traffic) + 1, privacy)
+        else:
+            result["floor_plan_scoring"] = deepcopy(default["floor_plan_scoring"])
         result["ma1"]["evaluation_version"] = default["ma1"]["evaluation_version"]
     upgrade_opening_policy(result["ma1"], default["ma1"])
     # Add the new soft preferences to active profiles only. Explicit null/false
