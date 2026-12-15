@@ -237,3 +237,82 @@ def test_directional_repair_prioritizes_full_wall_then_flexibility(right_width, 
     assert [str(d.room_id) for d in accepted] == [expected_first]
     assert to_shapely(plan.rooms[0 if expected_first == "left" else 1].boundary).covers(
         box(10, 5, 12, 15))
+
+
+def _run_directional_fixture(rectangles, rules, floor_size):
+    from fpg_core.domain import (
+        FloorPlanGenerationSpec, FloorPlanRoom, FloorSpec, Point, Polygon,
+        RoomId, RoomSizeSpec, RoomSpec,
+    )
+    from fpg_core.floor_plan_post_processing import WallExtensionConfig
+
+    def rectangle(x0, y0, x1, y1):
+        return Polygon(tuple(Point(x, y) for x, y in
+                             ((x0, y0), (x1, y0), (x1, y1), (x0, y1))))
+
+    rooms = [FloorPlanRoom(id=RoomId(name), name=name, room_type=kind,
+                           boundary=rectangle(*bounds))
+             for name, kind, bounds in rectangles]
+    plan = FloorPlan(boundary=rectangle(0, 0, *floor_size), rooms=rooms)
+    spec = FloorPlanGenerationSpec(FloorSpec(*floor_size),
+        tuple(RoomSpec(r.id, r.room_type, r.name, RoomSizeSpec(3, 100, 10, 4000))
+              for r in rooms), ())
+    profile = PostProcessingProfile("directional_retries", (
+        ProcessorUse("wall_extension", WallExtensionConfig(rules=rules),
+                     required=True, validate_after=True),))
+    execution = post_process_floor_plan(PostProcessingRequest(plan, profile, spec),
+                                        mode=ExecutionMode.DEBUG)
+    assert execution.result.status is PipelineStatus.SUCCESS
+    return plan, execution.details.executions[0].outcome
+
+
+def test_directional_repair_retries_next_starting_wall():
+    from fpg_core.domain import RoomType
+    from fpg_core.floor_plan_post_processing import WallExtensionRule
+
+    k = RoomType.KITCHEN
+    # Pocket x=10..30, y=5..21. Both candidate walls have FWA.
+    # Higher-FS living room grows by 10, leaving only 6 units for
+    # the 10-wide hallway. Starting with the hallway instead works.
+    _, outcome = _run_directional_fixture([
+        ("living", RoomType.LIVING_ROOM, (10, 21, 30, 51)),
+        ("hall", RoomType.HALLWAY, (0, 5, 10, 15)),
+        ("left_upper", k, (0, 15, 10, 51)),
+        ("right", k, (30, 5, 40, 51)),
+        ("bottom", k, (0, 0, 40, 5)),
+    ], (WallExtensionRule(RoomType.LIVING_ROOM, 10, 1.0),
+        WallExtensionRule(RoomType.HALLWAY, 50, .1)), (40, 51))
+    assert outcome.status is ProcessorStatus.CHANGED
+    assert outcome.metrics["remaining_required"] == 0
+    assert outcome.metrics["transactions_attempted"] == 2
+    assert outcome.metrics["transaction_retries"] == 1
+    assert outcome.metrics["early_pocket_rejections"] == 1
+    assert outcome.metrics["footprint_evaluations"] == 2
+    accepted = [d for d in outcome.diagnostics if d.kind == "accepted"]
+    assert [str(d.room_id) for d in accepted] == ["hall", "living"]
+    assert all(d.metrics["attempt"] == 2 for d in accepted)
+
+
+def test_unchanged_local_failure_is_skipped_after_distant_repair():
+    from fpg_core.domain import RoomType
+    from fpg_core.floor_plan_post_processing import WallExtensionRule
+
+    k = RoomType.KITCHEN
+    # The larger left pocket has no eligible room. The right pocket
+    # can be filled by the living room; that does not change left contacts.
+    _, outcome = _run_directional_fixture([
+        ("left", k, (0, 0, 10, 30)),
+        ("left_bottom", k, (10, 0, 20, 10)),
+        ("left_top", k, (10, 20, 20, 30)),
+        ("left_right", k, (20, 0, 30, 30)),
+        ("separator", k, (30, 0, 40, 30)),
+        ("living", RoomType.LIVING_ROOM, (40, 10, 60, 20)),
+        ("right", k, (63, 10, 70, 20)),
+        ("right_bottom", k, (40, 0, 70, 10)),
+        ("right_top", k, (40, 20, 70, 30)),
+    ], (WallExtensionRule(RoomType.LIVING_ROOM, 10, .9),), (70, 30))
+    assert outcome.status is ProcessorStatus.CHANGED
+    assert outcome.metrics["remaining_required"] == 1
+    assert outcome.metrics["transactions_attempted"] == 1
+    assert outcome.metrics["failed_targets_skipped"] == 1
+    assert outcome.metrics["footprint_evaluations"] == 2

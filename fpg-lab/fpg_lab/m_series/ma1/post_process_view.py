@@ -137,6 +137,10 @@ class PostProcessView:
             if "footprint_evaluations" in metrics:
                 ui.label(f"Transactions {metrics['transactions_attempted']} · "
                          f"Footprint analyses {metrics['footprint_evaluations']}").classes("text-xs lab-muted")
+            if "transaction_retries" in metrics:
+                ui.label(f"Retries {metrics['transaction_retries']} · "
+                         f"Unchanged failures skipped {metrics['failed_targets_skipped']} · "
+                         f"Early pocket rejects {metrics['early_pocket_rejections']}").classes("text-xs lab-muted")
             if "repair_rounds" in metrics:
                 ui.label(f"Rounds {metrics['repair_rounds']} · {metrics['round_candidate_budget']} evaluations per round max").classes("text-xs lab-muted")
             ui.label(str(metrics.get("termination", "No repair trace"))).classes("text-xs lab-muted")

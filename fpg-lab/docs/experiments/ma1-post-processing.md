@@ -102,12 +102,21 @@ bounded directional rectangle, optionally tries one shallow local adjustment,
 and continues into the remaining exact geometry if needed. At most two rooms
 participate in one transaction. All existing cumulative room, area, width,
 hallway and contact protections are retained. Required-target resolution and
-whole-footprint non-degradation are checked before atomic commit. A failed
-transaction is discarded rather than invoking the old search.
+whole-footprint non-degradation are checked before atomic commit. If a
+required transaction fails, retry from the next distinct wall (at most three
+transactions in total per visit). The first valid transaction wins; there is
+no old-search fallback. Optional targets retain one transaction attempt.
+
+Local-only failed targets are skipped when their geometry and contacting rooms
+(including their neighbors) have not changed. Full-footprint rejections are
+reconsidered because even distant repairs can change classification. Clearly
+unresolved enclosed pockets are rejected before global analysis only when a
+connected empty remainder is safely above the minimum pocket area. Partial
+recesses are not rejected merely because some empty space remains.
 
 The 20-round, 1000-local-check-per-round and 4000-total-check limits remain.
 Local patch checks, constructed transactions and footprint analyses are counted
-separately. The greedy search deliberately sacrifices exhaustive alternatives
+separately, along with retries, skipped local failures and early pocket rejects. The greedy search deliberately sacrifices exhaustive alternatives
 for speed; a failed target can remain unresolved. Existing v6/v7 active MA1
 profiles receive the v8 marker and classification defaults while preserving
 their geometric limits. Earlier versions adopt current defaults. Saved runs are

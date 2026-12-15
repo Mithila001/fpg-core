@@ -10,6 +10,8 @@ from fpg_core.floor_plan_post_processing.processors.wall_extension import (
     _analyze_footprint,
     _contact_walls,
     _directional_patches,
+    _local_target_state,
+    _pocket_remains_required,
     _rectangular_sections,
     _repair_rejection,
 )
@@ -149,3 +151,32 @@ def test_footprint_analysis_detects_recesses_only_once(monkeypatch):
         box(0, 0, 60, 60).difference(box(20, 30, 40, 60)), WallExtensionConfig(), TOL)
     assert analysis.severity[0] > 0
     assert len(calls) == 1
+
+
+def test_local_failure_state_tracks_contact_rooms_and_their_neighbors():
+    target = box(10, 0, 20, 10)
+    shapes = {
+        "contact": box(0, 0, 10, 10),
+        "neighbor": box(0, 10, 10, 20),
+        "far": box(100, 100, 110, 110),
+    }
+    before = _local_target_state(target, shapes, TOL)
+    # A distant expansion does not alter local feasibility.
+    assert _local_target_state(target, dict(shapes, far=box(100, 100, 115, 110)), TOL) == before
+    # An expansion away from the target can still consume room capacity.
+    assert _local_target_state(target, dict(shapes, contact=box(-5, 0, 10, 10)), TOL) != before
+    # A neighbor's geometry can alter shared-wall protection.
+    assert _local_target_state(target, dict(shapes, neighbor=box(0, 10, 15, 20)), TOL) != before
+    # A previously unrelated room that reaches the target must invalidate.
+    assert _local_target_state(target, dict(shapes, far=box(20, 0, 30, 10)), TOL) != before
+
+
+def test_early_pocket_check_uses_connected_empty_components():
+    config = WallExtensionConfig(min_pocket_area=3)
+    target = box(0, 0, 10, 2)
+    assert _pocket_remains_required(target, [box(0, 0, 8, 2)], config, TOL)
+    # A split into two sub-threshold holes can be a valid repair.
+    assert not _pocket_remains_required(target, [box(1, 0, 9, 2)], config, TOL)
+    assert not _pocket_remains_required(target, [target], config, TOL)
+    # At the threshold leave the decision to the exact full analysis.
+    assert not _pocket_remains_required(target, [box(0, 0, 8.5, 2)], config, TOL)

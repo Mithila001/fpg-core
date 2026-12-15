@@ -217,6 +217,34 @@ def _repair_rejection(before, after, target, category, tolerance):
     return None
 
 
+def _local_target_state(target, shapes, tolerance):
+    """Exact geometry of rooms that can affect a local repair.
+
+    Include neighbors of contacting rooms: their contacts are part of room
+    protection, even if they do not border the target themselves.
+    """
+    region = target.buffer(tolerance)
+    contacting = [shape for shape in shapes.values() if shape.intersects(region)]
+    return tuple((room_id, shape.wkb) for room_id, shape in shapes.items()
+                 if shape.intersects(region) or any(shape.intersects(room)
+                                                    for room in contacting))
+
+
+def _pocket_remains_required(target, trial_shapes, config, tolerance):
+    """A sufficiently large connected empty part of an existing pocket
+    must remain enclosed after additions-only repair.
+
+    Use actual trial occupancy, not just the added patch area (a pocket may
+    contain a separate occupied island). Leave threshold-edge cases and
+    all recess/step classification to the complete footprint analysis.
+    """
+    occupied = unary_union([shape.intersection(target) for shape in trial_shapes
+                            if shape.intersects(target)])
+    remaining = target.difference(occupied)
+    threshold = max(config.min_pocket_area, tolerance) + tolerance
+    return any(part.area > threshold for part in polygons(remaining))
+
+
 def _wall_coordinates(a, b):
     """Return tangential axis, interval, normal coordinate and outward sign (CCW)."""
     horizontal = a[1] == b[1]
@@ -383,9 +411,11 @@ class WallExtensionProcessor(FloorPlanProcessor):
         specs = {item.id: item for item in context.specification.rooms}
         original_geometry = {}
         old_contacts = {}
+        failed_local_targets = {}
         debug = context.mode is ExecutionMode.DEBUG
         diagnostics, rejected, affected = [], Counter(), set()
         evaluated = transactions = rounds = rounds_exhausted = 0
+        transaction_retries = failed_targets_skipped = early_pocket_rejections = 0
         footprint_evaluations = 1
         termination = "iteration limit"
         budget = config.max_candidate_evaluations
@@ -422,16 +452,16 @@ class WallExtensionProcessor(FloorPlanProcessor):
                         metrics={"phase": phase, "area": target.area,
                                  "required": category != "optional_recess"}))
 
-        def reject(room_id, patch, reason, iteration):
+        def reject(room_id, patch, reason, iteration, **metrics):
             rejected[reason] += 1
-            record("rejected", room_id, patch, reason, iteration=iteration)
+            record("rejected", room_id, patch, reason, iteration=iteration, **metrics)
 
         def target_order(target):
             x0, y0, x1, y1 = target.bounds
             return (min(x1-x0, y1-y0) > config.micro_repair_max_depth+tolerance,
                     -target.area, target.bounds)
 
-        def construct(category, target, iteration, round_end):
+        def construct(category, target, iteration, round_end, attempted_starts):
             nonlocal evaluated
             trial = dict(shapes)
             remaining = target
@@ -460,6 +490,14 @@ class WallExtensionProcessor(FloorPlanProcessor):
                     e[2].axis, e[2].position, e[2].lo, e[1].bounds))
                 selected = None
                 for room, part, contact, info in participants:
+                    # Retry from the next distinct starting wall. Earlier local
+                    # failures and the previous chosen start need not be repeated.
+                    # A previous start may still participate as the second room.
+                    if not options:
+                        start = (room.id, part.wkb, contact)
+                        if start in attempted_starts:
+                            continue
+                        attempted_starts.add(start)
                     rule, spec = rules[room.room_type], specs[room.id]
                     current = trial[room.id]
                     for patch in _directional_patches(contact, current, originals[room.id], part,
@@ -530,42 +568,73 @@ class WallExtensionProcessor(FloorPlanProcessor):
             for category, target in targets:
                 if evaluated >= round_end:
                     break
-                options, trial = construct(category, target, iteration, round_end)
-                if not options:
+                target_key = (category, target.normalize().wkb)
+                if target_key in failed_local_targets and failed_local_targets[target_key] == (
+                        _local_target_state(target, shapes, tolerance)):
+                    failed_targets_skipped += 1
                     continue
-                transactions += 1
-                # Recheck all changed rooms together before the expensive
-                # footprint analysis. No partial geometry has been committed.
-                reason = None
-                for room, *_ in options:
-                    reason = candidate_protection(
-                        floor_plan, context, shapes, trial, room.id,
-                        area_excess=config.max_area_excess, width_excess=config.max_width_excess,
-                        allow_corridor_expansion=True, old_contacts=old_contacts)
-                    if reason:
+                attempted_starts = set()
+                local_only = True
+                # At most three greedy transactions for a required target,
+                # one for an optional target. Never combine alternative trees.
+                for attempt in range(3 if category < 3 else 1):
+                    if evaluated >= round_end:
                         break
-                if not reason:
-                    after = _analyze_footprint(occupied_footprint(trial.values()), config, tolerance)
-                    footprint_evaluations += 1
-                    reason = _repair_rejection(analysis, after, target, category, tolerance)
-                if reason:
-                    reject(options[0][0].id, options[0][1], reason, iteration)
-                    continue
-                # Commit the first valid greedy transaction; no best-of-round search.
-                for room, patch, candidate, score, metrics in options:
-                    walls = tuple((room.id, tuple(line.coords)) for line in
-                                  lines(shared_boundary(shapes[room.id], patch)))
-                    trace = dict(iteration=iteration, score=score, transaction=transactions,
-                                 walls=walls, room_count=len(options), required=category < 3, **metrics)
-                    record("candidate", room.id, patch, "valid directional repair", **trace)
-                    room.boundary = from_shapely(candidate, tolerance)
-                    shapes[room.id] = candidate
-                    affected.add(room.id)
-                    record("accepted", room.id, patch, "applied directional repair", **trace)
-                analysis = after
-                old_contacts.clear()
-                committed = True
-                break
+                    options, trial = construct(category, target, iteration, round_end, attempted_starts)
+                    if not options:
+                        break
+                    transactions += 1
+                    if attempt:
+                        transaction_retries += 1
+                    # Recheck all changed rooms together before the expensive
+                    # footprint analysis. No partial geometry has been committed.
+                    reason = None
+                    for room, *_ in options:
+                        reason = candidate_protection(
+                            floor_plan, context, shapes, trial, room.id,
+                            area_excess=config.max_area_excess, width_excess=config.max_width_excess,
+                            allow_corridor_expansion=True, old_contacts=old_contacts)
+                        if reason:
+                            break
+                    if not reason and category == 0 and _pocket_remains_required(
+                            target, trial.values(), config, tolerance):
+                        reason = "required pocket remains (early check)"
+                        early_pocket_rejections += 1
+                    if not reason:
+                        # A global rejection can change after a distant repair:
+                        # do not memoize it as a purely local failure.
+                        local_only = False
+                        after = _analyze_footprint(occupied_footprint(trial.values()), config, tolerance)
+                        footprint_evaluations += 1
+                        reason = _repair_rejection(analysis, after, target, category, tolerance)
+                    if reason:
+                        reject(options[0][0].id, options[0][1], reason, iteration,
+                               transaction=transactions, attempt=attempt+1)
+                        continue
+                    # Commit the first valid greedy transaction.
+                    for room, patch, candidate, score, metrics in options:
+                        walls = tuple((room.id, tuple(line.coords)) for line in
+                                      lines(shared_boundary(shapes[room.id], patch)))
+                        trace = dict(iteration=iteration, score=score, transaction=transactions,
+                                     attempt=attempt+1, walls=walls, room_count=len(options),
+                                     required=category < 3, **metrics)
+                        record("candidate", room.id, patch, "valid directional repair", **trace)
+                        room.boundary = from_shapely(candidate, tolerance)
+                        shapes[room.id] = candidate
+                        affected.add(room.id)
+                        record("accepted", room.id, patch, "applied directional repair", **trace)
+                    analysis = after
+                    old_contacts.clear()
+                    committed = True
+                    break
+                if committed:
+                    break
+                # Incomplete searches caused by a budget limit are not failures
+                # we can safely reuse in a later round.
+                if local_only and evaluated < round_end:
+                    failed_local_targets[target_key] = _local_target_state(target, shapes, tolerance)
+                else:
+                    failed_local_targets.pop(target_key, None)
             if evaluated >= round_end:
                 rounds_exhausted += 1
             if not committed:
@@ -588,6 +657,9 @@ class WallExtensionProcessor(FloorPlanProcessor):
                      "candidate_budget": budget, "round_candidate_budget": config.max_round_candidate_evaluations,
                      "repair_rounds": rounds, "rounds_budget_exhausted": rounds_exhausted,
                      "transactions_attempted": transactions, "footprint_evaluations": footprint_evaluations,
+                     "transaction_retries": transaction_retries,
+                     "failed_targets_skipped": failed_targets_skipped,
+                     "early_pocket_rejections": early_pocket_rejections,
                      "termination": termination, "remaining_problems": required_remaining,
                      "remaining_required": required_remaining, "remaining_optional": optional_remaining,
                      **{"rejected: " + key: count for key, count in sorted(rejected.items())}},

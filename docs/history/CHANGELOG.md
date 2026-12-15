@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Improve v8 wall-extension quality with up to three distinct starting-wall attempts for required targets, conservative local-failure reuse and provably unresolved pocket rejection before full footprint analysis.
+
 - Replace wall-extension v7 search with v8 required/optional classification and FWA/FS-driven directional transactions; evaluation counters now count local patch checks.
 
 - MA1 adds exterior exposure compliance, room placement quality, hallway-to-living allocation and area-weighted hallway utilization across traffic/privacy trips. Shared analysis caches are execution-local. Critical and functional evaluation views are grouped; generation policies are unchanged.

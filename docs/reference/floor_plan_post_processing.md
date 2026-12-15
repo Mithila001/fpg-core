@@ -95,14 +95,24 @@ walls, all shape and size safeguards and existing shared-wall contacts. A comple
 transaction must resolve its required subtarget, without creating or worsening
 required defects or their recess severity. Optional repairs must improve the
 optional target without degrading required defects. Acceptable remaining empty
-space does not invalidate a repair. The first valid transaction is committed;
-classification is refreshed after each commit. Shape and micro-repair scores are
+space does not invalidate a repair. Required targets receive up to three
+transactions with distinct starting walls in FWA/FS order; optional targets
+retain one attempt. The first valid transaction is committed, and classification
+is refreshed after each commit. No combinatorial backtracking is performed.
+Shape and micro-repair scores are
 retained as diagnostics, not used for the former best-of-round ranking.
 
 The existing per-round and overall evaluation budgets now count local patch
 checks rather than exhaustive sampled transactions. Whole-footprint analyses
 and attempted transactions have separate counters. Recess analysis, opposite
 silhouette probes, original geometry and current-state contact reuse are retained.
+Local-only failures are reused while the target and the geometry of contacting
+rooms and their neighbors are unchanged. Failures involving full-footprint
+classification are not cached across commits. A connected unoccupied remainder
+of an enclosed pocket that is safely above the configured minimum pocket area
+can be rejected before full analysis; recesses and ambiguous pocket cases still
+undergo full validation. Diagnostics separately count transaction retries,
+unchanged local failures skipped, and early pocket rejections.
 The greedy policy may miss repairs; budget exhaustion does not prove infeasibility.
 
 Post-processing checks room dimensions and area from the shared specification,
