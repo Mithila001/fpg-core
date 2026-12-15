@@ -116,9 +116,29 @@ def upgrade_profile(payload, default):
             stage["hard_constraints"].append(exposure)
         rules = exposure["settings"]["rules"]
         for rule in template["settings"]["rules"]:
-            if rule["id"] in ("bathroom_exterior", "attached_bathroom_exterior"):
+            if rule["id"] in (
+                "bathroom_exterior", "attached_bathroom_exterior",
+                "bedroom_exterior", "kitchen_exterior",
+                "bathroom_no_front_exposure",
+            ):
                 rules[:] = [item for item in rules if item["id"] != rule["id"]]
                 rules.append(deepcopy(rule))
+        soft_template = next(
+            item for item in default["floor_plan_solver"][name]["soft_constraints"]
+            if item["key"] == "exterior_wall_exposure"
+        )
+        soft = next((item for item in stage["soft_constraints"]
+                     if item["key"] == "exterior_wall_exposure"), None)
+        preference = next(rule for rule in soft_template["settings"]["rules"]
+                          if rule["id"] == "kitchen_no_front_exposure")
+        if soft is None:
+            stage["soft_constraints"].append({
+                "key": soft_template["key"],
+                "weight": soft_template["weight"],
+                "settings": {"rules": [deepcopy(preference)]},
+            })
+        elif not any(rule["id"] == preference["id"] for rule in soft["settings"]["rules"]):
+            soft["settings"]["rules"].append(deepcopy(preference))
     if "veranda_side_exposure" not in result["ma1"]:
         result = deepcopy(result)
         result["ma1"]["veranda_side_exposure"] = True

@@ -157,19 +157,19 @@
                   "any": [
                     {
                       "side": "front",
-                      "coverage": "full_wall"
+                      "coverage": "any_segment"
                     },
                     {
                       "side": "back",
-                      "coverage": "full_wall"
+                      "coverage": "any_segment"
                     },
                     {
                       "side": "left",
-                      "coverage": "full_wall"
+                      "coverage": "any_segment"
                     },
                     {
                       "side": "right",
-                      "coverage": "full_wall"
+                      "coverage": "any_segment"
                     }
                   ]
                 }
@@ -186,21 +186,93 @@
                   "any": [
                     {
                       "side": "front",
-                      "coverage": "full_wall"
+                      "coverage": "any_segment"
                     },
                     {
                       "side": "back",
-                      "coverage": "full_wall"
+                      "coverage": "any_segment"
                     },
                     {
                       "side": "left",
-                      "coverage": "full_wall"
+                      "coverage": "any_segment"
                     },
                     {
                       "side": "right",
-                      "coverage": "full_wall"
+                      "coverage": "any_segment"
                     }
                   ]
+                }
+              },
+              {
+                "id": "bedroom_exterior",
+                "room_types": [
+                  "bedroom"
+                ],
+                "match": {
+                  "policy": "all"
+                },
+                "requirement": {
+                  "any": [
+                    {
+                      "side": "front",
+                      "coverage": "any_segment"
+                    },
+                    {
+                      "side": "back",
+                      "coverage": "any_segment"
+                    },
+                    {
+                      "side": "left",
+                      "coverage": "any_segment"
+                    },
+                    {
+                      "side": "right",
+                      "coverage": "any_segment"
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "kitchen_exterior",
+                "room_types": [
+                  "kitchen"
+                ],
+                "match": {
+                  "policy": "all"
+                },
+                "requirement": {
+                  "any": [
+                    {
+                      "side": "front",
+                      "coverage": "any_segment"
+                    },
+                    {
+                      "side": "back",
+                      "coverage": "any_segment"
+                    },
+                    {
+                      "side": "left",
+                      "coverage": "any_segment"
+                    },
+                    {
+                      "side": "right",
+                      "coverage": "any_segment"
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "bathroom_no_front_exposure",
+                "room_types": [
+                  "bathroom",
+                  "attached_bathroom"
+                ],
+                "match": {
+                  "policy": "all"
+                },
+                "requirement": {
+                  "side": "front",
+                  "coverage": "no_exposure"
                 }
               }
             ]
@@ -419,6 +491,19 @@
                   "side": "back",
                   "coverage": "minimum_continuous_length",
                   "minimum_length": 10
+                }
+              },
+              {
+                "id": "kitchen_no_front_exposure",
+                "room_types": [
+                  "kitchen"
+                ],
+                "match": {
+                  "policy": "all"
+                },
+                "requirement": {
+                  "side": "front",
+                  "coverage": "no_exposure"
                 }
               }
             ]
@@ -707,19 +792,19 @@
                   "any": [
                     {
                       "side": "front",
-                      "coverage": "full_wall"
+                      "coverage": "any_segment"
                     },
                     {
                       "side": "back",
-                      "coverage": "full_wall"
+                      "coverage": "any_segment"
                     },
                     {
                       "side": "left",
-                      "coverage": "full_wall"
+                      "coverage": "any_segment"
                     },
                     {
                       "side": "right",
-                      "coverage": "full_wall"
+                      "coverage": "any_segment"
                     }
                   ]
                 }
@@ -736,21 +821,93 @@
                   "any": [
                     {
                       "side": "front",
-                      "coverage": "full_wall"
+                      "coverage": "any_segment"
                     },
                     {
                       "side": "back",
-                      "coverage": "full_wall"
+                      "coverage": "any_segment"
                     },
                     {
                       "side": "left",
-                      "coverage": "full_wall"
+                      "coverage": "any_segment"
                     },
                     {
                       "side": "right",
-                      "coverage": "full_wall"
+                      "coverage": "any_segment"
                     }
                   ]
+                }
+              },
+              {
+                "id": "bedroom_exterior",
+                "room_types": [
+                  "bedroom"
+                ],
+                "match": {
+                  "policy": "all"
+                },
+                "requirement": {
+                  "any": [
+                    {
+                      "side": "front",
+                      "coverage": "any_segment"
+                    },
+                    {
+                      "side": "back",
+                      "coverage": "any_segment"
+                    },
+                    {
+                      "side": "left",
+                      "coverage": "any_segment"
+                    },
+                    {
+                      "side": "right",
+                      "coverage": "any_segment"
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "kitchen_exterior",
+                "room_types": [
+                  "kitchen"
+                ],
+                "match": {
+                  "policy": "all"
+                },
+                "requirement": {
+                  "any": [
+                    {
+                      "side": "front",
+                      "coverage": "any_segment"
+                    },
+                    {
+                      "side": "back",
+                      "coverage": "any_segment"
+                    },
+                    {
+                      "side": "left",
+                      "coverage": "any_segment"
+                    },
+                    {
+                      "side": "right",
+                      "coverage": "any_segment"
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "bathroom_no_front_exposure",
+                "room_types": [
+                  "bathroom",
+                  "attached_bathroom"
+                ],
+                "match": {
+                  "policy": "all"
+                },
+                "requirement": {
+                  "side": "front",
+                  "coverage": "no_exposure"
                 }
               }
             ]
@@ -977,6 +1134,19 @@
                   "side": "back",
                   "coverage": "minimum_continuous_length",
                   "minimum_length": 10
+                }
+              },
+              {
+                "id": "kitchen_no_front_exposure",
+                "room_types": [
+                  "kitchen"
+                ],
+                "match": {
+                  "policy": "all"
+                },
+                "requirement": {
+                  "side": "front",
+                  "coverage": "no_exposure"
                 }
               }
             ]
@@ -1265,19 +1435,19 @@
                   "any": [
                     {
                       "side": "front",
-                      "coverage": "full_wall"
+                      "coverage": "any_segment"
                     },
                     {
                       "side": "back",
-                      "coverage": "full_wall"
+                      "coverage": "any_segment"
                     },
                     {
                       "side": "left",
-                      "coverage": "full_wall"
+                      "coverage": "any_segment"
                     },
                     {
                       "side": "right",
-                      "coverage": "full_wall"
+                      "coverage": "any_segment"
                     }
                   ]
                 }
@@ -1294,21 +1464,93 @@
                   "any": [
                     {
                       "side": "front",
-                      "coverage": "full_wall"
+                      "coverage": "any_segment"
                     },
                     {
                       "side": "back",
-                      "coverage": "full_wall"
+                      "coverage": "any_segment"
                     },
                     {
                       "side": "left",
-                      "coverage": "full_wall"
+                      "coverage": "any_segment"
                     },
                     {
                       "side": "right",
-                      "coverage": "full_wall"
+                      "coverage": "any_segment"
                     }
                   ]
+                }
+              },
+              {
+                "id": "bedroom_exterior",
+                "room_types": [
+                  "bedroom"
+                ],
+                "match": {
+                  "policy": "all"
+                },
+                "requirement": {
+                  "any": [
+                    {
+                      "side": "front",
+                      "coverage": "any_segment"
+                    },
+                    {
+                      "side": "back",
+                      "coverage": "any_segment"
+                    },
+                    {
+                      "side": "left",
+                      "coverage": "any_segment"
+                    },
+                    {
+                      "side": "right",
+                      "coverage": "any_segment"
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "kitchen_exterior",
+                "room_types": [
+                  "kitchen"
+                ],
+                "match": {
+                  "policy": "all"
+                },
+                "requirement": {
+                  "any": [
+                    {
+                      "side": "front",
+                      "coverage": "any_segment"
+                    },
+                    {
+                      "side": "back",
+                      "coverage": "any_segment"
+                    },
+                    {
+                      "side": "left",
+                      "coverage": "any_segment"
+                    },
+                    {
+                      "side": "right",
+                      "coverage": "any_segment"
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "bathroom_no_front_exposure",
+                "room_types": [
+                  "bathroom",
+                  "attached_bathroom"
+                ],
+                "match": {
+                  "policy": "all"
+                },
+                "requirement": {
+                  "side": "front",
+                  "coverage": "no_exposure"
                 }
               }
             ]
@@ -1522,6 +1764,19 @@
                   "side": "back",
                   "coverage": "minimum_continuous_length",
                   "minimum_length": 10
+                }
+              },
+              {
+                "id": "kitchen_no_front_exposure",
+                "room_types": [
+                  "kitchen"
+                ],
+                "match": {
+                  "policy": "all"
+                },
+                "requirement": {
+                  "side": "front",
+                  "coverage": "no_exposure"
                 }
               }
             ]

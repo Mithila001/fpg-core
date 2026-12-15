@@ -36,6 +36,14 @@ def apply_rules(context, settings, key, *, soft=False):
                 op = "all" if "all" in node else "any"
                 values = [requirement(child, room) for child in node[op]]
                 return _and(context, values) if op == "all" else _or(context, values)
+            if node["coverage"] in ("any_segment", "no_exposure"):
+                # One integer coordinate step represents any positive-length
+                # segment, regardless of the configured coordinate scale.
+                exposed = exposure_literal(context, room, node["side"], 1)
+                if node["coverage"] == "no_exposure":
+                    # Absent optional rooms must never qualify for at_least.
+                    return _and(context, [room.present, exposed.Not()])
+                return exposed
             if node["coverage"] == "minimum_or_full_wall":
                 side = node["side"]
                 minimum = context.problem.scale.minimum_length(node["minimum_length"])

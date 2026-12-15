@@ -60,3 +60,17 @@ old inputs. Compare fixed, random and solver-selected runs with the same
 requirements and configuration. Observe selected count, solver status,
 coverage, room functionality and solving time, rather than treating fewer
 hallways as intrinsically better.
+
+## Solver exterior exposure policy
+
+Initial generation and refinement require every bedroom, kitchen, bathroom and
+attached bathroom to have an outward-visible wall segment of positive length
+on at least one side. No fixed architectural minimum is imposed by this rule.
+Every normal or attached bathroom must have zero outward-visible front exposure.
+Kitchen front exposure is discouraged as a soft rule alongside the existing
+kitchen rear exposure preference; both rules share the configured exposure
+weight (default 10). Existing rear kitchen/hallway, veranda, garage and
+conditional living-room hard requirements are unchanged. Active saved profiles
+adopt the new rules while retaining unrelated settings and their soft exposure
+weight; historical run snapshots are not migrated. These are solver-stage
+policies, independent of post-processing and final evaluation.
