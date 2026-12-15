@@ -1,0 +1,19 @@
+Source integrity: {"verified": 531, "mismatches": []}
+baseline documentation exit=0
+Documentation placement and relative links are valid
+
+
+baseline public API manifest exit=0
+public API manifest is current
+
+
+with deliverables documentation exit=1
+Documentation check failed:
+- fpg-lab/fpg_lab/m_series/ma1/docs/solver_optimization_prompt.md: non-README Markdown belongs under docs/
+- fpg-lab/fpg_lab/m_series/ma1/docs/solver_optimization_research.md: non-README Markdown belongs under docs/
+
+
+with deliverables public API manifest exit=0
+public API manifest is current
+
+
