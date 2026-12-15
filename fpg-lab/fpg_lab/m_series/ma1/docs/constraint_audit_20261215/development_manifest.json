@@ -1,0 +1,98 @@
+[
+  {
+    "id": "dev_108_s19_w1_baseline",
+    "snapshot": "inputs/108_snapshot.json",
+    "variant": "baseline",
+    "seed": 19,
+    "workers": 1,
+    "seconds": 30
+  },
+  {
+    "id": "dev_108_s19_w1_grouped",
+    "snapshot": "inputs/108_snapshot.json",
+    "variant": "soft:shared_wall_grouped",
+    "seed": 19,
+    "workers": 1,
+    "seconds": 30
+  },
+  {
+    "id": "dev_108_s19_w1_ratio",
+    "snapshot": "inputs/108_snapshot.json",
+    "variant": "soft:ceil_both",
+    "seed": 19,
+    "workers": 1,
+    "seconds": 30
+  },
+  {
+    "id": "dev_108_s19_w1_route",
+    "snapshot": "inputs/108_snapshot.json",
+    "variant": "hard:route_hull",
+    "seed": 19,
+    "workers": 1,
+    "seconds": 30
+  },
+  {
+    "id": "dev_108_s19_w1_pairing",
+    "snapshot": "inputs/108_snapshot.json",
+    "variant": "hard:pairing_compact",
+    "seed": 19,
+    "workers": 1,
+    "seconds": 30
+  },
+  {
+    "id": "dev_108_s19_w1_cleanup",
+    "snapshot": "inputs/108_snapshot.json",
+    "variant": "hard:hard_cleanup",
+    "seed": 19,
+    "workers": 1,
+    "seconds": 30
+  },
+  {
+    "id": "dev_103_s42_w1_baseline",
+    "snapshot": "inputs/103_snapshot.json",
+    "variant": "baseline",
+    "seed": 42,
+    "workers": 1,
+    "seconds": 30
+  },
+  {
+    "id": "dev_103_s42_w1_grouped",
+    "snapshot": "inputs/103_snapshot.json",
+    "variant": "soft:shared_wall_grouped",
+    "seed": 42,
+    "workers": 1,
+    "seconds": 30
+  },
+  {
+    "id": "dev_103_s42_w1_ratio",
+    "snapshot": "inputs/103_snapshot.json",
+    "variant": "soft:ceil_both",
+    "seed": 42,
+    "workers": 1,
+    "seconds": 30
+  },
+  {
+    "id": "dev_103_s42_w1_route",
+    "snapshot": "inputs/103_snapshot.json",
+    "variant": "hard:route_hull",
+    "seed": 42,
+    "workers": 1,
+    "seconds": 30
+  },
+  {
+    "id": "dev_103_s42_w1_pairing",
+    "snapshot": "inputs/103_snapshot.json",
+    "variant": "hard:pairing_compact",
+    "seed": 42,
+    "workers": 1,
+    "seconds": 30
+  },
+  {
+    "id": "dev_103_s42_w1_cleanup",
+    "snapshot": "inputs/103_snapshot.json",
+    "variant": "hard:hard_cleanup",
+    "seed": 42,
+    "workers": 1,
+    "seconds": 30
+  }
+]

@@ -1,0 +1,50 @@
+[
+  {
+    "id": "dev_103_s42_w1_contacts",
+    "snapshot": "inputs/103_snapshot.json",
+    "variant": "contact:shared_contacts",
+    "seed": 42,
+    "workers": 1,
+    "seconds": 30
+  },
+  {
+    "id": "dev_108_s19_w1_contacts",
+    "snapshot": "inputs/108_snapshot.json",
+    "variant": "contact:shared_contacts",
+    "seed": 19,
+    "workers": 1,
+    "seconds": 30
+  },
+  {
+    "id": "confirm_103_s73_w1_baseline",
+    "snapshot": "inputs/103_snapshot.json",
+    "variant": "baseline",
+    "seed": 73,
+    "workers": 1,
+    "seconds": 30
+  },
+  {
+    "id": "confirm_108_s73_w1_baseline",
+    "snapshot": "inputs/108_snapshot.json",
+    "variant": "baseline",
+    "seed": 73,
+    "workers": 1,
+    "seconds": 30
+  },
+  {
+    "id": "confirm_103_s101_w1_baseline",
+    "snapshot": "inputs/103_snapshot.json",
+    "variant": "baseline",
+    "seed": 101,
+    "workers": 1,
+    "seconds": 30
+  },
+  {
+    "id": "confirm_108_s101_w1_baseline",
+    "snapshot": "inputs/108_snapshot.json",
+    "variant": "baseline",
+    "seed": 101,
+    "workers": 1,
+    "seconds": 30
+  }
+]

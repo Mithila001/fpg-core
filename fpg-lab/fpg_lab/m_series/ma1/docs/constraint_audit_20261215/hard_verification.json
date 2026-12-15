@@ -1,0 +1,285 @@
+{
+  "checks": [
+    {
+      "check": "integer_disk_exhaustive",
+      "radius": 1,
+      "points": 49,
+      "facets": 4,
+      "result": "PASS"
+    },
+    {
+      "check": "integer_disk_exhaustive",
+      "radius": 2,
+      "points": 81,
+      "facets": 4,
+      "result": "PASS"
+    },
+    {
+      "check": "integer_disk_exhaustive",
+      "radius": 3,
+      "points": 121,
+      "facets": 8,
+      "result": "PASS"
+    },
+    {
+      "check": "integer_disk_exhaustive",
+      "radius": 7,
+      "points": 361,
+      "facets": 12,
+      "result": "PASS"
+    },
+    {
+      "check": "integer_disk_exhaustive",
+      "radius": 10,
+      "points": 625,
+      "facets": 20,
+      "result": "PASS"
+    },
+    {
+      "check": "integer_disk_exhaustive",
+      "radius": 40,
+      "points": 7225,
+      "facets": 44,
+      "result": "PASS"
+    },
+    {
+      "check": "integer_disk_boundary_and_random",
+      "radius": 400,
+      "points": 5204,
+      "facets": 204,
+      "result": "PASS"
+    },
+    {
+      "check": "pairing_no_counterexample",
+      "minimum_overlap": 1,
+      "wall_seconds": 0.006469358000000001,
+      "status": "INFEASIBLE"
+    },
+    {
+      "check": "pairing_no_counterexample",
+      "minimum_overlap": 2,
+      "wall_seconds": 0.004273963,
+      "status": "INFEASIBLE"
+    },
+    {
+      "check": "pairing_no_counterexample",
+      "minimum_overlap": 3,
+      "wall_seconds": 0.003961009000000001,
+      "status": "INFEASIBLE"
+    },
+    {
+      "check": "complete_route_helpers_pinned_geometry",
+      "cases": 32,
+      "result": "PASS",
+      "details": [
+        {
+          "x": 10,
+          "y": 0,
+          "via": 0,
+          "status": "OPTIMAL"
+        },
+        {
+          "x": 10,
+          "y": 0,
+          "via": 1,
+          "status": "OPTIMAL"
+        },
+        {
+          "x": 10,
+          "y": 30,
+          "via": 0,
+          "status": "OPTIMAL"
+        },
+        {
+          "x": 10,
+          "y": 30,
+          "via": 1,
+          "status": "OPTIMAL"
+        },
+        {
+          "x": 20,
+          "y": 0,
+          "via": 0,
+          "status": "OPTIMAL"
+        },
+        {
+          "x": 20,
+          "y": 0,
+          "via": 1,
+          "status": "OPTIMAL"
+        },
+        {
+          "x": 20,
+          "y": 30,
+          "via": 0,
+          "status": "OPTIMAL"
+        },
+        {
+          "x": 20,
+          "y": 30,
+          "via": 1,
+          "status": "OPTIMAL"
+        },
+        {
+          "x": 40,
+          "y": 0,
+          "via": 0,
+          "status": "OPTIMAL"
+        },
+        {
+          "x": 40,
+          "y": 0,
+          "via": 1,
+          "status": "OPTIMAL"
+        },
+        {
+          "x": 40,
+          "y": 30,
+          "via": 0,
+          "status": "OPTIMAL"
+        },
+        {
+          "x": 40,
+          "y": 30,
+          "via": 1,
+          "status": "OPTIMAL"
+        },
+        {
+          "x": 48,
+          "y": 0,
+          "via": 0,
+          "status": "OPTIMAL"
+        },
+        {
+          "x": 48,
+          "y": 0,
+          "via": 1,
+          "status": "OPTIMAL"
+        },
+        {
+          "x": 48,
+          "y": 30,
+          "via": 0,
+          "status": "OPTIMAL"
+        },
+        {
+          "x": 48,
+          "y": 30,
+          "via": 1,
+          "status": "OPTIMAL"
+        },
+        {
+          "x": 49,
+          "y": 0,
+          "via": 0,
+          "status": "OPTIMAL"
+        },
+        {
+          "x": 49,
+          "y": 0,
+          "via": 1,
+          "status": "OPTIMAL"
+        },
+        {
+          "x": 49,
+          "y": 30,
+          "via": 0,
+          "status": "OPTIMAL"
+        },
+        {
+          "x": 49,
+          "y": 30,
+          "via": 1,
+          "status": "INFEASIBLE"
+        },
+        {
+          "x": 50,
+          "y": 0,
+          "via": 0,
+          "status": "OPTIMAL"
+        },
+        {
+          "x": 50,
+          "y": 0,
+          "via": 1,
+          "status": "OPTIMAL"
+        },
+        {
+          "x": 50,
+          "y": 30,
+          "via": 0,
+          "status": "OPTIMAL"
+        },
+        {
+          "x": 50,
+          "y": 30,
+          "via": 1,
+          "status": "INFEASIBLE"
+        },
+        {
+          "x": 51,
+          "y": 0,
+          "via": 0,
+          "status": "OPTIMAL"
+        },
+        {
+          "x": 51,
+          "y": 0,
+          "via": 1,
+          "status": "INFEASIBLE"
+        },
+        {
+          "x": 51,
+          "y": 30,
+          "via": 0,
+          "status": "OPTIMAL"
+        },
+        {
+          "x": 51,
+          "y": 30,
+          "via": 1,
+          "status": "INFEASIBLE"
+        },
+        {
+          "x": 60,
+          "y": 0,
+          "via": 0,
+          "status": "OPTIMAL"
+        },
+        {
+          "x": 60,
+          "y": 0,
+          "via": 1,
+          "status": "INFEASIBLE"
+        },
+        {
+          "x": 60,
+          "y": 30,
+          "via": 0,
+          "status": "OPTIMAL"
+        },
+        {
+          "x": 60,
+          "y": 30,
+          "via": 1,
+          "status": "INFEASIBLE"
+        }
+      ]
+    },
+    {
+      "check": "exact_area_table_bruteforce",
+      "input_cases": 810,
+      "result": "PASS"
+    },
+    {
+      "check": "area_table_degenerate_domain_fallback",
+      "result": "PASS"
+    },
+    {
+      "check": "complete_structural_model_solution_projection",
+      "input_cases": 18,
+      "result": "PASS"
+    }
+  ],
+  "elapsed_seconds": 0.17463842600000135
+}

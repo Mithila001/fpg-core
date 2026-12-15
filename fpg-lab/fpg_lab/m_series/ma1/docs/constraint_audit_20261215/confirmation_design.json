@@ -1,0 +1,9 @@
+{
+  "primary": "geometry:projection_compact_cached",
+  "comparators": [
+    "contact:shared_contacts",
+    "hard:route_hull+soft:ceil_both"
+  ],
+  "selected_from": "Development cases103seed42 and108seed19; chosen before any confirmation candidate solves.",
+  "confirmation": "Six case/seed combinations on four input shapes;1worker;same30sec cap. Additional2worker and refinement validation follows only for supported candidates."
+}

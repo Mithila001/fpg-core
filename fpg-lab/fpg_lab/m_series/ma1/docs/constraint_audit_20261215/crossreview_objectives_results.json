@@ -1,0 +1,48 @@
+{
+  "independent_shared_wall_cases": 58320,
+  "free_contact_counterexample_models": [
+    {
+      "sides": 1,
+      "arrangement": "any",
+      "tolerance": 0,
+      "status": "INFEASIBLE",
+      "seconds": 0.013423708000000001
+    },
+    {
+      "sides": 2,
+      "arrangement": "any",
+      "tolerance": 0,
+      "status": "INFEASIBLE",
+      "seconds": 0.042301528000000005
+    },
+    {
+      "sides": 2,
+      "arrangement": "adjacent",
+      "tolerance": 0.21,
+      "status": "INFEASIBLE",
+      "seconds": 0.016183617
+    },
+    {
+      "sides": 3,
+      "arrangement": "adjacent",
+      "tolerance": 0,
+      "status": "INFEASIBLE",
+      "seconds": 0.051931624
+    },
+    {
+      "sides": 4,
+      "arrangement": "adjacent",
+      "tolerance": 20,
+      "status": "INFEASIBLE",
+      "seconds": 0.015086517
+    }
+  ],
+  "integer_disk_points": 25984,
+  "degenerate_guard": {
+    "original": "INFEASIBLE",
+    "raw_grouped": "OPTIMAL",
+    "raw_axis": "OPTIMAL",
+    "shared_wall_grouped": "INFEASIBLE",
+    "shared_wall_axis_best": "INFEASIBLE"
+  }
+}

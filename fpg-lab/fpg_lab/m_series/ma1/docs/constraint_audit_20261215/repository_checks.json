@@ -1,0 +1,52 @@
+{
+  "scope": "Unchanged repository checkers run against a temporary copy of the source-pinned Git tree plus exactly the selected delivery. Local dependency/runtime folders are excluded.",
+  "base_tree": "e6ac2959be443fb309115cb1a34935b8a9ef3b4d",
+  "original_source_files_checked": 537,
+  "changed_original_files": [],
+  "unmaterialized_user_personal_files": [
+    "docs/personal/initial-generation-constraints.html",
+    "docs/personal/soft-constraint-penalties.html"
+  ],
+  "python_syntax_checked": [
+    "benchmark.py",
+    "contact_candidates.py",
+    "contact_test.py",
+    "crossreview_geometry_test.py",
+    "crossreview_objectives_test.py",
+    "geometry_candidates.py",
+    "geometry_test.py",
+    "hard_candidates.py",
+    "hard_verify.py",
+    "package_evidence.py",
+    "prepare_extra_cases.py",
+    "quality_analysis.py",
+    "regression_checks.py",
+    "run_batch.py",
+    "soft_candidates.py",
+    "soft_equivalence.py",
+    "summarize_results.py",
+    "verify_layouts.py"
+  ],
+  "checks": [
+    {
+      "command": [
+        "tools/check_docs.py"
+      ],
+      "exit_code": 1,
+      "stdout": "Documentation check failed:\n- fpg-lab/fpg_lab/m_series/ma1/docs/constraint_audit_20261215/HANDOFF.md: non-README Markdown belongs under docs/\n- fpg-lab/fpg_lab/m_series/ma1/docs/constraint_audit_20261215/contact_audit.md: non-README Markdown belongs under docs/\n- fpg-lab/fpg_lab/m_series/ma1/docs/constraint_audit_20261215/crossreview_benchmark.md: non-README Markdown belongs under docs/\n- fpg-lab/fpg_lab/m_series/ma1/docs/constraint_audit_20261215/crossreview_geometry.md: non-README Markdown belongs under docs/\n- fpg-lab/fpg_lab/m_series/ma1/docs/constraint_audit_20261215/crossreview_objectives.md: non-README Markdown belongs under docs/\n- fpg-lab/fpg_lab/m_series/ma1/docs/constraint_audit_20261215/geometry_audit.md: non-README Markdown belongs under docs/\n- fpg-lab/fpg_lab/m_series/ma1/docs/constraint_audit_20261215/hard_audit.md: non-README Markdown belongs under docs/\n- fpg-lab/fpg_lab/m_series/ma1/docs/constraint_audit_20261215/portability_notes.md: non-README Markdown belongs under docs/\n- fpg-lab/fpg_lab/m_series/ma1/docs/constraint_audit_20261215/quality_interpretation.md: non-README Markdown belongs under docs/\n- fpg-lab/fpg_lab/m_series/ma1/docs/constraint_audit_20261215/soft_audit.md: non-README Markdown belongs under docs/\n- fpg-lab/fpg_lab/m_series/ma1/docs/solver_optimization_prompt.md: non-README Markdown belongs under docs/\n- fpg-lab/fpg_lab/m_series/ma1/docs/solver_optimization_research.md: non-README Markdown belongs under docs/\n",
+      "stderr": ""
+    },
+    {
+      "command": [
+        "tools/generate_public_api_manifest.py",
+        "--check"
+      ],
+      "exit_code": 0,
+      "stdout": "public API manifest is current\n",
+      "stderr": ""
+    }
+  ],
+  "documentation_location_conflict": true,
+  "broken_link_reported": false,
+  "interpretation": "The unchanged placement checker does not allow non-README Markdown inside the explicitly requested MA1 docs directory. Do not modify the checker or move artifacts outside the authorized boundary to conceal this. The public API inventory is unchanged."
+}

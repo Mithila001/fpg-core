@@ -1,0 +1,194 @@
+[
+  {
+    "id": "confirm_103_s73_w1_baseline",
+    "snapshot": "inputs/103_snapshot.json",
+    "variant": "baseline",
+    "seed": 73,
+    "workers": 1,
+    "seconds": 30
+  },
+  {
+    "id": "confirm_103_s73_w1_projection",
+    "snapshot": "inputs/103_snapshot.json",
+    "variant": "geometry:projection_compact_cached",
+    "seed": 73,
+    "workers": 1,
+    "seconds": 30
+  },
+  {
+    "id": "confirm_103_s73_w1_contacts",
+    "snapshot": "inputs/103_snapshot.json",
+    "variant": "contact:shared_contacts",
+    "seed": 73,
+    "workers": 1,
+    "seconds": 30
+  },
+  {
+    "id": "confirm_103_s73_w1_route_ratio",
+    "snapshot": "inputs/103_snapshot.json",
+    "variant": "hard:route_hull+soft:ceil_both",
+    "seed": 73,
+    "workers": 1,
+    "seconds": 30
+  },
+  {
+    "id": "confirm_108_s73_w1_baseline",
+    "snapshot": "inputs/108_snapshot.json",
+    "variant": "baseline",
+    "seed": 73,
+    "workers": 1,
+    "seconds": 30
+  },
+  {
+    "id": "confirm_108_s73_w1_contacts",
+    "snapshot": "inputs/108_snapshot.json",
+    "variant": "contact:shared_contacts",
+    "seed": 73,
+    "workers": 1,
+    "seconds": 30
+  },
+  {
+    "id": "confirm_108_s73_w1_route_ratio",
+    "snapshot": "inputs/108_snapshot.json",
+    "variant": "hard:route_hull+soft:ceil_both",
+    "seed": 73,
+    "workers": 1,
+    "seconds": 30
+  },
+  {
+    "id": "confirm_108_s73_w1_projection",
+    "snapshot": "inputs/108_snapshot.json",
+    "variant": "geometry:projection_compact_cached",
+    "seed": 73,
+    "workers": 1,
+    "seconds": 30
+  },
+  {
+    "id": "confirm_average_s73_w1_baseline",
+    "snapshot": "inputs/average_snapshot.json",
+    "variant": "baseline",
+    "seed": 73,
+    "workers": 1,
+    "seconds": 30
+  },
+  {
+    "id": "confirm_average_s73_w1_route_ratio",
+    "snapshot": "inputs/average_snapshot.json",
+    "variant": "hard:route_hull+soft:ceil_both",
+    "seed": 73,
+    "workers": 1,
+    "seconds": 30
+  },
+  {
+    "id": "confirm_average_s73_w1_projection",
+    "snapshot": "inputs/average_snapshot.json",
+    "variant": "geometry:projection_compact_cached",
+    "seed": 73,
+    "workers": 1,
+    "seconds": 30
+  },
+  {
+    "id": "confirm_average_s73_w1_contacts",
+    "snapshot": "inputs/average_snapshot.json",
+    "variant": "contact:shared_contacts",
+    "seed": 73,
+    "workers": 1,
+    "seconds": 30
+  },
+  {
+    "id": "confirm_no_veranda_s73_w1_baseline",
+    "snapshot": "inputs/no_veranda_snapshot.json",
+    "variant": "baseline",
+    "seed": 73,
+    "workers": 1,
+    "seconds": 30
+  },
+  {
+    "id": "confirm_no_veranda_s73_w1_projection",
+    "snapshot": "inputs/no_veranda_snapshot.json",
+    "variant": "geometry:projection_compact_cached",
+    "seed": 73,
+    "workers": 1,
+    "seconds": 30
+  },
+  {
+    "id": "confirm_no_veranda_s73_w1_contacts",
+    "snapshot": "inputs/no_veranda_snapshot.json",
+    "variant": "contact:shared_contacts",
+    "seed": 73,
+    "workers": 1,
+    "seconds": 30
+  },
+  {
+    "id": "confirm_no_veranda_s73_w1_route_ratio",
+    "snapshot": "inputs/no_veranda_snapshot.json",
+    "variant": "hard:route_hull+soft:ceil_both",
+    "seed": 73,
+    "workers": 1,
+    "seconds": 30
+  },
+  {
+    "id": "confirm_103_s101_w1_baseline",
+    "snapshot": "inputs/103_snapshot.json",
+    "variant": "baseline",
+    "seed": 101,
+    "workers": 1,
+    "seconds": 30
+  },
+  {
+    "id": "confirm_103_s101_w1_contacts",
+    "snapshot": "inputs/103_snapshot.json",
+    "variant": "contact:shared_contacts",
+    "seed": 101,
+    "workers": 1,
+    "seconds": 30
+  },
+  {
+    "id": "confirm_103_s101_w1_route_ratio",
+    "snapshot": "inputs/103_snapshot.json",
+    "variant": "hard:route_hull+soft:ceil_both",
+    "seed": 101,
+    "workers": 1,
+    "seconds": 30
+  },
+  {
+    "id": "confirm_103_s101_w1_projection",
+    "snapshot": "inputs/103_snapshot.json",
+    "variant": "geometry:projection_compact_cached",
+    "seed": 101,
+    "workers": 1,
+    "seconds": 30
+  },
+  {
+    "id": "confirm_108_s101_w1_baseline",
+    "snapshot": "inputs/108_snapshot.json",
+    "variant": "baseline",
+    "seed": 101,
+    "workers": 1,
+    "seconds": 30
+  },
+  {
+    "id": "confirm_108_s101_w1_route_ratio",
+    "snapshot": "inputs/108_snapshot.json",
+    "variant": "hard:route_hull+soft:ceil_both",
+    "seed": 101,
+    "workers": 1,
+    "seconds": 30
+  },
+  {
+    "id": "confirm_108_s101_w1_projection",
+    "snapshot": "inputs/108_snapshot.json",
+    "variant": "geometry:projection_compact_cached",
+    "seed": 101,
+    "workers": 1,
+    "seconds": 30
+  },
+  {
+    "id": "confirm_108_s101_w1_contacts",
+    "snapshot": "inputs/108_snapshot.json",
+    "variant": "contact:shared_contacts",
+    "seed": 101,
+    "workers": 1,
+    "seconds": 30
+  }
+]

@@ -1,0 +1,18 @@
+[
+  {
+    "id": "additional_103_s101_w1_area_table",
+    "snapshot": "inputs/103_snapshot.json",
+    "variant": "hard:area_table",
+    "seed": 101,
+    "workers": 1,
+    "seconds": 30
+  },
+  {
+    "id": "additional_108_s101_w1_area_table",
+    "snapshot": "inputs/108_snapshot.json",
+    "variant": "hard:area_table",
+    "seed": 101,
+    "workers": 1,
+    "seconds": 30
+  }
+]

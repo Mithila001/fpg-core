@@ -1,0 +1,10 @@
+{
+  "base_tree": "e6ac2959be443fb309115cb1a34935b8a9ef3b4d",
+  "checked_original_files": 537,
+  "changed_original_files": [],
+  "not_materialized": [
+    "docs/personal/initial-generation-constraints.html",
+    "docs/personal/soft-constraint-penalties.html"
+  ],
+  "all_materialized_originals_unchanged": true
+}

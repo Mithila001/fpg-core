@@ -1,0 +1,68 @@
+[
+  {
+    "id": "area_confirm_103_s73_w1",
+    "snapshot": "inputs/103_snapshot.json",
+    "variant": "hard:area_table",
+    "seed": 73,
+    "workers": 1,
+    "seconds": 30
+  },
+  {
+    "id": "area_confirm_108_s73_w1",
+    "snapshot": "inputs/108_snapshot.json",
+    "variant": "hard:area_table",
+    "seed": 73,
+    "workers": 1,
+    "seconds": 30
+  },
+  {
+    "id": "area_confirm_average_s73_w1",
+    "snapshot": "inputs/average_snapshot.json",
+    "variant": "hard:area_table",
+    "seed": 73,
+    "workers": 1,
+    "seconds": 30
+  },
+  {
+    "id": "area_confirm_no_veranda_s73_w1",
+    "snapshot": "inputs/no_veranda_snapshot.json",
+    "variant": "hard:area_table",
+    "seed": 73,
+    "workers": 1,
+    "seconds": 30
+  },
+  {
+    "id": "area_w2_103_s73",
+    "snapshot": "inputs/103_snapshot.json",
+    "variant": "hard:area_table",
+    "seed": 73,
+    "workers": 2,
+    "seconds": 30
+  },
+  {
+    "id": "area_w2_108_s73",
+    "snapshot": "inputs/108_snapshot.json",
+    "variant": "hard:area_table",
+    "seed": 73,
+    "workers": 2,
+    "seconds": 30
+  },
+  {
+    "id": "area_refine_103_s73_w1",
+    "snapshot": "inputs/103_snapshot.json",
+    "variant": "hard:area_table",
+    "seed": 73,
+    "workers": 1,
+    "seconds": 10,
+    "refine_from": "inputs/103_initial_plan.json"
+  },
+  {
+    "id": "area_refine_108_s73_w1",
+    "snapshot": "inputs/108_snapshot.json",
+    "variant": "hard:area_table",
+    "seed": 73,
+    "workers": 1,
+    "seconds": 10,
+    "refine_from": "inputs/108_initial_plan.json"
+  }
+]

@@ -1,0 +1,9 @@
+{
+  "fixed_geometry_rule_cases": 776,
+  "candidate_and_original_solves": 2328,
+  "affine_cache_unsat_checks": 5,
+  "projection_unsat_checks": 4,
+  "all_side_contact_unsat_checks": 3,
+  "redundant_capacity_geometry_pairs": 620,
+  "result": "PASS"
+}

@@ -1,0 +1,340 @@
+{
+  "scope": "Existing test compatibility; these durations are not performance benchmarks.",
+  "production_sources_modified": false,
+  "pytest_plugin_autoload": false,
+  "variants": [
+    {
+      "variant": "geometry:projection_compact_cached",
+      "exit_code": 0,
+      "wall_seconds": 2.419974269999784,
+      "cpu_affinity": [
+        2
+      ],
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python",
+        "/workspace/scratch/f3a0859c32d3/fpg-core/fpg-lab/fpg_lab/m_series/ma1/docs/constraint_audit_20261215/regression_checks.py",
+        "--child",
+        "geometry:projection_compact_cached",
+        "--output",
+        "/workspace/scratch/f3a0859c32d3/fpg-core/fpg-lab/fpg_lab/m_series/ma1/docs/constraint_audit_20261215/regression_runs/variant_1"
+      ],
+      "tests": [
+        "tests/floor_plan_solver/test_exposure.py",
+        "tests/floor_plan_solver/test_fully_shared_wall.py",
+        "tests/floor_plan_solver/test_optional_hallways.py",
+        "tests/floor_plan_solver/test_center_hint.py",
+        "tests/floor_plan_solver/test_infeasibility_analysis.py",
+        "tests/floor_plan_solver/test_room_orientation.py",
+        "tests/floor_plan_solver/test_bathroom_hallway_shared_wall.py",
+        "fpg-lab/fpg_lab/m_series/ma1/tests/test_ma1_special_shapes.py",
+        "fpg-lab/fpg_lab/m_series/ma1/tests/test_ma1_optional_inventory.py"
+      ],
+      "log": "regression_runs/variant_1/pytest.log",
+      "candidate_sha256": {
+        "geometry_candidates.py": "35601c96624da24f11ee24e07326c7109f488b9c6b53e27d2baccd1512053858"
+      },
+      "tests_count": 144,
+      "failures_count": 0,
+      "errors_count": 0,
+      "skipped_count": 0,
+      "passed_count": 144,
+      "by_file": {
+        "tests.floor_plan_solver.test_exposure": {
+          "passed": 40,
+          "failed": 0,
+          "skipped": 0
+        },
+        "tests.floor_plan_solver.test_fully_shared_wall": {
+          "passed": 56,
+          "failed": 0,
+          "skipped": 0
+        },
+        "tests.floor_plan_solver.test_optional_hallways": {
+          "passed": 1,
+          "failed": 0,
+          "skipped": 0
+        },
+        "tests.floor_plan_solver.test_center_hint": {
+          "passed": 1,
+          "failed": 0,
+          "skipped": 0
+        },
+        "tests.floor_plan_solver.test_infeasibility_analysis": {
+          "passed": 18,
+          "failed": 0,
+          "skipped": 0
+        },
+        "tests.floor_plan_solver.test_room_orientation": {
+          "passed": 11,
+          "failed": 0,
+          "skipped": 0
+        },
+        "tests.floor_plan_solver.test_bathroom_hallway_shared_wall": {
+          "passed": 5,
+          "failed": 0,
+          "skipped": 0
+        },
+        "fpg-lab.fpg_lab.m_series.ma1.tests.test_ma1_special_shapes": {
+          "passed": 11,
+          "failed": 0,
+          "skipped": 0
+        },
+        "fpg-lab.fpg_lab.m_series.ma1.tests.test_ma1_optional_inventory": {
+          "passed": 1,
+          "failed": 0,
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "variant": "contact:shared_contacts",
+      "exit_code": 0,
+      "wall_seconds": 1.9687362210001993,
+      "cpu_affinity": [
+        2
+      ],
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python",
+        "/workspace/scratch/f3a0859c32d3/fpg-core/fpg-lab/fpg_lab/m_series/ma1/docs/constraint_audit_20261215/regression_checks.py",
+        "--child",
+        "contact:shared_contacts",
+        "--output",
+        "/workspace/scratch/f3a0859c32d3/fpg-core/fpg-lab/fpg_lab/m_series/ma1/docs/constraint_audit_20261215/regression_runs/variant_2"
+      ],
+      "tests": [
+        "tests/floor_plan_solver/test_exposure.py",
+        "tests/floor_plan_solver/test_fully_shared_wall.py",
+        "tests/floor_plan_solver/test_optional_hallways.py",
+        "tests/floor_plan_solver/test_center_hint.py",
+        "tests/floor_plan_solver/test_infeasibility_analysis.py",
+        "tests/floor_plan_solver/test_room_orientation.py",
+        "tests/floor_plan_solver/test_bathroom_hallway_shared_wall.py",
+        "fpg-lab/fpg_lab/m_series/ma1/tests/test_ma1_special_shapes.py",
+        "fpg-lab/fpg_lab/m_series/ma1/tests/test_ma1_optional_inventory.py"
+      ],
+      "log": "regression_runs/variant_2/pytest.log",
+      "candidate_sha256": {
+        "contact_candidates.py": "64b0647d67782411a6ea646db24c3649784596be66bb10d2bb99f664b3f221db"
+      },
+      "tests_count": 144,
+      "failures_count": 0,
+      "errors_count": 0,
+      "skipped_count": 0,
+      "passed_count": 144,
+      "by_file": {
+        "tests.floor_plan_solver.test_exposure": {
+          "passed": 40,
+          "failed": 0,
+          "skipped": 0
+        },
+        "tests.floor_plan_solver.test_fully_shared_wall": {
+          "passed": 56,
+          "failed": 0,
+          "skipped": 0
+        },
+        "tests.floor_plan_solver.test_optional_hallways": {
+          "passed": 1,
+          "failed": 0,
+          "skipped": 0
+        },
+        "tests.floor_plan_solver.test_center_hint": {
+          "passed": 1,
+          "failed": 0,
+          "skipped": 0
+        },
+        "tests.floor_plan_solver.test_infeasibility_analysis": {
+          "passed": 18,
+          "failed": 0,
+          "skipped": 0
+        },
+        "tests.floor_plan_solver.test_room_orientation": {
+          "passed": 11,
+          "failed": 0,
+          "skipped": 0
+        },
+        "tests.floor_plan_solver.test_bathroom_hallway_shared_wall": {
+          "passed": 5,
+          "failed": 0,
+          "skipped": 0
+        },
+        "fpg-lab.fpg_lab.m_series.ma1.tests.test_ma1_special_shapes": {
+          "passed": 11,
+          "failed": 0,
+          "skipped": 0
+        },
+        "fpg-lab.fpg_lab.m_series.ma1.tests.test_ma1_optional_inventory": {
+          "passed": 1,
+          "failed": 0,
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "variant": "hard:route_hull+soft:ceil_both",
+      "exit_code": 0,
+      "wall_seconds": 1.8682564399996409,
+      "cpu_affinity": [
+        2
+      ],
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python",
+        "/workspace/scratch/f3a0859c32d3/fpg-core/fpg-lab/fpg_lab/m_series/ma1/docs/constraint_audit_20261215/regression_checks.py",
+        "--child",
+        "hard:route_hull+soft:ceil_both",
+        "--output",
+        "/workspace/scratch/f3a0859c32d3/fpg-core/fpg-lab/fpg_lab/m_series/ma1/docs/constraint_audit_20261215/regression_runs/variant_3"
+      ],
+      "tests": [
+        "tests/floor_plan_solver/test_exposure.py",
+        "tests/floor_plan_solver/test_fully_shared_wall.py",
+        "tests/floor_plan_solver/test_optional_hallways.py",
+        "tests/floor_plan_solver/test_center_hint.py",
+        "tests/floor_plan_solver/test_infeasibility_analysis.py",
+        "tests/floor_plan_solver/test_room_orientation.py",
+        "tests/floor_plan_solver/test_bathroom_hallway_shared_wall.py",
+        "fpg-lab/fpg_lab/m_series/ma1/tests/test_ma1_special_shapes.py",
+        "fpg-lab/fpg_lab/m_series/ma1/tests/test_ma1_optional_inventory.py"
+      ],
+      "log": "regression_runs/variant_3/pytest.log",
+      "candidate_sha256": {
+        "hard_candidates.py": "1ba8241fe25c6c44c0f71f9ff45c2fe689a6d4669dd2b1f86ece9a8700dbf029",
+        "soft_candidates.py": "60e51748792748f099d0699c3c242e7368c4069d737d35cadae936e58550a99a"
+      },
+      "tests_count": 144,
+      "failures_count": 0,
+      "errors_count": 0,
+      "skipped_count": 0,
+      "passed_count": 144,
+      "by_file": {
+        "tests.floor_plan_solver.test_exposure": {
+          "passed": 40,
+          "failed": 0,
+          "skipped": 0
+        },
+        "tests.floor_plan_solver.test_fully_shared_wall": {
+          "passed": 56,
+          "failed": 0,
+          "skipped": 0
+        },
+        "tests.floor_plan_solver.test_optional_hallways": {
+          "passed": 1,
+          "failed": 0,
+          "skipped": 0
+        },
+        "tests.floor_plan_solver.test_center_hint": {
+          "passed": 1,
+          "failed": 0,
+          "skipped": 0
+        },
+        "tests.floor_plan_solver.test_infeasibility_analysis": {
+          "passed": 18,
+          "failed": 0,
+          "skipped": 0
+        },
+        "tests.floor_plan_solver.test_room_orientation": {
+          "passed": 11,
+          "failed": 0,
+          "skipped": 0
+        },
+        "tests.floor_plan_solver.test_bathroom_hallway_shared_wall": {
+          "passed": 5,
+          "failed": 0,
+          "skipped": 0
+        },
+        "fpg-lab.fpg_lab.m_series.ma1.tests.test_ma1_special_shapes": {
+          "passed": 11,
+          "failed": 0,
+          "skipped": 0
+        },
+        "fpg-lab.fpg_lab.m_series.ma1.tests.test_ma1_optional_inventory": {
+          "passed": 1,
+          "failed": 0,
+          "skipped": 0
+        }
+      }
+    },
+    {
+      "variant": "hard:area_table",
+      "exit_code": 0,
+      "wall_seconds": 2.1696141170000374,
+      "cpu_affinity": [
+        2
+      ],
+      "command": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python",
+        "/workspace/scratch/f3a0859c32d3/fpg-core/fpg-lab/fpg_lab/m_series/ma1/docs/constraint_audit_20261215/regression_checks.py",
+        "--child",
+        "hard:area_table",
+        "--output",
+        "/workspace/scratch/f3a0859c32d3/fpg-core/fpg-lab/fpg_lab/m_series/ma1/docs/constraint_audit_20261215/regression_runs/variant_4"
+      ],
+      "tests": [
+        "tests/floor_plan_solver/test_exposure.py",
+        "tests/floor_plan_solver/test_fully_shared_wall.py",
+        "tests/floor_plan_solver/test_optional_hallways.py",
+        "tests/floor_plan_solver/test_center_hint.py",
+        "tests/floor_plan_solver/test_infeasibility_analysis.py",
+        "tests/floor_plan_solver/test_room_orientation.py",
+        "tests/floor_plan_solver/test_bathroom_hallway_shared_wall.py",
+        "fpg-lab/fpg_lab/m_series/ma1/tests/test_ma1_special_shapes.py",
+        "fpg-lab/fpg_lab/m_series/ma1/tests/test_ma1_optional_inventory.py"
+      ],
+      "log": "regression_runs/variant_4/pytest.log",
+      "candidate_sha256": {
+        "hard_candidates.py": "1ba8241fe25c6c44c0f71f9ff45c2fe689a6d4669dd2b1f86ece9a8700dbf029"
+      },
+      "tests_count": 144,
+      "failures_count": 0,
+      "errors_count": 0,
+      "skipped_count": 0,
+      "passed_count": 144,
+      "by_file": {
+        "tests.floor_plan_solver.test_exposure": {
+          "passed": 40,
+          "failed": 0,
+          "skipped": 0
+        },
+        "tests.floor_plan_solver.test_fully_shared_wall": {
+          "passed": 56,
+          "failed": 0,
+          "skipped": 0
+        },
+        "tests.floor_plan_solver.test_optional_hallways": {
+          "passed": 1,
+          "failed": 0,
+          "skipped": 0
+        },
+        "tests.floor_plan_solver.test_center_hint": {
+          "passed": 1,
+          "failed": 0,
+          "skipped": 0
+        },
+        "tests.floor_plan_solver.test_infeasibility_analysis": {
+          "passed": 18,
+          "failed": 0,
+          "skipped": 0
+        },
+        "tests.floor_plan_solver.test_room_orientation": {
+          "passed": 11,
+          "failed": 0,
+          "skipped": 0
+        },
+        "tests.floor_plan_solver.test_bathroom_hallway_shared_wall": {
+          "passed": 5,
+          "failed": 0,
+          "skipped": 0
+        },
+        "fpg-lab.fpg_lab.m_series.ma1.tests.test_ma1_special_shapes": {
+          "passed": 11,
+          "failed": 0,
+          "skipped": 0
+        },
+        "fpg-lab.fpg_lab.m_series.ma1.tests.test_ma1_optional_inventory": {
+          "passed": 1,
+          "failed": 0,
+          "skipped": 0
+        }
+      }
+    }
+  ]
+}
