@@ -137,8 +137,12 @@ def upgrade_profile(payload, default):
                 "weight": soft_template["weight"],
                 "settings": {"rules": [deepcopy(preference)]},
             })
-        elif not any(rule["id"] == preference["id"] for rule in soft["settings"]["rules"]):
-            soft["settings"]["rules"].append(deepcopy(preference))
+        else:
+            # Replace the previous partial-exposure preference in active
+            # profiles as well as adding it to older profiles.
+            soft_rules = soft["settings"]["rules"]
+            soft_rules[:] = [rule for rule in soft_rules if rule["id"] != preference["id"]]
+            soft_rules.append(deepcopy(preference))
     if "veranda_side_exposure" not in result["ma1"]:
         result = deepcopy(result)
         result["ma1"]["veranda_side_exposure"] = True

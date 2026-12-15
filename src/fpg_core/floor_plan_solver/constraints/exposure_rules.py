@@ -36,6 +36,11 @@ def apply_rules(context, settings, key, *, soft=False):
                 op = "all" if "all" in node else "any"
                 values = [requirement(child, room) for child in node[op]]
                 return _and(context, values) if op == "all" else _or(context, values)
+            if node["coverage"] == "not_full_wall":
+                # Reuse the exact full-wall literal. A partial obstruction
+                # suffices; no continuous-segment search is needed.
+                exposed = exposure_literal(context, room, node["side"])
+                return _and(context, [room.present, exposed.Not()])
             if node["coverage"] in ("any_segment", "no_exposure"):
                 # One integer coordinate step represents any positive-length
                 # segment, regardless of the configured coordinate scale.

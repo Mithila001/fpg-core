@@ -64,12 +64,14 @@ hallways as intrinsically better.
 ## Solver exterior exposure policy
 
 Initial generation and refinement require every bedroom, kitchen, bathroom and
-attached bathroom to have an outward-visible wall segment of positive length
-on at least one side. No fixed architectural minimum is imposed by this rule.
-Every normal or attached bathroom must have zero outward-visible front exposure.
-Kitchen front exposure is discouraged as a soft rule alongside the existing
+attached bathroom to have at least one fully outward-visible wall. Partial
+exposure alone does not satisfy this rule; no additional length minimum is
+imposed. A fully outward-visible front wall is forbidden for normal and attached
+bathrooms; a partially exposed front wall is permitted by this solver policy.
+Kitchen full-front exposure is discouraged as a soft rule alongside the existing
 kitchen rear exposure preference; both rules share the configured exposure
-weight (default 10). Existing rear kitchen/hallway, veranda, garage and
+weight (default 10). The new rules reuse the pairwise full-wall predicate instead
+of the more expensive continuous-segment search. Existing rear kitchen/hallway, veranda, garage and
 conditional living-room hard requirements are unchanged. Active saved profiles
 adopt the new rules while retaining unrelated settings and their soft exposure
 weight; historical run snapshots are not migrated. These are solver-stage

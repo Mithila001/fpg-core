@@ -407,3 +407,52 @@ def test_absent_room_does_not_qualify_for_no_exposure_count():
     }
     apply_rules(context, {"rules": [rule]}, "exterior_wall_exposure")
     assert cp_model.CpSolver().Solve(context.model) == cp_model.INFEASIBLE
+
+
+@pytest.mark.parametrize("blocker_width,passed", [(0, False), (1, True), (10, True)])
+def test_not_full_wall_uses_cached_full_wall_literal(blocker_width, passed):
+    from fpg_core.domain import RoomType
+    from fpg_core.floor_plan_solver import HardConstraintUse
+    from fpg_core.floor_plan_solver.constraints.exposure_rules import (
+        SoftExteriorWallExposure,
+        apply_rules,
+    )
+
+    boxes = [("target", "bathroom", (0, 10, 10, 5))]
+    if blocker_width:
+        boxes.append(("blocker", "bedroom", (0, 0, blocker_width, 5)))
+    settings = {"rules": [{
+        "id": "no_full_front",
+        "room_types": (RoomType.BATHROOM,),
+        "match": {"policy": "all"},
+        "requirement": {"side": "front", "coverage": "not_full_wall"},
+    }]}
+    HardConstraintUse("exterior_wall_exposure", settings)
+    context = _rule_context(boxes)
+    apply_rules(context, settings, "exterior_wall_exposure")
+    assert set(context.exposure_cache) == {("target", "front", None)}
+    assert cp_model.CpSolver().Solve(context.model) == (
+        cp_model.OPTIMAL if passed else cp_model.INFEASIBLE
+    )
+
+    context = _rule_context(boxes)
+    penalty = SoftExteriorWallExposure().build_penalty(context, settings)
+    context.model.Minimize(penalty)
+    solver = cp_model.CpSolver()
+    assert solver.Solve(context.model) == cp_model.OPTIMAL
+    assert solver.ObjectiveValue() == (0 if passed else 10_000)
+
+
+def test_absent_room_does_not_qualify_for_not_full_wall_count():
+    from fpg_core.domain import RoomType
+    from fpg_core.floor_plan_solver.constraints.exposure_rules import apply_rules
+
+    context = _rule_context([("target", "bathroom", (0, 10, 10, 5))], absent=("target",))
+    rule = {
+        "id": "no_full_front",
+        "room_types": (RoomType.BATHROOM,),
+        "match": {"policy": "at_least", "count": 1},
+        "requirement": {"side": "front", "coverage": "not_full_wall"},
+    }
+    apply_rules(context, {"rules": [rule]}, "exterior_wall_exposure")
+    assert cp_model.CpSolver().Solve(context.model) == cp_model.INFEASIBLE

@@ -32,7 +32,7 @@ def validate_exposure_settings(key, settings):
         if node.get("side") not in ("front", "back", "left", "right"):
             raise InvalidProfileError(f"{path}.side is invalid")
         coverage = node.get("coverage")
-        if coverage in ("full_wall", "any_segment", "no_exposure") and set(node) == {
+        if coverage in ("full_wall", "not_full_wall", "any_segment", "no_exposure") and set(node) == {
             "side", "coverage"
         }:
             return

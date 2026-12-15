@@ -157,19 +157,19 @@
                   "any": [
                     {
                       "side": "front",
-                      "coverage": "any_segment"
+                      "coverage": "full_wall"
                     },
                     {
                       "side": "back",
-                      "coverage": "any_segment"
+                      "coverage": "full_wall"
                     },
                     {
                       "side": "left",
-                      "coverage": "any_segment"
+                      "coverage": "full_wall"
                     },
                     {
                       "side": "right",
-                      "coverage": "any_segment"
+                      "coverage": "full_wall"
                     }
                   ]
                 }
@@ -186,19 +186,19 @@
                   "any": [
                     {
                       "side": "front",
-                      "coverage": "any_segment"
+                      "coverage": "full_wall"
                     },
                     {
                       "side": "back",
-                      "coverage": "any_segment"
+                      "coverage": "full_wall"
                     },
                     {
                       "side": "left",
-                      "coverage": "any_segment"
+                      "coverage": "full_wall"
                     },
                     {
                       "side": "right",
-                      "coverage": "any_segment"
+                      "coverage": "full_wall"
                     }
                   ]
                 }
@@ -215,19 +215,19 @@
                   "any": [
                     {
                       "side": "front",
-                      "coverage": "any_segment"
+                      "coverage": "full_wall"
                     },
                     {
                       "side": "back",
-                      "coverage": "any_segment"
+                      "coverage": "full_wall"
                     },
                     {
                       "side": "left",
-                      "coverage": "any_segment"
+                      "coverage": "full_wall"
                     },
                     {
                       "side": "right",
-                      "coverage": "any_segment"
+                      "coverage": "full_wall"
                     }
                   ]
                 }
@@ -244,19 +244,19 @@
                   "any": [
                     {
                       "side": "front",
-                      "coverage": "any_segment"
+                      "coverage": "full_wall"
                     },
                     {
                       "side": "back",
-                      "coverage": "any_segment"
+                      "coverage": "full_wall"
                     },
                     {
                       "side": "left",
-                      "coverage": "any_segment"
+                      "coverage": "full_wall"
                     },
                     {
                       "side": "right",
-                      "coverage": "any_segment"
+                      "coverage": "full_wall"
                     }
                   ]
                 }
@@ -272,7 +272,7 @@
                 },
                 "requirement": {
                   "side": "front",
-                  "coverage": "no_exposure"
+                  "coverage": "not_full_wall"
                 }
               }
             ]
@@ -503,7 +503,7 @@
                 },
                 "requirement": {
                   "side": "front",
-                  "coverage": "no_exposure"
+                  "coverage": "not_full_wall"
                 }
               }
             ]
@@ -792,19 +792,19 @@
                   "any": [
                     {
                       "side": "front",
-                      "coverage": "any_segment"
+                      "coverage": "full_wall"
                     },
                     {
                       "side": "back",
-                      "coverage": "any_segment"
+                      "coverage": "full_wall"
                     },
                     {
                       "side": "left",
-                      "coverage": "any_segment"
+                      "coverage": "full_wall"
                     },
                     {
                       "side": "right",
-                      "coverage": "any_segment"
+                      "coverage": "full_wall"
                     }
                   ]
                 }
@@ -821,19 +821,19 @@
                   "any": [
                     {
                       "side": "front",
-                      "coverage": "any_segment"
+                      "coverage": "full_wall"
                     },
                     {
                       "side": "back",
-                      "coverage": "any_segment"
+                      "coverage": "full_wall"
                     },
                     {
                       "side": "left",
-                      "coverage": "any_segment"
+                      "coverage": "full_wall"
                     },
                     {
                       "side": "right",
-                      "coverage": "any_segment"
+                      "coverage": "full_wall"
                     }
                   ]
                 }
@@ -850,19 +850,19 @@
                   "any": [
                     {
                       "side": "front",
-                      "coverage": "any_segment"
+                      "coverage": "full_wall"
                     },
                     {
                       "side": "back",
-                      "coverage": "any_segment"
+                      "coverage": "full_wall"
                     },
                     {
                       "side": "left",
-                      "coverage": "any_segment"
+                      "coverage": "full_wall"
                     },
                     {
                       "side": "right",
-                      "coverage": "any_segment"
+                      "coverage": "full_wall"
                     }
                   ]
                 }
@@ -879,19 +879,19 @@
                   "any": [
                     {
                       "side": "front",
-                      "coverage": "any_segment"
+                      "coverage": "full_wall"
                     },
                     {
                       "side": "back",
-                      "coverage": "any_segment"
+                      "coverage": "full_wall"
                     },
                     {
                       "side": "left",
-                      "coverage": "any_segment"
+                      "coverage": "full_wall"
                     },
                     {
                       "side": "right",
-                      "coverage": "any_segment"
+                      "coverage": "full_wall"
                     }
                   ]
                 }
@@ -907,7 +907,7 @@
                 },
                 "requirement": {
                   "side": "front",
-                  "coverage": "no_exposure"
+                  "coverage": "not_full_wall"
                 }
               }
             ]
@@ -1146,7 +1146,7 @@
                 },
                 "requirement": {
                   "side": "front",
-                  "coverage": "no_exposure"
+                  "coverage": "not_full_wall"
                 }
               }
             ]
@@ -1435,19 +1435,19 @@
                   "any": [
                     {
                       "side": "front",
-                      "coverage": "any_segment"
+                      "coverage": "full_wall"
                     },
                     {
                       "side": "back",
-                      "coverage": "any_segment"
+                      "coverage": "full_wall"
                     },
                     {
                       "side": "left",
-                      "coverage": "any_segment"
+                      "coverage": "full_wall"
                     },
                     {
                       "side": "right",
-                      "coverage": "any_segment"
+                      "coverage": "full_wall"
                     }
                   ]
                 }
@@ -1464,19 +1464,19 @@
                   "any": [
                     {
                       "side": "front",
-                      "coverage": "any_segment"
+                      "coverage": "full_wall"
                     },
                     {
                       "side": "back",
-                      "coverage": "any_segment"
+                      "coverage": "full_wall"
                     },
                     {
                       "side": "left",
-                      "coverage": "any_segment"
+                      "coverage": "full_wall"
                     },
                     {
                       "side": "right",
-                      "coverage": "any_segment"
+                      "coverage": "full_wall"
                     }
                   ]
                 }
@@ -1493,19 +1493,19 @@
                   "any": [
                     {
                       "side": "front",
-                      "coverage": "any_segment"
+                      "coverage": "full_wall"
                     },
                     {
                       "side": "back",
-                      "coverage": "any_segment"
+                      "coverage": "full_wall"
                     },
                     {
                       "side": "left",
-                      "coverage": "any_segment"
+                      "coverage": "full_wall"
                     },
                     {
                       "side": "right",
-                      "coverage": "any_segment"
+                      "coverage": "full_wall"
                     }
                   ]
                 }
@@ -1522,19 +1522,19 @@
                   "any": [
                     {
                       "side": "front",
-                      "coverage": "any_segment"
+                      "coverage": "full_wall"
                     },
                     {
                       "side": "back",
-                      "coverage": "any_segment"
+                      "coverage": "full_wall"
                     },
                     {
                       "side": "left",
-                      "coverage": "any_segment"
+                      "coverage": "full_wall"
                     },
                     {
                       "side": "right",
-                      "coverage": "any_segment"
+                      "coverage": "full_wall"
                     }
                   ]
                 }
@@ -1550,7 +1550,7 @@
                 },
                 "requirement": {
                   "side": "front",
-                  "coverage": "no_exposure"
+                  "coverage": "not_full_wall"
                 }
               }
             ]
@@ -1776,7 +1776,7 @@
                 },
                 "requirement": {
                   "side": "front",
-                  "coverage": "no_exposure"
+                  "coverage": "not_full_wall"
                 }
               }
             ]
