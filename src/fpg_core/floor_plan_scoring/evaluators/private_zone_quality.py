@@ -8,7 +8,6 @@ from statistics import mean
 from typing import Any
 
 from ...domain import ExecutionMode, RoomType
-from ...geometry_analysis import WalkingNavigation
 from ..context import ScoringContext
 from ..exceptions import ScoringConfigurationError
 from ..types import (
@@ -52,62 +51,79 @@ class PrivateZoneQualitySettings:
         return self.other_room_penalty
 
 
+def _private_trips(
+    context: ScoringContext, cfg: PrivateZoneQualitySettings
+) -> tuple[list[dict[str, Any]], int]:
+    """Selected private paths, shared by scoring and hallway utilization."""
+    return context._measure(("private_trips", cfg), lambda: _compute_private_trips(context, cfg))
+
+
+def _compute_private_trips(
+    context: ScoringContext, cfg: PrivateZoneQualitySettings
+) -> tuple[list[dict[str, Any]], int]:
+    rooms = {str(room.id): room for room in context.floor_plan.rooms}
+    bedrooms = sorted(room_id for room_id, r in rooms.items() if r.room_type is RoomType.BEDROOM)
+    bathrooms = sorted(room_id for room_id, r in rooms.items() if r.room_type is RoomType.BATHROOM)
+    ensuite_ids = {
+        str(r.parent_room_id) for r in rooms.values()
+        if r.room_type is RoomType.ATTACHED_BATHROOM and r.parent_room_id is not None
+    }
+    # The route graph is undirected; evaluate each unique bedroom pair once.
+    pairs = list(combinations(bedrooms, 2))
+    bath_sources = [r for r in bedrooms if r not in ensuite_ids] if bathrooms else []
+    if not pairs and not bath_sources:
+        return [], len(ensuite_ids & set(bedrooms))
+    if context.room_union is None or not context.room_union.is_valid:
+        return [], len(ensuite_ids & set(bedrooms))
+
+    navigation = context._walking_navigation(cfg.walking_clearance)
+    penalties = {room_id: cfg.penalty(room.room_type) for room_id, room in rooms.items()}
+
+    def assess(source_id: str, destination_id: str, rule_id: str) -> dict[str, Any]:
+        route = navigation.route_with_penalties(source_id, destination_id, penalties)
+        intermediate = [
+            room_id for room_id in navigation.traversed_room_ids(route)
+            if room_id not in (source_id, destination_id)
+        ]
+        breakdown = [
+            {"room_id": room_id, "room_name": rooms[room_id].name,
+             "room_type": rooms[room_id].room_type, "penalty": penalties[room_id]}
+            for room_id in intermediate
+        ]
+        total = fsum(penalties[r] for r in intermediate)
+        score = max(0.0, 100.0 - total) if route.distance is not None else 0.0
+        return {
+            "rule_id": rule_id, "source_id": source_id, "destination_id": destination_id,
+            "distance": route.distance, "direct_distance": route.direct_distance,
+            "points": route.points, "reason": route.reason, "score": score,
+            "penalty": min(100.0, total) if route.distance is not None else 100.0,
+            "intermediate_rooms": breakdown,
+        }
+
+    routes = [assess(a, b, "bedroom_bedroom") for a, b in pairs]
+    for source_id in bath_sources:
+        candidates = [assess(source_id, target, "bedroom_bathroom") for target in bathrooms]
+        # Reachability first, then privacy, then shortest length. Do not
+        # substitute someone else's attached bathroom for a public one.
+        routes.append(min(candidates, key=lambda r: (
+            r["distance"] is None, -r["score"],
+            r["distance"] if r["distance"] is not None else float("inf"),
+            r["destination_id"],
+        )))
+
+    return routes, len(ensuite_ids & set(bedrooms))
+
+
 class PrivateZoneQualityEvaluator(FloorPlanEvaluator):
     key = PRIVATE_ZONE_QUALITY_KEY
     settings_type = PrivateZoneQualitySettings
 
     def evaluate(self, context: ScoringContext, settings: object) -> EvaluatorResult:
         cfg = typed_settings(settings, self.settings_type, str(self.key))
+        routes, ensuite_count = _private_trips(context, cfg)
+        if not routes:
+            return EvaluatorResult(self.key, EvaluationStatus.NOT_APPLICABLE, None)
         rooms = {str(room.id): room for room in context.floor_plan.rooms}
-        bedrooms = sorted(room_id for room_id, r in rooms.items() if r.room_type is RoomType.BEDROOM)
-        bathrooms = sorted(room_id for room_id, r in rooms.items() if r.room_type is RoomType.BATHROOM)
-        ensuite_ids = {
-            str(r.parent_room_id) for r in rooms.values()
-            if r.room_type is RoomType.ATTACHED_BATHROOM and r.parent_room_id is not None
-        }
-        # The route graph is undirected; evaluate each unique bedroom pair once.
-        pairs = list(combinations(bedrooms, 2))
-        bath_sources = [r for r in bedrooms if r not in ensuite_ids] if bathrooms else []
-        if not pairs and not bath_sources:
-            return EvaluatorResult(self.key, EvaluationStatus.NOT_APPLICABLE, None)
-        if context.room_union is None or not context.room_union.is_valid:
-            return EvaluatorResult(self.key, EvaluationStatus.NOT_APPLICABLE, None)
-
-        navigation = WalkingNavigation(context.floor_plan, cfg.walking_clearance)
-        penalties = {room_id: cfg.penalty(room.room_type) for room_id, room in rooms.items()}
-
-        def assess(source_id: str, destination_id: str, rule_id: str) -> dict[str, Any]:
-            route = navigation.route_with_penalties(source_id, destination_id, penalties)
-            intermediate = [
-                room_id for room_id in navigation.traversed_room_ids(route)
-                if room_id not in (source_id, destination_id)
-            ]
-            breakdown = [
-                {"room_id": room_id, "room_name": rooms[room_id].name,
-                 "room_type": rooms[room_id].room_type, "penalty": penalties[room_id]}
-                for room_id in intermediate
-            ]
-            total = fsum(penalties[r] for r in intermediate)
-            score = max(0.0, 100.0 - total) if route.distance is not None else 0.0
-            return {
-                "rule_id": rule_id, "source_id": source_id, "destination_id": destination_id,
-                "distance": route.distance, "direct_distance": route.direct_distance,
-                "points": route.points, "reason": route.reason, "score": score,
-                "penalty": min(100.0, total) if route.distance is not None else 100.0,
-                "intermediate_rooms": breakdown,
-            }
-
-        routes = [assess(a, b, "bedroom_bedroom") for a, b in pairs]
-        for source_id in bath_sources:
-            candidates = [assess(source_id, target, "bedroom_bathroom") for target in bathrooms]
-            # Reachability first, then privacy, then shortest length. Do not
-            # substitute someone else's attached bathroom for a public one.
-            routes.append(min(candidates, key=lambda r: (
-                r["distance"] is None, -r["score"],
-                r["distance"] if r["distance"] is not None else float("inf"),
-                r["destination_id"],
-            )))
-
         findings = []
         for route in routes:
             ids = (route["source_id"], route["destination_id"])
@@ -128,9 +144,9 @@ class PrivateZoneQualityEvaluator(FloorPlanEvaluator):
             self.key, EvaluationStatus.COMPLETED, mean(r["score"] for r in routes),
             findings=tuple(findings),
             metrics=(
-                ScoreMetric("bedroom_pair_count", len(pairs)),
-                ScoreMetric("bathroom_trip_count", len(bath_sources)),
-                ScoreMetric("ensuite_bedroom_count", sum(r in ensuite_ids for r in bedrooms)),
+                ScoreMetric("bedroom_pair_count", sum(r["rule_id"] == "bedroom_bedroom" for r in routes)),
+                ScoreMetric("bathroom_trip_count", sum(r["rule_id"] == "bedroom_bathroom" for r in routes)),
+                ScoreMetric("ensuite_bedroom_count", ensuite_count),
                 ScoreMetric("fully_private_trip_count", sum(r["score"] == 100 for r in routes)),
                 ScoreMetric("unreachable_private_trip_count", sum(r["distance"] is None for r in routes)),
                 ScoreMetric("veranda_trip_count", sum(

@@ -62,6 +62,7 @@ class FloorPlanScoreManager:
             specification,
             mode=mode,
         )
+        context = replace(context, _scoring_config=self._config)
         groups = self._ordered_groups()
         rules_by_group = {
             str(group.key): self._ordered_rules(group) for group in groups
@@ -197,6 +198,7 @@ class FloorPlanScoreManager:
         context = self._context_factory.build(
             floor_plan, specification, mode=ExecutionMode.DEBUG
         )
+        context = replace(context, _scoring_config=self._config)
         results = []
         for group in self._ordered_groups():
             for rule in self._ordered_rules(group):

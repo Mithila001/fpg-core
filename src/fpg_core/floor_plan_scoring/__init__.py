@@ -1,4 +1,10 @@
 from .api import (
+    EXTERIOR_EXPOSURE_COMPLIANCE_KEY,
+    ROOM_PLACEMENT_QUALITY_KEY,
+    ExteriorExposureComplianceEvaluator,
+    ExteriorExposureComplianceSettings,
+    RoomPlacementQualityEvaluator,
+    RoomPlacementQualitySettings,
     PRIVATE_ZONE_QUALITY_KEY,
     PrivateZoneQualityEvaluator,
     PrivateZoneQualitySettings,
@@ -97,6 +103,12 @@ from .exceptions import (
 )
 
 __all__ = [
+    "EXTERIOR_EXPOSURE_COMPLIANCE_KEY",
+    "ROOM_PLACEMENT_QUALITY_KEY",
+    "ExteriorExposureComplianceEvaluator",
+    "ExteriorExposureComplianceSettings",
+    "RoomPlacementQualityEvaluator",
+    "RoomPlacementQualitySettings",
     "PRIVATE_ZONE_QUALITY_KEY",
     "PrivateZoneQualityEvaluator",
     "PrivateZoneQualitySettings",

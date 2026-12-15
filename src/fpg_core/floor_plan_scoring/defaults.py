@@ -52,6 +52,7 @@ from .evaluators.architectural import (
     RoomSizeQualityEvaluator,
 )
 from .evaluators.private_zone_quality import PrivateZoneQualityEvaluator
+from .evaluators.room_placement import ExteriorExposureComplianceEvaluator, RoomPlacementQualityEvaluator
 from .registry import EvaluatorRegistry
 from .types import CRITICAL_GROUP, FUNCTIONAL_GROUP
 
@@ -74,6 +75,8 @@ def create_default_registry() -> EvaluatorRegistry:
             ArchitecturalRelationshipEvaluator(),
             ArchitecturalTrafficEvaluator(),
             PrivateZoneQualityEvaluator(),
+            ExteriorExposureComplianceEvaluator(),
+            RoomPlacementQualityEvaluator(),
             LivingSpaceQualityEvaluator(),
         )
     )

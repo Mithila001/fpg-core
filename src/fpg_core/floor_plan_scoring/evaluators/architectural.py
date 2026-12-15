@@ -29,6 +29,7 @@ from ..types import (
 from .base import FloorPlanEvaluator
 from .common import clamp_score, require_non_negative, require_positive, typed_settings
 from .floor_traffic_quality import FloorTrafficQualityEvaluator, FloorTrafficQualitySettings
+from .private_zone_quality import PRIVATE_ZONE_QUALITY_KEY, PrivateZoneQualitySettings, _private_trips
 from .room_relationship_quality import (
     RoomRelationshipQualityEvaluator,
     RoomRelationshipQualitySettings,
@@ -347,11 +348,12 @@ class ArchitecturalTrafficSettings:
     private_coverage_zero_ratio: float = 0.30
     heatmap_cell_size: float = 2.0
     complete_bedroom_routes: bool = False
+    hallway_utilization_weight: float = 0.0
 
     def __post_init__(self) -> None:
         if not isinstance(self.routes, FloorTrafficQualitySettings):
             raise ScoringConfigurationError("Expected walking route settings.")
-        _weights(self.route_weight, self.interference_weight)
+        _weights(self.route_weight, self.interference_weight, self.hallway_utilization_weight)
         if type(self.complete_bedroom_routes) is not bool:
             raise ScoringConfigurationError("complete_bedroom_routes must be a boolean.")
         require_positive(self.private_coverage_zero_ratio, "Private transit coverage")
@@ -388,6 +390,45 @@ def _coverage_heatmap(footprints, occupied, cell_size):
     return {"cell_size": cell_size, "cells": cells}
 
 
+def _hallway_utilization(context: ScoringContext, traffic_routes: list[dict]) -> tuple[float | None, list[dict]]:
+    """Area-weighted use of distinct physical halls by selected, walkable trips."""
+    hallways = [room for room in context.rooms if room.room_type is RoomType.HALLWAY and room.area > 0]
+    if not hallways:
+        return None, []
+    private_routes: list[dict] = []
+    config = context._scoring_config
+    if config is not None:
+        enabled_groups = {group.key for group in config.groups if group.enabled}
+        for rule in config.evaluators:
+            if (rule.key == PRIVATE_ZONE_QUALITY_KEY and rule.enabled
+                    and rule.group_key in enabled_groups
+                    and isinstance(rule.settings, PrivateZoneQualitySettings)):
+                private_routes, _ = _private_trips(context, rule.settings)
+                break
+
+    if not traffic_routes and not private_routes:
+        return None, []
+    used = {room.room_id: {"traffic": 0, "privacy": 0} for room in hallways}
+    for category, routes in (("traffic", traffic_routes), ("privacy", private_routes)):
+        for route in routes:
+            if route["distance"] is None or len(route["points"]) < 2:
+                continue
+            line = LineString(route["points"])
+            for room in hallways:
+                # Only centerline travel within the actual hall counts, not
+                # a path buffer grazing it or a point touching its boundary.
+                if line.intersection(room.polygon).difference(room.polygon.boundary).length > 1e-6:
+                    used[room.room_id][category] += 1
+    rows = [{"room_id": room.room_id, "name": room.name, "area": room.area,
+             "ring": room.points, "used": any(used[room.room_id].values()),
+             "traffic_trip_count": used[room.room_id]["traffic"],
+             "privacy_trip_count": used[room.room_id]["privacy"]}
+            for room in hallways]
+    area = sum(row["area"] for row in rows)
+    utilized = sum(row["area"] for row in rows if row["used"])
+    return clamp_score(100 * utilized / area), rows
+
+
 class ArchitecturalTrafficEvaluator(FloorPlanEvaluator):
     key = ARCHITECTURAL_TRAFFIC_KEY
     settings_type = ArchitecturalTrafficSettings
@@ -403,10 +444,13 @@ class ArchitecturalTrafficEvaluator(FloorPlanEvaluator):
             replace(context, mode=ExecutionMode.DEBUG), cfg.routes,
             complete_bedroom_routes=cfg.complete_bedroom_routes,
         )
-        if base.score is None:
-            return _not_applicable(self.key)
         payload = base.visualization_payload if isinstance(base.visualization_payload, dict) else {}
         routes = [route for rule in payload.get("rules", []) for route in rule["routes"]]
+        utilization, halls = (
+            _hallway_utilization(context, routes) if cfg.hallway_utilization_weight > 0 else (None, [])
+        )
+        if base.score is None and utilization is None:
+            return _not_applicable(self.key)
         footprints = []
         transit: dict[str, list] = {}
         crossings = 0
@@ -459,18 +503,40 @@ class ArchitecturalTrafficEvaluator(FloorPlanEvaluator):
         if not reachable:
             # No available route cannot earn a positive interference bonus.
             interference = 0.0
-        metrics = (*base.metrics, ScoreMetric("route_score", base.score),
-                   ScoreMetric("interference_score", interference),
+        metrics = [*base.metrics, ScoreMetric("interference_score", interference),
                    ScoreMetric("unreachable_trips", sum(r["distance"] is None for r in routes)),
                    ScoreMetric("private_transit_trips", crossings),
-                   ScoreMetric("maximum_private_transit_ratio", maximum_private_ratio))
+                   ScoreMetric("maximum_private_transit_ratio", maximum_private_ratio)]
+        components = []
+        if base.score is not None:
+            scores = {metric.name: metric.value for metric in base.metrics}
+            scale = max(cfg.routes.distance_weight, cfg.routes.detour_weight)
+            dw, tw = cfg.routes.distance_weight / scale, cfg.routes.detour_weight / scale
+            components.extend((
+                ("Walking distance", scores["distance_score"], cfg.route_weight * dw / (dw + tw)),
+                ("Detour efficiency", scores["detour_score"], cfg.route_weight * tw / (dw + tw)),
+                ("Private transit interference", interference, cfg.interference_weight),
+            ))
+            metrics.append(ScoreMetric("route_score", base.score))
+        if utilization is not None:
+            components.append(("Hallway utilization", utilization, cfg.hallway_utilization_weight))
+            metrics.extend((ScoreMetric("hallway_utilization_score", utilization),
+                            ScoreMetric("total_hallway_area", sum(r["area"] for r in halls), "square_units"),
+                            ScoreMetric("unused_hallway_area", sum(r["area"] for r in halls if not r["used"]), "square_units")))
+            for hall in halls:
+                if not hall["used"]:
+                    findings.append(_finding("UNUSED_HALLWAY",
+                                             f"{hall['name']} is unused by the evaluated traffic and privacy paths.",
+                                             hall["room_id"]))
+        if not any(weight > 0 for _, _, weight in components):
+            return _not_applicable(self.key)
         debug_payload = {"rules": payload.get("rules", []), "rooms": room_stats,
-                         "clearance": cfg.routes.walking_clearance}
+                         "clearance": cfg.routes.walking_clearance, "components": components,
+                         "hallway_utilization": {"score": utilization, "rooms": halls}}
         if context.mode is ExecutionMode.DEBUG:
             debug_payload["heatmap"] = _coverage_heatmap(footprints, occupied, cfg.heatmap_cell_size)
         return _result(self.key, context,
-                       _weighted([(base.score, cfg.route_weight),
-                                  (interference, cfg.interference_weight)]),
+                       _weighted([(score, weight) for _, score, weight in components]),
                        findings, metrics, debug_payload)
 
 
@@ -480,11 +546,20 @@ class LivingSpaceQualitySettings:
     maximum_share: float = 0.35
     zero_below_share: float = 0.04
     zero_above_share: float = 0.65
+    living_balance_weight: float = 1.0
+    hallway_balance_weight: float = 0.0
+    preferred_hallway_ratio: float = 0.5
+    zero_score_hallway_ratio: float = 1.0
 
     def __post_init__(self) -> None:
         if not (0 <= self.zero_below_share < self.minimum_share < self.maximum_share
                 < self.zero_above_share <= 1):
             raise ScoringConfigurationError("Living-space share thresholds must be strictly ordered.")
+        _weights(self.living_balance_weight, self.hallway_balance_weight)
+        require_non_negative(self.preferred_hallway_ratio, "Preferred hallway ratio")
+        require_positive(self.zero_score_hallway_ratio, "Zero-score hallway ratio")
+        if self.zero_score_hallway_ratio <= self.preferred_hallway_ratio:
+            raise ScoringConfigurationError("Zero-score hallway ratio must exceed the preferred ratio.")
 
 
 class LivingSpaceQualityEvaluator(FloorPlanEvaluator):
@@ -527,10 +602,34 @@ class LivingSpaceQualityEvaluator(FloorPlanEvaluator):
             findings.append(_finding("LIVING_SPACE_IMBALANCE",
                                      "Living-room allocation is unusually small or large.",
                                      *(room.room_id for room in living)))
-        return _result(self.key, context, score, findings,
-                       (ScoreMetric("living_area", area, "square_units"),
-                        ScoreMetric("residential_area", total, "square_units"),
-                        ScoreMetric("living_area_share", ratio),
-                        ScoreMetric("effective_minimum_share", preferred_low),
-                        ScoreMetric("effective_maximum_share", preferred_high)),
-                       {"area": area, "residential_area": total, "share": ratio})
+        metrics = [ScoreMetric("living_area", area, "square_units"),
+                   ScoreMetric("residential_area", total, "square_units"),
+                   ScoreMetric("living_area_share", ratio),
+                   ScoreMetric("effective_minimum_share", preferred_low),
+                   ScoreMetric("effective_maximum_share", preferred_high),
+                   ScoreMetric("living_balance_score", score)]
+        components = [("Living room balance", score, cfg.living_balance_weight)]
+        payload = {"area": area, "residential_area": total, "share": ratio}
+        hallways = [room for room in residential if room.room_type is RoomType.HALLWAY]
+        if hallways and cfg.hallway_balance_weight > 0:
+            hallway_area = sum(room.area for room in hallways)
+            hallway_ratio = hallway_area / area
+            hallway_score = _falloff(hallway_ratio, cfg.preferred_hallway_ratio, cfg.zero_score_hallway_ratio)
+            components.append(("Hallway-to-living area balance", hallway_score, cfg.hallway_balance_weight))
+            metrics.extend((ScoreMetric("hallway_area", hallway_area, "square_units"),
+                            ScoreMetric("hallway_to_living_ratio", hallway_ratio),
+                            ScoreMetric("hallway_balance_score", hallway_score)))
+            payload["hallway_balance"] = {"hallway_area": hallway_area, "living_area": area,
+                                           "ratio": hallway_ratio, "score": hallway_score,
+                                           "preferred_ratio": cfg.preferred_hallway_ratio,
+                                           "zero_score_ratio": cfg.zero_score_hallway_ratio}
+            if hallway_score < 100:
+                findings.append(_finding("HALLWAY_AREA_IMBALANCE",
+                                         "The combined hallway area is high relative to the living area.",
+                                         *(r.room_id for r in hallways)))
+        if not any(weight > 0 for _, _, weight in components):
+            return _not_applicable(self.key)
+        payload["components"] = components
+        return _result(self.key, context,
+                       _weighted([(value, weight) for _, value, weight in components]),
+                       findings, metrics, payload)

@@ -6,7 +6,6 @@ from dataclasses import dataclass
 from statistics import mean
 
 from ...domain import ExecutionMode, RoomType
-from ...geometry_analysis import WalkingNavigation
 from ..context import ScoringContext
 from ..exceptions import ScoringConfigurationError
 from ..types import (
@@ -85,9 +84,11 @@ class FloorTrafficQualityEvaluator(FloorPlanEvaluator):
         self, context: ScoringContext, settings: object, *, complete_bedroom_routes: bool = False
     ) -> EvaluatorResult:
         config = typed_settings(settings, FloorTrafficQualitySettings, str(self.key))
-        navigation = WalkingNavigation(context.floor_plan, config.walking_clearance)
+        navigation = context._walking_navigation(config.walking_clearance)
         debug = context.mode is ExecutionMode.DEBUG
         weighted_scores = []
+        weighted_distances = []
+        weighted_detours = []
         details = []
         findings = []
         ensuite_ids = {
@@ -125,6 +126,8 @@ class FloorTrafficQualityEvaluator(FloorPlanEvaluator):
                 sources = [room for room in sources if room.id not in ensuite_ids]
                 targets = [room for room in targets if room.room_type is RoomType.BATHROOM]
             scores = []
+            distance_scores = []
+            detour_scores = []
             routes = []
             for source in sources:
                 eligible = [
@@ -154,7 +157,7 @@ class FloorTrafficQualityEvaluator(FloorPlanEvaluator):
                 ]
                 for route in selected:
                     ratio = None
-                    score = 0.0
+                    score = distance_score = detour = 0.0
                     if route.distance is not None:
                         direct = route.direct_distance or 0.0
                         ratio = (
@@ -179,8 +182,11 @@ class FloorTrafficQualityEvaluator(FloorPlanEvaluator):
                             config.distance_weight / scale,
                             config.detour_weight / scale,
                         )
-                        score = (rule.score(route.distance) * dw + detour * tw) / (dw + tw)
+                        distance_score = rule.score(route.distance)
+                        score = (distance_score * dw + detour * tw) / (dw + tw)
                     scores.append(score)
+                    distance_scores.append(distance_score)
+                    detour_scores.append(detour)
                     if route.distance is None:
                         findings.append(
                             ScoreFinding(
@@ -199,6 +205,8 @@ class FloorTrafficQualityEvaluator(FloorPlanEvaluator):
                                 "direct_distance": route.direct_distance,
                                 "detour_ratio": ratio,
                                 "score": score,
+                                "distance_score": distance_score,
+                                "detour_score": detour,
                                 "points": route.points,
                                 "reason": route.reason,
                             }
@@ -206,19 +214,26 @@ class FloorTrafficQualityEvaluator(FloorPlanEvaluator):
             if scores:
                 value = mean(scores)
                 weighted_scores.append((value, rule.weight))
+                weighted_distances.append((mean(distance_scores), rule.weight))
+                weighted_detours.append((mean(detour_scores), rule.weight))
                 if debug:
                     details.append({"rule": rule, "score": value, "routes": routes})
         if not weighted_scores:
             return EvaluatorResult(self.key, EvaluationStatus.NOT_APPLICABLE, None)
         scale = max(weight for _, weight in weighted_scores)
         score = sum(value * (weight / scale) for value, weight in weighted_scores)
-        score /= sum(weight / scale for _, weight in weighted_scores)
+        denominator = sum(weight / scale for _, weight in weighted_scores)
+        score /= denominator
+        distance_score = sum(value * (weight / scale) for value, weight in weighted_distances) / denominator
+        detour_score = sum(value * (weight / scale) for value, weight in weighted_detours) / denominator
         return EvaluatorResult(
             self.key,
             EvaluationStatus.COMPLETED,
             clamp_score(score),
             findings=tuple(findings),
-            metrics=(ScoreMetric("applicable_rule_count", len(weighted_scores)),)
+            metrics=(ScoreMetric("applicable_rule_count", len(weighted_scores)),
+                     ScoreMetric("distance_score", clamp_score(distance_score)),
+                     ScoreMetric("detour_score", clamp_score(detour_score)))
             if debug
             else (),
             visualization_payload={"rules": details} if debug else None,

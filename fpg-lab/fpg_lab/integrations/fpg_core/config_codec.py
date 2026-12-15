@@ -709,6 +709,8 @@ class CoreConfigCodec:
                         "architectural_room_relationship_quality",
                         "architectural_floor_traffic_quality",
                         "private_zone_quality",
+                        "exterior_exposure_compliance",
+                        "room_placement_quality",
                         "living_space_quality",
                     }
                     else setting_types[x.key](**x.settings.model_dump()),

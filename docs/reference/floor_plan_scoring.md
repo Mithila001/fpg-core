@@ -108,9 +108,11 @@ groups; success allocates the full score to applicable quality evaluators.
 | `exterior_shape_quality` | `ExteriorShapeQualitySettings` | Gradual recess severity, local step clusters, size-normalized exterior turns, and perimeter excess relative to an equal-area rectangle of the bounding aspect. |
 | `room_size_quality` | `RoomSizeQualitySettings` | Area compliance and existing feasibility-aware relative-size rules in one evaluator; merged hallway area is not compared with a single original specification. |
 | `architectural_room_relationship_quality` | `ArchitecturalRelationshipSettings` | Existing proximity and clustering rules scaled by residential footprint span. |
-| `architectural_floor_traffic_quality` | `ArchitecturalTrafficSettings` | Clearance-aware routes and detours with optional unrelated private-room transit weighting. `complete_bedroom_routes=True` evaluates all living/bedroom pairs and unique bedroom pairs; bedroom/bathroom trips use the nearest normal bathroom and omit en-suite bedrooms. DEBUG provides routes, coverage and a bounded sparse heatmap. |
+| `architectural_floor_traffic_quality` | `ArchitecturalTrafficSettings` | Clearance-aware routes and detours with optional unrelated private-room transit weighting. `complete_bedroom_routes=True` evaluates all living/bedroom pairs and unique bedroom pairs; bedroom/bathroom trips use the nearest normal bathroom and omit en-suite bedrooms. Optional hallway utilization uses the combined selected traffic and enabled privacy paths, weighted by distinct physical hallway area. DEBUG provides route sub-scores, hallway use, coverage and a bounded sparse heatmap. |
 | `private_zone_quality` | `PrivateZoneQualitySettings` | Independent privacy-first paths for every unique bedroom pair and each non-en-suite bedroom's best reachable normal bathroom. Average equal-weight trip scores, charging distinct intermediate rooms once; hallway 0, dining 15, living 30, other 35, veranda 100. Unreachable trips score zero; no eligible trips are not applicable. |
-| `living_space_quality` | `LivingSpaceQualitySettings` | Two-sided living area share of residential rooms, excluding garage and veranda; preferences relax when specification bounds make them impossible. |
+| `living_space_quality` | `LivingSpaceQualitySettings` | Two-sided residential living share with optional hallway-to-living area ratio. Default settings preserve the legacy score. |
+| `exterior_exposure_compliance` | `ExteriorExposureComplianceSettings` | Binary critical gate: kitchen or hallway rear exposure, continuous exterior exposure for every bedroom/kitchen/bathroom/attached bathroom, no outward-visible front-facing bathroom wall (including recessed walls). |
+| `room_placement_quality` | `RoomPlacementQualitySettings` | Weighted kitchen rear position, dining exterior exposure, and bathroom front setback. Measurements use the actual occupied footprint and normalize applicable weights. |
 
 The settings compose the existing relative-size, relationship and route
 settings rather than duplicating those contracts. Traffic coverage is a
@@ -498,7 +500,7 @@ Floor-plan scoring uses structured `ScoreFinding` values instead of free-form wa
 
 ## Public Export Inventory
 
-### `fpg_core.floor_plan_scoring` exports (93)
+### `fpg_core.floor_plan_scoring` exports (99)
 
 | Export | Kind | Exact contract/value | Coverage |
 |---|---|---|---|
@@ -597,6 +599,18 @@ Floor-plan scoring uses structured `ScoreFinding` values instead of free-form wa
 | `PRIVATE_ZONE_QUALITY_KEY` | constant/type alias | See [Opt-in architectural quality](#opt-in-architectural-quality). | private_zone_quality |
 | `PrivateZoneQualityEvaluator` | class/interface | See [Opt-in architectural quality](#opt-in-architectural-quality). | Independent cumulative room-exposure scoring. |
 | `PrivateZoneQualitySettings` | dataclass/contract | See [Opt-in architectural quality](#opt-in-architectural-quality). | Clearance and ordered dining, living and other-room penalties. |
+
+| `EXTERIOR_EXPOSURE_COMPLIANCE_KEY` | constant/type alias | See [Opt-in architectural quality](#opt-in-architectural-quality). | exterior_exposure_compliance |
+| `ROOM_PLACEMENT_QUALITY_KEY` | constant/type alias | See [Opt-in architectural quality](#opt-in-architectural-quality). | room_placement_quality |
+| `ExteriorExposureComplianceEvaluator` | class/interface | See [Opt-in architectural quality](#opt-in-architectural-quality). | Binary exterior compliance with per-room findings. |
+| `ExteriorExposureComplianceSettings` | dataclass/contract | See [Opt-in architectural quality](#opt-in-architectural-quality). | Configurable minimum continuous exposure lengths and tolerance. |
+| `RoomPlacementQualityEvaluator` | class/interface | See [Opt-in architectural quality](#opt-in-architectural-quality). | Independent geometric placement preferences. |
+| `RoomPlacementQualitySettings` | dataclass/contract | See [Opt-in architectural quality](#opt-in-architectural-quality). | Configurable position/exposure preferences and weights. |
+
+Within one scoring execution the context lazily reuses directional exposure
+measurements, navigation graphs by clearance, and selected privacy trips by
+settings. Hallway utilization does not depend on evaluator execution order.
+Caches are execution-local; no evaluator mutates the floor plan.
 
 ## API Compatibility
 

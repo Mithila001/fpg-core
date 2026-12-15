@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- MA1 adds exterior exposure compliance, room placement quality, hallway-to-living allocation and area-weighted hallway utilization across traffic/privacy trips. Shared analysis caches are execution-local. Critical and functional evaluation views are grouped; generation policies are unchanged.
+
 - Added privacy-first walking routes and an opt-in Private Zone Quality evaluator. MA1 now evaluates all living/bedroom and unique bedroom pairs, with objective-specific normal-bathroom selection and en-suite exclusions. The previous MA1 traffic allocation is split into separate traffic and privacy scores.
 
 - Added opt-in architectural quality evaluators and `critical_gates_only` scoring. MA1 adopts them after successful openings, with a new Evaluation view; other experiment defaults remain unchanged.

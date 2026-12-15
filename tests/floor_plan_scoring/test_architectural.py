@@ -26,6 +26,9 @@ from fpg_core.floor_plan_scoring import (
     ARCHITECTURAL_TRAFFIC_KEY,
     ENCLOSED_VOIDS_KEY,
     EXTERIOR_SHAPE_QUALITY_KEY,
+    EXTERIOR_EXPOSURE_COMPLIANCE_KEY,
+    ROOM_PLACEMENT_QUALITY_KEY,
+    CRITICAL_GROUP,
     FUNCTIONAL_GROUP,
     GEOMETRY_INTEGRITY_KEY,
     LIVING_SPACE_QUALITY_KEY,
@@ -35,6 +38,8 @@ from fpg_core.floor_plan_scoring import (
     ArchitecturalTrafficSettings,
     EvaluatorRule,
     ExteriorShapeQualitySettings,
+    ExteriorExposureComplianceSettings,
+    RoomPlacementQualitySettings,
     FloorPlanScoringInput,
     FloorTrafficQualitySettings,
     FloorTrafficRule,
@@ -333,3 +338,143 @@ def test_unreachable_private_trip_is_zero():
     assert row.raw_score == 0
     assert isinstance(row.visualization_payload, dict)
     assert row.visualization_payload["routes"][0]["distance"] is None
+
+
+def score_exposure(plan, spec, settings=None):
+    config = create_default_config()
+    config = replace(config, critical_gates_only=True, evaluators=(
+        *(rule for rule in config.evaluators
+          if rule.key in (GEOMETRY_INTEGRITY_KEY, ENCLOSED_VOIDS_KEY)),
+        EvaluatorRule(EXTERIOR_EXPOSURE_COMPLIANCE_KEY, CRITICAL_GROUP,
+                      settings or ExteriorExposureComplianceSettings(), minimum_score=100),
+        EvaluatorRule(ROOM_PLACEMENT_QUALITY_KEY, FUNCTIONAL_GROUP, RoomPlacementQualitySettings()),
+    ))
+    result = score_floor_plan(FloorPlanScoringInput(plan, spec, config), mode=ExecutionMode.DEBUG)
+    assert result.details is not None
+    row = next(r for r in result.details.evaluator_results
+               if r.evaluator_key == EXTERIOR_EXPOSURE_COMPLIANCE_KEY)
+    assert isinstance(row.visualization_payload, dict)
+    return result, {c["id"]: c for c in row.visualization_payload["checks"]}
+
+
+@pytest.mark.parametrize("kind", [RoomType.BATHROOM, RoomType.ATTACHED_BATHROOM])
+def test_recessed_front_bathroom_is_critical_failure(kind):
+    # The bathroom is 10 units behind the frontmost wall, but its front wall
+    # is unobstructed. Its side exposure independently meets the minimum.
+    plan, spec = make_plan([
+        ("living", RoomType.LIVING_ROOM, box(0, 0, 30, 30)),
+        ("bath", kind, box(30, 10, 45, 30)),
+        ("kitchen", RoomType.KITCHEN, box(0, 30, 45, 50)),
+    ])
+    result, checks = score_exposure(plan, spec)
+    assert checks["bathroom_exposure"]["passed"]
+    assert not checks["bathroom_front_exposure"]["passed"]
+    assert checks["bathroom_front_exposure"]["rooms"][0]["actual"] == pytest.approx(15)
+    assert not result.result.passed_critical
+    assert result.result.total_score == 0
+
+
+def test_shielded_bathroom_is_not_front_exposed():
+    plan, spec = make_plan([
+        ("living", RoomType.LIVING_ROOM, box(0, 0, 45, 10)),
+        ("other", RoomType.DINING_ROOM, box(0, 10, 30, 30)),
+        ("bath", RoomType.BATHROOM, box(30, 10, 45, 30)),
+        ("kitchen", RoomType.KITCHEN, box(0, 30, 45, 50)),
+    ])
+    result, checks = score_exposure(plan, spec)
+    assert checks["bathroom_exposure"]["passed"]
+    assert checks["bathroom_front_exposure"]["passed"]
+    assert result.result.passed_critical
+
+
+def test_back_exposure_is_any_kitchen_or_hallway():
+    plan, spec = make_plan([
+        ("kitchen", RoomType.KITCHEN, box(0, 0, 30, 20)),
+        ("hall", RoomType.HALLWAY, box(0, 20, 30, 30)),
+    ])
+    result, checks = score_exposure(plan, spec)
+    rows = {r["room_id"]: r for r in checks["rear_exposure"]["rooms"]}
+    assert not rows["kitchen"]["passed"]
+    assert rows["hall"]["passed"]
+    assert checks["rear_exposure"]["passed"]
+    assert result.result.passed_critical
+    _, strict = score_exposure(plan, spec, ExteriorExposureComplianceSettings(rear_minimum_length=35))
+    assert not strict["rear_exposure"]["passed"]
+
+
+def test_exposure_requires_one_continuous_segment_not_sum():
+    plan, spec = make_plan([
+        ("bedroom", RoomType.BEDROOM, box(0, 0, 15, 15)),
+        ("kitchen", RoomType.KITCHEN, box(15, 0, 45, 30)),
+    ])
+    result, checks = score_exposure(plan, spec)
+    row, = checks["bedroom_exposure"]["rooms"]
+    assert sum(segment["length"] for segment in row["segments"]) > 20
+    assert row["actual"] == 15
+    assert not result.result.passed_critical
+    result, _ = score_exposure(plan, spec, ExteriorExposureComplianceSettings(bedroom_minimum_length=15))
+    assert result.result.passed_critical
+
+
+@pytest.mark.parametrize(("rooms", "score"), [
+    ([("living", RoomType.LIVING_ROOM, box(0, 20, 40, 100)),
+      ("kitchen", RoomType.KITCHEN, box(0, 0, 40, 20))], 40),
+    ([("dining", RoomType.DINING_ROOM, box(0, 0, 10, 10))], 50),
+    ([("living", RoomType.LIVING_ROOM, box(0, 0, 20, 10)),
+      ("bath", RoomType.BATHROOM, box(0, 10, 20, 30))], 50),
+])
+def test_room_placement_uses_actual_footprint_and_normalizes_applicable_weights(rooms, score):
+    plan, spec = make_plan(rooms)
+    _, _, row = evaluate(plan, spec, ROOM_PLACEMENT_QUALITY_KEY, RoomPlacementQualitySettings())
+    assert row.raw_score == pytest.approx(score)
+
+
+@pytest.mark.parametrize(("hall_width", "score"), [(10, 100), (15, 50), (20, 0)])
+def test_hallway_to_living_ratio(hall_width, score):
+    plan, spec = make_plan([
+        ("living", RoomType.LIVING_ROOM, box(0, 0, 20, 20)),
+        ("hall", RoomType.HALLWAY, box(20, 0, 20 + hall_width, 20)),
+    ])
+    _, _, row = evaluate(plan, spec, LIVING_SPACE_QUALITY_KEY,
+                         LivingSpaceQualitySettings(living_balance_weight=0, hallway_balance_weight=1))
+    assert row.raw_score == pytest.approx(score)
+
+
+@pytest.mark.parametrize("privacy_first", [True, False])
+def test_hallway_utilization_uses_selected_private_paths_independently_of_evaluator_order(privacy_first):
+    plan, spec = make_plan([
+        ("a", RoomType.BEDROOM, box(0, 0, 20, 20)),
+        ("living", RoomType.LIVING_ROOM, box(20, 0, 40, 20)),
+        ("b", RoomType.BEDROOM, box(40, 0, 60, 20)),
+        ("hall", RoomType.HALLWAY, box(0, 20, 60, 35)),
+        ("unused", RoomType.HALLWAY, box(60, 20, 80, 35)),
+    ])
+    connect(plan, "a", "living", (20, 5), (20, 15))
+    connect(plan, "living", "b", (40, 5), (40, 15))
+    connect(plan, "a", "hall", (5, 20), (15, 20))
+    connect(plan, "b", "hall", (45, 20), (55, 20))
+    settings = ArchitecturalTrafficSettings(
+        FloorTrafficQualitySettings(route_rules=(FloorTrafficRule(
+            rule_id="bedroom_bedroom", source_type=RoomType.BEDROOM, target_type=RoomType.BEDROOM,
+            preferred_maximum_distance=100, zero_score_distance=200,
+        ),)), complete_bedroom_routes=True, route_weight=0, interference_weight=0,
+        hallway_utilization_weight=100,
+    )
+    config = create_default_config()
+    config = replace(config, critical_gates_only=True, evaluators=(
+        *(rule for rule in config.evaluators
+          if rule.key in (GEOMETRY_INTEGRITY_KEY, ENCLOSED_VOIDS_KEY)),
+        EvaluatorRule(ARCHITECTURAL_TRAFFIC_KEY, FUNCTIONAL_GROUP, settings,
+                      order=20 if privacy_first else 10),
+        EvaluatorRule(PRIVATE_ZONE_QUALITY_KEY, FUNCTIONAL_GROUP, PrivateZoneQualitySettings(),
+                      order=10 if privacy_first else 20),
+    ))
+    execution = score_floor_plan(FloorPlanScoringInput(plan, spec, config), mode=ExecutionMode.DEBUG)
+    assert execution.details is not None
+    row = next(r for r in execution.details.evaluator_results if r.evaluator_key == ARCHITECTURAL_TRAFFIC_KEY)
+    assert row.raw_score == pytest.approx(75)
+    assert isinstance(row.visualization_payload, dict)
+    halls = {r["room_id"]: r for r in row.visualization_payload["hallway_utilization"]["rooms"]}
+    assert halls["hall"]["traffic_trip_count"] == 0
+    assert halls["hall"]["privacy_trip_count"] == 1
+    assert not halls["unused"]["used"]

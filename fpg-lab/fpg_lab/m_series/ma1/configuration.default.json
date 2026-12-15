@@ -1838,11 +1838,26 @@
         }
       },
       {
+        "key": "exterior_exposure_compliance",
+        "group_key": "critical",
+        "enabled": true,
+        "order": 30,
+        "weight": 1,
+        "minimum_score": 100,
+        "settings": {
+          "rear_minimum_length": 10,
+          "bathroom_minimum_length": 10,
+          "bedroom_minimum_length": 20,
+          "kitchen_minimum_length": 20,
+          "tolerance": 0.000001
+        }
+      },
+      {
         "key": "exterior_shape_quality",
         "group_key": "functional",
         "enabled": true,
         "order": 10,
-        "weight": 25,
+        "weight": 20,
         "minimum_score": null,
         "settings": {
           "preferred_recess_ratio": 1,
@@ -1865,7 +1880,7 @@
         "group_key": "functional",
         "enabled": true,
         "order": 20,
-        "weight": 25,
+        "weight": 20,
         "minimum_score": null,
         "settings": {
           "relative": {
@@ -2042,7 +2057,7 @@
         "group_key": "functional",
         "enabled": true,
         "order": 30,
-        "weight": 15,
+        "weight": 10,
         "minimum_score": null,
         "settings": {
           "relationships": {
@@ -2185,11 +2200,12 @@
             "distance_weight": 0.8,
             "detour_weight": 0.2
           },
-          "route_weight": 100,
+          "route_weight": 80,
           "interference_weight": 0,
           "private_coverage_zero_ratio": 0.3,
           "heatmap_cell_size": 2,
-          "complete_bedroom_routes": true
+          "complete_bedroom_routes": true,
+          "hallway_utilization_weight": 20
         }
       },
       {
@@ -2217,7 +2233,27 @@
           "minimum_share": 0.12,
           "maximum_share": 0.35,
           "zero_below_share": 0.04,
-          "zero_above_share": 0.65
+          "zero_above_share": 0.65,
+          "living_balance_weight": 60,
+          "hallway_balance_weight": 40,
+          "preferred_hallway_ratio": 0.5,
+          "zero_score_hallway_ratio": 1
+        }
+      },
+      {
+        "key": "room_placement_quality",
+        "group_key": "functional",
+        "enabled": true,
+        "order": 60,
+        "weight": 15,
+        "minimum_score": null,
+        "settings": {
+          "kitchen_rear_fraction": 0.5,
+          "dining_minimum_length": 20,
+          "bathroom_front_setback": 20,
+          "kitchen_weight": 40,
+          "dining_weight": 30,
+          "bathroom_weight": 30
         }
       }
     ]
@@ -2989,6 +3025,6 @@
     },
     "room_sizing_version": 3,
     "minimum_coverage_ratio": 0.8,
-    "evaluation_version": 2
+    "evaluation_version": 3
   }
 }

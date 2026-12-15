@@ -69,7 +69,7 @@ class Runtime:
             normalized = without_derived_fields(normalized)
         if "evaluation_version" in payload["ma1"]:
             evaluation_version = payload["ma1"]["evaluation_version"]
-            if type(evaluation_version) is not int or evaluation_version not in (1, EVALUATION_VERSION):
+            if type(evaluation_version) is not int or evaluation_version not in (1, 2, EVALUATION_VERSION):
                 raise ValueError("Unsupported M-A-1 evaluation version")
             normalized["ma1"]["evaluation_version"] = evaluation_version
             if not compiled["floor_plan_scoring"].get("critical_gates_only"):

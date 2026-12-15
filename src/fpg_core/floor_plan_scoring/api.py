@@ -90,6 +90,14 @@ from .evaluators.private_zone_quality import (
     PrivateZoneQualityEvaluator,
     PrivateZoneQualitySettings,
 )
+from .evaluators.room_placement import (
+    EXTERIOR_EXPOSURE_COMPLIANCE_KEY,
+    ROOM_PLACEMENT_QUALITY_KEY,
+    ExteriorExposureComplianceEvaluator,
+    ExteriorExposureComplianceSettings,
+    RoomPlacementQualityEvaluator,
+    RoomPlacementQualitySettings,
+)
 from .manager import FloorPlanScoreManager
 from .registry import EvaluatorRegistry
 from .types import (
@@ -189,6 +197,12 @@ def diagnose_skipped_evaluators(
 
 
 __all__ = [
+    "EXTERIOR_EXPOSURE_COMPLIANCE_KEY",
+    "ROOM_PLACEMENT_QUALITY_KEY",
+    "ExteriorExposureComplianceEvaluator",
+    "ExteriorExposureComplianceSettings",
+    "RoomPlacementQualityEvaluator",
+    "RoomPlacementQualitySettings",
     "PRIVATE_ZONE_QUALITY_KEY",
     "PrivateZoneQualityEvaluator",
     "PrivateZoneQualitySettings",

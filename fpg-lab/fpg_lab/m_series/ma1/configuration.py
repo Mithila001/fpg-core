@@ -4,7 +4,7 @@ from copy import deepcopy
 from .sizing import SIZING_VERSION, without_derived_fields
 
 OPENING_GENERATION_VERSION = 2
-EVALUATION_VERSION = 2
+EVALUATION_VERSION = 3
 
 
 def upgrade_opening_policy(local, default):
@@ -170,28 +170,40 @@ def upgrade_profile(payload, default):
         for name, preference in missing:
             result["floor_plan_solver"][name]["soft_constraints"].append(deepcopy(preference))
     if result["ma1"].get("evaluation_version") != default["ma1"]["evaluation_version"]:
-        # Preserve calibrated v1 thresholds and unrelated evaluator weights.
-        # Split the previous traffic allocation 60/40 into distance and privacy.
-        rules = (result.get("floor_plan_scoring") or {}).get("evaluators", [])
-        traffic = next((rule for rule in rules
-                        if rule["key"] == "architectural_floor_traffic_quality"), None)
-        if result["ma1"].get("evaluation_version") == 1 and traffic is not None:
-            templates = {rule["key"]: rule for rule in default["floor_plan_scoring"]["evaluators"]}
-            privacy = deepcopy(templates["private_zone_quality"])
-            weight = traffic["weight"]
-            traffic["weight"] = weight * .6
-            privacy["weight"] = weight * .4
-            settings = traffic["settings"]
-            settings.update(route_weight=100, interference_weight=0, complete_bedroom_routes=True)
-            route_rules = settings["routes"]["route_rules"]
-            if not any(rule["source_type"] == "bedroom" and rule["target_type"] == "bedroom"
-                       for rule in route_rules):
-                pair = next(rule for rule in templates["architectural_floor_traffic_quality"]
-                            ["settings"]["routes"]["route_rules"] if rule["rule_id"] == "bedroom_bedroom")
-                route_rules.append(deepcopy(pair))
-            privacy["settings"]["walking_clearance"] = settings["routes"]["walking_clearance"]
-            rules[:] = [rule for rule in rules if rule["key"] != "private_zone_quality"]
-            rules.insert(rules.index(traffic) + 1, privacy)
+        version = result["ma1"].get("evaluation_version")
+        # Preserve tuned thresholds from active v1/v2 profiles. Adopt the new
+        # explicit score allocation and independent critical gate.
+        previous = (result.get("floor_plan_scoring") or {}).get("evaluators", [])
+        if version in (1, 2) and previous:
+            previous_by_key = {rule["key"]: rule for rule in previous}
+            upgraded = deepcopy(default["floor_plan_scoring"])
+            for rule in upgraded["evaluators"]:
+                old = previous_by_key.get(rule["key"])
+                if old is None:
+                    continue
+                settings = deepcopy(old["settings"])
+                rule["settings"].update(settings)
+                rule["enabled"] = old["enabled"]
+                if rule["key"] == "architectural_floor_traffic_quality":
+                    traffic = rule["settings"]
+                    traffic.update(route_weight=80, interference_weight=0,
+                                   complete_bedroom_routes=True, hallway_utilization_weight=20)
+                    route_rules = traffic["routes"]["route_rules"]
+                    if not any(r["source_type"] == "bedroom" and r["target_type"] == "bedroom"
+                               for r in route_rules):
+                        template = next(r for r in default["floor_plan_scoring"]["evaluators"]
+                                        if r["key"] == rule["key"])
+                        pair = next(r for r in template["settings"]["routes"]["route_rules"]
+                                    if r["rule_id"] == "bedroom_bedroom")
+                        route_rules.append(deepcopy(pair))
+                elif rule["key"] == "living_space_quality":
+                    rule["settings"].update(living_balance_weight=60, hallway_balance_weight=40,
+                                            preferred_hallway_ratio=.5, zero_score_hallway_ratio=1.)
+            if version == 1:
+                traffic = next(r for r in upgraded["evaluators"] if r["key"] == "architectural_floor_traffic_quality")
+                privacy = next(r for r in upgraded["evaluators"] if r["key"] == "private_zone_quality")
+                privacy["settings"]["walking_clearance"] = traffic["settings"]["routes"]["walking_clearance"]
+            result["floor_plan_scoring"] = upgraded
         else:
             result["floor_plan_scoring"] = deepcopy(default["floor_plan_scoring"])
         result["ma1"]["evaluation_version"] = default["ma1"]["evaluation_version"]
