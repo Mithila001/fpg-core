@@ -55,6 +55,8 @@ Post-processing does not inherit or revalidate solver constraints.
   that wall's endpoints, room obstacles, the floor boundary, or specification
   limits. The excess settings are fractions above the specified maxima. It needs
   a room specification and can be disabled independently of wall repair.
+  Where the veranda reaches a living-room corner, it can also extend around
+  that corner along the adjoining wall using the available veranda section.
   Expansion chooses the furthest valid endpoint on the effective numeric grid.
   After successful grid snapping, every subsequent processor must preserve grid
   alignment of floor and room vertices, even when `validate_after` is false.

@@ -47,3 +47,24 @@ def test_grid_alignment_validation_rejects_fractional_room_vertex():
     with pytest.raises(ValidationError):
         validate_grid_alignment(plan, grid_size=1, tolerance=1e-6)
     validate_grid_alignment(plan, grid_size=0.5, tolerance=1e-6)
+
+
+def test_expands_around_living_room_corner_until_obstacle():
+    def rect(x1, y1, x2, y2):
+        return Polygon(tuple(Point(x, y) for x, y in ((x1, y1), (x2, y1), (x2, y2), (x1, y2))))
+
+    rooms = [
+        FloorPlanRoom(id=RoomId("living"), name="Living", room_type=RoomType.LIVING_ROOM, boundary=rect(10, 10, 30, 30)),
+        FloorPlanRoom(id=RoomId("veranda"), name="Veranda", room_type=RoomType.VERANDA, boundary=rect(0, 5, 30, 10)),
+        FloorPlanRoom(id=RoomId("bedroom"), name="Bedroom", room_type=RoomType.BEDROOM, boundary=rect(0, 23, 10, 30)),
+    ]
+    plan = FloorPlan(boundary=rect(0, 0, 40, 40), rooms=rooms)
+    spec = FloorPlanGenerationSpec(FloorSpec(40, 40), tuple(
+        RoomSpec(r.id, r.room_type, r.name, RoomSizeSpec(1, 100, 1, 2000)) for r in rooms), ())
+    config = FloorPlanPostProcessingConfig("test", (ProcessorUse(
+        "veranda_expansion", VerandaExpansionConfig(), required=True, validate_after=True),))
+    result = post_process_floor_plan(PostProcessingRequest(plan, config, spec))
+    assert result.result.status is PipelineStatus.SUCCESS
+    veranda = to_shapely(rooms[1].boundary)
+    assert veranda.area == 280
+    assert veranda.intersection(to_shapely(rooms[2].boundary)).area == 0

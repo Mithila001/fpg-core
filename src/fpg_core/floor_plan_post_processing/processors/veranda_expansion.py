@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import math
 
-from shapely.geometry import LineString, Polygon, box
+from shapely.geometry import LineString, Point, Polygon, box
 from shapely.ops import unary_union
 
 from ...domain import RoomRole, RoomType
@@ -44,21 +44,32 @@ class VerandaExpansionProcessor(FloorPlanProcessor):
                         current = shapes[veranda.id]
                         contact = shared_boundary(current, living_shape).intersection(wall)
                         contacts = [line for line in lines(contact) if line.length > tolerance]
-                        if not contacts:
-                            continue
-                        start = current.bounds[axis if direction < 0 else axis + 2]
-                        # Expansion must continue the contact at the veranda's end.
-                        if not any(abs(line.bounds[axis if direction < 0 else axis + 2] - start) <= tolerance
-                                   for line in contacts):
-                            continue
+                        if contacts:
+                            start = current.bounds[axis if direction < 0 else axis + 2]
+                            # Expansion must continue the contact at the veranda's end.
+                            if not any(abs(line.bounds[axis if direction < 0 else axis + 2] - start) <= tolerance
+                                       for line in contacts):
+                                continue
+                        else:
+                            start = high if direction < 0 else low
+                            corner = a if abs(a[axis] - start) <= tolerance else b
+                            if (shared_boundary(current, living_shape).length <= tolerance
+                                    or current.boundary.distance(Point(corner)) > tolerance):
+                                continue
                         distance = direction * (endpoint - start)
                         if distance <= tolerance:
                             continue
                         bounds = current.bounds
                         edge = (LineString(((start, bounds[1]), (start, bounds[3]))) if horizontal
                                 else LineString(((bounds[0], start), (bounds[2], start))))
-                        sections = [line for line in lines(current.intersection(edge))
+                        section_geometry = current.intersection(edge)
+                        if not contacts:
+                            section_geometry = section_geometry.difference(living_shape)
+                        sections = [line for line in lines(section_geometry)
                                     if line.length > tolerance]
+                        if not contacts:
+                            sections = [line for line in sections
+                                        if line.distance(Point(corner)) <= tolerance]
                         if not sections:
                             continue
 
