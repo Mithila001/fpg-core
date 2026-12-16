@@ -1441,7 +1441,7 @@
           "hallway_count_range": null
         },
         "refinement_b": {
-          "name": "refinement_a",
+          "name": "refinement_b",
           "hard_constraints": [
             {
               "key": "bathroom_hallway_shared_wall",
@@ -2045,7 +2045,7 @@
             "source": "existing_floor_plan",
             "require_source": true,
             "apply_hints": true,
-            "position_tolerance": 10.0,
+            "position_tolerance": 5.0,
             "size_tolerance": 20.0
           },
           "hallway_count_range": null
@@ -3274,7 +3274,7 @@
   },
   "setup": {
     "ma1_hint_map": "Imported-0001",
-    "ma1_refinement_count": 3,
+    "ma1_refinement_count": 4,
     "ma1_request": {
       "floor_limits": {
         "max_width": 220,

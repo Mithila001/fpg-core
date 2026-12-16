@@ -1351,7 +1351,7 @@
       "hallway_count_range": null
     },
     "refinement_b": {
-      "name": "refinement_a",
+      "name": "refinement_b",
       "hard_constraints": [
         {
           "key": "bathroom_hallway_shared_wall",

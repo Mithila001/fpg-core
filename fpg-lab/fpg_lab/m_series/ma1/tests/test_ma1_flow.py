@@ -284,6 +284,7 @@ def test_default_refinement_b_and_invalid_choice(tmp_path):
     document = read_json(ROOT / "configuration.default.json")
     stages = document["floor_plan_solver"]
     expected = deepcopy(stages["refinement_a"])
+    expected["name"] = "refinement_b"
     expected["solver"]["max_time_seconds"] = 5
     expected["seed"]["position_tolerance"] = 10
     assert stages["refinement_b"] == expected
