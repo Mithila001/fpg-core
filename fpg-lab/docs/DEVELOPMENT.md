@@ -225,3 +225,5 @@ changes rule 5 to the prepared attached-bathroom assignment with a two-step,
 experiment snapshots are retained. A customized rule 5 that is not the reviewed
 old bedroom-to-bathroom rule causes a migration conflict for manual review. No
 database reset is required.
+
+M-A-2 provides the MA1 workspace with a shared headless generation pipeline and independent local data. See the [MA2 guide](../fpg_lab/m_series/ma2/README.md).

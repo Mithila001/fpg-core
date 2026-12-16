@@ -60,3 +60,5 @@ See the [M-series policy](experiments/m.md).
   iteration, cancellation, stage recording and failure policies remain local.
 
 These examples are starting points to adapt, not mandatory experiment lifecycles.
+
+M-A-2 provides the MA1 workspace with a shared headless generation pipeline and independent local data. See the [MA2 guide](../fpg_lab/m_series/ma2/README.md).

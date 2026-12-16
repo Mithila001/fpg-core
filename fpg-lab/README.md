@@ -25,3 +25,5 @@ activate a profile, and **Templates** to edit reusable floor-plan requests.
 From the Lab environment, `python -m scripts.run_experiment --help` lists
 the headless P01 and P02 workflow options. For database commands and checks, see
 [development](docs/DEVELOPMENT.md). See the [glossary](GLOSSARY.md) for Lab terms.
+
+M-A-2 provides the MA1 workspace with a shared headless generation pipeline and independent local data. See the [MA2 guide](fpg_lab/m_series/ma2/README.md).

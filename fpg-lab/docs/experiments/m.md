@@ -39,3 +39,5 @@ The [architectural evaluation policy](ma1-evaluation.md) applies only to MA1's
 completed plans after successful openings. The Core algorithms are opt-in;
 geometry and voids are gates and the Evaluation view exposes individual quality
 measurements and E01A-inspired walking coverage.
+
+M-A-2 provides the MA1 workspace with a shared headless generation pipeline and independent local data. See the [MA2 guide](../../fpg_lab/m_series/ma2/README.md).
