@@ -561,11 +561,13 @@ class CoreConfigCodec:
             PlaceholderRemovalConfig,
             ProcessorUse,
             RectilinearSimplificationConfig,
+            VerandaExpansionConfig,
             WallExtensionConfig,
             WallExtensionRule,
         )
 
         constructors = {
+            "veranda_expansion": lambda c: VerandaExpansionConfig(**c.model_dump()),
             "wall_extension": lambda c: WallExtensionConfig(
                 rules=tuple(
                     WallExtensionRule(

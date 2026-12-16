@@ -45,11 +45,16 @@ Post-processing does not inherit or revalidate solver constraints.
   config type, appear once, and follow prerequisites. A required failure terminates
   the profile; `validate_after` checks the mutated plan immediately.
 - The built-in profile uses `remove_placeholder_rooms`, `grid_snap`,
-  `wall_extension`, `hallway_merge`, and `rectilinear_simplification` in that order.
+  `veranda_expansion`, `wall_extension`, `hallway_merge`, and `rectilinear_simplification` in that order.
   It rejects plans that already contain
   openings; `remove_placeholder_rooms` and `grid_snap` are required and validated.
 - `PlaceholderRemovalConfig` and `RectilinearSimplificationConfig` have no tuning.
-  The placeholder-dependent veranda processor is no longer in the default registry.
+  `VerandaExpansionConfig(enabled=True, max_area_excess=0.05, max_width_excess=0.05)`
+  controls the separate `veranda_expansion` processor. It extends the veranda along
+  an existing living-room wall, preserving its end cross-section and stopping at
+  that wall's endpoints, room obstacles, the floor boundary, or specification
+  limits. The excess settings are fractions above the specified maxima. It needs
+  a room specification and can be disabled independently of wall repair.
 - `HallwayMergeConfig(minimum_shared_wall=10)` sets the minimum shared project-unit
   wall for merging hallway rooms. `GridSnapConfig(grid_size=None)` uses the profile's
   numeric grid when `None`, otherwise a positive per-processor grid size.
@@ -223,6 +228,7 @@ Post-processing uses structured processor outcomes rather than a separate warnin
 | `RectilinearSimplificationConfig` | dataclass/contract | `() -> None` | RectilinearSimplificationConfig() |
 | `RollbackError` | exception | `constructor has no separately inspectable signature` | Documented in the corresponding feature/shared section. |
 | `ValidationError` | exception | `constructor has no separately inspectable signature` | Documented in the corresponding feature/shared section. |
+| `VerandaExpansionConfig` | dataclass/contract | `enabled, max_area_excess, max_width_excess` | Veranda expansion settings; see Configuration above. |
 | `WallExtensionConfig` | dataclass/contract | `rules, exterior_steps, max_recess_ratio, max_recess_levels, min_pocket_area, min_contact_length, min_residual_edge, min_extension_width, min_extension_depth, hallway_min_extension_width, hallway_min_extension_depth, max_area_excess, max_width_excess, max_iterations, max_candidate_evaluations, transformation_version, max_extensions_per_room, max_relative_area_growth, max_partial_depth_to_width, min_partial_wall_coverage, max_central_depth_fraction, hallway_max_widening_width, hallway_max_widening_depth, max_round_candidate_evaluations, micro_repair_max_depth, micro_repair_max_relative_area, required_recess_ratio, repair_optional_recesses` | Defaults and semantics are described in Configuration above. |
 | `WallExtensionRule` | dataclass/contract | `room_type, max_distance, flexibility` | See feature contract above. |
 | `create_default_registry` | function | `create_default_registry() -> 'ProcessorRegistry'` | Documented in the corresponding feature/shared section. |

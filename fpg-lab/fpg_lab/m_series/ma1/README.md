@@ -229,3 +229,7 @@ by default).
 ## Architectural evaluation
 
 The Evaluation tab follows Openings and replaces Scores. See the [quality profile and inspection guide](../../../docs/experiments/ma1-evaluation.md). Evaluation is unavailable if openings fail; the completed geometry remains inspectable. Active profiles adopt the new evaluation defaults independently of their generation settings.
+
+MA1 runs the configurable `veranda_expansion` processor before wall extension.
+Active saved profiles gain this processor on loading; set its `enabled` field to
+false to disable it. The Core post-processing reference describes its limits.

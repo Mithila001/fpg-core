@@ -247,7 +247,7 @@
     },
     "fpg_core.floor_plan_post_processing": {
       "source": "src/fpg_core/floor_plan_post_processing/__init__.py",
-      "export_count": 32,
+      "export_count": 33,
       "exports": [
         "ExteriorStepPolicy",
         "ConfigurationError",
@@ -277,6 +277,7 @@
         "RectilinearSimplificationConfig",
         "RollbackError",
         "ValidationError",
+        "VerandaExpansionConfig",
         "WallExtensionConfig",
         "WallExtensionRule",
         "create_default_registry",

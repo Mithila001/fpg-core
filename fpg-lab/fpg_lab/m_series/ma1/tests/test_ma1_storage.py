@@ -316,3 +316,21 @@ def test_living_hallway_per_wall_preference_upgrade(tmp_path):
         assert not runtime.validate_profile(historical).config.openings.policy.prefer_living_hallway_cased_opening_per_wall
         upgraded["ma1"]["opening_generation"]["policy"][key] = False
         assert upgrade_profile(upgraded, default) == upgraded
+
+
+def test_veranda_expansion_upgrade_and_codec(tmp_path):
+    from copy import deepcopy
+    from fpg_lab.m_series.ma1.configuration import upgrade_profile
+
+    default = Store(tmp_path).profile("research-default")
+    old = deepcopy(default)
+    processors = old["post_processing"]["processors"]
+    processors[:] = [item for item in processors if item["processor_id"] != "veranda_expansion"]
+    upgraded = upgrade_profile(old, default)
+    ids = [item["processor_id"] for item in upgraded["post_processing"]["processors"]]
+    assert ids.index("veranda_expansion") + 1 == ids.index("wall_extension")
+    with RuntimeContext(tmp_path) as runtime:
+        validated = runtime.validate_profile(upgraded)
+        use = next(item for item in validated.config.post_processing.processors
+                   if item.processor_id == "veranda_expansion")
+        assert use.config.enabled

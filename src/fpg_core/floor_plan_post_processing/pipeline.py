@@ -6,7 +6,7 @@ from dataclasses import replace
 from time import perf_counter
 
 from ..domain import ExecutionMode, FloorPlan, RoomType
-from .config import GridSnapConfig, HallwayMergeConfig, WallExtensionConfig
+from .config import GridSnapConfig, HallwayMergeConfig, VerandaExpansionConfig, WallExtensionConfig
 from .contracts import (
     PipelineStatus,
     PostProcessingContext,
@@ -65,6 +65,13 @@ def _validate_processor_config(config: object) -> None:
         not math.isfinite(config.minimum_shared_wall) or config.minimum_shared_wall < 0
     ):
         raise ConfigurationError("minimum shared-wall length cannot be negative")
+    if isinstance(config, VerandaExpansionConfig) and (
+        type(config.enabled) is not bool or any(
+            not math.isfinite(value) or value < 0
+            for value in (config.max_area_excess, config.max_width_excess)
+        )
+    ):
+        raise ConfigurationError("invalid veranda expansion limits")
     if isinstance(config, WallExtensionConfig):
         room_types = [rule.room_type for rule in config.rules]
         if any(not isinstance(room_type, RoomType) for room_type in room_types):

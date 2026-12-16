@@ -8,6 +8,7 @@ from .config import (
     ProcessorUse,
     RectilinearSimplificationConfig,
     WallExtensionConfig,
+    VerandaExpansionConfig,
 )
 from .processors import (
     GridSnapProcessor,
@@ -16,6 +17,7 @@ from .processors import (
     RemovePlaceholderRoomsProcessor,
     WallExtensionProcessor,
 )
+from .processors.veranda_expansion import VerandaExpansionProcessor
 from .registry import ProcessorRegistry
 
 # A named, reusable configuration preset. The "PROFILE" name is retained because
@@ -30,6 +32,7 @@ INITIAL_GENERATION_PROFILE = FloorPlanPostProcessingConfig(
             validate_after=True,
         ),
         ProcessorUse("grid_snap", GridSnapConfig(), required=True, validate_after=True),
+        ProcessorUse("veranda_expansion", VerandaExpansionConfig()),
         ProcessorUse("wall_extension", WallExtensionConfig()),
         ProcessorUse("hallway_merge", HallwayMergeConfig()),
         ProcessorUse("rectilinear_simplification", RectilinearSimplificationConfig()),
@@ -40,6 +43,7 @@ INITIAL_GENERATION_PROFILE = FloorPlanPostProcessingConfig(
 def create_default_registry() -> ProcessorRegistry:
     return ProcessorRegistry(
         (
+            VerandaExpansionProcessor(),
             WallExtensionProcessor(),
             RemovePlaceholderRoomsProcessor(),
             HallwayMergeProcessor(),

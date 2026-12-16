@@ -1,0 +1,33 @@
+from fpg_core.domain import (FloorPlan, FloorPlanGenerationSpec, FloorPlanRoom, FloorSpec,
+                             Point, Polygon, RoomId, RoomSizeSpec, RoomSpec, RoomType)
+from fpg_core.floor_plan_post_processing import (FloorPlanPostProcessingConfig, PipelineStatus,
+    PostProcessingRequest, ProcessorUse, VerandaExpansionConfig, post_process_floor_plan)
+from fpg_core.floor_plan_post_processing.geometry import to_shapely
+
+
+def test_veranda_expansion_both_axes_and_partial_obstruction():
+    def rect(x1, y1, x2, y2):
+        return Polygon(tuple(Point(x, y) for x, y in ((x1, y1), (x2, y1), (x2, y2), (x1, y2))))
+
+    for vertical in (False, True):
+        def shape(x1, y1, x2, y2):
+            return rect(y1, x1, y2, x2) if vertical else rect(x1, y1, x2, y2)
+        rooms = [
+            FloorPlanRoom(id=RoomId("living"), name="Living", room_type=RoomType.LIVING_ROOM,
+                          boundary=shape(0, 10, 30, 20)),
+            FloorPlanRoom(id=RoomId("veranda"), name="Veranda", room_type=RoomType.VERANDA,
+                          boundary=shape(10, 5, 20, 10)),
+            FloorPlanRoom(id=RoomId("obstacle"), name="Bedroom", room_type=RoomType.BEDROOM,
+                          boundary=shape(25, 5, 30, 10)),
+        ]
+        plan = FloorPlan(boundary=shape(0, 0, 40, 30), rooms=rooms)
+        spec = FloorPlanGenerationSpec(FloorSpec(40, 40),
+            tuple(RoomSpec(r.id, r.room_type, r.name, RoomSizeSpec(1, 100, 1, 2000)) for r in rooms), ())
+        config = FloorPlanPostProcessingConfig("test", (ProcessorUse(
+            "veranda_expansion", VerandaExpansionConfig(), required=True, validate_after=True),))
+        result = post_process_floor_plan(PostProcessingRequest(plan, config, spec))
+        assert result.result.status is PipelineStatus.SUCCESS
+        bounds = to_shapely(rooms[1].boundary).bounds
+        assert abs(bounds[1 if vertical else 0]) < 1e-4
+        assert abs(bounds[3 if vertical else 2] - 25) < 1e-4
+        assert abs((bounds[2] - bounds[0] if vertical else bounds[3] - bounds[1]) - 5) < 1e-4

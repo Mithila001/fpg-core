@@ -74,6 +74,13 @@ class WallExtensionConfig:
 
 
 @dataclass(frozen=True)
+class VerandaExpansionConfig:
+    enabled: bool = True
+    max_area_excess: float = 0.05
+    max_width_excess: float = 0.05
+
+
+@dataclass(frozen=True)
 class PlaceholderRemovalConfig:
     pass
 

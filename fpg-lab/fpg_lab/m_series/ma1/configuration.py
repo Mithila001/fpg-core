@@ -174,6 +174,13 @@ def upgrade_profile(payload, default):
                 )
             else:
                 result["post_processing"]["processors"][index]["config"] = deepcopy(current["config"])
+    processors = (result.get("post_processing") or {}).get("processors", [])
+    if not any(item["processor_id"] == "veranda_expansion" for item in processors):
+        template = next(item for item in default["post_processing"]["processors"]
+                        if item["processor_id"] == "veranda_expansion")
+        index = next((i for i, item in enumerate(processors)
+                      if item["processor_id"] == "wall_extension"), len(processors))
+        processors.insert(index, deepcopy(template))
     ratios = result["preprocessing"]["supported_aspect_ratios"]
     additions = [rule for rule in default["preprocessing"]["supported_aspect_ratios"]
                  if rule["label"] in ("9:16", "16:9")

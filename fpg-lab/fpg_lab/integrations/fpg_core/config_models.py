@@ -478,6 +478,17 @@ class ProcessorBaseDocument(StrictModel):
     validate_after: bool = False
 
 
+class VerandaExpansionSettingsDocument(StrictModel):
+    enabled: bool = True
+    max_area_excess: float = Field(default=0.05, ge=0, allow_inf_nan=False)
+    max_width_excess: float = Field(default=0.05, ge=0, allow_inf_nan=False)
+
+
+class VerandaExpansionProcessorDocument(ProcessorBaseDocument):
+    processor_id: Literal["veranda_expansion"]
+    config: VerandaExpansionSettingsDocument
+
+
 class WallExtensionProcessorDocument(ProcessorBaseDocument):
     processor_id: Literal["wall_extension"]
     config: WallExtensionSettingsDocument
@@ -505,6 +516,7 @@ class RectilinearProcessorDocument(ProcessorBaseDocument):
 
 ProcessorDocument = Annotated[
     WallExtensionProcessorDocument
+    | VerandaExpansionProcessorDocument
     | PlaceholderProcessorDocument
     | HallwayMergeProcessorDocument
     | GridSnapProcessorDocument

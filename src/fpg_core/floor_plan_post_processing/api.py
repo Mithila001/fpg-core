@@ -13,6 +13,7 @@ from .config import (
     PostProcessingProfile,
     ProcessorUse,
     RectilinearSimplificationConfig,
+    VerandaExpansionConfig,
     WallExtensionConfig,
     WallExtensionRule,
 )
@@ -70,6 +71,7 @@ __all__ = [
     "RectilinearSimplificationConfig",
     "RollbackError",
     "ValidationError",
+    "VerandaExpansionConfig",
     "WallExtensionConfig",
     "WallExtensionRule",
     "create_default_registry",

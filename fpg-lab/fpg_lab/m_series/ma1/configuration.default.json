@@ -1934,6 +1934,12 @@
       {
         "required": false,
         "validate_after": true,
+        "processor_id": "veranda_expansion",
+        "config": {"enabled": true, "max_area_excess": 0.05, "max_width_excess": 0.05}
+      },
+      {
+        "required": false,
+        "validate_after": true,
         "processor_id": "wall_extension",
         "config": {
           "rules": [
