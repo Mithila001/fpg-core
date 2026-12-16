@@ -455,6 +455,11 @@ def validate_generated_floor_plan(
                 in {left_opening.opening_type, right_opening.opening_type}
                 else 0
             )
+            if (config.policy.group_windows_by_wall
+                    and left_wall.id == right_wall.id
+                    and left_opening.opening_type is right_opening.opening_type is OpeningType.WINDOW
+                    and left_opening.connected_room_ids == right_opening.connected_room_ids):
+                required_gap = 0
             left_start, left_end = (left_wall.start + value for value in left_interval)
             right_start, right_end = (
                 right_wall.start + value for value in right_interval

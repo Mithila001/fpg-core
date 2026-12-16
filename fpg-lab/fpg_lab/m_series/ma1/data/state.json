@@ -3203,7 +3203,7 @@
             "strategy": "coverage"
           },
           "solver": {
-            "max_time_seconds": 10.0,
+            "max_time_seconds": 5.0,
             "num_search_workers": 1,
             "random_seed": 0,
             "cp_model_presolve": true,
@@ -3478,7 +3478,7 @@
     },
     "ma1_retry_feasible": true,
     "ma1_profile": "research-default",
-    "ma1_initial_time_limit": 20.0,
+    "ma1_initial_time_limit": 30.0,
     "ma1_maximum_attempts": 3.0,
     "ma1_hallway_max": 3,
     "ma1_refinement_choice": "b"

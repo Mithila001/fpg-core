@@ -20,10 +20,26 @@ class SharedPlacementConstraint:
         for wall_id, variables in context.variables_by_wall.items():
             context.model.AddNoOverlap([item.interval for item in variables])
             for left, right in combinations(variables, 2):
+                if left.demand.id == right.demand.id:
+                    continue
                 if OpeningType.WINDOW not in {
                     left.demand.opening_type,
                     right.demand.opening_type,
                 }:
+                    continue
+                grouped = (context.config.policy.group_windows_by_wall
+                           and left.demand.feature_id == right.demand.feature_id == "windows"
+                           and left.demand.room_ids == right.demand.room_ids)
+                if grouped:
+                    context.model.Add(left.end <= right.start).OnlyEnforceIf([left.selected, right.selected])
+                    between = [item.selected.Not() for item in variables
+                               if item.demand.feature_id == "windows"
+                               and item.demand.room_ids == left.demand.room_ids
+                               and context.demands.index(left.demand) < context.demands.index(item.demand) < context.demands.index(right.demand)]
+                    context.model.Add(right.start <= left.end + context.prepared.scale).OnlyEnforceIf(
+                        [left.selected, right.selected, *between])
+                    continue
+                if context.window_spacing == 0:
                     continue
                 order = context.model.NewBoolVar(
                     context.new_name("spacing_order", wall_id)
@@ -36,12 +52,13 @@ class SharedPlacementConstraint:
                     [left.selected, right.selected, order.Not()]
                 )
 
-        # ponytail: quadratic candidate-pair scan; group by wall line if large plans make it costly.
-        for left, right in combinations(context.all_variables, 2):
+        lines: dict[tuple, list[Any]] = {}
+        for item in context.all_variables:
+            lines.setdefault((item.wall.orientation, item.wall.fixed_coordinate), []).append(item)
+        for left, right in (pair for line in lines.values() for pair in combinations(line, 2)):
             if (
                 left.wall.id == right.wall.id
-                or left.wall.orientation is not right.wall.orientation
-                or left.wall.fixed_coordinate != right.wall.fixed_coordinate
+                or left.demand.id == right.demand.id
             ):
                 continue
             if OpeningType.WINDOW not in {
@@ -51,6 +68,8 @@ class SharedPlacementConstraint:
                 continue
             if left.wall.start > right.wall.start:
                 left, right = right, left
+            if left.wall.start + left.wall.length + context.window_spacing <= right.wall.start:
+                continue
             context.model.Add(
                 left.wall.start + left.end + context.window_spacing
                 <= right.wall.start + right.start
@@ -267,30 +286,15 @@ class RequiredRoomAccessConstraint:
 
         incoming: dict[RoomId, list[Any]] = {room_id: [] for room_id in rooms}
         outgoing: dict[RoomId, list[Any]] = {room_id: [] for room_id in rooms}
+        edges: dict[tuple[RoomId, RoomId], list[Any]] = {}
 
         for item in context.all_variables:
             if item.demand.opening_type is not OpeningType.DOOR:
                 continue
 
             if item.wall.kind is WallKind.SHARED and len(item.wall.room_ids) == 2:
-                left_id, right_id = item.wall.room_ids
-                left_to_right = context.model.NewIntVar(
-                    0,
-                    required_count,
-                    context.new_name("access_flow", left_id, right_id, item.option.id),
-                )
-                right_to_left = context.model.NewIntVar(
-                    0,
-                    required_count,
-                    context.new_name("access_flow", right_id, left_id, item.option.id),
-                )
-                context.model.Add(
-                    left_to_right + right_to_left <= required_count * item.selected
-                )
-                outgoing[left_id].append(left_to_right)
-                incoming[right_id].append(left_to_right)
-                outgoing[right_id].append(right_to_left)
-                incoming[left_id].append(right_to_left)
+                pair = tuple(sorted(item.wall.room_ids, key=str))
+                edges.setdefault(pair, []).append(item.selected)
 
             if item.demand.purpose is OpeningPurpose.MAIN_ENTRANCE:
                 root_room_ids = (
@@ -306,6 +310,15 @@ class RequiredRoomAccessConstraint:
                     )
                     context.model.Add(source_flow <= required_count * item.selected)
                     incoming[room_id].append(source_flow)
+
+        for (left_id, right_id), selections in edges.items():
+            left_to_right = context.model.NewIntVar(0, required_count, context.new_name("access_flow", left_id, right_id))
+            right_to_left = context.model.NewIntVar(0, required_count, context.new_name("access_flow", right_id, left_id))
+            context.model.Add(left_to_right + right_to_left <= required_count * sum(selections))
+            outgoing[left_id].append(left_to_right)
+            incoming[right_id].append(left_to_right)
+            outgoing[right_id].append(right_to_left)
+            incoming[left_id].append(right_to_left)
 
         for room_id in rooms:
             consumption = (1 if room_id in required_room_ids else 0) + sum(

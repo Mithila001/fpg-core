@@ -77,6 +77,9 @@ def test_openings_after_geometry(hall_end):
     assert bathroom.start == Point(1, hall_end) and bathroom.end == Point(9, hall_end)
     windows = [o for o in generated.openings if o.opening_type is OpeningType.WINDOW]
     living_windows = [o for o in windows if o.connected_room_ids == ("living",)]
+    if len(living_windows) == 2:
+        ordered = sorted(living_windows, key=lambda o: min(o.start.x, o.end.x))
+        assert 0 <= min(ordered[1].start.x, ordered[1].end.x) - max(ordered[0].start.x, ordered[0].end.x) <= 1
     hall_windows = [o for o in windows if o.connected_room_ids == ("hall",)]
     assert not any("veranda" in o.connected_room_ids for o in windows)
     if hall_end == 79:

@@ -187,7 +187,8 @@ to bedrooms, not a specific bedroom identity.
 
 Windows target two per ordinary eligible room, one per bathroom, with maximum
 counts in the profile; the initial objective does not reward extras beyond the
-target. Window groups occupy one eligible wall; living rooms can use a shared
+target. Window groups occupy one eligible wall with at most one project unit
+between consecutive windows; living rooms can use a shared
 veranda wall, hallways require at least 50 units of continuous outside exposure,
 and garages/verandas do not receive windows. Missing windows are soft quality
 warnings, not a reason for infeasibility. Coverage takes precedence over

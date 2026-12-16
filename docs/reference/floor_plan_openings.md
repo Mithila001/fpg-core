@@ -316,7 +316,8 @@ remain accessible.
 `strict_passage_caps` includes exterior entrances in room caps;
 `room_wall_passage_caps` counts all selected passages on a continuous physical
 room edge, not individual analyzed spans. `group_windows_by_wall` selects at
-most one eligible wall per room. `living_veranda_windows` permits a living
+most one eligible wall per room. Consecutive windows in a group have a gap of
+at most one project unit. `living_veranda_windows` permits a living
 room window on its shared veranda wall with only the living room as owner.
 `hallway_minimum_window_exposure` filters continuous exposed hallway spans.
 `WindowPolicy.maximum_count` is an optional cap, at least the target; the
