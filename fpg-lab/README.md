@@ -20,10 +20,8 @@ Stop an existing Lab process first. The default address is
 `http://127.0.0.1:8080`. See [.env.example](.env.example) for settings.
 
 Use the experiment index to open setup, including any installed optional
-[T-series trials](docs/experiments/t.md) and [M-series flagships](docs/experiments/m.md). M-A-1 also runs independently via `python -m fpg_lab.m_series.ma1`. Use **System configurations** to edit or
+[T-series trials](docs/experiments/t.md) and [M-series flagships](docs/experiments/m.md). M-A-1 and M-A-2 also run independently via `python -m fpg_lab.m_series.ma1` and `python -m fpg_lab.m_series.ma2`. [M-A-2](fpg_lab/m_series/ma2/README.md) also supports direct Python generation. Use **System configurations** to edit or
 activate a profile, and **Templates** to edit reusable floor-plan requests.
 From the Lab environment, `python -m scripts.run_experiment --help` lists
 the headless P01 and P02 workflow options. For database commands and checks, see
 [development](docs/DEVELOPMENT.md). See the [glossary](GLOSSARY.md) for Lab terms.
-
-M-A-2 provides the MA1 workspace with a shared headless generation pipeline and independent local data. See the [MA2 guide](fpg_lab/m_series/ma2/README.md).

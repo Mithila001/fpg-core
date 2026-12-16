@@ -9,6 +9,8 @@ M-A-1 owns its data in `fpg_lab/m_series/ma1/data/`; shared database migration,
 reset and profile commands do not affect it. Use its [standalone entry point
 and focused tests](../fpg_lab/m_series/ma1/README.md) for SQLite-free execution.
 
+M-A-2 owns its configuration and run data under `fpg_lab/m_series/ma2/data/`. Its [guide](../fpg_lab/m_series/ma2/README.md) covers standalone and headless execution.
+
 ## Database commands
 
 Use `python -m scripts.lab_db --database-url <URL>` followed by a command below.
@@ -225,5 +227,3 @@ changes rule 5 to the prepared attached-bathroom assignment with a two-step,
 experiment snapshots are retained. A customized rule 5 that is not the reviewed
 old bedroom-to-bathroom rule causes a migration conflict for manual review. No
 database reset is required.
-
-M-A-2 provides the MA1 workspace with a shared headless generation pipeline and independent local data. See the [MA2 guide](../fpg_lab/m_series/ma2/README.md).

@@ -30,6 +30,7 @@ See the [T-series policy](experiments/t.md) for development, discovery and remov
 M (Main) contains stabilized flagship implementations inspired by E, P and T,
 with the isolation of T for rapid R&D. [M-A-1](../fpg_lab/m_series/ma1/README.md)
 starts from E-02-A with its own JSON configuration, hint maps and run history.
+[M-A-2](../fpg_lab/m_series/ma2/README.md) is an independent workspace with a generation pipeline shared by its interactive and direct Python interfaces.
 See the [M-series policy](experiments/m.md).
 
 ## Reference patterns
@@ -60,5 +61,3 @@ See the [M-series policy](experiments/m.md).
   iteration, cancellation, stage recording and failure policies remain local.
 
 These examples are starting points to adapt, not mandatory experiment lifecycles.
-
-M-A-2 provides the MA1 workspace with a shared headless generation pipeline and independent local data. See the [MA2 guide](../fpg_lab/m_series/ma2/README.md).

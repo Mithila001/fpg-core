@@ -40,4 +40,6 @@ completed plans after successful openings. The Core algorithms are opt-in;
 geometry and voids are gates and the Evaluation view exposes individual quality
 measurements and E01A-inspired walking coverage.
 
-M-A-2 provides the MA1 workspace with a shared headless generation pipeline and independent local data. See the [MA2 guide](../../fpg_lab/m_series/ma2/README.md).
+## M-A-2 — shared generation pipeline
+
+[M-A-2](../../fpg_lab/m_series/ma2/README.md) owns its own profiles, presets and run data. Its interactive workspace and direct Python interface share a generation pipeline. The [architecture note](ma2-architecture.md) describes execution and storage responsibilities. MA1 design notes remain inherited rationale where applicable.
