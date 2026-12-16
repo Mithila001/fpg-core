@@ -3273,7 +3273,7 @@
   },
   "setup": {
     "ma1_refinement_count": 4,
-    "ma1_initial_time_limit": 15.0,
+    "ma1_initial_time_limit": 20.0,
     "ma1_hallway_mode": "solver",
     "ma2_preset_draft": {
       "name": "Full",
