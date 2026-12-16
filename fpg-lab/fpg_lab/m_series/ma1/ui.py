@@ -139,6 +139,16 @@ async def main_page(runtime, *, standalone=False):
     with ui.dialog() as profile_dialog, ui.card().classes("w-[64rem] max-w-full"):
         ui.label("Local configuration").classes("text-lg font-semibold")
         profile_name = ui.input("Profile name").props("outlined dense").classes("w-full")
+        with ui.row().classes("w-full flex-wrap gap-3"):
+            grid_steps = {
+                stage: ui.select([1, 2, 3], value=1, label=label)
+                .props("outlined dense")
+                .classes("w-52 flex-none")
+                for stage, label in (("initial", "Initial grid step"),
+                                     ("refinement_a", "Refinement A grid step"),
+                                     ("refinement_b", "Refinement B grid step"))
+            }
+        ui.label("Grid controls take precedence over the JSON values when saving.").classes("text-xs lab-muted")
         profile_editor = ui.json_editor({"content": {"json": {}}}).classes(
             "nicegui-json-editor w-full h-[55vh]")
         profile_error = ui.label().classes("text-sm text-rose-300 whitespace-pre-wrap")
@@ -151,6 +161,8 @@ async def main_page(runtime, *, standalone=False):
             document = await run.io_bound(runtime.store.profile, profile.value)
             profile_draft.update(name=profile.value, expected=document)
             profile_name.value = profile.value
+            for stage, control in grid_steps.items():
+                control.value = document["floor_plan_solver"][stage]["preparation"].get("coordinate_step", 1)
             set_editor(profile_editor, document)
             profile_error.set_text("")
             profile_dialog.open()
@@ -161,6 +173,8 @@ async def main_page(runtime, *, standalone=False):
         save_profile.disable()
         try:
             payload = await editor_value(profile_editor)
+            for stage, control in grid_steps.items():
+                payload["floor_plan_solver"][stage]["preparation"]["coordinate_step"] = control.value
             name = (profile_name.value or "").strip()
             expected = profile_draft["expected"] if name == profile_draft["name"] else None
             name = await run.io_bound(runtime.save_profile, name, payload, expected)

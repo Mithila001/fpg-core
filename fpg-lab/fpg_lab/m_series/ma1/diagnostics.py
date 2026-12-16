@@ -80,6 +80,11 @@ def analyze_run(runtime, run_id, max_time_seconds):
         profile = replace(initial, solver=replace(initial.solver, random_seed=seed))
         request = FloorPlanSolveRequest(specification=spec, config=profile)
     else:
+        if target["stage"] != "Refinement 1":
+            refinement = replace(refinement, preparation=replace(
+                refinement.preparation,
+                coordinate_step=config.floor_plan_solver.refinement_b.preparation.coordinate_step,
+            ))
         stages = record["cases"][0]["stages"]
         index = next(i for i, stage in enumerate(stages) if stage["name"] == target["stage"])
         if index == 0:

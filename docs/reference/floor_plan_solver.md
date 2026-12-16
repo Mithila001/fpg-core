@@ -105,6 +105,7 @@ SolverConfig(
 
 PreparationConfig(
     coordinate_scale: int = 10,
+    coordinate_step: int = 1,
 )
 
 SeedPolicy(
@@ -135,7 +136,13 @@ Each profile supplies a finite numeric `SoftConstraintUse.weight` from 0 to 10.
 Extra digits round up to the next tenth (2.42 becomes 2.5). A zero weight skips
 the constraint. Built-in profiles start at 1.0. `SolverConfig.max_time_seconds` must be
 positive; workers, random seed, and relative gap cannot be negative.
-`PreparationConfig.coordinate_scale` must be at least `1`.
+`PreparationConfig.coordinate_scale` must be at least `1`. `coordinate_step` is a
+positive integer in scaled CP-SAT units, defaulting to 1. Room positions and
+dimensions are multiples of this step; floor bounds retain their original scaled
+values. Consequently, a far boundary not divisible by the step cannot be touched,
+and coverage or exterior-wall requirements can become infeasible. Hints are
+aligned to the grid, while hard seed tolerances retain their original bounds.
+Use step 1 for full resolution, including refinement from a coarse result.
 
 Immutable helper methods return modified configs:
 
@@ -637,7 +644,7 @@ The solver does not expose a separate warning collection. Expected solver outcom
 | `GenerationProfile` | dataclass/contract | `(name: 'str', hard_constraints: 'tuple[HardConstraintUse, ...]', soft_constraints: 'tuple[SoftConstraintUse, ...]', solver: 'SolverConfig' = <factory>, preparation: 'PreparationConfig' = <factory>, seed: 'SeedPolicy' = <factory>) -> None` | Complete reusable configuration for one CP-SAT generation stage. |
 | `HardConstraintUse` | dataclass/contract | `(key: 'str', settings: 'Mapping[str, Any]' = <factory>) -> None` | Configuration for one enabled hard constraint. |
 | `INITIAL_GENERATION_PROFILE` | dataclass/contract | `constructor has no separately inspectable signature` | Complete reusable configuration for one CP-SAT generation stage. |
-| `PreparationConfig` | dataclass/contract | `(coordinate_scale: 'int' = 10) -> None` | Conversion settings between project units and CP-SAT integer units. |
+| `PreparationConfig` | dataclass/contract | `(coordinate_scale: 'int' = 10, coordinate_step: 'int' = 1) -> None` | Conversion and grid settings for CP-SAT integer units. |
 | `ProfileCatalog` | dataclass/contract | `(initial: 'GenerationProfile', refinement_a: 'GenerationProfile', refinement_b: 'GenerationProfile') -> None` | ProfileCatalog(initial: 'GenerationProfile', refinement_a: 'GenerationProfile', refinement_b: 'GenerationProfile') |
 | `REFINEMENT_A_PROFILE` | dataclass/contract | `constructor has no separately inspectable signature` | Complete reusable configuration for one CP-SAT generation stage. |
 | `REFINEMENT_B_PROFILE` | dataclass/contract | `constructor has no separately inspectable signature` | Complete reusable configuration for one CP-SAT generation stage. |

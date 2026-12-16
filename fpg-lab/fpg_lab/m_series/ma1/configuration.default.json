@@ -626,7 +626,8 @@
         "cp_model_presolve": true
       },
       "preparation": {
-        "coordinate_scale": 1
+        "coordinate_scale": 1,
+        "coordinate_step": 2
       },
       "seed": {
         "source": "none",
@@ -1269,7 +1270,8 @@
         "cp_model_presolve": true
       },
       "preparation": {
-        "coordinate_scale": 1
+        "coordinate_scale": 1,
+        "coordinate_step": 1
       },
       "seed": {
         "source": "existing_floor_plan",
@@ -1899,7 +1901,8 @@
         "cp_model_presolve": true
       },
       "preparation": {
-        "coordinate_scale": 1
+        "coordinate_scale": 1,
+        "coordinate_step": 1
       },
       "seed": {
         "source": "existing_floor_plan",

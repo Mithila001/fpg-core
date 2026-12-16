@@ -75,9 +75,11 @@ def test_refinement_failures_keep_latest_plan(tmp_path, monkeypatch, outcomes):
 
     plans = [empty_plan() for _ in range(4)]
     seeds = []
+    steps = []
     def solve(request, **_):
         index = len(seeds)
         seeds.append(request.existing_floor_plan)
+        steps.append(request.config.preparation.coordinate_step)
         solved = index == 0 or outcomes[index - 1]
         return Execution(Result(solved=solved, status=SolverStatus.FEASIBLE if solved else SolverStatus.UNKNOWN,
                                 floor_plan=plans[index] if solved else None))
@@ -91,10 +93,15 @@ def test_refinement_failures_keep_latest_plan(tmp_path, monkeypatch, outcomes):
     monkeypatch.setattr(flow, "generate_floor_plan", solve)
     runtime = Runtime(tmp_path, adapter_factory=RecordingAdapter)
     try:
+        profile = runtime.store.profile("research-default")
+        profile["floor_plan_solver"]["refinement_b"]["preparation"]["coordinate_step"] = 3
+        runtime.save_profile("grid-test", profile)
         run_id = flow.start(runtime, read_json(ROOT / "requirements.default.json"),
-                            hallway_count=2, refinement_rounds=3, random_seed=19)
+                            hallway_count=2, refinement_rounds=3, random_seed=19,
+                            configuration_id="grid-test")
         record = wait(runtime, run_id)
         assert record["status"] == "completed", record["error"]
+        assert steps == [2, 1, 3, 3]
         assert seeds[1] is plans[0]
         assert seeds[2] is plans[0]
         assert seeds[3] is (plans[2] if outcomes[1] else plans[0])

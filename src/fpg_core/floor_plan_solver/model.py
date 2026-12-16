@@ -6,8 +6,8 @@ from typing import Any
 from ortools.sat.python import cp_model
 
 from ..domain import RoomType, RoomWidthAxis
-from .exceptions import InvalidSpecificationError
 from .config import FloorPlanSolverConfig
+from .exceptions import InvalidSpecificationError
 from .preparation import PreparedProblem, PreparedRoom
 
 
@@ -74,6 +74,7 @@ def _create_room_variables(
     problem: PreparedProblem,
     room: PreparedRoom,
     optional: bool = False,
+    coordinate_step: int = 1,
 ) -> RoomVariables:
     prefix = room.variable_name
     floor = problem.floor
@@ -85,6 +86,13 @@ def _create_room_variables(
     y = model.NewIntVar(0, floor.length, f"{prefix}_y")
     width = model.NewIntVar(0, room.max_width, f"{prefix}_width")
     length = model.NewIntVar(0, room.max_length, f"{prefix}_length")
+    if coordinate_step > 1:
+        for variable, maximum, name in (
+            (x, floor.width, "x"), (y, floor.length, "y"),
+            (width, room.max_width, "width"), (length, room.max_length, "length"),
+        ):
+            grid = model.NewIntVar(0, maximum // coordinate_step, f"{prefix}_{name}_grid")
+            model.Add(variable == coordinate_step * grid)
     x_end = model.NewIntVar(0, floor.width, f"{prefix}_x_end")
     y_end = model.NewIntVar(0, floor.length, f"{prefix}_y_end")
     area = model.NewIntVar(0, room.max_area, f"{prefix}_area")
@@ -157,7 +165,8 @@ def create_model_context(
     bounds = config.hallway_count_range
     room_variables = {
         room.id_key: _create_room_variables(
-            model, problem, room, bounds is not None and room.room_type is RoomType.HALLWAY
+            model, problem, room, bounds is not None and room.room_type is RoomType.HALLWAY,
+            config.preparation.coordinate_step,
         )
         for room in problem.rooms
     }
@@ -212,6 +221,11 @@ def apply_seed_policy(context: ModelContext) -> None:
         else None
     )
 
+    step = context.config.preparation.coordinate_step
+
+    def hint(value: int, maximum: int) -> int:
+        return value if step == 1 else max(0, min(maximum, value)) // step * step
+
     for room_id_key, room_seed in seed.rooms.items():
         variables = context.room_variables.get(room_id_key)
         if variables is None:
@@ -219,12 +233,12 @@ def apply_seed_policy(context: ModelContext) -> None:
         room = variables.room
 
         if policy.apply_hints:
-            context.model.AddHint(variables.x, room_seed.x)
-            context.model.AddHint(variables.y, room_seed.y)
+            context.model.AddHint(variables.x, hint(room_seed.x, floor.width))
+            context.model.AddHint(variables.y, hint(room_seed.y, floor.length))
             if room_seed.width is not None:
-                context.model.AddHint(variables.width, room_seed.width)
+                context.model.AddHint(variables.width, hint(room_seed.width, room.max_width))
             if room_seed.length is not None:
-                context.model.AddHint(variables.length, room_seed.length)
+                context.model.AddHint(variables.length, hint(room_seed.length, room.max_length))
 
         if position_delta is not None:
             if room_seed.center_x is not None and room_seed.center_y is not None:

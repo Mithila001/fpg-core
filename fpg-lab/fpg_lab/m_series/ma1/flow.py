@@ -112,7 +112,9 @@ def prepare(runtime, request, hallway_mode="fixed", hallway_count=2, hallway_min
         "maximum_attempts": int(maximum_attempts) if retry_until_feasible else 1,
         "hallway_selection": selection,
         "coverage": coverage, "preprocessing": preprocessing,
-        "effective_solver": to_jsonable({"initial": initial, "refinement": refine}),
+        "effective_solver": to_jsonable({"initial": initial, "refinement": refine,
+            "refinement_b": replace(refine, preparation=replace(refine.preparation,
+                coordinate_step=config.floor_plan_solver.refinement_b.preparation.coordinate_step))}),
         "input": {"request": requirements, "specification": to_jsonable(spec),
                   "project_units_per_meter": validated.payload["project_units_per_meter"]},
     }
@@ -219,6 +221,11 @@ def execute(runtime, run_id):
             save(cases)
             for index in range(snapshot["refinement_rounds"]):
                 stage = f"refinement_{index + 1}"
+                if index:
+                    refine = replace(refine, preparation=replace(
+                        refine.preparation,
+                        coordinate_step=config.floor_plan_solver.refinement_b.preparation.coordinate_step,
+                    ))
                 execution = record(
                     f"Refinement {index + 1}", generate_floor_plan,
                     FloorPlanSolveRequest(

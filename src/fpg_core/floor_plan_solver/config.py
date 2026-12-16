@@ -103,10 +103,13 @@ class PreparationConfig:
     """Conversion settings between project units and CP-SAT integer units."""
 
     coordinate_scale: int = 10
+    coordinate_step: int = 1
 
     def __post_init__(self) -> None:
         if self.coordinate_scale < 1:
             raise InvalidProfileError("coordinate_scale must be at least 1")
+        if type(self.coordinate_step) is not int or self.coordinate_step < 1:
+            raise InvalidProfileError("coordinate_step must be a positive integer")
 
 
 class SeedSource(str, Enum):

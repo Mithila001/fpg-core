@@ -95,9 +95,10 @@ See the [generation and allocation rationale](../../../docs/experiments/ma1-gene
   Each run is compressed independently with zlib. Earlier plain JSON run files
   are not read by this format.
 
-No SQLite dependency. Generated data is ignored by Git. The runtime uses atomic
-writes, a process lock and bounded retries. Repeated attempts stop early for
-proven infeasibility or an invalid model.
+No SQLite dependency. `data/state.json` is tracked by Git; run snapshots, migration
+backups and other generated data remain ignored. The runtime uses atomic writes,
+a process lock and bounded retries. Repeated attempts stop early for proven
+infeasibility or an invalid model.
 
 Run focused tests from the Lab environment:
 ```sh
@@ -107,7 +108,15 @@ python -m pytest fpg_lab/m_series/ma1/tests -q
 ## Solver outcomes and infeasibility analysis
 
 The result workspace separates the run lifecycle status from the latest CP-SAT
-outcome. Diagnostics lists each initial attempt and refinement outcome. For a
+outcome. Diagnostics lists each initial attempt and refinement outcome.
+The profile editor selects coordinate steps 1, 2 or 3 independently for initial,
+first refinement (A) and later refinements (B). The supplied profile uses 2, 1,
+1; older profiles without the setting use 1. Grid units are scaled solver units;
+the floor boundary is unchanged, so non-divisible far edges cannot be reached at
+coarse steps and feasibility or coverage may decrease. This default is experimental
+until matched performance and quality comparisons establish its effect.
+
+For a
 successful initial solve, every requested refinement is attempted. An unsuccessful
 refinement is skipped and the next round uses the latest successful layout;
 post-processing, opening generation and scoring use that layout after all rounds finish.

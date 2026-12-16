@@ -375,6 +375,7 @@ class SolverRuntimeDocument(StrictModel):
 
 class SolverPreparationDocument(StrictModel):
     coordinate_scale: int = Field(ge=1)
+    coordinate_step: int = Field(default=1, ge=1, strict=True)
 
 
 class SolverSeedDocument(StrictModel):
