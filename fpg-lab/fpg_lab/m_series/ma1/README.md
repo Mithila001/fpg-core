@@ -33,6 +33,8 @@ Every bathroom and attached bathroom must have one complete wall exposed toward
 the generation boundary during initial solving and refinement. A clear path
 through empty space qualifies; boundary contact is not required. Active profiles
 adopt these rules on upgrade; historical run snapshots keep their original rules.
+No outward-visible front-facing segment is allowed for either bathroom type,
+including recessed walls; active saved profiles adopt this rule on loading.
 Post-processing can change the resulting exposure.
 
 Hallway reference lengths are 20, 30 and 50 units for small, medium and large

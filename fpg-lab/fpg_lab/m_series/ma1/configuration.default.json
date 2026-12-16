@@ -272,7 +272,7 @@
                 },
                 "requirement": {
                   "side": "front",
-                  "coverage": "not_full_wall"
+                  "coverage": "no_exposure"
                 }
               }
             ]
@@ -907,7 +907,7 @@
                 },
                 "requirement": {
                   "side": "front",
-                  "coverage": "not_full_wall"
+                  "coverage": "no_exposure"
                 }
               }
             ]
@@ -1550,7 +1550,7 @@
                 },
                 "requirement": {
                   "side": "front",
-                  "coverage": "not_full_wall"
+                  "coverage": "no_exposure"
                 }
               }
             ]
