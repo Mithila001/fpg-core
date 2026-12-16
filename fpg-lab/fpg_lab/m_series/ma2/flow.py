@@ -1,7 +1,7 @@
 """Interactive run persistence and background execution for MA2."""
 from fpg_lab.core.results import error_payload
 from fpg_lab.core.serialization import to_jsonable
-from .pipeline import SEED_LIMIT, SPEC, active_specification, effective_profiles, prepare_generation, execute_generation
+from .pipeline import SEED_LIMIT, SPEC, GenerationCancelled, active_specification, effective_profiles, prepare_generation, execute_generation
 
 def prepare(runtime, request, configuration_id=None, **settings):
     profile_id = configuration_id or "research-default"
@@ -39,7 +39,10 @@ def execute(runtime, run_id):
             changes["status"] = status
         if error:
             changes["error"] = error
-        runtime.store.update_run(run_id, check_stop=True, **changes)
+        try:
+            runtime.store.update_run(run_id, check_stop=True, **changes)
+        except InterruptedError as exc:
+            raise GenerationCancelled() from exc
 
     snapshot = runtime.store.read_run(run_id)["snapshot"]
     result = execute_generation(snapshot, progress=progress, codec=runtime.codec, adapter_factory=runtime.adapter_factory)

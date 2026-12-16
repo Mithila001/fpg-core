@@ -76,10 +76,44 @@ the resolved `snapshot`, attempts, stage documents, available Core floor plan,
 evaluation and error information. `evaluation_duration_ms` is available in the
 case under `result["cases"]` when evaluation ran. An optional `progress`
 callback receives keyword arguments `cases`, `status` and `error` at execution
-checkpoints. `collect_diagnostics` defaults to false. Invalid inputs raise
-validation errors during preparation. Headless execution has no persistence or
-run-history service. See the architecture note for partial failures and fields
-that can be absent on early failure.
+checkpoints. `collect_diagnostics` defaults to false.
+
+Pass `hint_points={"room_id": (x, y)}` to supply advisory room-centre hints
+in project units. Room IDs must appear in the prepared specification and
+coordinates must lie within the floor. Hints use Core's candidate seed without
+position or size restrictions. The supplied configuration still controls hard
+zoning. Disable its `room_zoning` constraint for unconstrained hints.
+The bundled default profile enables hard zoning. Zoning and hints can be used
+together, and zoning remains a hard constraint. To discover valid IDs before
+supplying hints, call `pipeline.prepare_generation(requirements, configuration,
+hallway_count=2)` and inspect the `id` fields in
+`snapshot["input"]["specification"]["rooms"]`. Use the same hallway settings
+for preparation and generation. Coordinates use x increasing rightward and y
+increasing from front to back.
+
+Nonempty hints select the candidate-hints seed policy for the initial solve.
+An incompatible configured seed source or a required candidate seed without
+points produces `invalid_input`. The hint mapping is stored in the returned
+snapshot.
+
+Pass a `threading.Event` as `cancel_event` and call its `set()` method from
+another thread to request cancellation. Cancellation is cooperative between
+stages and attempts. A running solver continues until it returns or reaches its
+configured limit. Available geometry is retained in the result.
+
+Headless `status` values are `completed`, `unsuccessful`, `partial`,
+`invalid_input`, `failed`, and `cancelled`. Inspect `error`,
+`evaluation_status`, `evaluation_error`, `opening_status`, and
+`opening_error` for details. A completed evaluation can itself be invalid.
+Partial and cancelled results may contain usable geometry without completed
+evaluation. Initial infeasibility and an unsolved solver result with status
+`unknown` produce `unsuccessful`. Inspect `attempts` for the solver status.
+Each result has an `execution_id` and total duration. The floor plan,
+evaluation, stage collections and snapshot use `None` or empty collections
+when unavailable. Use `result.get("error")` to inspect failure details.
+Headless execution does not persist runs.
+MA2 emits records through the `fpg_lab.m_series.ma2.pipeline` logger. Consumers
+configure handlers and levels.
 
 ## Inherited design references
 

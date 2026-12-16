@@ -32,20 +32,21 @@ persistence of inputs and outputs.
 
 ## Results and failures
 
-Preparation rejects invalid inputs with an exception. Execution returns a
-status and error information, and records attempts and stage documents as they
-become available. On an initial or post-processing failure the run is failed.
+The headless entry point reports invalid inputs in its result. The interactive
+preparation entry point still raises validation errors. Execution records
+attempts and stage documents as they become available. A post-processing
+failure retains the available geometry.
 Unsuccessful refinement retains the latest successful geometry. An opening
 failure retains post-processed geometry and leaves evaluation unavailable.
 Successful openings allow official evaluation, which can be completed, invalid
-or error. Evaluation failure preserves the generated plan. A completed run can
-therefore contain a separate opening or evaluation failure. Inspect those
-statuses as well as the overall status.
+or error. Evaluation failure preserves the generated plan. The headless result
+uses `partial` for opening and evaluation execution failures. The interactive
+store retains its existing status values, so inspect the individual statuses.
 
 The direct result includes a Core floor plan when available, evaluation,
 stage timings, preprocessing and total duration, and the resolved snapshot.
-Early setup failure or interruption can omit result fields, so callers should
-use `get` for optional values and inspect `cases` and `error`. Diagnostic
+Early setup failure or interruption leaves unavailable fields as `None` or
+empty collections. Inspect `cases` and `error` for details. Diagnostic
 collection is optional for direct callers. The interactive path enables it to
 support inspection. Headless callers are responsible for serialization and
 persistence when needed.

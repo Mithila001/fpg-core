@@ -1,7 +1,7 @@
 from dataclasses import replace
 
 from fpg_lab.core.serialization import to_jsonable
-from fpg_lab.integrations.fpg_core.config_codec import CoreConfigCodec
+from fpg_lab.integrations.fpg_core.config_codec import CoreConfigCodec, CoreConfigurationError
 
 from .configuration import EVALUATION_VERSION, OPENING_GENERATION_VERSION
 from .openings import decode_opening_config
@@ -77,10 +77,13 @@ from math import isfinite
 from random import SystemRandom
 from time import perf_counter
 from typing import Any, TypedDict
+from uuid import uuid4
+import logging
+from copy import deepcopy
 
 from fpg_core.domain import FloorPlanGenerationSpec, RoomType
 from fpg_core.floor_plan_scoring import FloorPlanScoringInput, diagnose_skipped_evaluators
-from fpg_core.floor_plan_solver import FloorPlanSolveRequest, SeedPolicy, SeedSource, generate_floor_plan
+from fpg_core.floor_plan_solver import FloorPlanSolveRequest, RoomPlacementHint, SeedPolicy, SeedSource, generate_floor_plan
 from pydantic import TypeAdapter
 
 from fpg_lab.core.results import error_payload, result_document
@@ -96,11 +99,13 @@ from .presets import validate_preset
 from fpg_lab.integrations.fpg_core.adapter import FpgCoreAdapter
 
 class GenerationResult(TypedDict, total=False):
+    execution_id: str
     status: str
     error: dict | None
     floor_plan: Any
     evaluation: Any
     evaluation_status: str | None
+    evaluation_error: dict | None
     opening_status: str | None
     opening_error: dict | None
     active_specification: Any
@@ -110,17 +115,21 @@ class GenerationResult(TypedDict, total=False):
     snapshot: dict
     preprocessing_duration_ms: int
     duration_ms: int
+    interrupted_stage: str | None
 
 
 SPEC = TypeAdapter(FloorPlanGenerationSpec)
 SEED_LIMIT = 2147483647
+logger = logging.getLogger(__name__)
+
+class GenerationCancelled(Exception):
+    pass
 
 def effective_profiles(config, coverage, initial_time_limit=None, random_seed=None, selection=None,
                        refinement_choice="a"):
     if refinement_choice not in ("a", "b"):
         raise ValueError("Refinement profile must be a or b")
     initial = config.floor_plan_solver.initial
-    initial = replace(initial, seed=SeedPolicy(source=SeedSource.NONE, apply_hints=False))
     initial = replace(initial, solver=replace(
         initial.solver,
         max_time_seconds=initial_time_limit if initial_time_limit is not None else initial.solver.max_time_seconds,
@@ -159,7 +168,8 @@ def active_specification(spec, plan):
 
 def prepare_generation(request, configuration, hallway_mode="fixed", hallway_count=2, hallway_min=1, hallway_max=3,
             refinement_rounds=0, configuration_id=None, initial_time_limit=None,
-            random_seed=None, retry_until_feasible=False, maximum_attempts=10, refinement_choice="a"):
+            random_seed=None, retry_until_feasible=False, maximum_attempts=10, refinement_choice="a", hint_points=None):
+    request, configuration = deepcopy(request), deepcopy(configuration)
     if type(refinement_rounds) is not int or not 0 <= refinement_rounds <= 5:
         raise ValueError("Refinement stage count must be an integer from 0 to 5")
     if initial_time_limit is not None and (
@@ -200,7 +210,25 @@ def prepare_generation(request, configuration, hallway_mode="fixed", hallway_cou
     requirements, spec, coverage, preprocessing = prepare_input(
         config, request, count, coverage_settings(validated.payload)
     )
+    if hint_points is not None:
+        if not isinstance(hint_points, dict):
+            raise ValueError("Hint points must map room IDs to coordinate pairs")
+        room_ids = {str(room.id) for room in spec.rooms}
+        for room_id, point in hint_points.items():
+            if room_id not in room_ids or not isinstance(point, (tuple, list)) or len(point) != 2:
+                raise ValueError(f"Invalid hint for room {room_id!r}")
+            if any(type(value) not in (int, float) or not isfinite(value) for value in point):
+                raise ValueError(f"Invalid hint coordinates for room {room_id!r}")
+            if not (0 <= point[0] <= spec.floor.width and 0 <= point[1] <= spec.floor.length):
+                raise ValueError(f"Hint for room {room_id!r} is outside the floor")
+    policy = config.floor_plan_solver.initial.seed
+    if hint_points and policy.source not in (SeedSource.NONE, SeedSource.CANDIDATE_HINTS):
+        raise ValueError("Hint points are incompatible with the configured initial seed source")
+    if policy.source == SeedSource.CANDIDATE_HINTS and policy.require_source and not hint_points:
+        raise ValueError("The configured initial seed policy requires hint points")
     initial, refine = effective_profiles(config, coverage["minimum_ratio"], initial_time_limit, seed, selection, refinement_choice)
+    if hint_points:
+        initial = replace(initial, seed=SeedPolicy(source=SeedSource.CANDIDATE_HINTS, apply_hints=True))
     return {
         "workflow_version": 2,
         "configuration_id": profile_id, "configuration": validated.payload,
@@ -213,15 +241,18 @@ def prepare_generation(request, configuration, hallway_mode="fixed", hallway_cou
         "coverage": coverage, "preprocessing": preprocessing,
         "preprocessing_duration_ms": int((perf_counter() - preprocessing_started) * 1000),
         "effective_solver": to_jsonable({"initial": initial, "refinement": refine}),
+        "hint_points": deepcopy(hint_points),
         "input": {"request": requirements, "specification": to_jsonable(spec),
                   "project_units_per_meter": validated.payload["project_units_per_meter"]},
     }
 
 
 
-def execute_generation(snapshot, *, progress=None, collect_diagnostics=True, codec=None, adapter_factory=FpgCoreAdapter):
+def execute_generation(snapshot, *, progress=None, collect_diagnostics=True, codec=None, adapter_factory=FpgCoreAdapter, cancel_event=None, execution_id=None):
     codec = codec or CoreConfigCodec()
     def save(cases=None, status=None, error=None):
+        if cancel_event is not None and cancel_event.is_set():
+            raise GenerationCancelled()
         if progress is not None:
             progress(cases=cases, status=status, error=error)
     plan = None
@@ -234,6 +265,11 @@ def execute_generation(snapshot, *, progress=None, collect_diagnostics=True, cod
             config, snapshot["coverage"]["minimum_ratio"], snapshot["initial_time_limit"], snapshot["random_seed"],
             snapshot.get("hallway_selection"), snapshot.get("refinement_choice", "a"),
         )
+        points = snapshot.get("hint_points") or {}
+        if points:
+            initial = replace(initial, seed=SeedPolicy(source=SeedSource.CANDIDATE_HINTS, apply_hints=True))
+        hints = tuple(RoomPlacementHint(room_id, point[0], point[1], position_reference="center")
+                      for room_id, point in points.items())
         config = replace(config, floor_plan_solver=replace(
             config.floor_plan_solver, initial=initial, refinement_a=refine
         ))
@@ -246,16 +282,18 @@ def execute_generation(snapshot, *, progress=None, collect_diagnostics=True, cod
         started = perf_counter()
 
         def record(label, action, *args, **kwargs):
+            logger.info("MA2 execution %s stage %s started", execution_id, label)
             save(cases)
             begin = perf_counter()
             result = action(*args, **kwargs)
             case["stages"].append({"name": label, "data": result_document(result),
                                    "duration_ms": int((perf_counter() - begin) * 1000)})
-            save(cases)
+            logger.info("MA2 execution %s stage %s finished in %d ms", execution_id, label, case["stages"][-1]["duration_ms"])
             return result
 
         try:
             stage = "initial"
+            logger.info("MA2 execution %s initial generation started", execution_id)
             for attempt in range(1, snapshot["maximum_attempts"] + 1):
                 case["current_attempt"] = attempt
                 attempt_config = replace(initial, solver=replace(
@@ -264,7 +302,7 @@ def execute_generation(snapshot, *, progress=None, collect_diagnostics=True, cod
                 save(cases)
                 begin = perf_counter()
                 execution = generate_floor_plan(
-                    FloorPlanSolveRequest(specification=spec, config=attempt_config),
+                    FloorPlanSolveRequest(specification=spec, config=attempt_config, candidate_hints=hints),
                     registry=registry, mode=adapter.execution_mode(debug=collect_diagnostics),
                 )
                 elapsed = int((perf_counter() - begin) * 1000)
@@ -275,7 +313,7 @@ def execute_generation(snapshot, *, progress=None, collect_diagnostics=True, cod
                 if execution.result.solved:
                     case["stages"].append({"name": "Initial", "data": result_document(execution),
                                            "duration_ms": elapsed})
-                    save(cases)
+                    plan = execution.result.floor_plan
                     break
                 if status in ("infeasible", "model_invalid"):
                     break
@@ -297,14 +335,23 @@ def execute_generation(snapshot, *, progress=None, collect_diagnostics=True, cod
                         refine.preparation,
                         coordinate_step=config.floor_plan_solver.refinement_b.preparation.coordinate_step,
                     ))
-                execution = record(
-                    f"Refinement {index + 1}", generate_floor_plan,
-                    FloorPlanSolveRequest(
-                        specification=candidate_spec if refine.hallway_count_range is not None else spec,
-                        config=refine, existing_floor_plan=plan,
-                    ),
-                    registry=registry, mode=adapter.execution_mode(debug=collect_diagnostics),
-                )
+                try:
+                    execution = record(
+                        f"Refinement {index + 1}", generate_floor_plan,
+                        FloorPlanSolveRequest(
+                            specification=candidate_spec if refine.hallway_count_range is not None else spec,
+                            config=refine, existing_floor_plan=plan,
+                        ),
+                        registry=registry, mode=adapter.execution_mode(debug=collect_diagnostics),
+                    )
+                except GenerationCancelled:
+                    raise
+                except (AssertionError, MemoryError):
+                    raise
+                except Exception as exc:
+                    logger.warning("MA2 refinement failed, retaining previous plan", exc_info=True)
+                    case.setdefault("refinement_errors", []).append(error_payload(exc, stage=stage))
+                    continue
                 if execution.result.solved:
                     plan = execution.result.floor_plan
                     if refine.hallway_count_range is not None:
@@ -335,10 +382,13 @@ def execute_generation(snapshot, *, progress=None, collect_diagnostics=True, cod
                         case["scoring_basis"] = "openings"
                     else:
                         case["opening_error"] = {"message": openings.result.message}
-                except InterruptedError:
+                except GenerationCancelled:
+                    raise
+                except (AssertionError, MemoryError):
                     raise
                 except Exception as exc:
                     # A failed opening stage never discards the completed geometry.
+                    logger.warning("MA2 opening generation failed", exc_info=True)
                     case["opening_status"] = "error"
                     case["opening_error"] = error_payload(exc, stage=stage)
                     if not any(s["name"] == OPENING_STAGE for s in case["stages"]):
@@ -374,35 +424,78 @@ def execute_generation(snapshot, *, progress=None, collect_diagnostics=True, cod
                             case["evaluation_diagnostics"] = to_jsonable(
                                 diagnose_skipped_evaluators(FloorPlanScoringInput(plan, spec, scoring), official)
                             )
+                        except (AssertionError, MemoryError):
+                            raise
                         except Exception as exc:
                             case["evaluation_diagnostic_error"] = error_payload(exc, stage=stage)
-                except InterruptedError:
+                except GenerationCancelled:
+                    raise
+                except (AssertionError, MemoryError):
                     raise
                 except Exception as exc:
                     case["evaluation_status"] = "error"
                     case["evaluation_error"] = error_payload(exc, stage=stage)
+                    logger.warning("MA2 evaluation failed", exc_info=True)
                 finally:
                     case["evaluation_duration_ms"] = int((perf_counter() - evaluation_start) * 1000)
             case["status"] = "completed"
-        except InterruptedError:
+        except GenerationCancelled:
             case["status"] = "terminated"
+            raise
+        except (AssertionError, MemoryError):
             raise
         except Exception as exc:
             case["status"], case["error"] = "failed", error_payload(exc, stage=stage)
+            logger.exception("MA2 execution failed at %s", stage)
         finally:
             case["duration_ms"] = int((perf_counter() - started) * 1000)
         save(cases, case["status"], case["error"])
-        return {"status": case["status"], "cases": cases, "error": case["error"], "floor_plan": plan, "evaluation": case["scoring"], "evaluation_status": case.get("evaluation_status"), "opening_status": case.get("opening_status"), "opening_error": case.get("opening_error"), "attempts": case["attempts"], "stages": case["stages"], "active_specification": case.get("active_specification")}
-    except InterruptedError:
-        return {"status": "terminated", "cases": cases, "error": None}
+        return {"status": case["status"], "cases": cases, "error": case["error"], "floor_plan": plan, "evaluation": case["scoring"], "evaluation_status": case.get("evaluation_status"), "evaluation_error": case.get("evaluation_error"), "opening_status": case.get("opening_status"), "opening_error": case.get("opening_error"), "attempts": case["attempts"], "stages": case["stages"], "active_specification": case.get("active_specification")}
+    except GenerationCancelled:
+        case = cases[-1] if cases else {}
+        return {"status": "terminated", "cases": cases, "error": None, "floor_plan": plan,
+                "interrupted_stage": stage, "attempts": case.get("attempts", []),
+                "stages": case.get("stages", []), "evaluation": case.get("scoring"),
+                "evaluation_status": case.get("evaluation_status"),
+                "opening_status": case.get("opening_status"), "opening_error": case.get("opening_error")}
+    except (AssertionError, MemoryError):
+        logger.exception("Critical MA2 failure at %s", stage)
+        raise
     except Exception as exc:
+        logger.exception("MA2 setup failed at %s", stage)
         return {"status": "failed", "cases": cases, "error": error_payload(exc, stage=stage)}
 
 
-def generate(requirements, configuration, *, collect_diagnostics=False, progress=None, **settings):
+def generate(requirements, configuration, *, collect_diagnostics=False, progress=None, cancel_event=None, **settings):
     started = perf_counter()
-    snapshot = prepare_generation(requirements, configuration, **settings)
-    preprocessing_ms = snapshot["preprocessing_duration_ms"]
-    result = execute_generation(snapshot, progress=progress, collect_diagnostics=collect_diagnostics)
-    result.update(snapshot=snapshot, preprocessing_duration_ms=preprocessing_ms, duration_ms=int((perf_counter() - started) * 1000))
+    execution_id = str(uuid4())
+    logger.info("MA2 execution %s started", execution_id)
+    snapshot = None
+    try:
+        if cancel_event is not None and cancel_event.is_set():
+            raise GenerationCancelled()
+        snapshot = prepare_generation(requirements, configuration, **settings)
+        result = execute_generation(snapshot, progress=progress, collect_diagnostics=collect_diagnostics, cancel_event=cancel_event, execution_id=execution_id)
+    except GenerationCancelled:
+        result = {"status": "terminated", "error": None}
+    except (ValueError, CoreConfigurationError) as exc:
+        result = {"status": "invalid_input", "error": error_payload(exc, stage="preparation")}
+    except (AssertionError, MemoryError):
+        logger.exception("Critical MA2 failure in execution %s", execution_id)
+        raise
+    except Exception as exc:
+        logger.exception("MA2 execution %s failed in preparation", execution_id)
+        result = {"status": "failed", "error": error_payload(exc, stage="preparation")}
+    if result["status"] == "terminated":
+        result["status"] = "cancelled"
+    elif result["status"] == "failed" and result.get("floor_plan") is not None:
+        result["status"] = "partial"
+    elif result["status"] == "failed" and result.get("attempts") and result["attempts"][-1]["status"] in ("infeasible", "unknown"):
+        result["status"] = "unsuccessful"
+    elif result["status"] == "completed" and (result.get("opening_error") or result.get("evaluation_status") == "error"):
+        result["status"] = "partial"
+    result.update(execution_id=execution_id, snapshot=snapshot, preprocessing_duration_ms=snapshot["preprocessing_duration_ms"] if snapshot else None, duration_ms=int((perf_counter() - started) * 1000))
+    for key, default in (("floor_plan", None), ("evaluation", None), ("evaluation_status", None), ("evaluation_error", None), ("opening_status", None), ("opening_error", None), ("active_specification", None), ("interrupted_stage", None), ("attempts", []), ("stages", []), ("cases", [])):
+        result.setdefault(key, default)
+    logger.info("MA2 execution %s finished with status %s in %d ms", execution_id, result["status"], result["duration_ms"])
     return result
