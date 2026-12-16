@@ -334,3 +334,43 @@ def test_living_hallway_cased_opening_per_wall(length, prefer_per_wall, living_c
         assert sum(o.start.y == o.end.y == length for o in passages) == 1
         assert sum(o.start.x == o.end.x == 30 for o in passages) == 1
     assert reachable_rooms(to_jsonable(execution.result.floor_plan)) == {"living", "hall"}
+
+
+@pytest.mark.parametrize("room_type", [RoomType.BEDROOM, RoomType.KITCHEN, RoomType.BATHROOM])
+@pytest.mark.parametrize("hall_height", [8, 20])
+def test_hallway_access_preference_and_living_fallback(room_type, hall_height):
+    config = decode_opening_config(read_json(ROOT / "configuration.default.json")["ma1"]["opening_generation"])
+    config = replace(config, enabled_features=("interior_doors", "exterior_doors"))
+    source = FloorPlan(rectangle(0, 0, 40, 20 + hall_height), [
+        FloorPlanRoom(RoomId("living"), RoomType.LIVING_ROOM, "Living", rectangle(0, 0, 20, 20)),
+        FloorPlanRoom(RoomId("hall"), RoomType.HALLWAY, "Hall", rectangle(0, 20, 20, 20 + hall_height)),
+        FloorPlanRoom(RoomId("room"), room_type, "Room", rectangle(20, 0, 40, 20 + hall_height)),
+    ])
+    execution = generate_openings(OpeningGenerationRequest(source, config), mode=ExecutionMode.DEBUG)
+    assert execution.result.status is OpeningGenerationStatus.OPTIMAL, execution.details
+    connections = [opening for opening in execution.result.floor_plan.openings
+                   if opening.opening_type is OpeningType.DOOR and len(opening.connected_room_ids) == 2
+                   and "room" in opening.connected_room_ids]
+    assert len(connections) == 1
+    expected = "hall" if hall_height >= (9 if room_type is RoomType.KITCHEN else 10) else "living"
+    assert expected in connections[0].connected_room_ids
+    if room_type is RoomType.KITCHEN and expected == "hall":
+        assert connections[0].purpose is OpeningPurpose.CASED_OPENING
+
+
+def test_dining_hallway_multiple_walls_and_living_passage():
+    config = decode_opening_config(read_json(ROOT / "configuration.default.json")["ma1"]["opening_generation"])
+    config = replace(config, enabled_features=("interior_doors", "exterior_doors"))
+    source = FloorPlan(rectangle(0, 0, 40, 50), [
+        FloorPlanRoom(RoomId("living"), RoomType.LIVING_ROOM, "Living", rectangle(0, 0, 30, 10)),
+        FloorPlanRoom(RoomId("dining"), RoomType.DINING_ROOM, "Dining", rectangle(0, 10, 30, 40)),
+        FloorPlanRoom(RoomId("hall"), RoomType.HALLWAY, "Hall", Polygon(tuple(
+            Point(x, y) for x, y in ((30, 0), (40, 0), (40, 50), (0, 50), (0, 40), (30, 40))
+        ))),
+    ])
+    execution = generate_openings(OpeningGenerationRequest(source, config), mode=ExecutionMode.DEBUG)
+    assert execution.result.status is OpeningGenerationStatus.OPTIMAL, execution.details
+    passages = [o for o in execution.result.floor_plan.openings
+                if o.purpose is OpeningPurpose.CASED_OPENING and "dining" in o.connected_room_ids]
+    assert sum("hall" in o.connected_room_ids for o in passages) == 2
+    assert sum("living" in o.connected_room_ids for o in passages) == 1

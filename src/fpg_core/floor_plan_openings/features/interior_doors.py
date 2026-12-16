@@ -148,10 +148,15 @@ class InteriorDoorFeature:
         grouped: dict[tuple[tuple[RoomId, ...], str | None], OpeningDemand] = {}
         for demand in demands:
             per_wall = (
-                config.policy.prefer_living_hallway_cased_opening_per_wall
-                and demand.purpose is OpeningPurpose.CASED_OPENING
-                and {prepared.rooms_by_id[r].room_type for r in demand.room_ids}
-                == {RoomType.LIVING_ROOM, RoomType.HALLWAY}
+                demand.purpose is OpeningPurpose.CASED_OPENING
+                and (
+                    config.policy.prefer_living_hallway_cased_opening_per_wall
+                    and {prepared.rooms_by_id[r].room_type for r in demand.room_ids}
+                    == {RoomType.LIVING_ROOM, RoomType.HALLWAY}
+                    or config.policy.prefer_dining_hallway_cased_opening_per_wall
+                    and {prepared.rooms_by_id[r].room_type for r in demand.room_ids}
+                    == {RoomType.DINING_ROOM, RoomType.HALLWAY}
+                )
             )
             # The analyzer already merges contiguous collinear spans with the
             # same owners. Each original demand represents one distinct span.

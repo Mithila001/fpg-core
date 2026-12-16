@@ -2888,10 +2888,6 @@
                 3
               ],
               [
-                "dining_room",
-                2
-              ],
-              [
                 "veranda",
                 1
               ],
@@ -3087,6 +3083,14 @@
               [
                 "living_room",
                 "dining_room"
+              ],
+              [
+                "kitchen",
+                "hallway"
+              ],
+              [
+                "dining_room",
+                "hallway"
               ]
             ],
             "room_wall_passage_caps": [
@@ -3097,7 +3101,9 @@
             ],
             "require_living_hallway_connectivity": true,
             "prefer_living_dining_cased_opening": true,
-            "prefer_living_hallway_cased_opening_per_wall": true
+            "prefer_living_hallway_cased_opening_per_wall": true,
+            "prefer_dining_hallway_cased_opening_per_wall": true,
+            "prefer_hallway_access": true
           },
           "objective": {
             "tier_order": [
@@ -3387,7 +3393,7 @@
     },
     "ma1_retry_feasible": true,
     "ma1_profile": "research-default",
-    "ma1_initial_time_limit": 30.0,
+    "ma1_initial_time_limit": 20.0,
     "ma1_maximum_attempts": 3.0,
     "ma1_hallway_max": 3
   },

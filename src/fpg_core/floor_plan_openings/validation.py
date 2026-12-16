@@ -225,9 +225,11 @@ def validate_generated_floor_plan(
         }:
             raise OpeningExtractionError("attached bathroom must connect to a bedroom")
         per_wall = (
-            config.policy.prefer_living_hallway_cased_opening_per_wall
-            and opening.purpose is OpeningPurpose.CASED_OPENING
-            and room_types == {RoomType.LIVING_ROOM, RoomType.HALLWAY}
+            opening.purpose is OpeningPurpose.CASED_OPENING
+            and (config.policy.prefer_living_hallway_cased_opening_per_wall
+                 and room_types == {RoomType.LIVING_ROOM, RoomType.HALLWAY}
+                 or config.policy.prefer_dining_hallway_cased_opening_per_wall
+                 and room_types == {RoomType.DINING_ROOM, RoomType.HALLWAY})
         )
         if (
             config.policy.prevent_duplicate_connections and pair in pairs
@@ -252,9 +254,12 @@ def validate_generated_floor_plan(
             if (
                 special_counts[room_id] > 1
                 or (cap is not None and normal_counts[room_id] > cap)
-                or total_counts[room_id]
-                > config.policy.cap_by_room_type.get(room.room_type, 10)
-                + special_counts[room_id]
+                or (not (room.room_type is RoomType.DINING_ROOM
+                         and room.room_type not in config.policy.cap_by_room_type
+                         and config.policy.prefer_dining_hallway_cased_opening_per_wall)
+                    and total_counts[room_id]
+                    > config.policy.cap_by_room_type.get(room.room_type, 10)
+                    + special_counts[room_id])
             ):
                 raise OpeningExtractionError(
                     f"room {room_id!s} exceeds its connection limit"
@@ -424,7 +429,10 @@ def validate_generated_floor_plan(
     if config.policy.strict_passage_caps and "room_door_limits" in config.enabled_constraints:
         caps = config.policy.cap_by_room_type
         for room_id, count in all_passages.items():
-            if count > caps.get(prepared.rooms_by_id[room_id].room_type, 10):
+            if (not (prepared.rooms_by_id[room_id].room_type is RoomType.DINING_ROOM
+                     and RoomType.DINING_ROOM not in caps
+                     and config.policy.prefer_dining_hallway_cased_opening_per_wall)
+                    and count > caps.get(prepared.rooms_by_id[room_id].room_type, 10)):
                 raise OpeningExtractionError("room exceeds its total passage limit")
     for room_id, wall_ids in windows_by_room.items():
         policy = config.window_policy(prepared.rooms_by_id[room_id].room_type)

@@ -254,6 +254,8 @@ class FeaturePolicy:
     require_living_hallway_connectivity: bool = False
     prefer_living_dining_cased_opening: bool = False
     prefer_living_hallway_cased_opening_per_wall: bool = False
+    prefer_dining_hallway_cased_opening_per_wall: bool = False
+    prefer_hallway_access: bool = False
 
     def __post_init__(self) -> None:
         if not isfinite(self.hallway_minimum_window_exposure) or self.hallway_minimum_window_exposure < 0:

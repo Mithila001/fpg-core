@@ -17,6 +17,7 @@ from .domain import (
     PreparedFloorPlan,
     WallKind,
     WallOrientation,
+    physical_wall_key,
 )
 from .exceptions import OpeningConfigurationError
 from .registry import OpeningFeatureRegistry
@@ -388,6 +389,8 @@ def _coverage_objective(context: OpeningModelContext) -> tuple[bool, Any]:
     secondary_terms = []
     dining_connections: dict[RoomId, list[Any]] = defaultdict(list)
     hallway_wall_connections: dict[str, list[Any]] = defaultdict(list)
+    dining_hallway_walls: dict[tuple, list[Any]] = defaultdict(list)
+    hallway_access: dict[RoomId, list[Any]] = defaultdict(list)
     for item in context.all_variables:
         if item.demand.opening_type is OpeningType.WINDOW:
             room_type = context.prepared.rooms_by_id[item.demand.room_ids[0]].room_type
@@ -422,6 +425,21 @@ def _coverage_objective(context: OpeningModelContext) -> tuple[bool, Any]:
                 == {RoomType.LIVING_ROOM, RoomType.HALLWAY}
             ):
                 hallway_wall_connections[item.wall.id].append(item.selected)
+            if len(item.wall.room_ids) == 2:
+                rooms = context.prepared.rooms_by_id
+                left, right = item.wall.room_ids
+                for room_id, other_id in ((left, right), (right, left)):
+                    if rooms[other_id].room_type is not RoomType.HALLWAY:
+                        continue
+                    room_type = rooms[room_id].room_type
+                    if (context.config.policy.prefer_hallway_access and room_type in
+                            (RoomType.BEDROOM, RoomType.KITCHEN, RoomType.BATHROOM)):
+                        hallway_access[room_id].append(item.selected)
+                    if (context.config.policy.prefer_dining_hallway_cased_opening_per_wall
+                            and room_type is RoomType.DINING_ROOM
+                            and item.demand.purpose is OpeningPurpose.CASED_OPENING):
+                        key = (room_id, physical_wall_key(context.prepared, item.wall, room_id))
+                        dining_hallway_walls[key].append(item.selected)
         option_cost = item.option_cost * scale + 1
         costs.append(item.position_cost + option_cost * item.selected
                      + 4 * item.clearance_deficit + 2 * item.window_clearance_deficit)
@@ -438,8 +456,9 @@ def _coverage_objective(context: OpeningModelContext) -> tuple[bool, Any]:
         (first_windows if demand.objective_tier == "window" else extra_windows).append(selected)
     first_weight = extra_weight * (len(extra_windows) + 1)
     direct_connection_weight = first_weight * (len(first_windows) + 1)
-    direct_connection_count = len(dining_connections) + len(hallway_wall_connections)
-    if direct_connection_weight * (direct_connection_count + 1) >= (1 << 60):
+    direct_connection_count = len(dining_connections) + len(hallway_wall_connections) + len(dining_hallway_walls)
+    hallway_access_weight = direct_connection_weight * (direct_connection_count + 1)
+    if hallway_access_weight * (len(hallway_access) + 1) >= (1 << 60):
         raise OpeningConfigurationError("opening coverage objective exceeds safe integer limits")
 
     # Reward a direct living-room passage once per dining room, not once per
@@ -458,15 +477,30 @@ def _coverage_objective(context: OpeningModelContext) -> tuple[bool, Any]:
         context.model.AddMaxEquality(connected, selections)
         context.model.Add(sum(selections) <= 1)
         direct_hallway_walls.append(connected)
+    dining_wall_terms = []
+    for key, selections in sorted(dining_hallway_walls.items(), key=lambda entry: str(entry[0])):
+        connected = context.model.NewBoolVar(context.new_name("dining_hallway_wall_passage", str(key)))
+        context.model.AddMaxEquality(connected, selections)
+        dining_wall_terms.append(connected)
+    hallway_access_terms = []
+    for room_id, selections in sorted(hallway_access.items()):
+        connected = context.model.NewBoolVar(context.new_name("preferred_hallway_access", room_id))
+        context.model.AddMaxEquality(connected, selections)
+        hallway_access_terms.append(connected)
     # Normal passage quality matters after avoiding extra passages. Window count
     # rewards stop at the configured target, never simply fill the available walls.
     objective = (
-        direct_connection_weight * (sum(direct_dining) + sum(direct_hallway_walls))
+        hallway_access_weight * sum(hallway_access_terms)
+        + direct_connection_weight * (sum(direct_dining) + sum(direct_hallway_walls) + sum(dining_wall_terms))
         + first_weight * sum(first_windows) + extra_weight * sum(extra_windows)
         + secondary_weight * sum(secondary_terms) - passage_weight * sum(passage_terms)
         - sum(costs)
     )
     context.model.Maximize(objective)
+    if hallway_access_terms:
+        context.objective_terms.append("preferred_hallway_access")
+    if dining_wall_terms:
+        context.objective_terms.append("dining_hallway_cased_opening_per_wall")
     if direct_dining:
         context.objective_terms.append("living_dining_cased_opening")
     if direct_hallway_walls:

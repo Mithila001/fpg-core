@@ -334,3 +334,27 @@ def test_veranda_expansion_upgrade_and_codec(tmp_path):
         use = next(item for item in validated.config.post_processing.processors
                    if item.processor_id == "veranda_expansion")
         assert use.config.enabled
+
+
+def test_opening_access_policy_upgrade_preserves_historical_profile(tmp_path):
+    from copy import deepcopy
+    from fpg_lab.m_series.ma1.configuration import upgrade_profile
+
+    default = Store(tmp_path).profile("research-default")
+    old = deepcopy(default)
+    policy = old["ma1"]["opening_generation"]["policy"]
+    policy.pop("prefer_hallway_access", None)
+    policy.pop("prefer_dining_hallway_cased_opening_per_wall", None)
+    policy["room_door_caps"].append(["dining_room", 2])
+    policy["cased_opening_pairs"] = [pair for pair in policy["cased_opening_pairs"]
+                                     if set(pair) not in ({"kitchen", "hallway"}, {"dining_room", "hallway"})]
+    upgraded = upgrade_profile(old, default)
+    assert upgrade_profile(upgraded, default) == upgraded
+    with RuntimeContext(tmp_path) as runtime:
+        current = runtime.validate_profile(upgraded).config.openings.policy
+        historical = runtime.validate_profile(old).config.openings.policy
+    assert current.prefer_hallway_access and current.prefer_dining_hallway_cased_opening_per_wall
+    assert not historical.prefer_hallway_access and not historical.prefer_dining_hallway_cased_opening_per_wall
+    assert all(any(set(pair) == {room, "hallway"} for pair in current.cased_opening_pairs)
+               for room in ("kitchen", "dining_room"))
+    assert all(kind.value != "dining_room" for kind, _ in current.room_door_caps)

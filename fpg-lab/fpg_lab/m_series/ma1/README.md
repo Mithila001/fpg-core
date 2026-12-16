@@ -212,11 +212,19 @@ each distinct contiguous shared wall segment between a living room and hallway
 has its own cased-opening demand. This allows, for example, two openings to the
 same L-shaped hallway on perpendicular living-room walls. At most one opening
 is selected per segment; the normal one-connection-per-room-pair rule remains
-for all other pairs. The coverage objective rewards these segments at the same
+for other pairs except dining-hallway. The coverage objective rewards these segments at the same
 priority as the living-dining preference. Width, clearance, room opening caps
 and existing hard accessibility constraints remain unchanged. If a segment
 cannot fit an opening, or a hard rule prevents selecting all of them, the model
 can still return a feasible layout.
+
+MA1 also prefers hallway connections for bedrooms, kitchens, and bathrooms;
+living-room connections remain available when needed. Kitchen-hallway and
+dining-hallway connections use the cased-opening policy. The coverage objective
+rewards a dining-hallway cased opening on each eligible physical dining wall,
+including distinct walls shared with the same hallway. Dining rooms have no total
+passage cap, but remain limited to one passage per physical wall. Active profiles
+adopt these settings on loading; historical run snapshots retain their policies.
 
 Opening status is separate from the geometry solver. The post-processed plan
 is retained even if the opening model fails or times out, and the run can still

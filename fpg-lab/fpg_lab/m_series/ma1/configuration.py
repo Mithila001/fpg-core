@@ -257,4 +257,17 @@ def upgrade_profile(payload, default):
         "prefer_living_hallway_cased_opening_per_wall",
     ):
         openings["policy"].setdefault(key, template["policy"][key])
+    policy = openings["policy"]
+    if "prefer_dining_hallway_cased_opening_per_wall" not in policy:
+        policy["prefer_dining_hallway_cased_opening_per_wall"] = True
+        policy["room_door_caps"] = [entry for entry in policy["room_door_caps"]
+                                    if entry[0] != "dining_room"]
+        wall_caps = policy.setdefault("room_wall_passage_caps", [])
+        wall_caps[:] = [entry for entry in wall_caps if entry[0] != "dining_room"]
+        wall_caps.append(["dining_room", 1])
+        for pair in (("kitchen", "hallway"), ("dining_room", "hallway")):
+            for pairs in (policy["allowed_room_pairs"], policy["cased_opening_pairs"]):
+                if not any(set(existing) == set(pair) for existing in pairs):
+                    pairs.append(list(pair))
+    policy.setdefault("prefer_hallway_access", template["policy"]["prefer_hallway_access"])
     return result

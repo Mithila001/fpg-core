@@ -2781,6 +2781,8 @@
         "require_living_hallway_connectivity": true,
         "prefer_living_dining_cased_opening": true,
         "prefer_living_hallway_cased_opening_per_wall": true,
+        "prefer_dining_hallway_cased_opening_per_wall": true,
+        "prefer_hallway_access": true,
         "allowed_room_pairs": [
           [
             "bedroom",
@@ -2871,10 +2873,6 @@
           [
             "kitchen",
             3
-          ],
-          [
-            "dining_room",
-            2
           ],
           [
             "veranda",
@@ -3072,6 +3070,14 @@
           [
             "living_room",
             "dining_room"
+          ],
+          [
+            "kitchen",
+            "hallway"
+          ],
+          [
+            "dining_room",
+            "hallway"
           ]
         ],
         "room_wall_passage_caps": [

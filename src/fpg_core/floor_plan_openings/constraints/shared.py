@@ -134,7 +134,9 @@ class RoomDoorLimitConstraint:
         if context.config.policy.strict_passage_caps:
             for room_id, terms in all_incident.items():
                 room_type = context.prepared.rooms_by_id[room_id].room_type
-                context.model.Add(sum(terms) <= caps.get(room_type, 10))
+                if not (room_type is RoomType.DINING_ROOM and room_type not in caps
+                        and context.config.policy.prefer_dining_hallway_cased_opening_per_wall):
+                    context.model.Add(sum(terms) <= caps.get(room_type, 10))
         for room_id, terms in room_incident.items():
             room = context.prepared.rooms_by_id[room_id]
             allowance = sum(
@@ -154,7 +156,9 @@ class RoomDoorLimitConstraint:
                 }
             )
             context.model.Add(allowance <= 1)
-            context.model.Add(sum(terms) <= caps.get(room.room_type, 10) + allowance)
+            if not (room.room_type is RoomType.DINING_ROOM and room_type not in caps
+                        and context.config.policy.prefer_dining_hallway_cased_opening_per_wall):
+                context.model.Add(sum(terms) <= caps.get(room.room_type, 10) + allowance)
         for room_id, terms in normal_incident.items():
             cap = dict(context.config.policy.normal_connection_caps).get(
                 context.prepared.rooms_by_id[room_id].room_type
