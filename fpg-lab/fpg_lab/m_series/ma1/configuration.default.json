@@ -1351,7 +1351,7 @@
       "hallway_count_range": null
     },
     "refinement_b": {
-      "name": "refinement_b",
+      "name": "refinement_a",
       "hard_constraints": [
         {
           "key": "bathroom_hallway_shared_wall",
@@ -1792,10 +1792,23 @@
         {
           "key": "seed_stability",
           "settings": {
-            "position_multiplier": 2,
-            "size_multiplier": 2
+            "position_multiplier": 0.1,
+            "size_multiplier": 0.1
           },
           "weight": 1
+        },
+        {
+          "key": "floor_cluster_position",
+          "settings": {
+            "horizontal_multiplier": 0,
+            "front_multiplier": 0
+          },
+          "weight": 1
+        },
+        {
+          "key": "room_center_line",
+          "settings": {},
+          "weight": 0
         },
         {
           "key": "dead_space",
@@ -1815,7 +1828,7 @@
         {
           "key": "bathroom_depth",
           "settings": {},
-          "weight": 4
+          "weight": 3
         },
         {
           "key": "exterior_wall_exposure",
@@ -1961,7 +1974,7 @@
         }
       ],
       "solver": {
-        "max_time_seconds": 2,
+        "max_time_seconds": 5,
         "num_search_workers": 0,
         "random_seed": null,
         "log_search_progress": false,
@@ -1976,8 +1989,8 @@
         "source": "existing_floor_plan",
         "require_source": true,
         "apply_hints": true,
-        "position_tolerance": 5,
-        "size_tolerance": 5
+        "position_tolerance": 10,
+        "size_tolerance": 10
       },
       "hallway_count_range": null
     }

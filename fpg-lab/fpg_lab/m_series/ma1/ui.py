@@ -70,9 +70,13 @@ async def main_page(runtime, *, standalone=False):
                                     label="Local profile").props("dense outlined").classes("flex-1 min-w-0")
                 edit_profile = action_button(icon="edit", role="subtle").props(
                     'dense aria-label="Edit local profile"').tooltip("Edit local profile")
-            refinement_count = ui.select({n: str(n) for n in range(6)},
-                                         value=setup.get("ma1_refinement_count", 0),
-                                         label="Refinement stages").props("dense outlined").classes("w-full")
+            with ui.row().classes("w-full no-wrap gap-2"):
+                refinement_count = ui.select({n: str(n) for n in range(6)},
+                                             value=setup.get("ma1_refinement_count", 0),
+                                             label="Refinement stages").props("dense outlined").classes("flex-1 min-w-0")
+                refinement_choice = ui.select({"a": "A", "b": "B"},
+                                              value=setup.get("ma1_refinement_choice", "a"),
+                                              label="Profile").props("dense outlined").classes("w-24")
             seconds = ui.number("Initial time limit (s)", min=0.01,
                                 value=setup.get("ma1_initial_time_limit")).props("dense outlined").classes("w-full")
             seed = ui.number("Random seed", min=0, precision=0,
@@ -426,6 +430,7 @@ async def main_page(runtime, *, standalone=False):
             request=request, hallway_mode=hallway_mode.value,
             hallway_count=hallway_count.value, hallway_min=hallway_min.value,
             hallway_max=hallway_max.value, refinement_rounds=refinement_count.value,
+            refinement_choice=refinement_choice.value,
             configuration_id=profile.value, initial_time_limit=seconds.value,
             random_seed=int(seed.value) if seed.value is not None else None,
             retry_until_feasible=retry_feasible.value, maximum_attempts=maximum_attempts.value,
@@ -482,6 +487,7 @@ async def main_page(runtime, *, standalone=False):
 
     for element, key in (
         (profile, "ma1_profile"), (refinement_count, "ma1_refinement_count"),
+        (refinement_choice, "ma1_refinement_choice"),
         (seconds, "ma1_initial_time_limit"), (seed, "ma1_random_seed"),
         (retry_feasible, "ma1_retry_feasible"), (maximum_attempts, "ma1_maximum_attempts"),
         (hallway_mode, "ma1_hallway_mode"), (hallway_count, "ma1_hallway_count"),

@@ -23,7 +23,10 @@ SPEC = TypeAdapter(FloorPlanGenerationSpec)
 SEED_LIMIT = 2147483647
 
 
-def effective_profiles(config, coverage, initial_time_limit=None, random_seed=None, selection=None):
+def effective_profiles(config, coverage, initial_time_limit=None, random_seed=None, selection=None,
+                       refinement_choice="a"):
+    if refinement_choice not in ("a", "b"):
+        raise ValueError("Refinement profile must be a or b")
     initial = config.floor_plan_solver.initial
     initial = replace(initial, seed=SeedPolicy(source=SeedSource.NONE, apply_hints=False))
     initial = replace(initial, solver=replace(
@@ -31,7 +34,9 @@ def effective_profiles(config, coverage, initial_time_limit=None, random_seed=No
         max_time_seconds=initial_time_limit if initial_time_limit is not None else initial.solver.max_time_seconds,
         random_seed=random_seed if random_seed is not None else initial.solver.random_seed,
     ))
-    refine = refinement_profile(config)
+    selected = getattr(config.floor_plan_solver, f"refinement_{refinement_choice}")
+    refine = refinement_profile(replace(config, floor_plan_solver=replace(
+        config.floor_plan_solver, refinement_a=selected)))
     if random_seed is not None:
         refine = replace(refine, solver=replace(refine.solver, random_seed=random_seed))
     if selection is not None:
@@ -62,7 +67,7 @@ def active_specification(spec, plan):
 
 def prepare(runtime, request, hallway_mode="fixed", hallway_count=2, hallway_min=1, hallway_max=3,
             refinement_rounds=0, configuration_id=None, initial_time_limit=None,
-            random_seed=None, retry_until_feasible=False, maximum_attempts=10):
+            random_seed=None, retry_until_feasible=False, maximum_attempts=10, refinement_choice="a"):
     if type(refinement_rounds) is not int or not 0 <= refinement_rounds <= 5:
         raise ValueError("Refinement stage count must be an integer from 0 to 5")
     if initial_time_limit is not None and (
@@ -102,19 +107,18 @@ def prepare(runtime, request, hallway_mode="fixed", hallway_count=2, hallway_min
     requirements, spec, coverage, preprocessing = prepare_input(
         config, request, count, coverage_settings(validated.payload)
     )
-    initial, refine = effective_profiles(config, coverage["minimum_ratio"], initial_time_limit, seed, selection)
+    initial, refine = effective_profiles(config, coverage["minimum_ratio"], initial_time_limit, seed, selection, refinement_choice)
     return {
         "workflow_version": 2,
         "configuration_id": profile_id, "configuration": validated.payload,
         "configuration_hash": validated.config_hash, "core_version": validated.fpg_core_version,
-        "refinement_rounds": refinement_rounds, "initial_time_limit": initial_time_limit,
+        "refinement_rounds": refinement_rounds, "refinement_choice": refinement_choice,
+        "initial_time_limit": initial_time_limit,
         "random_seed": seed, "retry_until_feasible": retry_until_feasible,
         "maximum_attempts": int(maximum_attempts) if retry_until_feasible else 1,
         "hallway_selection": selection,
         "coverage": coverage, "preprocessing": preprocessing,
-        "effective_solver": to_jsonable({"initial": initial, "refinement": refine,
-            "refinement_b": replace(refine, preparation=replace(refine.preparation,
-                coordinate_step=config.floor_plan_solver.refinement_b.preparation.coordinate_step))}),
+        "effective_solver": to_jsonable({"initial": initial, "refinement": refine}),
         "input": {"request": requirements, "specification": to_jsonable(spec),
                   "project_units_per_meter": validated.payload["project_units_per_meter"]},
     }
@@ -162,7 +166,7 @@ def execute(runtime, run_id):
         config = runtime.validate_profile(snapshot["configuration"]).config
         initial, refine = effective_profiles(
             config, snapshot["coverage"]["minimum_ratio"], snapshot["initial_time_limit"], snapshot["random_seed"],
-            snapshot.get("hallway_selection"),
+            snapshot.get("hallway_selection"), snapshot.get("refinement_choice", "a"),
         )
         config = replace(config, floor_plan_solver=replace(
             config.floor_plan_solver, initial=initial, refinement_a=refine
@@ -221,7 +225,8 @@ def execute(runtime, run_id):
             save(cases)
             for index in range(snapshot["refinement_rounds"]):
                 stage = f"refinement_{index + 1}"
-                if index:
+                if index and "refinement_choice" not in snapshot:
+                    # Historical snapshots used B's grid step after the first round.
                     refine = replace(refine, preparation=replace(
                         refine.preparation,
                         coordinate_step=config.floor_plan_solver.refinement_b.preparation.coordinate_step,

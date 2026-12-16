@@ -70,16 +70,19 @@ def test_hallway_selection():
 
 
 @pytest.mark.parametrize("outcomes", [(False, True, False), (False, False, False)])
-def test_refinement_failures_keep_latest_plan(tmp_path, monkeypatch, outcomes):
+@pytest.mark.parametrize("choice", ["a", "b"])
+def test_refinement_failures_keep_latest_plan(tmp_path, monkeypatch, outcomes, choice):
     from fpg_core.floor_plan_solver import SolverStatus
 
     plans = [empty_plan() for _ in range(4)]
     seeds = []
     steps = []
+    profiles = []
     def solve(request, **_):
-        index = len(seeds)
+        index = len(seeds) % 4
         seeds.append(request.existing_floor_plan)
         steps.append(request.config.preparation.coordinate_step)
+        profiles.append(request.config)
         solved = index == 0 or outcomes[index - 1]
         return Execution(Result(solved=solved, status=SolverStatus.FEASIBLE if solved else SolverStatus.UNKNOWN,
                                 floor_plan=plans[index] if solved else None))
@@ -95,19 +98,31 @@ def test_refinement_failures_keep_latest_plan(tmp_path, monkeypatch, outcomes):
     try:
         profile = runtime.store.profile("research-default")
         profile["floor_plan_solver"]["refinement_b"]["preparation"]["coordinate_step"] = 3
+        profile["floor_plan_solver"]["refinement_b"]["solver"]["max_time_seconds"] = 7
+        profile["floor_plan_solver"]["refinement_b"]["seed"]["position_tolerance"] = 9
         runtime.save_profile("grid-test", profile)
         run_id = flow.start(runtime, read_json(ROOT / "requirements.default.json"),
                             hallway_count=2, refinement_rounds=3, random_seed=19,
-                            configuration_id="grid-test")
+                            configuration_id="grid-test", refinement_choice=choice)
         record = wait(runtime, run_id)
         assert record["status"] == "completed", record["error"]
-        assert steps == [2, 1, 3, 3]
+        assert steps == [2] + [1 if choice == "a" else 3] * 3
+        assert profiles[1] == profiles[2] == profiles[3]
+        if choice == "b":
+            assert profiles[1].solver.max_time_seconds == 7
+            assert profiles[1].seed.position_tolerance == 9
+        assert record["snapshot"]["refinement_choice"] == choice
+        assert record["snapshot"]["effective_solver"]["refinement"]["preparation"]["coordinate_step"] == steps[1]
         assert seeds[1] is plans[0]
         assert seeds[2] is plans[0]
         assert seeds[3] is (plans[2] if outcomes[1] else plans[0])
         assert used[0] is (plans[2] if outcomes[1] else plans[0])
         assert len(record["cases"][0]["stages"]) == 6
         assert record["cases"][0]["scoring"] is not None
+        retry = wait(runtime, flow.retry(runtime, run_id))
+        assert retry["snapshot"] == record["snapshot"]
+        assert retry["status"] == "completed"
+        assert [item.preparation.coordinate_step for item in profiles[5:]] == [steps[1]] * 3
     finally:
         runtime.close()
 
@@ -147,6 +162,7 @@ def test_preparation_and_pipeline_retry(tmp_path, monkeypatch):
         assert options["registry"].hard["room_relations"].__class__.__module__.endswith("ma1.constraints")
         assert calls[1][0].config.seed.source is SeedSource.EXISTING_FLOOR_PLAN
         snapshot = record["snapshot"]
+        assert snapshot["refinement_choice"] == "a"
         assert "maps" not in snapshot
         assert snapshot["coverage"]["required_area_buffer"] == 500
         assert snapshot["coverage"]["floor_area_buffer"] == 1000
@@ -258,6 +274,23 @@ def test_solver_range_and_count_independent_floor(tmp_path):
             dimensions = next(use.settings for use in profile.hard_constraints
                               if use.key == "hallway_dimensions")
             assert dimensions["maximum_length"] == 30
+    finally:
+        runtime.close()
+
+
+def test_default_refinement_b_and_invalid_choice(tmp_path):
+    from copy import deepcopy
+
+    document = read_json(ROOT / "configuration.default.json")
+    stages = document["floor_plan_solver"]
+    expected = deepcopy(stages["refinement_a"])
+    expected["solver"]["max_time_seconds"] = 5
+    expected["seed"]["position_tolerance"] = 10
+    assert stages["refinement_b"] == expected
+    runtime = Runtime(tmp_path)
+    try:
+        with pytest.raises(ValueError, match="Refinement profile"):
+            flow.prepare(runtime, read_json(ROOT / "requirements.average.json"), refinement_choice="c")
     finally:
         runtime.close()
 

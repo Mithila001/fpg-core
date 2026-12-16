@@ -1441,7 +1441,7 @@
           "hallway_count_range": null
         },
         "refinement_b": {
-          "name": "refinement_b",
+          "name": "refinement_a",
           "hard_constraints": [
             {
               "key": "bathroom_hallway_shared_wall",
@@ -1883,10 +1883,23 @@
             {
               "key": "seed_stability",
               "settings": {
-                "position_multiplier": 2,
-                "size_multiplier": 2
+                "position_multiplier": 0.1,
+                "size_multiplier": 0.1
+              },
+              "weight": 0.1
+            },
+            {
+              "key": "floor_cluster_position",
+              "settings": {
+                "horizontal_multiplier": 0,
+                "front_multiplier": 0
               },
               "weight": 1.0
+            },
+            {
+              "key": "room_center_line",
+              "settings": {},
+              "weight": 0.0
             },
             {
               "key": "dead_space",
@@ -1906,7 +1919,7 @@
             {
               "key": "bathroom_depth",
               "settings": {},
-              "weight": 4.0
+              "weight": 3.0
             },
             {
               "key": "exterior_wall_exposure",
@@ -2003,7 +2016,7 @@
                   }
                 ]
               },
-              "weight": 1.0
+              "weight": 4.0
             },
             {
               "key": "room_orientation",
@@ -2032,8 +2045,8 @@
             "source": "existing_floor_plan",
             "require_source": true,
             "apply_hints": true,
-            "position_tolerance": 5.0,
-            "size_tolerance": 5.0
+            "position_tolerance": 10.0,
+            "size_tolerance": 20.0
           },
           "hallway_count_range": null
         }
@@ -3467,7 +3480,8 @@
     "ma1_profile": "research-default",
     "ma1_initial_time_limit": 20.0,
     "ma1_maximum_attempts": 3.0,
-    "ma1_hallway_max": 3
+    "ma1_hallway_max": 3,
+    "ma1_refinement_choice": "b"
   },
   "next_map_id": 2,
   "maps": {
