@@ -81,9 +81,9 @@ class Runtime:
             normalized["ma1"]["opening_generation"] = to_jsonable(opening_config)
             resolved = replace(resolved, openings=opening_config)
             version = payload["ma1"].get("opening_generation_version", 1)
-            if type(version) is not int or version not in (1, OPENING_GENERATION_VERSION):
+            if type(version) is not int or version not in (1, 2, OPENING_GENERATION_VERSION):
                 raise ValueError("Unsupported M-A-1 opening generation version")
-            if version == OPENING_GENERATION_VERSION:
+            if version >= 2:
                 normalized["ma1"]["opening_generation_version"] = version
                 # Derive the geometry requirement from the configured front door.
                 # Older snapshots intentionally retain the original 10-unit rule.

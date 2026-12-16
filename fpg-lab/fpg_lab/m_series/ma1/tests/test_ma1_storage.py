@@ -203,7 +203,7 @@ def test_opening_policy_upgrade_preserves_old_snapshots(tmp_path):
     write_json(tmp_path / "state.json", {"profiles": {"old": old}, "setup": {}})
     with RuntimeContext(tmp_path) as runtime:
         upgraded = runtime.store.profile("old")
-        assert upgraded["ma1"]["opening_generation_version"] == 2
+        assert upgraded["ma1"]["opening_generation_version"] == 3
         config = upgraded["ma1"]["opening_generation"]
         assert config["name"] == "custom-openings"
         assert config["solver"]["max_time_seconds"] == 23
@@ -227,6 +227,23 @@ def test_opening_policy_upgrade_preserves_old_snapshots(tmp_path):
             assert new_use.settings["veranda_living_minimum_overlap"] == 14
             assert new_use.settings["minimum_overlap"] == old_use.settings["minimum_overlap"]
 
+
+
+def test_garage_access_upgrade_preserves_other_settings():
+    from copy import deepcopy
+    from fpg_lab.m_series.ma1.configuration import upgrade_profile
+    from fpg_lab.m_series.ma1.storage import ROOT, read_json
+
+    default = read_json(ROOT / "configuration.default.json")
+    old = deepcopy(default)
+    old["ma1"]["opening_generation_version"] = 2
+    access = old["ma1"]["opening_generation"]["policy"]["required_access_room_types"]
+    access.append("garage")
+    upgraded = upgrade_profile(old, default)
+    assert upgraded["ma1"]["opening_generation_version"] == 3
+    assert upgraded["ma1"]["opening_generation"]["policy"]["required_access_room_types"] == access[:-1]
+    assert "garage" in access
+    assert upgrade_profile(upgraded, default) == upgraded
 
 
 def test_opening_placement_preferences_upgrade_existing_profile(tmp_path):

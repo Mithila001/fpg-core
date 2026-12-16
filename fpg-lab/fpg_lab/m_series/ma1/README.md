@@ -172,7 +172,7 @@ the configured front entrance requires it). Cased openings allow 9–25 units
 (target 15) with zero hard minimum clearance; the preferred clearance is
 unchanged. Living–hallway and living–dining use cased passages. Other geometry
 contact rules retain their existing minimums. Active profiles are migrated
-once to `ma1.opening_generation_version: 2`; historical snapshots retain their
+once to `ma1.opening_generation_version: 3`; historical snapshots retain their
 previous opening and geometry policies. The default `cased_opening_center_threshold`
 is 20 units: cased openings prefer the center of a contiguous shared span at or
 below that total length, and retain the configured wall-span preference above
@@ -184,6 +184,12 @@ Secondary entrance is optional, with a
 warning when omitted. Passage caps include exterior doors; dining rooms allow
 one passage per continuous physical wall. Attached bathroom access is restricted
 to bedrooms, not a specific bedroom identity.
+
+Garage access is optional. A garage–living room opening remains eligible when
+its wall meets the door policy, and the solver can omit it. A garage may be
+disconnected from the interior when no opening is selected. Active profiles
+remove garage from required access during the version 3 upgrade. It can be
+added back to require a route to the garage through an eligible room.
 
 Windows target two per ordinary eligible room, one per bathroom, with maximum
 counts in the profile; the initial objective does not reward extras beyond the

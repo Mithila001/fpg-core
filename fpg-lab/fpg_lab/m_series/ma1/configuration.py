@@ -3,7 +3,7 @@ from copy import deepcopy
 
 from .sizing import SIZING_VERSION, without_derived_fields
 
-OPENING_GENERATION_VERSION = 2
+OPENING_GENERATION_VERSION = 3
 EVALUATION_VERSION = 3
 
 
@@ -13,7 +13,16 @@ def upgrade_opening_policy(local, default):
         local["opening_generation"] = deepcopy(default["opening_generation"])
         local["opening_generation_version"] = OPENING_GENERATION_VERSION
         return
-    if local.get("opening_generation_version", 1) != 1:
+    version = local.get("opening_generation_version", 1)
+    if version == OPENING_GENERATION_VERSION:
+        return
+
+    if version == 2:
+        access = local["opening_generation"]["policy"]["required_access_room_types"]
+        access[:] = [room_type for room_type in access if room_type != "garage"]
+        local["opening_generation_version"] = OPENING_GENERATION_VERSION
+        return
+    if version != 1:
         return
 
     openings = local["opening_generation"]
@@ -39,6 +48,8 @@ def upgrade_opening_policy(local, default):
                                       main["door_width"] + 2 * main["minimum_clearance"])
     if openings["name"] == "ma1-openings-v1":
         openings["name"] = template["name"]
+    access = openings["policy"]["required_access_room_types"]
+    access[:] = [room_type for room_type in access if room_type != "garage"]
     local["opening_generation_version"] = OPENING_GENERATION_VERSION
 
 

@@ -22,6 +22,21 @@ def rectangle(x1, y1, x2, y2):
     return Polygon(tuple(Point(x, y) for x, y in ((x1, y1), (x2, y1), (x2, y2), (x1, y2))))
 
 
+def test_garage_connection_is_optional():
+    config = decode_opening_config(read_json(ROOT / "configuration.default.json")["ma1"]["opening_generation"])
+    source = FloorPlan(rectangle(0, 0, 40, 40), [
+        FloorPlanRoom(RoomId("living"), RoomType.LIVING_ROOM, "Living", rectangle(0, 10, 40, 40)),
+        FloorPlanRoom(RoomId("veranda"), RoomType.VERANDA, "Veranda", rectangle(0, 0, 20, 10)),
+        FloorPlanRoom(RoomId("garage"), RoomType.GARAGE, "Garage", rectangle(20, 0, 28, 10)),
+    ])
+    result = generate_openings(OpeningGenerationRequest(source, config)).result
+    assert result.solved
+    assert not any("garage" in opening.connected_room_ids for opening in result.floor_plan.openings)
+    required = replace(config, policy=replace(config.policy, required_access_room_types=(
+        *config.policy.required_access_room_types, RoomType.GARAGE)))
+    assert not generate_openings(OpeningGenerationRequest(source, required)).result.solved
+
+
 def test_local_opening_policy():
     payload = read_json(ROOT / "configuration.default.json")["ma1"]["opening_generation"]
     config = decode_opening_config(payload)

@@ -2776,7 +2776,7 @@
     "required_area_buffer": 500
   },
   "ma1": {
-    "opening_generation_version": 2,
+    "opening_generation_version": 3,
     "opening_generation": {
       "name": "ma1-openings-v2",
       "enabled_features": [
@@ -3097,8 +3097,7 @@
           "kitchen",
           "dining_room",
           "hallway",
-          "veranda",
-          "garage"
+          "veranda"
         ],
         "door_placement_priority": [
           [

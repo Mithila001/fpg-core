@@ -2074,8 +2074,8 @@
             "processor_id": "veranda_expansion",
             "config": {
               "enabled": true,
-              "max_area_excess": 0.05,
-              "max_width_excess": 0.05
+              "max_area_excess": 0.2,
+              "max_width_excess": 0.2
             }
           },
           {
@@ -3111,8 +3111,7 @@
               "kitchen",
               "dining_room",
               "hallway",
-              "veranda",
-              "garage"
+              "veranda"
             ],
             "door_placement_priority": [
               [
@@ -3268,7 +3267,7 @@
           "cased_opening_center_threshold": 20.0,
           "secondary_entrance_prefer_rear_end": true
         },
-        "opening_generation_version": 2
+        "opening_generation_version": 3
       }
     }
   },
@@ -3334,14 +3333,14 @@
     },
     "ma1_hallway_mode": "solver",
     "ma1_preset_draft": {
-      "name": "m house",
+      "name": "Full",
       "request": {
         "size": "medium",
         "floor_limits": {
-          "max_width": 100,
-          "max_length": 170
+          "max_width": 140,
+          "max_length": 160
         },
-        "aspect_ratio": "16:9",
+        "aspect_ratio": "4:3",
         "rooms": [
           {
             "room_type": "bedroom",
@@ -3359,11 +3358,6 @@
             "name": "Bedroom 3"
           },
           {
-            "room_type": "bedroom",
-            "id": "bedroom_4",
-            "name": "Bedroom 4"
-          },
-          {
             "room_type": "bathroom",
             "id": "bathroom_1",
             "name": "Bathroom"
@@ -3372,11 +3366,6 @@
             "room_type": "attached_bathroom",
             "id": "attached_bathroom_1",
             "name": "Attached Bathroom 1"
-          },
-          {
-            "room_type": "attached_bathroom",
-            "id": "attached_bathroom_2",
-            "name": "Attached Bathroom 2"
           },
           {
             "room_type": "living_room",
@@ -3408,10 +3397,10 @@
       "expected": {
         "size": "medium",
         "floor_limits": {
-          "max_width": 100.0,
-          "max_length": 170.0
+          "max_width": 140.0,
+          "max_length": 160.0
         },
-        "aspect_ratio": "16:9",
+        "aspect_ratio": "4:3",
         "rooms": [
           {
             "room_type": "bedroom",
@@ -3429,11 +3418,6 @@
             "name": "Bedroom 3"
           },
           {
-            "room_type": "bedroom",
-            "id": "bedroom_4",
-            "name": "Bedroom 4"
-          },
-          {
             "room_type": "bathroom",
             "id": "bathroom_1",
             "name": "Bathroom"
@@ -3442,11 +3426,6 @@
             "room_type": "attached_bathroom",
             "id": "attached_bathroom_1",
             "name": "Attached Bathroom 1"
-          },
-          {
-            "room_type": "attached_bathroom",
-            "id": "attached_bathroom_2",
-            "name": "Attached Bathroom 2"
           },
           {
             "room_type": "living_room",
@@ -3478,7 +3457,7 @@
     },
     "ma1_retry_feasible": true,
     "ma1_profile": "research-default",
-    "ma1_initial_time_limit": 30.0,
+    "ma1_initial_time_limit": 20.0,
     "ma1_maximum_attempts": 3.0,
     "ma1_hallway_max": 3,
     "ma1_refinement_choice": "b"
