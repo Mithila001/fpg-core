@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import math
+
 from shapely.geometry import LineString, Polygon, box
 from shapely.ops import unary_union
 
@@ -83,17 +85,16 @@ class VerandaExpansionProcessor(FloorPlanProcessor):
                                 area_excess=config.max_area_excess,
                                 width_excess=config.max_width_excess) is None
 
-                        lo, hi = 0.0, distance
-                        if valid(candidate(hi)):
-                            lo = hi
-                        else:
-                            # ponytail: 32 bisections cap precision; increase for very large plans.
-                            for _ in range(32):
-                                mid = (lo + hi) / 2
-                                if valid(candidate(mid)):
-                                    lo = mid
-                                else:
-                                    hi = mid
+                        grid = context.numeric.grid_size
+                        first = math.floor((endpoint + tolerance) / grid) if direction > 0 else math.ceil((endpoint - tolerance) / grid)
+                        last = math.floor((start + tolerance) / grid) if direction > 0 else math.ceil((start - tolerance) / grid)
+                        lo = 0.0
+                        # ponytail: linear grid scan scales with wall length; use indexed geometric bounds for very fine grids.
+                        for index in range(first, last, -direction):
+                            amount = direction * (index * grid - start)
+                            if amount > tolerance and valid(candidate(amount)):
+                                lo = amount
+                                break
                         if lo > tolerance:
                             updated = candidate(lo)
                             shapes[veranda.id] = updated

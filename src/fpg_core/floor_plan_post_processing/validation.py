@@ -10,6 +10,18 @@ from .exceptions import ConfigurationError, ValidationError
 from .geometry import normalize_polygon, to_shapely
 
 
+def validate_grid_alignment(floor_plan: FloorPlan, *, grid_size: float, tolerance: float) -> None:
+    for label, boundary in [("floor boundary", floor_plan.boundary), *(
+        (f"room {room.id!s}", room.boundary) for room in floor_plan.rooms
+    )]:
+        for point in boundary.points:
+            for coordinate in (point.x, point.y):
+                if abs(coordinate - round(coordinate / grid_size) * grid_size) > tolerance:
+                    raise ValidationError(
+                        f"{label} coordinate {coordinate} is not aligned to grid {grid_size}"
+                    )
+
+
 def validate_config(config: FloorPlanPostProcessingConfig) -> None:
     if not config.name.strip():
         raise ConfigurationError("configuration name cannot be empty")

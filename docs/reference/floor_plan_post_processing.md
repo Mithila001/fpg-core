@@ -55,6 +55,11 @@ Post-processing does not inherit or revalidate solver constraints.
   that wall's endpoints, room obstacles, the floor boundary, or specification
   limits. The excess settings are fractions above the specified maxima. It needs
   a room specification and can be disabled independently of wall repair.
+  Expansion chooses the furthest valid endpoint on the effective numeric grid.
+  After successful grid snapping, every subsequent processor must preserve grid
+  alignment of floor and room vertices, even when `validate_after` is false.
+  A violation triggers the normal processor rollback. A snap grid override
+  becomes the effective grid for subsequent processors.
 - `HallwayMergeConfig(minimum_shared_wall=10)` sets the minimum shared project-unit
   wall for merging hallway rooms. `GridSnapConfig(grid_size=None)` uses the profile's
   numeric grid when `None`, otherwise a positive per-processor grid size.

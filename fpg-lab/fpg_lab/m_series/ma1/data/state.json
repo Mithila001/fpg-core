@@ -3457,7 +3457,7 @@
     },
     "ma1_retry_feasible": true,
     "ma1_profile": "research-default",
-    "ma1_initial_time_limit": 20.0,
+    "ma1_initial_time_limit": 15.0,
     "ma1_maximum_attempts": 3.0,
     "ma1_hallway_max": 3,
     "ma1_refinement_choice": "b"

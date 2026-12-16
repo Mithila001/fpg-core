@@ -20,7 +20,7 @@ from .contracts import (
 )
 from .exceptions import ConfigurationError, PostProcessingError, RollbackError
 from .registry import ProcessorRegistry
-from .validation import validate_config, validate_floor_plan
+from .validation import validate_config, validate_floor_plan, validate_grid_alignment
 
 
 def _restore(target: FloorPlan, snapshot: FloorPlan) -> None:
@@ -186,6 +186,7 @@ def run_pipeline(
         profile_name=request.config.name,
     )
     unsuccessful: set[str] = set()
+    grid_active = False
 
     for use in request.config.processors:
         processor = registry.resolve(use.processor_id)
@@ -243,6 +244,10 @@ def run_pipeline(
                     require_no_placeholders=use.processor_id
                     == "remove_placeholder_rooms",
                 )
+            if grid_active or use.processor_id == "grid_snap":
+                grid = (use.config.grid_size if isinstance(use.config, GridSnapConfig)
+                        and use.config.grid_size is not None else context.numeric.grid_size)
+                validate_grid_alignment(plan, grid_size=grid, tolerance=context.numeric.tolerance)
             if (
                 isinstance(use.config, GridSnapConfig)
                 and use.config.grid_size is not None
@@ -251,6 +256,8 @@ def run_pipeline(
                     context,
                     numeric=replace(context.numeric, grid_size=use.config.grid_size),
                 )
+            if use.processor_id == "grid_snap":
+                grid_active = True
             if collect_details:
                 assert started is not None
                 duration = (perf_counter() - started) * 1000
@@ -311,6 +318,9 @@ def run_pipeline(
                 )
 
     try:
+        if grid_active:
+            validate_grid_alignment(plan, grid_size=context.numeric.grid_size,
+                                    tolerance=context.numeric.tolerance)
         validate_floor_plan(
             plan,
             tolerance=context.numeric.tolerance,

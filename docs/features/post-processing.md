@@ -8,6 +8,7 @@
 
 1. `remove_placeholder_rooms` (required, validate after)
 2. `grid_snap` (required, validate after)
+3. `veranda_expansion`
 3. `wall_extension`
 4. `hallway_merge`
 5. `rectilinear_simplification`

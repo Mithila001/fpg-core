@@ -31,3 +31,19 @@ def test_veranda_expansion_both_axes_and_partial_obstruction():
         assert abs(bounds[1 if vertical else 0]) < 1e-4
         assert abs(bounds[3 if vertical else 2] - 25) < 1e-4
         assert abs((bounds[2] - bounds[0] if vertical else bounds[3] - bounds[1]) - 5) < 1e-4
+
+
+def test_grid_alignment_validation_rejects_fractional_room_vertex():
+    import pytest
+    from fpg_core.floor_plan_post_processing.exceptions import ValidationError
+    from fpg_core.floor_plan_post_processing.validation import validate_grid_alignment
+
+    def rect(x):
+        return Polygon(tuple(Point(a, b) for a, b in ((0, 0), (x, 0), (x, 2), (0, 2))))
+
+    room = FloorPlanRoom(id=RoomId("room"), name="Room", room_type=RoomType.LIVING_ROOM,
+                         boundary=rect(1.5))
+    plan = FloorPlan(boundary=rect(4), rooms=[room])
+    with pytest.raises(ValidationError):
+        validate_grid_alignment(plan, grid_size=1, tolerance=1e-6)
+    validate_grid_alignment(plan, grid_size=0.5, tolerance=1e-6)
