@@ -663,3 +663,17 @@ The solver does not expose a separate warning collection. Expected solver outcom
 ## API Compatibility
 
 This document targets the current repository source tree, including entries listed as `Unreleased` in `CHANGELOG.md`. Package-wide release/version rules and the current metadata state are documented in [API_GUIDE.md](../API_GUIDE.md#api-versioning-and-compatibility).
+
+## Room zoning
+
+The registered `room_zoning` hard constraint is opt-in. Supply
+`HardConstraintUse("room_zoning", {"enabled": True, "rules": [{"room_type": "kitchen", "prohibited": [0, 1, 2]}]})`.
+Room types are unique `RoomType` values and prohibited cells are unique integers
+from 0 to 8; all nine cannot be prohibited. Missing room types are unrestricted.
+`enabled=False` retains rules without enforcing them. Use `zone_cell(column, row)`,
+`zone_row(row)`, and `zone_column(column)` to construct cell sets; `GRID_SIZE`
+and `ALL_ZONES` expose the grid. Rows run from front (0) to back (2), columns
+from left (0) to right (2). Equal thirds use the prepared floor dimensions.
+Boundaries belong to the cell on their back/right side. Only the room center is
+constrained, so its walls can extend into prohibited cells. Add the constraint
+only to the stages that should enforce it; built-in profiles do not enable it.

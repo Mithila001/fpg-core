@@ -489,6 +489,78 @@
                 "horizontal_max_overlap": 40,
                 "vertical_max_overlap": 30
               }
+            },
+            {
+              "key": "room_zoning",
+              "settings": {
+                "enabled": true,
+                "rules": [
+                  {
+                    "room_type": "veranda",
+                    "prohibited": [
+                      6,
+                      7,
+                      8
+                    ]
+                  },
+                  {
+                    "room_type": "garage",
+                    "prohibited": [
+                      6,
+                      7,
+                      8
+                    ]
+                  },
+                  {
+                    "room_type": "living_room",
+                    "prohibited": [
+                      6,
+                      7,
+                      8
+                    ]
+                  },
+                  {
+                    "room_type": "kitchen",
+                    "prohibited": [
+                      0,
+                      1,
+                      2
+                    ]
+                  },
+                  {
+                    "room_type": "bathroom",
+                    "prohibited": [
+                      0,
+                      1,
+                      2
+                    ]
+                  },
+                  {
+                    "room_type": "attached_bathroom",
+                    "prohibited": [
+                      0,
+                      1,
+                      2
+                    ]
+                  },
+                  {
+                    "room_type": "bedroom",
+                    "prohibited": []
+                  },
+                  {
+                    "room_type": "dining_room",
+                    "prohibited": [
+                      1
+                    ]
+                  },
+                  {
+                    "room_type": "hallway",
+                    "prohibited": [
+                      1
+                    ]
+                  }
+                ]
+              }
             }
           ],
           "soft_constraints": [
@@ -747,7 +819,7 @@
           },
           "preparation": {
             "coordinate_scale": 1,
-            "coordinate_step": 2
+            "coordinate_step": 1
           },
           "seed": {
             "source": "none",

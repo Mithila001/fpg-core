@@ -6,6 +6,7 @@ from .h_boundary_placement import BoundaryPlacementConstraint
 from .h_front_wall_setback import FrontWallSetbackConstraint
 from .h_fully_shared_wall import FullySharedWallConstraint, SoftFullySharedWallConstraint
 from .h_minimum_coverage import MinimumCoverageConstraint
+from .h_room_zoning import RoomZoningConstraint
 from .h_room_relations import HardRoomRelationsConstraint
 from .registry import ConstraintRegistry
 from .room_specific.h_attached_bathroom_pairing import AttachedBathroomPairingConstraint
@@ -32,6 +33,7 @@ from .s_seed_stability import SeedStabilityConstraint
 
 def build_default_registry() -> ConstraintRegistry:
     registry = ConstraintRegistry()
+    registry.register_hard(RoomZoningConstraint())
     registry.register_hard(HardExteriorWallExposure())
     registry.register_soft(SoftExteriorWallExposure())
 

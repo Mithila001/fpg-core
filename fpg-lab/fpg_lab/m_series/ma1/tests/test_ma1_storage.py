@@ -358,3 +358,33 @@ def test_opening_access_policy_upgrade_preserves_historical_profile(tmp_path):
     assert all(any(set(pair) == {room, "hallway"} for pair in current.cased_opening_pairs)
                for room in ("kitchen", "dining_room"))
     assert all(kind.value != "dining_room" for kind, _ in current.room_door_caps)
+
+
+def test_zoning_profile_upgrade_and_round_trip(tmp_path):
+    from copy import deepcopy
+
+    from fpg_lab.m_series.ma1.configuration import upgrade_profile
+    from fpg_lab.m_series.ma1.runtime import Runtime
+    from fpg_lab.m_series.ma1.storage import ROOT, read_json
+
+    default = read_json(ROOT / "configuration.default.json")
+    old = deepcopy(default)
+    initial = old["floor_plan_solver"]["initial"]["hard_constraints"]
+    initial[:] = [item for item in initial if item["key"] != "room_zoning"]
+    upgraded = upgrade_profile(old, default)
+    zoning = next(item for item in upgraded["floor_plan_solver"]["initial"]["hard_constraints"]
+                  if item["key"] == "room_zoning")
+    zoning["settings"]["enabled"] = False
+    zoning["settings"]["rules"][0]["prohibited"] = [3]
+    runtime = Runtime(tmp_path)
+    try:
+        runtime.save_profile("custom", upgraded)
+        loaded = runtime.store.profile("custom")
+        saved = next(item for item in loaded["floor_plan_solver"]["initial"]["hard_constraints"]
+                     if item["key"] == "room_zoning")
+        assert saved["settings"] == zoning["settings"]
+        assert all(item["key"] != "room_zoning" for stage in ("refinement_a", "refinement_b")
+                   for item in loaded["floor_plan_solver"][stage]["hard_constraints"])
+    finally:
+        runtime.close()
+

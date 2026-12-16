@@ -37,6 +37,23 @@ class HardConstraintUse:
     def __post_init__(self) -> None:
         if not self.key.strip():
             raise InvalidProfileError("Hard constraint key cannot be empty")
+        if self.key == "room_zoning":
+            from ..domain import RoomType
+            from .zoning import ALL_ZONES
+            enabled = self.settings.get("enabled", True)
+            rules = self.settings.get("rules")
+            if type(enabled) is not bool or not isinstance(rules, (list, tuple)):
+                raise InvalidProfileError("room_zoning requires a boolean enabled and a rules list")
+            seen = set()
+            for rule in rules:
+                if (not isinstance(rule, Mapping) or not isinstance(rule.get("room_type"), str)
+                        or rule["room_type"] not in {r.value for r in RoomType}):
+                    raise InvalidProfileError("room_zoning contains an invalid room type")
+                room_type = rule["room_type"]
+                cells = rule.get("prohibited")
+                if room_type in seen or not isinstance(cells, (list, tuple)) or any(type(c) is not int or c not in ALL_ZONES for c in cells) or len(set(cells)) != len(cells) or len(cells) == 9:
+                    raise InvalidProfileError("room_zoning rules require unique room types and fewer than nine unique cells in 0..8")
+                seen.add(room_type)
         if self.key == FULLY_SHARED_WALL_KEY:
             validate_fully_shared_wall_settings(self.settings)
         if self.key == FRONT_WALL_SETBACK_KEY:

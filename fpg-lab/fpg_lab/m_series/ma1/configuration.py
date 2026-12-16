@@ -106,6 +106,10 @@ def upgrade_profile(payload, default):
     """Upgrade active profiles only; historical run snapshots keep their settings."""
     result = _upgrade_sizing(payload, default)
     result = deepcopy(result)
+    initial = result["floor_plan_solver"]["initial"]["hard_constraints"]
+    if not any(item["key"] == "room_zoning" for item in initial):
+        initial.append(deepcopy(next(item for item in default["floor_plan_solver"]["initial"]["hard_constraints"]
+                                     if item["key"] == "room_zoning")))
     for name, stage in result["floor_plan_solver"].items():
         template = next(item for item in default["floor_plan_solver"][name]["hard_constraints"]
                         if item["key"] == "exterior_wall_exposure")

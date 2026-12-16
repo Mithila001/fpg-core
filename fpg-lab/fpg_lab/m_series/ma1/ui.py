@@ -1,6 +1,7 @@
 """Requirements-driven setup and stage inspection for M-A-1."""
 import asyncio
 import json
+from copy import deepcopy
 
 from nicegui import run, ui
 
@@ -148,7 +149,10 @@ async def main_page(runtime, *, standalone=False):
                                      ("refinement_a", "Refinement A grid step"),
                                      ("refinement_b", "Refinement B grid step"))
             }
-        ui.label("Grid controls take precedence over the JSON values when saving.").classes("text-xs lab-muted")
+        with ui.row().classes("items-center"):
+            zoning_enabled = ui.switch("Enable hard room zoning")
+            configure_zoning = action_button("Configure Room Zoning", role="general").props("no-caps")
+        ui.label("Grid and zoning controls take precedence over the JSON values when saving.").classes("text-xs lab-muted")
         profile_editor = ui.json_editor({"content": {"json": {}}}).classes(
             "nicegui-json-editor w-full h-[55vh]")
         profile_error = ui.label().classes("text-sm text-rose-300 whitespace-pre-wrap")
@@ -163,6 +167,10 @@ async def main_page(runtime, *, standalone=False):
             profile_name.value = profile.value
             for stage, control in grid_steps.items():
                 control.value = document["floor_plan_solver"][stage]["preparation"].get("coordinate_step", 1)
+            zoning = next(item for item in document["floor_plan_solver"]["initial"]["hard_constraints"]
+                          if item["key"] == "room_zoning")
+            profile_draft["zoning"] = deepcopy(zoning["settings"])
+            zoning_enabled.value = zoning["settings"]["enabled"]
             set_editor(profile_editor, document)
             profile_error.set_text("")
             profile_dialog.open()
@@ -175,6 +183,11 @@ async def main_page(runtime, *, standalone=False):
             payload = await editor_value(profile_editor)
             for stage, control in grid_steps.items():
                 payload["floor_plan_solver"][stage]["preparation"]["coordinate_step"] = control.value
+            zoning = deepcopy(profile_draft["zoning"])
+            zoning["enabled"] = zoning_enabled.value
+            constraints = payload["floor_plan_solver"]["initial"]["hard_constraints"]
+            constraints[:] = [item for item in constraints if item["key"] != "room_zoning"]
+            constraints.append({"key": "room_zoning", "settings": zoning})
             name = (profile_name.value or "").strip()
             expected = profile_draft["expected"] if name == profile_draft["name"] else None
             name = await run.io_bound(runtime.save_profile, name, payload, expected)
@@ -187,6 +200,88 @@ async def main_page(runtime, *, standalone=False):
             profile_error.set_text(str(exc))
         finally:
             save_profile.enable()
+
+    with ui.dialog() as zoning_dialog, ui.card().classes("w-[32rem] max-w-full"):
+        ui.label("Configure Room Zoning").classes("text-lg font-semibold")
+        ui.label("Room centers must stay in allowed cells. Back is at the top.").classes("text-sm lab-muted")
+        zoning_room = ui.select({}, label="Room type").props("outlined dense").classes("w-full")
+        zoning_grid = ui.column().classes("gap-1 items-center")
+        zoning_error = ui.label().classes("text-sm text-rose-300")
+        with ui.row().classes("w-full justify-end"):
+            action_button("Cancel", role="subtle", on_click=zoning_dialog.close)
+            zoning_save = action_button("Save", role="main")
+
+    zoning_draft = {}
+
+    def render_zoning():
+        zoning_grid.clear()
+        if not zoning_room.value:
+            return
+        rule = next(rule for rule in zoning_draft["rules"] if rule["room_type"] == zoning_room.value)
+        selected = set(rule["prohibited"])
+
+        def toggle(cells):
+            cells = set(cells)
+            updated = selected - cells if cells <= selected else selected | cells
+            if len(updated) == 9:
+                zoning_error.set_text("At least one cell must remain allowed.")
+                return
+            rule["prohibited"] = sorted(updated)
+            zoning_error.set_text("")
+            render_zoning()
+
+        with zoning_grid:
+            ui.label("BACK").classes("text-xs font-semibold")
+            with ui.row().classes("items-center gap-1"):
+                ui.label("LEFT").classes("text-xs")
+                with ui.column().classes("gap-1"):
+                    for row in (2, 1, 0):
+                        with ui.row().classes("gap-1"):
+                            for col in range(3):
+                                cell = row * 3 + col
+                                button = ui.button("Prohibited" if cell in selected else "Allowed",
+                                                   on_click=lambda c=cell: toggle([c]))
+                                button.props(f'dense no-caps aria-label="{["Front", "Middle", "Back"][row]} {["left", "center", "right"][col]}: {"prohibited" if cell in selected else "allowed"}"').classes(
+                                    "w-24 " + ("bg-red-800 text-white" if cell in selected else "bg-green-800 text-white"))
+                            ui.button("Row", on_click=lambda r=row: toggle(range(r * 3, r * 3 + 3))).props("dense flat no-caps")
+                    with ui.row().classes("gap-1"):
+                        for col in range(3):
+                            ui.button("Column", on_click=lambda c=col: toggle((c, c + 3, c + 6))).props("dense flat no-caps").classes("w-24")
+                ui.label("RIGHT").classes("text-xs")
+            ui.label("FRONT").classes("text-xs font-semibold")
+            with ui.row():
+                ui.button("Clear room", on_click=lambda: clear_room()).props("dense flat no-caps")
+                ui.button("Restore defaults", on_click=restore_zoning).props("dense flat no-caps")
+
+    def clear_room():
+        next(rule for rule in zoning_draft["rules"] if rule["room_type"] == zoning_room.value)["prohibited"] = []
+        zoning_error.set_text("")
+        render_zoning()
+
+    def restore_zoning():
+        from .storage import ROOT, read_json
+        default = read_json(ROOT / "configuration.default.json")
+        use = next(item for item in default["floor_plan_solver"]["initial"]["hard_constraints"] if item["key"] == "room_zoning")
+        zoning_draft["rules"] = deepcopy(use["settings"]["rules"])
+        zoning_error.set_text("")
+        render_zoning()
+
+    def open_zoning():
+        zoning_draft.clear()
+        zoning_draft.update(deepcopy(profile_draft["zoning"]))
+        options = {rule["room_type"]: rule["room_type"].replace("_", " ").title() for rule in zoning_draft["rules"]}
+        zoning_room.set_options(options, value=next(iter(options)))
+        zoning_error.set_text("")
+        render_zoning()
+        zoning_dialog.open()
+
+    def save_zoning():
+        profile_draft["zoning"] = deepcopy(zoning_draft)
+        zoning_dialog.close()
+
+    zoning_room.on_value_change(lambda _: render_zoning())
+    configure_zoning.on_click(open_zoning)
+    zoning_save.on_click(save_zoning)
 
     def set_busy(value):
         nonlocal busy

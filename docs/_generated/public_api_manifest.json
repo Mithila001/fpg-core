@@ -433,8 +433,13 @@
     },
     "fpg_core.floor_plan_solver": {
       "source": "src/fpg_core/floor_plan_solver/__init__.py",
-      "export_count": 27,
+      "export_count": 32,
       "exports": [
+        "ALL_ZONES",
+        "GRID_SIZE",
+        "zone_cell",
+        "zone_column",
+        "zone_row",
         "DEFAULT_PROFILES",
         "DefaultProfileSettings",
         "ConstraintRegistry",

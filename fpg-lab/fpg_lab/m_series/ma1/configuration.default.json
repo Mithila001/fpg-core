@@ -5,6 +5,74 @@
     "initial": {
       "name": "initial_generation",
       "hard_constraints": [
+          {
+            "key": "room_zoning",
+            "settings": {
+              "enabled": true,
+              "rules": [
+                {
+                  "room_type": "veranda",
+                  "prohibited": [
+                    6,
+                    7,
+                    8
+                  ]
+                },
+                {
+                  "room_type": "garage",
+                  "prohibited": [
+                    6,
+                    7,
+                    8
+                  ]
+                },
+                {
+                  "room_type": "living_room",
+                  "prohibited": [
+                    6,
+                    7,
+                    8
+                  ]
+                },
+                {
+                  "room_type": "kitchen",
+                  "prohibited": [
+                    0,
+                    1,
+                    2
+                  ]
+                },
+                {
+                  "room_type": "bathroom",
+                  "prohibited": [
+                    0,
+                    1,
+                    2
+                  ]
+                },
+                {
+                  "room_type": "attached_bathroom",
+                  "prohibited": [
+                    0,
+                    1,
+                    2
+                  ]
+                },
+                {
+                  "room_type": "bedroom",
+                  "prohibited": []
+                },
+                {
+                  "room_type": "dining_room",
+                  "prohibited": []
+                },
+                {
+                  "room_type": "hallway",
+                  "prohibited": []
+                }
+              ]
+            }
+          },
         {
           "key": "bathroom_hallway_shared_wall",
           "settings": {

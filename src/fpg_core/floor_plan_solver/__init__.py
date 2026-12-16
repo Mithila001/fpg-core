@@ -30,6 +30,7 @@ if TYPE_CHECKING:
         SolverDiagnostics,
         SolverStatus,
     )
+    from .zoning import ALL_ZONES, GRID_SIZE, zone_cell, zone_column, zone_row
     from .diagnostics import analyze_infeasibility
     from .exceptions import FloorPlanSolverError
     from .profiles import (
@@ -44,6 +45,7 @@ if TYPE_CHECKING:
     )
 
 _EXPORTS: dict[str, tuple[str, str]] = {
+    **{name: (".zoning", name) for name in ("ALL_ZONES", "GRID_SIZE", "zone_cell", "zone_column", "zone_row")},
     "FloorPlanSolver": (".api", "FloorPlanSolver"),
     "generate_floor_plan": (".api", "generate_floor_plan"),
     "ConstraintRegistry": (".constraints.registry", "ConstraintRegistry"),
@@ -74,6 +76,7 @@ _EXPORTS: dict[str, tuple[str, str]] = {
 }
 
 __all__ = [
+    "ALL_ZONES", "GRID_SIZE", "zone_cell", "zone_column", "zone_row",
     "DEFAULT_PROFILES",
     "DefaultProfileSettings",
     "ConstraintRegistry",

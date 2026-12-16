@@ -241,3 +241,13 @@ The Evaluation tab follows Openings and replaces Scores. See the [quality profil
 MA1 runs the configurable `veranda_expansion` processor before wall extension.
 Active saved profiles gain this processor on loading; set its `enabled` field to
 false to disable it. The Core post-processing reference describes its limits.
+
+### Initial room zoning
+
+The local profile enables hard room zoning for initial generation. The profile
+editor can disable it while retaining its rules, or configure prohibited cells
+for each room type in an oriented 3 by 3 grid. Defaults prohibit the back row
+for veranda, garage and living room, and the front row for kitchen and both
+bathroom types. Other types are unrestricted. Refinement does not apply zoning.
+See the [Core solver contract](../../../../docs/reference/floor_plan_solver.md#room-zoning)
+for center and boundary semantics.
