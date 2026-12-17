@@ -4,6 +4,7 @@ import sys
 import gymnasium as gym
 import numpy as np
 import pytest
+import torch
 from fpg_training import train
 from gymnasium import spaces
 from stable_baselines3 import SAC
@@ -28,6 +29,21 @@ class SmallEnv(gym.Env):
         return np.array([0.2, 0.4], dtype=np.float32), 2.85, True, False, info
 
 
+class StatefulEnv(SmallEnv):
+    def reset(self, *, seed=None, options=None):
+        super().reset(seed=seed)
+        value = float(self.np_random.random())
+        self.snapshot, self.scenario, self.episode_seed = {"value": value}, {"id": str(value)}, 42
+        return np.array([value, 0.4], dtype=np.float32), {}
+
+    def step(self, action):
+        assert self.snapshot is not None
+        obs, reward, terminated, truncated, info = super().step(action)
+        info["scenario_id"] = self.scenario["id"]
+        self.snapshot = None
+        return obs, reward, terminated, truncated, info
+
+
 def test_train_saves_and_resumes_model_and_replay(monkeypatch, tmp_path):
     catalogue = {"config": {"training": {"algorithm": "SAC", "policy": "MlpPolicy", "num_envs": 1,
                  "gamma": 0, "seed": 42, "device": "cpu"},
@@ -42,6 +58,9 @@ def test_train_saves_and_resumes_model_and_replay(monkeypatch, tmp_path):
     train.main()
     first = output / "checkpoints/step-000000000003"
     assert (first / "model.zip").exists() and (first / "replay_buffer.pkl").exists()
+    assert (first / "random_state.pkl").exists()
+    assert set(json.loads((first / "checkpoint.json").read_text())["sha256"]) == {
+        "model.zip", "replay_buffer.pkl", "random_state.pkl"}
     model = SAC.load(first / "model.zip")
     model.load_replay_buffer(first / "replay_buffer.pkl")
     assert model.num_timesteps == 3 and model._n_updates > 0 and model.replay_buffer.size() == 3
@@ -61,3 +80,30 @@ def test_train_saves_and_resumes_model_and_replay(monkeypatch, tmp_path):
                                       "--steps", "1"])
     with pytest.raises(ValueError, match="latest completed"):
         train.main()
+    (second / "replay_buffer.pkl").write_bytes(b"corrupt")
+    monkeypatch.setattr(sys, "argv", ["train", "resume", "--run", str(output), "--checkpoint", str(second),
+                                      "--steps", "1"])
+    with pytest.raises(ValueError, match="hash mismatch"):
+        train.main()
+
+
+def test_resume_restores_pending_environment_and_random_state(monkeypatch, tmp_path):
+    catalogue = {"config": {"training": {"algorithm": "SAC", "policy": "MlpPolicy", "num_envs": 1,
+                 "gamma": 0, "seed": 42, "device": "cpu"},
+                 "solver": {"initial_time_limit": 20}, "output": {"tensorboard_enabled": False}}}
+    source = tmp_path / "catalogue.json"
+    source.write_text(json.dumps(catalogue), encoding="utf-8")
+    monkeypatch.setattr(train, "FloorPlanEnv", StatefulEnv)
+    for name, steps in (("continuous", "4"), ("resumed", "2")):
+        monkeypatch.setattr(sys, "argv", ["train", "start", "--catalogue", str(source), "--output", str(tmp_path / name),
+                                          "--steps", steps, "--checkpoint-every", "2", "--learning-starts", "1",
+                                          "--batch-size", "2", "--buffer-size", "16"])
+        train.main()
+    run = tmp_path / "resumed"
+    monkeypatch.setattr(sys, "argv", ["train", "resume", "--run", str(run), "--checkpoint",
+                                      str(run / "checkpoints/step-000000000002"), "--steps", "2", "--checkpoint-every", "2"])
+    train.main()
+    continuous = SAC.load(tmp_path / "continuous/checkpoints/step-000000000004/model.zip")
+    resumed = SAC.load(run / "checkpoints/step-000000000004/model.zip")
+    for key, value in continuous.policy.state_dict().items():
+        assert torch.equal(value, resumed.policy.state_dict()[key])

@@ -2,12 +2,19 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
+import importlib.metadata
 import json
 import math
+import pickle
+import random
+import sys
 import time
 import uuid
 from pathlib import Path
 
+import numpy as np
+import torch
 from stable_baselines3 import SAC
 from stable_baselines3.common.callbacks import BaseCallback
 
@@ -44,6 +51,11 @@ class EpisodeLogger(BaseCallback):
         return True
 
 
+def file_hash(path):
+    with path.open("rb") as file:
+        return hashlib.file_digest(file, "sha256").hexdigest()
+
+
 def save_checkpoint(model, run_dir):
     checkpoints = run_dir / "checkpoints"
     name = f"step-{model.num_timesteps:012d}"
@@ -52,7 +64,23 @@ def save_checkpoint(model, run_dir):
     temporary.mkdir(exist_ok=False)
     model.save(temporary / "model.zip")
     model.save_replay_buffer(temporary / "replay_buffer.pkl")
-    write_json(temporary / "checkpoint.json", {"step": model.num_timesteps, "gradient_updates": model._n_updates})
+    env = model.get_env().envs[0].unwrapped
+    state = {"python": random.getstate(), "numpy": np.random.get_state(),
+             "torch": torch.get_rng_state(), "env_rng": env.np_random.bit_generator.state,
+             "action_rng": model.action_space.np_random.bit_generator.state,
+             "snapshot": getattr(env, "snapshot", None), "scenario": getattr(env, "scenario", None),
+             "episode_seed": getattr(env, "episode_seed", None)}
+    if torch.cuda.is_available():
+        state["cuda"] = torch.cuda.get_rng_state_all()
+    with (temporary / "random_state.pkl").open("wb") as file:
+        pickle.dump(state, file)
+    files = ("model.zip", "replay_buffer.pkl", "random_state.pkl")
+    digests = {name: file_hash(temporary / name) for name in files}
+    catalogue_hash = file_hash(run_dir / "catalogue.json")
+    write_json(temporary / "checkpoint.json", {"step": model.num_timesteps, "gradient_updates": model._n_updates,
+               "sha256": digests, "catalogue_sha256": catalogue_hash,
+               "python": sys.version, "versions": {name: importlib.metadata.version(name)
+               for name in ("stable-baselines3", "torch", "gymnasium", "numpy", "fpg-core", "fpg-lab", "fpg-training")}})
     temporary.rename(final)
     return final
 
@@ -126,16 +154,39 @@ def main():
         env = FloorPlanEnv(catalogue, split="train")
         if list(env.room_ids) != run["room_ids"] or env.normalization != run["normalization"]:
             raise ValueError("Run catalogue does not match its saved observation contract")
-        model = SAC.load(checkpoint / "model.zip", env=env, device=run["device"],
+        metadata = json.loads((checkpoint / "checkpoint.json").read_text(encoding="utf-8"))
+        if "sha256" in metadata:
+            if set(metadata["sha256"]) != {"model.zip", "replay_buffer.pkl", "random_state.pkl"}:
+                raise ValueError("Checkpoint manifest is incomplete")
+            if file_hash(run_dir / "catalogue.json") != metadata["catalogue_sha256"]:
+                raise ValueError("Checkpoint catalogue hash does not match run catalogue")
+            for name, expected in metadata["sha256"].items():
+                if file_hash(checkpoint / name) != expected:
+                    raise ValueError(f"Checkpoint file hash mismatch: {name}")
+        model = SAC.load(checkpoint / "model.zip", env=env, device=run["device"], force_reset="sha256" not in metadata,
                          tensorboard_log=str(run_dir / "tensorboard") if catalogue["config"]["output"]["tensorboard_enabled"] else None)
         model.load_replay_buffer(checkpoint / "replay_buffer.pkl")
-        metadata = json.loads((checkpoint / "checkpoint.json").read_text(encoding="utf-8"))
         if model.num_timesteps != metadata["step"] or model._n_updates != metadata["gradient_updates"]:
             raise ValueError("Checkpoint metadata does not match the model")
         existing_steps = [int(p.name.split("-")[1]) for p in (run_dir / "checkpoints").glob("step-*")
                           if p.is_dir() and p.name.split("-")[1].isdigit()]
         if existing_steps and model.num_timesteps != max(existing_steps):
             raise ValueError("Resume requires the latest completed checkpoint")
+        if "sha256" in metadata:
+            with (checkpoint / "random_state.pkl").open("rb") as file:
+                state = pickle.load(file)
+            random.setstate(state["python"])
+            np.random.set_state(state["numpy"])
+            torch.set_rng_state(state["torch"])
+            if "cuda" in state and torch.cuda.is_available():
+                torch.cuda.set_rng_state_all(state["cuda"])
+            env.np_random.bit_generator.state = state["env_rng"]
+            model.action_space.np_random.bit_generator.state = state["action_rng"]
+            if state["snapshot"] is not None:
+                env.snapshot, env.scenario, env.episode_seed = state["snapshot"], state["scenario"], state["episode_seed"]
+                model.get_env().envs[0].needs_reset = False
+            else:
+                model._last_obs = None
     try:
         train(model, run_dir, args.steps, args.checkpoint_every)
     finally:

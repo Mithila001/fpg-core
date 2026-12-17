@@ -96,7 +96,11 @@ class FloorPlanEnv(gym.Env):
             self.scenario = next((row for row in self.scenarios if row["id"] == selected), None)
             if self.scenario is None:
                 raise ValueError(f"Unknown scenario in selected split: {selected}")
-        self.episode_seed = int(self.np_random.integers(0, 2**31 - 1))
+        supplied_seed = options.get("solver_seed")
+        if supplied_seed is not None and (type(supplied_seed) is not int or not 0 <= supplied_seed < 2**31 - 1):
+            raise ValueError("solver_seed must be a nonnegative 31-bit integer")
+        self.episode_seed = (int(self.np_random.integers(0, 2**31 - 1))
+                             if supplied_seed is None else supplied_seed)
         snapshot = prepare_generation(self.scenario["request"], self.catalogue["profile"],
                                       **settings(self.catalogue["config"], self.episode_seed))
         floor = snapshot["input"]["specification"]["floor"]

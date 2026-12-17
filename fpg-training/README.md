@@ -37,8 +37,8 @@ MA2 exposes prepared generation and execution with room-centre hints. In debug
 mode, solver attempt details include time to the first feasible solution. See
 `../fpg-lab/docs/experiments/ma2-architecture.md` for the integration contract.
 The scenario catalogue and baseline commands are available as described below.
-The single-step Gymnasium environment and SAC training runner are available.
-Held-out evaluation and best-model selection remain to be implemented.
+The single-step Gymnasium environment, SAC training runner and held-out
+evaluation commands are available.
 
 The initial configuration is available at `configs/default.toml`. The scenario
 and solver sections control catalogue and baseline runs. The reward section is
@@ -185,10 +185,12 @@ Resume from the latest completed checkpoint with additional steps:
 .\.venv\Scripts\python.exe -m fpg_training.train resume --run runs/sac-smoke-v1 --checkpoint runs/sac-smoke-v1/checkpoints/step-000000000004 --steps 2 --checkpoint-every 2
 ```
 
-The model, optimizer and replay buffer resume, but random-generator and current
-environment states are not restored, so resumed trajectories are not guaranteed
-to match uninterrupted training. Checkpoints are published after completed
-training chunks. If interrupted or if a solver error stops a run, resume from
+New checkpoints save the model, optimizer, replay buffer, random-generator state
+and pending prepared environment state, with file and catalogue hashes. Resume
+checks these hashes and restores the saved states. Identical trajectories are not
+guaranteed across platforms, solver versions or hardware. Earlier checkpoints
+without random state remain loadable and restart the environment's random stream.
+Checkpoints are published after completed training chunks. If interrupted or if a solver error stops a run, resume from
 the latest completed checkpoint. Episode records after that checkpoint remain in
 the log and may be repeated after resumption. Their `segment` identifies each
 separate invocation.
@@ -204,7 +206,46 @@ records, a checkpoint at step 4 and nonzero gradient updates in its
 `checkpoint.json`. After resuming, expect step 6 and six episode records when
 the first run completed without interruption. Share `run.json`,
 `episodes.jsonl`, the checkpoint metadata and console output for review.
-Model evaluation and comparison to held-out baselines are a later phase.
+
+## Held-out evaluation and checkpoint selection
+
+Run a paired comparison against the three existing baselines from PowerShell in
+`fpg-training`. This example uses the resumed smoke-test checkpoint:
+
+```powershell
+.\.venv\Scripts\python.exe -m fpg_training.evaluate run --run runs/sac-smoke-v1 --checkpoint runs/sac-smoke-v1/checkpoints/step-000000000006 --output runs/eval-smoke-v1 --seeds 42
+```
+
+Every held-out floor and seed runs once each with no hints, random hints, grid
+hints and deterministic policy hints. All four use the same frozen catalogue,
+solver configuration and explicit solver seed. For four held-out floors, this
+is 16 MA2 runs and can take several minutes. Multiple seeds can be supplied.
+The new output directory contains the evaluation settings, flushed case records
+and summary. Compare feasibility and critical-pass counts first, followed by
+valid-plan quality and first-feasible timing. The six-step smoke model has not
+trained long enough to support conclusions about policy performance.
+
+To identify the best model from one or more completed evaluations, supply their
+directories:
+
+```powershell
+.\.venv\Scripts\python.exe -m fpg_training.evaluate select-best --run runs/sac-smoke-v1 --evaluations runs/eval-smoke-v1 --output runs/sac-smoke-v1/best.json
+```
+
+For a meaningful comparison, pass several evaluation directories after
+`--evaluations`. Selection checks that they share the same frozen catalogue,
+ordered held-out cases, seeds and baseline strategies, and that records match
+their summaries without operational errors. It ranks policy results by feasible
+count, critical-pass count, mean valid quality and median first-feasible time,
+in that order. Ties select the earlier checkpoint. `best.json` points to the
+selected checkpoint and preserves its evaluation summary. The latest training
+checkpoint remains separately available in `checkpoints/`. Selection never
+overwrites an existing output file.
+
+For review, share `evaluation.json`, `summary.json` and `results.jsonl` from
+each evaluation, plus `best.json` if selection was run. An interrupted
+evaluation retains completed records but has no completed summary. Start a new
+output directory to rerun it.
 
 ## Development
 

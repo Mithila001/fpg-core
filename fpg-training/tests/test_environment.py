@@ -62,6 +62,10 @@ def test_reproducibility_and_input_validation(setup_env):
         with pytest.raises(ValueError):
             env.step(action)
     assert not calls
+    _, selected = env.reset(seed=1, options={"scenario_id": "10x12", "solver_seed": 42})
+    assert selected["solver_seed"] == 42
+    with pytest.raises(ValueError, match="solver_seed"):
+        env.reset(seed=1, options={"solver_seed": 2**31 - 1})
 
 
 def test_outcomes_and_infrastructure_errors(setup_env):
