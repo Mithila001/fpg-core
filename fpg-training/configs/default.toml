@@ -1,0 +1,35 @@
+[scenario]
+preset = "Full"
+size_category = "medium"
+solver_profile = "research-default"
+aspect_ratios = ["1:1", "4:3", "3:2"]
+
+[solver]
+hallway_mode = "solver"
+hallway_min = 1
+hallway_max = 3
+retry_until_feasible = false
+max_attempts = 1
+refinement_rounds = 0
+initial_time_limit = 3.0
+workers = 1
+zoning_enabled = true
+
+[reward]
+infeasible = -1.0
+feasible = 1.0
+critically_valid = 2.0
+quality_bonus_max = 0.90
+speed_bonus_max = 0.05
+
+[training]
+algorithm = "SAC"
+policy = "MlpPolicy"
+device = "cpu"
+gamma = 0.0
+seed = 42
+num_envs = 1
+
+[output]
+runs_directory = "runs"
+tensorboard_enabled = true

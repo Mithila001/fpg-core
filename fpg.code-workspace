@@ -7,6 +7,10 @@
     {
       "name": "FPG Lab",
       "path": "fpg-lab"
+    },
+    {
+    "name": "FPG Training",
+    "path": "fpg-training"
     }
   ],
   "settings": {

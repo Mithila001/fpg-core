@@ -8,6 +8,7 @@ global-exclude __pycache__
 
 # Application and agent workflows are repository-only content.
 prune fpg-lab
+prune fpg-training
 prune .agents
 prune .venv
 prune tests

@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "fpg-training"
+version = "0.1.0"
+description = "Reinforcement learning for floor plan generation"
+requires-python = ">=3.13,<3.14"
+
+dependencies = [
+    "numpy",
+    "gymnasium",
+    "stable-baselines3",
+    "torch",
+    "tensorboard",
+    "fpg-core",
+    "fpg-lab",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest",
+]
+
+[tool.setuptools.packages.find]
+include = ["fpg_training*"]
