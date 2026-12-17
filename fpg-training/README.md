@@ -37,8 +37,8 @@ MA2 exposes prepared generation and execution with room-centre hints. In debug
 mode, solver attempt details include time to the first feasible solution. See
 `../fpg-lab/docs/experiments/ma2-architecture.md` for the integration contract.
 The scenario catalogue and baseline commands are available as described below.
-The single-step Gymnasium environment is available. SAC training and checkpoint
-orchestration remain to be implemented.
+The single-step Gymnasium environment and SAC training runner are available.
+Held-out evaluation and best-model selection remain to be implemented.
 
 The initial configuration is available at `configs/default.toml`. The scenario
 and solver sections control catalogue and baseline runs. The reward section is
@@ -159,6 +159,52 @@ The command performs one solver attempt and can take longer than its configured
 time. A result prints the reward, `True False` for termination and truncation,
 and details including `attempt_count` equal to 1. `unknown` is a valid outcome.
 For analysis, share the printed reset and result lines, including any error.
+
+## SAC training
+
+The runner uses the training split of a frozen catalogue, one environment,
+CPU, SAC `MlpPolicy` and `gamma=0`. From PowerShell in `fpg-training`, run a
+short real smoke test with:
+
+```powershell
+.\.venv\Scripts\python.exe -m fpg_training.train start --catalogue runs/baseline-area-v1/solved-catalogue.json --output runs/sac-smoke-v1 --steps 4 --checkpoint-every 4 --learning-starts 1 --batch-size 2 --buffer-size 1000
+```
+
+This runs four MA2 episodes, each with one solver attempt. It may take several
+minutes. The small learning-start and batch settings allow policy updates during
+the smoke test. They are not a recommendation for a longer experiment. Without
+these overrides the runner uses 100 learning-start steps, a batch size of 256
+and a replay capacity of 100,000. Standard SB3 SAC defaults apply otherwise.
+Each output directory must be new, and each checkpoint contains a model, replay
+buffer and step metadata. The run also saves the catalogue, normalization,
+room order, configuration, episode records and TensorBoard events.
+
+Resume from the latest completed checkpoint with additional steps:
+
+```powershell
+.\.venv\Scripts\python.exe -m fpg_training.train resume --run runs/sac-smoke-v1 --checkpoint runs/sac-smoke-v1/checkpoints/step-000000000004 --steps 2 --checkpoint-every 2
+```
+
+The model, optimizer and replay buffer resume, but random-generator and current
+environment states are not restored, so resumed trajectories are not guaranteed
+to match uninterrupted training. Checkpoints are published after completed
+training chunks. If interrupted or if a solver error stops a run, resume from
+the latest completed checkpoint. Episode records after that checkpoint remain in
+the log and may be repeated after resumption. Their `segment` identifies each
+separate invocation.
+
+To inspect metrics while training, open a second PowerShell in `fpg-training`:
+
+```powershell
+.\.venv\Scripts\tensorboard.exe --logdir runs/sac-smoke-v1/tensorboard
+```
+
+Open the local address printed by TensorBoard. The run should show four episode
+records, a checkpoint at step 4 and nonzero gradient updates in its
+`checkpoint.json`. After resuming, expect step 6 and six episode records when
+the first run completed without interruption. Share `run.json`,
+`episodes.jsonl`, the checkpoint metadata and console output for review.
+Model evaluation and comparison to held-out baselines are a later phase.
 
 ## Development
 

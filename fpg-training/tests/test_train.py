@@ -1,0 +1,63 @@
+import json
+import sys
+
+import gymnasium as gym
+import numpy as np
+import pytest
+from fpg_training import train
+from gymnasium import spaces
+from stable_baselines3 import SAC
+
+
+class SmallEnv(gym.Env):
+    def __init__(self, catalogue, split="train"):
+        self.catalogue = catalogue
+        self.room_ids = ("room",)
+        self.normalization = {"axis": 10, "area": 100, "aspect": 1}
+        self.observation_space = spaces.Box(0, 1, shape=(2,), dtype=np.float32)
+        self.action_space = spaces.Box(-1, 1, shape=(2,), dtype=np.float32)
+
+    def reset(self, *, seed=None, options=None):
+        super().reset(seed=seed)
+        return np.array([0.2, 0.4], dtype=np.float32), {}
+
+    def step(self, action):
+        info = {"scenario_id": "test", "solver_status": "feasible", "passed_critical": True,
+                "first_feasible_seconds": 1.0, "total_score": 90.0,
+                "reward_components": {"base": 2.0, "quality": .81, "speed": .04}}
+        return np.array([0.2, 0.4], dtype=np.float32), 2.85, True, False, info
+
+
+def test_train_saves_and_resumes_model_and_replay(monkeypatch, tmp_path):
+    catalogue = {"config": {"training": {"algorithm": "SAC", "policy": "MlpPolicy", "num_envs": 1,
+                 "gamma": 0, "seed": 42, "device": "cpu"},
+                 "solver": {"initial_time_limit": 20}, "output": {"tensorboard_enabled": True}}}
+    source = tmp_path / "catalogue.json"
+    source.write_text(json.dumps(catalogue), encoding="utf-8")
+    output = tmp_path / "run"
+    monkeypatch.setattr(train, "FloorPlanEnv", SmallEnv)
+    monkeypatch.setattr(sys, "argv", ["train", "start", "--catalogue", str(source), "--output", str(output),
+                                      "--steps", "3", "--checkpoint-every", "3", "--learning-starts", "1",
+                                      "--batch-size", "2", "--buffer-size", "16"])
+    train.main()
+    first = output / "checkpoints/step-000000000003"
+    assert (first / "model.zip").exists() and (first / "replay_buffer.pkl").exists()
+    model = SAC.load(first / "model.zip")
+    model.load_replay_buffer(first / "replay_buffer.pkl")
+    assert model.num_timesteps == 3 and model._n_updates > 0 and model.replay_buffer.size() == 3
+    assert list((output / "tensorboard").rglob("events.out.tfevents.*"))
+    monkeypatch.setattr(sys, "argv", ["train", "resume", "--run", str(output), "--checkpoint", str(first),
+                                      "--steps", "2", "--checkpoint-every", "2"])
+    train.main()
+    second = output / "checkpoints/step-000000000005"
+    resumed = SAC.load(second / "model.zip")
+    resumed.load_replay_buffer(second / "replay_buffer.pkl")
+    assert resumed.num_timesteps == 5 and resumed.replay_buffer.size() == 5
+    assert resumed._n_updates > model._n_updates
+    records = [json.loads(line) for line in (output / "episodes.jsonl").read_text().splitlines()]
+    assert [x["step"] for x in records] == [1, 2, 3, 4, 5]
+    assert records[0]["segment"] != records[-1]["segment"]
+    monkeypatch.setattr(sys, "argv", ["train", "resume", "--run", str(output), "--checkpoint", str(first),
+                                      "--steps", "1"])
+    with pytest.raises(ValueError, match="latest completed"):
+        train.main()
