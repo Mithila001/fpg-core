@@ -4,8 +4,10 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import subprocess
+import sys
 import time
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 from stable_baselines3 import SAC
 
@@ -32,11 +34,26 @@ def evaluate_case(env, model, row, seed):
 
 
 def rank(summary):
+    cases = summary["cases"]
+    if cases <= 0:
+        raise ValueError("Checkpoint evaluation has no attempts")
     quality = summary["mean_valid_score"]
     timing = summary["first_feasible_median_seconds"]
-    return (summary["feasible"], summary["critical_pass"],
+    return (summary["critical_pass"] / cases,
             quality if quality is not None else -math.inf,
+            summary["feasible"] / cases,
             -timing if timing is not None else -math.inf)
+
+
+def checkpoint_in_run(run, reference):
+    """Resolve current relative references and legacy Windows absolute paths."""
+    name = PureWindowsPath(str(reference)).name
+    if not name.startswith("step-") or not name[5:].isdigit():
+        raise ValueError("Invalid checkpoint reference")
+    checkpoint = (run / "checkpoints" / name).resolve()
+    if checkpoint.parent != (run / "checkpoints").resolve():
+        raise ValueError("Checkpoint is outside the run")
+    return checkpoint
 
 
 def main():
@@ -47,11 +64,33 @@ def main():
     evaluate.add_argument("--checkpoint", type=Path, required=True)
     evaluate.add_argument("--output", type=Path, required=True)
     evaluate.add_argument("--seeds", type=int, nargs="+", default=[42])
+    evaluate.add_argument("--baseline", type=Path, help="reuse compatible baseline run records")
     select = sub.add_parser("select-best")
     select.add_argument("--run", type=Path, required=True)
     select.add_argument("--evaluations", type=Path, nargs="+", required=True)
     select.add_argument("--output", type=Path, required=True)
+    batch = sub.add_parser("batch")
+    batch.add_argument("--run", type=Path, required=True)
+    batch.add_argument("--checkpoints", type=Path, nargs="+", required=True)
+    batch.add_argument("--output", type=Path, required=True)
+    batch.add_argument("--seeds", type=int, nargs="+", default=[42])
+    batch.add_argument("--baseline", type=Path)
     args = parser.parse_args()
+    if args.command == "batch":
+        names = [path.name for path in args.checkpoints]
+        if len(set(names)) != len(names):
+            parser.error("checkpoint names must be unique")
+        args.output.mkdir(parents=True, exist_ok=False)
+        baseline = args.baseline
+        for checkpoint in args.checkpoints:
+            destination = args.output / checkpoint.name
+            command = [sys.executable, "-m", "fpg_training.evaluate", "run", "--run", str(args.run),
+                       "--checkpoint", str(checkpoint), "--output", str(destination), "--seeds", *map(str, args.seeds)]
+            if baseline:
+                command.extend(["--baseline", str(baseline)])
+            subprocess.run(command, check=True)
+            baseline = destination
+        return
     if args.command == "run":
         checkpoint = args.checkpoint.resolve()
         if checkpoint.parent != (args.run / "checkpoints").resolve() or not checkpoint.is_dir() or checkpoint.name.endswith(".partial"):
@@ -71,11 +110,41 @@ def main():
         if model.num_timesteps != metadata["step"] or model.observation_space != env.observation_space or model.action_space != env.action_space:
             raise ValueError("Checkpoint does not match its metadata or environment spaces")
         rows = env.scenarios
+        reused = {}
+        if args.baseline:
+            source = json.loads((args.baseline / "catalogue.json").read_text(encoding="utf-8"))
+            if (source["profile"] != catalogue["profile"] or source["config"]["solver"] != catalogue["config"]["solver"]
+                    or source["room_ids"] != catalogue["room_ids"] or source.get("versions") != catalogue.get("versions")):
+                raise ValueError("Baseline profile, solver, room order or dependency versions differ")
+            source_rows = {row["id"]: row for row in source["scenarios"]}
+            for row in rows:
+                old = source_rows.get(row["id"])
+                if old is None or any(old.get(key) != row.get(key) for key in ("request", "width", "length", "split")):
+                    raise ValueError("Baseline scenarios do not match held-out cases")
+            for line in (args.baseline / "results.jsonl").read_text(encoding="utf-8").splitlines():
+                record = json.loads(line)
+                key = (record["scenario_id"], record["seed"], record["strategy"])
+                if key in reused:
+                    raise ValueError("Baseline contains duplicate records")
+                reused[key] = record
+            required = {(row["id"], seed, strategy) for row in rows for seed in args.seeds
+                        for strategy in ("none", "random", "grid")}
+            if not required.issubset(reused):
+                raise ValueError("Baseline does not contain all requested cases and seeds")
+            if any(reused[key].get("attempt_count") != 1 or reused[key].get("split") != "held_out"
+                   or reused[key].get("solver_status") not in ("feasible", "optimal", "unknown", "infeasible")
+                   for key in required):
+                raise ValueError("Baseline contains invalid attempt records")
+            check = summarize([reused[key] for key in required])
+            if any(value["errors"] or value["model_invalid"] or value["no_solver_status"] for value in check.values()):
+                raise ValueError("Baseline contains operational errors")
         args.output.mkdir(parents=True, exist_ok=False)
-        settings = {"checkpoint": str(checkpoint), "model_sha256": file_hash(checkpoint / "model.zip"),
+        write_json(args.output / "catalogue.json", catalogue)
+        settings = {"checkpoint": f"checkpoints/{checkpoint.name}", "model_sha256": file_hash(checkpoint / "model.zip"),
                     "catalogue_sha256": file_hash(catalogue_path), "seeds": args.seeds,
                     "scenario_ids": [r["id"] for r in rows], "split": "held_out",
-                    "strategies": ["none", "random", "grid", "policy"], "step": metadata["step"]}
+                    "strategies": ["none", "random", "grid", "policy"], "step": metadata["step"],
+                    "baseline_source": str(args.baseline) if args.baseline else None}
         write_json(args.output / "evaluation.json", settings)
         records = []
         try:
@@ -84,8 +153,9 @@ def main():
                     for seed in args.seeds:
                         for strategy in settings["strategies"]:
                             progress.update(f"{row['id']} seed={seed} {strategy} running")
+                            key = (row["id"], seed, strategy)
                             record = (evaluate_case(env, model, row, seed) if strategy == "policy"
-                                      else run_case(catalogue, row, seed, strategy))
+                                      else reused[key] if args.baseline else run_case(catalogue, row, seed, strategy))
                             file.write(json.dumps(record, allow_nan=False) + "\n")
                             file.flush()
                             records.append(record)
@@ -94,8 +164,8 @@ def main():
             env.close()
         summary = summarize(records)
         write_json(args.output / "summary.json", summary)
-        table(("Strategy", "Cases", "Feasible", "Critical pass", "Quality", "First median s", "Unknown", "Errors"),
-              [(name, s["cases"], s["feasible"], s["critical_pass"], s["mean_valid_score"],
+        table(("Strategy", "Cases", "Feasible %", "Critical pass %", "Quality", "First median s", "Unknown", "Errors"),
+              [(name, s["cases"], f"{100*s['feasible']/s['cases']:.1f}%", f"{100*s['critical_pass']/s['cases']:.1f}%", s["mean_valid_score"],
                 s["first_feasible_median_seconds"], s["unknown"], s["errors"]) for name, s in summary.items()])
         print(f"Evaluation saved to {args.output}")
         return
@@ -104,7 +174,7 @@ def main():
     for directory in args.evaluations:
         data = json.loads((directory / "evaluation.json").read_text(encoding="utf-8"))
         summary = json.loads((directory / "summary.json").read_text(encoding="utf-8"))
-        checkpoint = Path(data["checkpoint"])
+        checkpoint = checkpoint_in_run(args.run, data["checkpoint"])
         if (data["catalogue_sha256"] != expected_hash or checkpoint.parent.resolve() != (args.run / "checkpoints").resolve()
                 or file_hash(checkpoint / "model.zip") != data["model_sha256"]):
             raise ValueError("Evaluation does not match the run catalogue and checkpoint")
@@ -124,8 +194,8 @@ def main():
     best = max(candidates, key=lambda item: (item[0], -item[1]["step"]))
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with args.output.open("x", encoding="utf-8") as file:
-        json.dump({"checkpoint": best[1]["checkpoint"], "evaluation": str(best[2]),
-                   "selection_order": ["feasible", "critical_pass", "mean_valid_score", "first_feasible_median_seconds"],
+        json.dump({"checkpoint": f"checkpoints/{checkpoint_in_run(args.run, best[1]['checkpoint']).name}", "evaluation": str(best[2]),
+                   "selection_order": ["critical_pass_rate", "mean_valid_score", "feasibility_rate", "first_feasible_median_seconds"],
                    "policy_summary": json.loads((best[2] / "summary.json").read_text(encoding="utf-8"))["policy"]}, file, indent=2)
         file.write("\n")
     print(f"Best checkpoint: {best[1]['checkpoint']} (selection saved to {args.output})")

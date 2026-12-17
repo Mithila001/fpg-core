@@ -5,7 +5,7 @@ import gymnasium as gym
 import numpy as np
 import pytest
 import torch
-from fpg_training import train
+from fpg_training import preflight, train
 from gymnasium import spaces
 from stable_baselines3 import SAC
 
@@ -64,8 +64,11 @@ def test_train_saves_and_resumes_model_and_replay(monkeypatch, tmp_path):
     model = SAC.load(first / "model.zip")
     model.load_replay_buffer(first / "replay_buffer.pkl")
     assert model.num_timesteps == 3 and model._n_updates > 0 and model.replay_buffer.size() == 3
+    monkeypatch.setattr(preflight, "FloorPlanEnv", SmallEnv)
+    assert preflight.inspect(output)["integrity"] == "verified"
     assert list((output / "tensorboard").rglob("events.out.tfevents.*"))
-    monkeypatch.setattr(sys, "argv", ["train", "resume", "--run", str(output), "--checkpoint", str(first),
+    (output / "checkpoints/step-000000000004.partial").mkdir()
+    monkeypatch.setattr(sys, "argv", ["train", "resume", "--run", str(output),
                                       "--steps", "2", "--checkpoint-every", "2"])
     train.main()
     second = output / "checkpoints/step-000000000005"
@@ -85,6 +88,8 @@ def test_train_saves_and_resumes_model_and_replay(monkeypatch, tmp_path):
                                       "--steps", "1"])
     with pytest.raises(ValueError, match="hash mismatch"):
         train.main()
+    with pytest.raises(ValueError, match="hash mismatch"):
+        preflight.inspect(output)
 
 
 def test_resume_restores_pending_environment_and_random_state(monkeypatch, tmp_path):
@@ -107,3 +112,20 @@ def test_resume_restores_pending_environment_and_random_state(monkeypatch, tmp_p
     resumed = SAC.load(run / "checkpoints/step-000000000004/model.zip")
     for key, value in continuous.policy.state_dict().items():
         assert torch.equal(value, resumed.policy.state_dict()[key])
+
+
+def test_catalogue_training_defaults_and_cli_override(monkeypatch, tmp_path):
+    catalogue = {"config": {"training": {"algorithm": "SAC", "policy": "MlpPolicy", "num_envs": 1,
+                 "gamma": 0, "seed": 42, "device": "cpu", "learning_starts": 3,
+                 "batch_size": 4, "buffer_size": 20, "checkpoint_every": 7},
+                 "solver": {"initial_time_limit": 20}, "output": {"tensorboard_enabled": False}}}
+    source = tmp_path / "catalogue.json"
+    source.write_text(json.dumps(catalogue), encoding="utf-8")
+    monkeypatch.setattr(train, "FloorPlanEnv", SmallEnv)
+    seen = []
+    monkeypatch.setattr(train, "train", lambda model, run, steps, interval: seen.append((model, interval)))
+    monkeypatch.setattr(sys, "argv", ["train", "start", "--catalogue", str(source), "--output", str(tmp_path / "run"),
+                                      "--steps", "1", "--batch-size", "2"])
+    train.main()
+    model, interval = seen[0]
+    assert (model.learning_starts, model.batch_size, model.buffer_size, interval) == (3, 2, 20, 7)

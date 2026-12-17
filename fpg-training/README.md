@@ -221,8 +221,8 @@ hints and deterministic policy hints. All four use the same frozen catalogue,
 solver configuration and explicit solver seed. For four held-out floors, this
 is 16 MA2 runs and can take several minutes. Multiple seeds can be supplied.
 The new output directory contains the evaluation settings, flushed case records
-and summary. Compare feasibility and critical-pass counts first, followed by
-valid-plan quality and first-feasible timing. The six-step smoke model has not
+and summary. Compare critical-pass rate across all attempts first, followed by
+valid-plan quality, feasibility rate and first-feasible timing. The six-step smoke model has not
 trained long enough to support conclusions about policy performance.
 
 To identify the best model from one or more completed evaluations, supply their
@@ -235,9 +235,11 @@ directories:
 For a meaningful comparison, pass several evaluation directories after
 `--evaluations`. Selection checks that they share the same frozen catalogue,
 ordered held-out cases, seeds and baseline strategies, and that records match
-their summaries without operational errors. It ranks policy results by feasible
-count, critical-pass count, mean valid quality and median first-feasible time,
-in that order. Ties select the earlier checkpoint. `best.json` points to the
+their summaries without operational errors. It ranks policy results by critical
+pass rate over all attempts, mean quality among critically valid plans,
+feasibility rate over all attempts, and median first-feasible time, in that order.
+If no valid quality or first-feasible time is available, that metric ranks below
+available values. Ties select the earlier checkpoint. `best.json` points to the
 selected checkpoint and preserves its evaluation summary. The latest training
 checkpoint remains separately available in `checkpoints/`. Selection never
 overwrites an existing output file.
@@ -252,3 +254,98 @@ output directory to rerun it.
 Use the dedicated `.venv` environment. Core and Lab are installed as editable dependencies.
 
 Generated training artifacts must remain under `runs/` and must not be tracked by Git.
+
+## Windows preflight and migration preparation
+
+A catalogue freezes the training configuration. Set `learning_starts`,
+`batch_size`, `buffer_size` and `checkpoint_every` in `configs/default.toml`
+before creating a new catalogue. CLI options override these values. Older
+catalogues without those settings retain the original defaults. The runner
+prints its effective settings and shows rolling metrics over the last 100
+completed episodes. Omit `--checkpoint` when resuming to use the latest
+completed checkpoint. Partial checkpoint directories are ignored.
+
+Inspect the latest completed checkpoint and verify its model, replay buffer,
+observation contract and hashes without solving a floor plan:
+
+```powershell
+.\.venv\Scripts\python.exe -m fpg_training.preflight --run runs/sac-smoke-v1
+```
+
+Legacy checkpoints have no recorded hashes, so preflight reports their integrity
+as unavailable. New checkpoints include package versions, Python version,
+platform and repository revision when Git is available. Differences in package
+versions are reported for review. Checkpoint files contain Python pickle data
+and must come from a trusted source.
+
+A matched baseline run can be reused with `--baseline runs/baseline-area-v1`
+on the `evaluate run` command. Profile, solver settings, room IDs, versions,
+held-out cases and requested seeds must match. Missing, duplicate or failed
+baseline records stop evaluation. Reused results retain their original timing.
+To evaluate several checkpoints sequentially, use:
+
+```powershell
+.\.venv\Scripts\python.exe -m fpg_training.evaluate batch --run runs/sac-smoke-v1 --checkpoints runs/sac-smoke-v1/checkpoints/step-000000000004 runs/sac-smoke-v1/checkpoints/step-000000000006 --output runs/eval-batch-v1 --seeds 42 --baseline runs/baseline-area-v1
+```
+
+The batch creates one evaluation directory per checkpoint and reuses the first
+compatible set of baseline records. Pass those directories to `select-best`.
+The `best.json` record identifies the selected checkpoint, while resume defaults
+to the latest completed checkpoint. Existing outputs are not overwritten.
+
+For migration, transfer the repository checkout plus the selected run directory,
+including its frozen `catalogue.json`, `run.json`, checkpoints and evaluation
+records. Exclude `.venv` directories and temporary test artifacts. Evaluation
+records created by the updated code use run-relative checkpoint references.
+Legacy Windows references resolve by checkpoint name and are verified by model
+hash before selection. Do not assume bit-for-bit solver reproducibility across
+operating systems or hardware.
+
+After the Ubuntu VM is authorized and ready, use a separate Python 3.13 virtual
+environment. Install compatible CPU PyTorch and install this checkout's Core,
+Lab and Training projects in editable mode using their `pyproject.toml` files.
+The Windows dependency snapshot contains Windows-specific packages and is not
+a Linux lockfile. Run the preflight command in the new environment, review
+version differences, then perform a small resume and matched evaluation before
+long training. The Linux dependency resolution and cross-platform resume have
+not yet been tested.
+
+From the repository root on Ubuntu, the intended starting commands are:
+
+```bash
+python3.13 -m venv fpg-training/.venv
+source fpg-training/.venv/bin/activate
+python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+python -m pip install -e . -e ./fpg-lab -e ./fpg-training
+cd fpg-training
+python -m fpg_training.preflight --run runs/sac-smoke-v1
+```
+
+Resolve and record compatible package versions on the VM before resuming. The
+preflight command reports saved and installed version differences when recorded.
+
+### Manual Windows validation
+
+For a bounded recovery check, start eight episodes with a checkpoint every four:
+
+```powershell
+.\.venv\Scripts\python.exe -m fpg_training.train start --catalogue runs/baseline-area-v1/solved-catalogue.json --output runs/sac-recovery-v1 --steps 8 --checkpoint-every 4 --learning-starts 1 --batch-size 2 --buffer-size 1000
+```
+
+After the step-4 checkpoint is printed, interrupt with Ctrl+C. Then inspect and
+resume for four additional episodes:
+
+```powershell
+.\.venv\Scripts\python.exe -m fpg_training.preflight --run runs/sac-recovery-v1
+.\.venv\Scripts\python.exe -m fpg_training.train resume --run runs/sac-recovery-v1 --steps 4 --checkpoint-every 4
+```
+
+Expect preflight to report verified integrity and step 4, and resume to produce
+step 8. If step 8 had already completed before interruption, preflight reports
+8 and resume produces step 12 instead. Checkpoints after a completed chunk are
+retained. Episode records from an interrupted chunk may be repeated under a new
+segment. Share `run.json`, `episodes.jsonl`, checkpoint metadata and console
+output for review. Use the evaluation batch command above for a separate paired
+comparison, then provide each evaluation's `evaluation.json`, `summary.json` and
+`results.jsonl`. A short pilot's size should be chosen after measuring actual
+episode throughput and reviewing the evaluation results.

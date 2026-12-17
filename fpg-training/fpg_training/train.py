@@ -6,11 +6,15 @@ import hashlib
 import importlib.metadata
 import json
 import math
+import os
 import pickle
+import platform
 import random
+import subprocess
 import sys
 import time
 import uuid
+from collections import deque
 from pathlib import Path
 
 import numpy as np
@@ -29,6 +33,7 @@ class EpisodeLogger(BaseCallback):
         self.records = records
         self.progress = progress
         self.segment = segment
+        self.recent = deque(maxlen=100)
 
     def _on_step(self):
         info = self.locals["infos"][0]
@@ -37,6 +42,18 @@ class EpisodeLogger(BaseCallback):
                   **{key: value for key, value in info.items() if key != "terminal_observation"}}
         self.records.write(json.dumps(record, allow_nan=False) + "\n")
         self.records.flush()
+        self.recent.append(info)
+        n = len(self.recent)
+        valid = [x["total_score"] for x in self.recent if x["passed_critical"] is True and x["total_score"] is not None]
+        times = [x["first_feasible_seconds"] for x in self.recent if x["first_feasible_seconds"] is not None]
+        self.progress.context = (f"| last {n} critical {sum(x['passed_critical'] is True for x in self.recent)/n:.0%} "
+                                 f"feasible {sum(x['solver_status'] in ('feasible', 'optimal') for x in self.recent)/n:.0%} "
+                                 f"quality {sum(valid)/len(valid):.1f}" if valid else
+                                 f"| last {n} critical {sum(x['passed_critical'] is True for x in self.recent)/n:.0%} "
+                                 f"feasible {sum(x['solver_status'] in ('feasible', 'optimal') for x in self.recent)/n:.0%} quality n/a")
+        self.progress.context += f" first-feasible {sum(times)/len(times):.1f}s" if times else " first-feasible n/a"
+        elapsed = time.monotonic() - self.progress.started
+        self.progress.context += f" | {self.num_timesteps - self.progress.start_step:.0f} episodes / {elapsed:.0f}s"
         self.logger.record("floorplan/reward", reward)
         self.logger.record("floorplan/feasible", float(info["solver_status"] in ("feasible", "optimal")))
         self.logger.record("floorplan/critical_pass", float(info["passed_critical"] is True))
@@ -54,6 +71,17 @@ class EpisodeLogger(BaseCallback):
 def file_hash(path):
     with path.open("rb") as file:
         return hashlib.file_digest(file, "sha256").hexdigest()
+
+
+def repository_revision():
+    try:
+        result = subprocess.run(["git", "-c", f"safe.directory={Path(__file__).resolve().parents[2].as_posix()}",
+                                 "rev-parse", "HEAD"], cwd=Path(__file__).resolve().parents[2],
+                                capture_output=True, text=True, check=True,
+                                env={**os.environ, "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull})
+        return result.stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        return None
 
 
 def save_checkpoint(model, run_dir):
@@ -79,7 +107,8 @@ def save_checkpoint(model, run_dir):
     catalogue_hash = file_hash(run_dir / "catalogue.json")
     write_json(temporary / "checkpoint.json", {"step": model.num_timesteps, "gradient_updates": model._n_updates,
                "sha256": digests, "catalogue_sha256": catalogue_hash,
-               "python": sys.version, "versions": {name: importlib.metadata.version(name)
+               "python": sys.version, "platform": platform.platform(), "revision": repository_revision(),
+               "versions": {name: importlib.metadata.version(name)
                for name in ("stable-baselines3", "torch", "gymnasium", "numpy", "fpg-core", "fpg-lab", "fpg-training")}})
     temporary.rename(final)
     return final
@@ -110,23 +139,26 @@ def main():
     start.add_argument("--catalogue", type=Path, required=True)
     start.add_argument("--output", type=Path, required=True)
     start.add_argument("--steps", type=int, required=True)
-    start.add_argument("--checkpoint-every", type=int, default=100)
-    start.add_argument("--learning-starts", type=int, default=100)
-    start.add_argument("--batch-size", type=int, default=256)
-    start.add_argument("--buffer-size", type=int, default=100000)
+    start.add_argument("--checkpoint-every", type=int)
+    start.add_argument("--learning-starts", type=int)
+    start.add_argument("--batch-size", type=int)
+    start.add_argument("--buffer-size", type=int)
     resume = sub.add_parser("resume")
     resume.add_argument("--run", type=Path, required=True)
-    resume.add_argument("--checkpoint", type=Path, required=True)
+    resume.add_argument("--checkpoint", type=Path)
     resume.add_argument("--steps", type=int, required=True)
-    resume.add_argument("--checkpoint-every", type=int, default=100)
+    resume.add_argument("--checkpoint-every", type=int)
     args = parser.parse_args()
-    if args.steps <= 0 or args.checkpoint_every <= 0:
-        parser.error("steps and checkpoint interval must be positive")
+    if args.steps <= 0:
+        parser.error("steps must be positive")
     if args.command == "start":
-        if args.learning_starts < 0 or args.batch_size < 1 or args.buffer_size < 1:
-            parser.error("learning-starts must be nonnegative and batch-size and buffer-size positive")
         catalogue = json.loads(args.catalogue.read_text(encoding="utf-8"))
         config = catalogue["config"]["training"]
+        for key, default in (("checkpoint_every", 100), ("learning_starts", 100), ("batch_size", 256), ("buffer_size", 100000)):
+            if getattr(args, key) is None:
+                setattr(args, key, config.get(key, default))
+        if args.checkpoint_every <= 0 or args.learning_starts < 0 or args.batch_size < 1 or args.buffer_size < 1:
+            parser.error("training intervals and sizes must be valid positive integers")
         if (config["algorithm"] != "SAC" or config["policy"] != "MlpPolicy"
                 or config["num_envs"] != 1 or not math.isfinite(config["gamma"]) or config["gamma"] != 0):
             parser.error("Expected SAC, MlpPolicy, one environment and gamma=0")
@@ -137,6 +169,7 @@ def main():
         write_json(args.output / "run.json", {"algorithm": "SAC", "seed": config["seed"], "device": config["device"],
                    "gamma": config["gamma"], "learning_starts": args.learning_starts, "batch_size": args.batch_size,
                    "buffer_size": args.buffer_size,
+                   "checkpoint_every": args.checkpoint_every, "revision": repository_revision(), "platform": platform.platform(),
                    "room_ids": list(env.room_ids), "normalization": env.normalization})
         model = SAC("MlpPolicy", env, seed=config["seed"], gamma=config["gamma"], device=config["device"],
                     learning_starts=args.learning_starts, batch_size=args.batch_size,
@@ -146,11 +179,20 @@ def main():
         run_dir = args.output
     else:
         run_dir = args.run
-        checkpoint = args.checkpoint.resolve()
+        if args.checkpoint is None:
+            available = sorted(p for p in (run_dir / "checkpoints").glob("step-*")
+                               if p.is_dir() and p.name[5:].isdigit())
+            if not available:
+                parser.error("no completed checkpoints found in the run")
+            checkpoint = available[-1].resolve()
+        else:
+            checkpoint = args.checkpoint.resolve()
         if checkpoint.parent != (run_dir / "checkpoints").resolve() or not checkpoint.is_dir() or checkpoint.name.endswith(".partial"):
             parser.error("checkpoint must be a completed checkpoint inside the run")
         catalogue = json.loads((run_dir / "catalogue.json").read_text(encoding="utf-8"))
         run = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
+        if args.checkpoint_every is None:
+            args.checkpoint_every = run.get("checkpoint_every", 100)
         env = FloorPlanEnv(catalogue, split="train")
         if list(env.room_ids) != run["room_ids"] or env.normalization != run["normalization"]:
             raise ValueError("Run catalogue does not match its saved observation contract")
@@ -187,6 +229,9 @@ def main():
                 model.get_env().envs[0].needs_reset = False
             else:
                 model._last_obs = None
+    if args.checkpoint_every <= 0:
+        parser.error("checkpoint interval must be positive")
+    print(f"Training SAC on {config if args.command == 'start' else run}; solver {catalogue['config']['solver']}", flush=True)
     try:
         train(model, run_dir, args.steps, args.checkpoint_every)
     finally:

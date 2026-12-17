@@ -44,14 +44,15 @@ def test_matched_evaluation_and_selection(monkeypatch, tmp_path):
     checkpoint.mkdir(parents=True)
     (checkpoint / "model.zip").write_bytes(b"model")
     (checkpoint / "checkpoint.json").write_text(json.dumps({"step": 6}), encoding="utf-8")
-    catalogue = {"scenarios": [{"id": "floor", "split": "held_out"}], "room_ids": ["room"]}
+    catalogue = {"scenarios": [{"id": "floor", "split": "held_out"}], "room_ids": ["room"],
+                 "profile": {}, "config": {"solver": {}}, "versions": {}}
     (run / "catalogue.json").write_text(json.dumps(catalogue), encoding="utf-8")
     (run / "run.json").write_text(json.dumps({"room_ids": ["room"], "normalization": {"axis": 10}, "device": "cpu"}), encoding="utf-8")
     calls = []
     def baseline(cat, row, seed, strategy):
         calls.append((row["id"], seed, strategy))
         return {"scenario_id": row["id"], "split": row["split"], "seed": seed, "strategy": strategy,
-                "solver_status": "unknown", "first_feasible_seconds": None, "passed_critical": None,
+                "solver_status": "unknown", "attempt_count": 1, "first_feasible_seconds": None, "passed_critical": None,
                 "total_score": None, "error": None, "evaluation_error": None, "opening_error": None,
                 "elapsed_seconds": .01}
     monkeypatch.setattr(evaluate, "FloorPlanEnv", FakeEnv)
@@ -66,10 +67,25 @@ def test_matched_evaluation_and_selection(monkeypatch, tmp_path):
     assert {(r["seed"], r["strategy"]) for r in records} == {(s, t) for s in (41, 42) for t in ("none", "random", "grid", "policy")}
     summary = json.loads((output / "summary.json").read_text())
     assert summary["policy"]["feasible"] == 2 and summary["policy"]["critical_pass"] == 2
+    monkeypatch.setattr(evaluate, "run_case", lambda *args: pytest.fail("baseline was rerun"))
+    reused = tmp_path / "reused"
+    monkeypatch.setattr(sys, "argv", ["evaluate", "run", "--run", str(run), "--checkpoint", str(checkpoint),
+                                      "--output", str(reused), "--seeds", "41", "42", "--baseline", str(output)])
+    evaluate.main()
+    assert json.loads((reused / "summary.json").read_text())["none"]["cases"] == 2
+    baseline_catalogue = json.loads((output / "catalogue.json").read_text())
+    baseline_catalogue["profile"] = {"changed": True}
+    (output / "catalogue.json").write_text(json.dumps(baseline_catalogue), encoding="utf-8")
+    monkeypatch.setattr(sys, "argv", ["evaluate", "run", "--run", str(run), "--checkpoint", str(checkpoint),
+                                      "--output", str(tmp_path / "mismatch"), "--seeds", "41", "42", "--baseline", str(output)])
+    with pytest.raises(ValueError, match="differ"):
+        evaluate.main()
     choice = tmp_path / "best.json"
     monkeypatch.setattr(sys, "argv", ["evaluate", "select-best", "--run", str(run), "--evaluations", str(output), "--output", str(choice)])
     evaluate.main()
-    assert json.loads(choice.read_text())["policy_summary"]["critical_pass"] == 2
+    selected = json.loads(choice.read_text())
+    assert selected["policy_summary"]["critical_pass"] == 2
+    assert selected["selection_order"] == ["critical_pass_rate", "mean_valid_score", "feasibility_rate", "first_feasible_median_seconds"]
     with pytest.raises(FileExistsError):
         evaluate.main()
 
@@ -79,3 +95,38 @@ def test_policy_evaluation_preserves_explicit_solver_seed():
     record = evaluate.evaluate_case(env, FakeModel(), env.scenarios[0], 42)
     assert env.seen == [(42, {"scenario_id": "floor", "solver_seed": 42})]
     assert record["seed"] == 42 and record["strategy"] == "policy"
+
+
+def test_checkpoint_references_survive_migration(tmp_path):
+    target = (tmp_path / "checkpoints/step-000000000006").resolve()
+    assert evaluate.checkpoint_in_run(tmp_path, "checkpoints/step-000000000006") == target
+    assert evaluate.checkpoint_in_run(tmp_path, r"F:\old\checkpoints\step-000000000006") == target
+    with pytest.raises(ValueError):
+        evaluate.checkpoint_in_run(tmp_path, "../unrelated")
+
+
+def test_batch_reuses_first_evaluation_for_later_checkpoints(monkeypatch, tmp_path):
+    commands = []
+    monkeypatch.setattr(evaluate.subprocess, "run", lambda command, check: commands.append(command))
+    root = tmp_path / "batch"
+    monkeypatch.setattr(sys, "argv", ["evaluate", "batch", "--run", str(tmp_path / "run"),
+                                      "--checkpoints", "step-0001", "step-0002", "--output", str(root)])
+    evaluate.main()
+    assert "--baseline" not in commands[0]
+    assert commands[1][-2:] == ["--baseline", str(root / "step-0001")]
+
+
+def test_ranking_uses_all_attempts_and_requested_priority():
+    def summary(cases, passed, quality, feasible, timing):
+        return {"cases": cases, "critical_pass": passed, "mean_valid_score": quality,
+                "feasible": feasible, "first_feasible_median_seconds": timing}
+
+    # A perfect conditional pass rate among feasible results is still 1/4 overall.
+    assert evaluate.rank(summary(4, 2, 70, 2, 10)) > evaluate.rank(summary(4, 1, 100, 4, 1))
+    assert evaluate.rank(summary(4, 2, 80, 2, 10)) > evaluate.rank(summary(4, 2, 79, 4, 1))
+    assert evaluate.rank(summary(4, 2, 80, 3, 10)) > evaluate.rank(summary(4, 2, 80, 2, 1))
+    assert evaluate.rank(summary(4, 2, 80, 3, 3)) > evaluate.rank(summary(4, 2, 80, 3, 4))
+    assert evaluate.rank(summary(8, 2, 100, 2, 1)) < evaluate.rank(summary(4, 2, 60, 4, 10))
+    assert evaluate.rank(summary(4, 0, None, 0, None)) < evaluate.rank(summary(4, 1, 1, 1, 100))
+    with pytest.raises(ValueError, match="no attempts"):
+        evaluate.rank(summary(0, 0, None, 0, None))
