@@ -36,9 +36,69 @@ The project foundation is complete. Dependencies, package imports, SAC training 
 MA2 exposes prepared generation and execution with room-centre hints. In debug
 mode, solver attempt details include time to the first feasible solution. See
 `../fpg-lab/docs/experiments/ma2-architecture.md` for the integration contract.
-Scenario generation and the training environment remain to be implemented.
+The scenario catalogue and baseline commands are available as described below.
+The Gymnasium training environment remains to be implemented.
 
-The initial configuration is available at `configs/default.toml`. Configuration semantics and MA2 integration remain to be implemented.
+The initial configuration is available at `configs/default.toml`. The scenario
+and solver sections control catalogue and baseline runs. Reward and training
+settings are reserved for the later training environment.
+
+## Scenario catalogue and baselines
+
+Run the following commands in PowerShell from the `fpg-training` directory, using
+the dedicated environment. The defaults use the MA2 `Full` medium preset and
+`research-default` profile from MA2's local `state.json`. The catalogue embeds
+copies of the selected profile, preset requests, settings and dependency versions.
+
+```powershell
+.\.venv\Scripts\python.exe -m fpg_training.experiments catalogue --output runs/catalogue-v1.json
+.\.venv\Scripts\python.exe -m fpg_training.experiments baselines --catalogue runs/catalogue-v1.json --output runs/baseline-v1 --seeds 42
+```
+
+The first command prepares candidates without solving them. It tries widths
+90, 100, 110, 120 and 130 project units and ratios 1:1, 4:3 and 3:2. A ratio
+means length divided by width. One metre is 10 project units. Each length limit
+is the requested width multiplied by the ratio and rounded up to a whole unit.
+MA2 can select a smaller floor, so the catalogue records both the limits and
+the actual dimensions, area, aspect residual, area retention and coverage.
+Preparation failures, floors retaining less than 70% of requested area, floors
+whose aspect ratio differs by more than 5%, and duplicate actual floors are
+recorded under `rejected`. The thresholds and widths are provisional and must
+be reviewed against the resulting cases.
+
+Accepted floors receive a deterministic seeded training or held-out split.
+They are initially marked `unverified`, because preprocessing does not prove
+solver feasibility. Check that the catalogue contains both splits and enough
+different floor sizes and ratios before running baselines. If it does not,
+adjust `configs/default.toml` and write to a new catalogue path. Outputs are
+never overwritten by these commands.
+
+The baseline command runs no-hint, seeded random-centre and deterministic grid
+hints for each prepared case and seed. It uses one initial attempt, three
+seconds, one solver worker, no refinement, solver-selected hallways and zoning
+enabled, as configured in the catalogue. The first command above is inexpensive
+preprocessing. The second can perform up to 45 full generation runs for the
+15 candidate floors and may take several minutes or longer. Review the
+catalogue before starting it. Add seeds, for example `--seeds 42 43 44`, for a
+more informative comparison after the initial run. Use `--split train` or
+`--split held_out` to run one split.
+
+The output directory contains a frozen `catalogue.json`, run settings in
+`run.json`, one flushed record per attempt in `results.jsonl`, aggregate counts
+and timings by strategy and split in `summary.json`, and per-floor observations
+in `viability.json`. `solved-catalogue.json` includes only floors where at least
+one baseline found a solution. A `not_demonstrated` result does not establish
+infeasibility. Median and 95th-percentile first-feasible times include successful
+timings only. Compare feasibility, critical validity and valid-plan quality
+before timing. Episode throughput includes all pipeline stages.
+
+A useful first result has both train and held-out floors, valid solver statuses
+for all attempts, first-feasible timing for solved attempts, and no unexpected
+setup, opening or evaluation errors. Some timeouts or infeasible cases can be
+useful evidence. Send the catalogue, `summary.json`, `viability.json` and
+`results.jsonl` for analysis. Keep the frozen catalogue with those results. If
+the process is interrupted, completed records remain in `results.jsonl`; start
+a new output directory for a fresh complete comparison.
 
 ## Development
 

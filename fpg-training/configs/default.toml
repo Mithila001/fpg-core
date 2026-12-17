@@ -3,6 +3,12 @@ preset = "Full"
 size_category = "medium"
 solver_profile = "research-default"
 aspect_ratios = ["1:1", "4:3", "3:2"]
+# Candidate widths in project units (10 units per metre). Length limits follow
+# the requested length/width aspect ratio. Calibrate after reviewing results.
+widths = [90, 100, 110, 120, 130]
+min_area_retention = 0.70
+max_aspect_error_fraction = 0.05
+held_out_fraction = 0.25
 
 [solver]
 hallway_mode = "solver"
