@@ -19,6 +19,8 @@ from fpg_lab.m_series.ma2 import execute_generation, prepare_generation
 
 from fpg_core.floor_plan_preprocessing import FloorPlanPreprocessingError
 
+from . import presentation
+
 
 def load_inputs(config_path, state_path):
     with config_path.open("rb") as file:
@@ -28,6 +30,20 @@ def load_inputs(config_path, state_path):
     preset = copy.deepcopy(state["presets"][scenario["preset"]])
     preset["size"] = scenario["size_category"]
     profile = copy.deepcopy(state["profiles"][scenario["solver_profile"]])
+    units = profile["project_units_per_meter"]
+    if not math.isfinite(units) or units <= 0:
+        raise ValueError("project_units_per_meter must be positive and finite")
+    preprocessing = profile["preprocessing"]
+    preprocessing["required_area_buffer"] = scenario["required_area_buffer_m2"] * units**2
+    preprocessing["floor_area_buffer"] = scenario["floor_area_buffer_m2"] * units**2
+    rules = []
+    for ratio in scenario["aspect_ratios"]:
+        width_part, length_part = (float(part) for part in ratio.split(":"))
+        if not all(math.isfinite(part) and part > 0 for part in (width_part, length_part)):
+            raise ValueError(f"Invalid aspect ratio {ratio!r}")
+        rules.append({"label": f"{ratio.split(':')[1]}:{ratio.split(':')[0]}",
+                      "canonical_value": length_part / width_part})
+    preprocessing["supported_aspect_ratios"] = rules
     initial = profile["floor_plan_solver"]["initial"]
     initial["solver"]["num_search_workers"] = solver["workers"]
     zoning = next(c for c in initial["hard_constraints"] if c["key"] == "room_zoning")
@@ -36,9 +52,13 @@ def load_inputs(config_path, state_path):
         raise ValueError("Catalogue requires solver hallway mode and one attempt")
     if solver["refinement_rounds"] != 0:
         raise ValueError("Baselines require zero refinement rounds")
-    widths = scenario["widths"]
-    if not widths or any(type(w) is not int or w <= 0 for w in widths):
-        raise ValueError("Scenario widths must be positive whole project units")
+    areas = scenario["target_areas_m2"]
+    minimum = scenario["minimum_area_m2"]
+    if (not areas or not math.isfinite(minimum) or minimum <= 0
+            or any(type(a) not in (int, float) or not math.isfinite(a) or a < minimum for a in areas)
+            or any(type(scenario[key]) not in (int, float) or not math.isfinite(scenario[key]) or scenario[key] < 0
+                   for key in ("required_area_buffer_m2", "floor_area_buffer_m2"))):
+        raise ValueError("Areas must be finite, nonnegative and targets at least the minimum")
     if (not 0 < scenario["min_area_retention"] <= 1
             or not 0 < scenario["held_out_fraction"] < 1
             or not 0 <= scenario["max_aspect_error_fraction"] < 1):
@@ -59,35 +79,39 @@ def settings(config, seed):
                 configuration_id=config["scenario"]["solver_profile"])
 
 
-def build_catalogue(config, preset, profile):
+def build_catalogue(config, preset, profile, progress=None):
     scenario = config["scenario"]
     accepted, rejected, seen = [], [], set()
     for ratio in scenario["aspect_ratios"]:
         parts = ratio.split(":")
         if len(parts) != 2:
             raise ValueError(f"Invalid aspect ratio {ratio!r}")
-        numerator, denominator = map(float, parts)
-        if not all(math.isfinite(x) and x > 0 for x in (numerator, denominator)):
+        width_part, length_part = map(float, parts)
+        if not all(math.isfinite(x) and x > 0 for x in (width_part, length_part)):
             raise ValueError(f"Invalid aspect ratio {ratio!r}")
-        for width in scenario["widths"]:
-            length = math.ceil(width * numerator / denominator)
+        for target_area in scenario["target_areas_m2"]:
+            area_units = target_area * profile["project_units_per_meter"] ** 2
+            width = math.ceil(math.sqrt(area_units * width_part / length_part))
+            length = math.ceil(area_units / width)
             request = copy.deepcopy(preset)
             request["floor_limits"] = {"max_width": width, "max_length": length}
-            request["aspect_ratio"] = ratio
+            request["aspect_ratio"] = length_part / width_part
             row = {"request": request, "ratio": ratio, "requested_width": width,
-                   "requested_length": length}
+                   "requested_length": length, "target_area_m2": target_area}
             try:
                 snapshot = prepare_generation(request, profile, **settings(config, config["training"]["seed"]))
                 floor = snapshot["input"]["specification"]["floor"]
                 fw, fl = floor["width"], floor["length"]
                 retention = fw * fl / (width * length)
-                aspect_error = abs(fl / fw - numerator / denominator) / (numerator / denominator)
+                aspect_error = abs(fl / fw - length_part / width_part) / (length_part / width_part)
                 row.update(width=fw, length=fl, area=fw * fl, area_retention=retention,
-                           aspect_residual=abs(fl - fw * numerator / denominator),
+                           aspect_residual=abs(fl - fw * length_part / width_part),
                            aspect_error_fraction=aspect_error,
                            coverage=snapshot["coverage"])
                 key = (fw, fl)
-                if retention < scenario["min_area_retention"]:
+                if fw * fl < scenario["minimum_area_m2"] * profile["project_units_per_meter"] ** 2:
+                    row["reason"] = "below_experimental_minimum_area"
+                elif retention < scenario["min_area_retention"]:
                     row["reason"] = "area_retention_below_threshold"
                 elif aspect_error > scenario["max_aspect_error_fraction"]:
                     row["reason"] = "aspect_error_above_threshold"
@@ -98,6 +122,8 @@ def build_catalogue(config, preset, profile):
                     row["id"] = f"{fw}x{fl}"
                     row["viability"] = "unverified"
                     accepted.append(row)
+                    if progress:
+                        progress(row, "accepted")
                     continue
             except (ValueError, FloorPlanPreprocessingError) as exc:
                 row["reason"] = f"preparation_failed: {exc}"
@@ -106,6 +132,8 @@ def build_catalogue(config, preset, profile):
                     raise
                 row["reason"] = f"preparation_failed: {exc.__cause__}"
             rejected.append(row)
+            if progress:
+                progress(row, "rejected")
     # Stable seeded split by prepared floor, independent of input ordering.
     seed = config["training"]["seed"]
     accepted.sort(key=lambda row: hashlib.sha256(f"{seed}:{row['id']}".encode()).digest())
@@ -116,7 +144,7 @@ def build_catalogue(config, preset, profile):
     else:
         for row in accepted:
             row["split"] = "train"
-    return {"version": 1, "config": config, "profile": profile,
+    return {"version": 1, "aspect_ratio_convention": "width:length", "config": config, "profile": profile,
             "python": sys.version,
             "versions": {name: importlib.metadata.version(name) for name in ("fpg-core", "fpg-lab", "fpg-training", "ortools")},
             "room_ids": [r["id"] for r in preset["rooms"]],
@@ -181,7 +209,12 @@ def summarize(records):
             "model_invalid": sum(r["solver_status"] == "model_invalid" for r in rows),
             "no_solver_status": sum(r["solver_status"] is None for r in rows),
             "critical_pass": sum(r["passed_critical"] is True for r in rows),
-            "errors": sum(r["error"] is not None or r["evaluation_error"] is not None or r["opening_error"] is not None for r in rows),
+            "errors": sum((r["error"] is not None and not (
+                r["solver_status"] in ("unknown", "infeasible")
+                and r["error"].get("stage") == "initial"
+                and r["error"].get("type") == "RuntimeError"
+                and r["error"].get("message", "").startswith(r["solver_status"] + ": ")))
+                or r["evaluation_error"] is not None or r["opening_error"] is not None for r in rows),
             "mean_valid_score": statistics.mean(valid_scores) if valid_scores else None,
             "first_feasible_median_seconds": statistics.median(times) if times else None,
             "first_feasible_p95_seconds": times[math.ceil(.95 * len(times)) - 1] if times else None,
@@ -209,11 +242,22 @@ def main():
     args = parser.parse_args()
     if args.command == "catalogue":
         config, preset, profile = load_inputs(args.config, args.state)
-        catalogue = build_catalogue(config, preset, profile)
+        if args.output.exists():
+            raise FileExistsError(f"Output already exists: {args.output}")
+        presentation.solver_settings(config, profile)
+        total = len(config["scenario"]["aspect_ratios"]) * len(config["scenario"]["target_areas_m2"])
+        with presentation.Progress(total) as progress:
+            def on_candidate(row, status):
+                progress.update(f"{row['ratio']} {row['target_area_m2']} m2 {status}", progress.completed + 1)
+            catalogue = build_catalogue(config, preset, profile, progress=on_candidate)
         args.output.parent.mkdir(parents=True, exist_ok=True)
         with args.output.open("x", encoding="utf-8") as file:
             json.dump(catalogue, file, indent=2, allow_nan=False)
             file.write("\n")
+        presentation.table(("Ratio W:L", "Target m2", "Limits", "Prepared", "Result"), [
+            (row["ratio"], row["target_area_m2"], f"{row['requested_width']}x{row['requested_length']}",
+             f"{row['width']}x{row['length']}" if "width" in row else "-", row.get("reason", row.get("split")))
+            for row in catalogue["scenarios"] + catalogue["rejected"]])
         print(f"Prepared {len(catalogue['scenarios'])} scenarios, rejected {len(catalogue['rejected'])}: {args.output}")
         return
     catalogue = json.loads(args.catalogue.read_text(encoding="utf-8"))
@@ -226,15 +270,20 @@ def main():
     write_json(args.output / "catalogue.json", catalogue)
     write_json(args.output / "run.json", {"seeds": args.seeds, "split": args.split, "strategies": ["none", "random", "grid"]})
     records = []
-    with (args.output / "results.jsonl").open("x", encoding="utf-8") as file:
+    presentation.solver_settings(catalogue["config"], catalogue["profile"])
+    solver = catalogue["config"]["solver"]
+    workers = catalogue["profile"]["floor_plan_solver"]["initial"]["solver"]["num_search_workers"]
+    context = f"| limit {solver['initial_time_limit']}s workers {workers}"
+    with (args.output / "results.jsonl").open("x", encoding="utf-8") as file, presentation.Progress(len(rows) * len(args.seeds) * 3, context) as progress, presentation.quiet_expected_outcomes():
         for row in rows:
             for seed in args.seeds:
                 for strategy in ("none", "random", "grid"):
+                    progress.update(f"{row['id']} seed={seed} {strategy} running")
                     record = run_case(catalogue, row, seed, strategy)
                     file.write(json.dumps(record, allow_nan=False) + "\n")
                     file.flush()
                     records.append(record)
-                    print(f"{row['id']} seed={seed} {strategy}: {record['solver_status']}", flush=True)
+                    progress.update(f"{row['id']} seed={seed} {strategy}: {record['solver_status']}", len(records))
     write_json(args.output / "summary.json", {
         split: summarize([r for r in records if split == "all" or r["split"] == split])
         for split in ("all", "train", "held_out")
@@ -247,6 +296,9 @@ def main():
     verified = copy.deepcopy(catalogue)
     verified["scenarios"] = [dict(row, viability="solved") for row in rows if viability[row["id"]] == "solved"]
     write_json(args.output / "solved-catalogue.json", verified)
+    presentation.table(("Strategy", "Cases", "Feasible", "Unknown", "Infeasible", "Errors"), [
+        (name, result["cases"], result["feasible"], result["unknown"], result["infeasible"], result["errors"])
+        for name, result in summarize(records).items()])
     print(f"Results saved to {args.output}")
 
 

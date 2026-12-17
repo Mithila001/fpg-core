@@ -1,23 +1,37 @@
 import copy
 import json
 import sys
+from pathlib import Path
 
 import pytest
 from fpg_lab.integrations.fpg_core.adapter import FpgCoreAdapterError
-from fpg_training import experiments
+from fpg_training import experiments, presentation
 
 from fpg_core.floor_plan_preprocessing.exceptions import FloorPreparationError
 
 
 def config():
     return {
-        "scenario": {"aspect_ratios": ["1:1"], "widths": [100, 120, 140],
+        "scenario": {"aspect_ratios": ["1:1"], "target_areas_m2": [100, 144, 196], "minimum_area_m2": 60,
                      "min_area_retention": 0.65, "max_aspect_error_fraction": 0.05, "held_out_fraction": 0.25,
                      "solver_profile": "test"},
         "solver": {"hallway_mode": "solver", "hallway_min": 1, "hallway_max": 3,
-                   "initial_time_limit": 3},
+                   "initial_time_limit": 3, "workers": 1, "zoning_enabled": True},
         "training": {"seed": 42},
     }
+
+
+def test_default_profile_copies_and_converts_buffers():
+    training = Path(__file__).resolve().parents[1]
+    state_path = training.parent / "fpg-lab/fpg_lab/m_series/ma2/data/state.json"
+    state_before = json.loads(state_path.read_text(encoding="utf-8"))
+    cfg, preset, profile = experiments.load_inputs(training / "configs/default.toml", state_path)
+    assert preset["size"] == "medium"
+    assert profile["preprocessing"]["required_area_buffer"] == 1500
+    assert profile["preprocessing"]["floor_area_buffer"] == 1000
+    assert profile["floor_plan_solver"]["initial"]["solver"]["num_search_workers"] == 1
+    assert cfg["solver"]["initial_time_limit"] == 20
+    assert json.loads(state_path.read_text(encoding="utf-8")) == state_before
 
 
 def test_catalogue_screening_and_split(monkeypatch):
@@ -29,10 +43,10 @@ def test_catalogue_screening_and_split(monkeypatch):
                 "coverage": {"minimum_ratio": 0.8}}
     monkeypatch.setattr(experiments, "prepare_generation", prepare)
     preset = {"rooms": [{"id": "bedroom_1"}]}
-    first = experiments.build_catalogue(config(), preset, {})
+    first = experiments.build_catalogue(config(), preset, {"project_units_per_meter": 10})
     assert [r["id"] for r in first["scenarios"]] == ["100x100"]
     assert {r["reason"] for r in first["rejected"]} == {"duplicate_prepared_floor", "area_retention_below_threshold"}
-    assert first == experiments.build_catalogue(config(), preset, {})
+    assert first == experiments.build_catalogue(config(), preset, {"project_units_per_meter": 10})
 
 
 def test_wrapped_preprocessing_failure_is_rejected(monkeypatch):
@@ -47,9 +61,61 @@ def test_wrapped_preprocessing_failure_is_rejected(monkeypatch):
                 "coverage": {}}
 
     monkeypatch.setattr(experiments, "prepare_generation", prepare)
-    catalogue = experiments.build_catalogue(config(), {"rooms": [{"id": "bedroom_1"}]}, {})
+    catalogue = experiments.build_catalogue(config(), {"rooms": [{"id": "bedroom_1"}]}, {"project_units_per_meter": 10})
     assert len(catalogue["scenarios"]) == 2
     assert catalogue["rejected"][0]["reason"] == "preparation_failed: floor too small"
+
+
+def test_area_targets_orientation_and_minimum(monkeypatch):
+    cfg = config()
+    cfg["scenario"].update(aspect_ratios=["3:4", "4:3"], target_areas_m2=[130], minimum_area_m2=130)
+    requests = []
+
+    def prepare(request, profile, **kwargs):
+        requests.append(request)
+        floor = request["floor_limits"]
+        return {"input": {"specification": {"floor": {"width": floor["max_width"], "length": floor["max_length"]}}},
+                "coverage": {}}
+
+    monkeypatch.setattr(experiments, "prepare_generation", prepare)
+    result = experiments.build_catalogue(cfg, {"rooms": [{"id": "r"}]}, {"project_units_per_meter": 10})
+    assert len(result["scenarios"]) == 2
+    assert all(row["requested_width"] * row["requested_length"] >= 13000 for row in result["scenarios"])
+    assert requests[0]["aspect_ratio"] == 4 / 3
+    assert requests[0]["floor_limits"]["max_length"] > requests[0]["floor_limits"]["max_width"]
+    assert requests[1]["aspect_ratio"] == 3 / 4
+    assert requests[1]["floor_limits"]["max_length"] < requests[1]["floor_limits"]["max_width"]
+
+    def too_small(request, profile, **kwargs):
+        return {"input": {"specification": {"floor": {"width": 100, "length": 100}}}, "coverage": {}}
+    monkeypatch.setattr(experiments, "prepare_generation", too_small)
+    result = experiments.build_catalogue(cfg, {"rooms": [{"id": "r"}]}, {"project_units_per_meter": 10})
+    assert all(row["reason"] == "below_experimental_minimum_area" for row in result["rejected"])
+
+
+def test_expected_tracebacks_are_filtered_and_unexpected_remain():
+    import logging
+
+    outcome_filter = presentation._ExpectedSolverOutcome()
+    def record(message):
+        try:
+            raise RuntimeError(message)
+        except RuntimeError:
+            return logging.LogRecord("fpg_lab.m_series.ma2.pipeline", logging.ERROR, "", 0,
+                                     "MA2 execution failed at %s", ("initial",), sys.exc_info())
+    assert not outcome_filter.filter(record("unknown: no solution"))
+    assert not outcome_filter.filter(record("infeasible: no solution"))
+    assert outcome_filter.filter(record("unexpected error"))
+
+
+def test_expected_solver_outcomes_are_not_counted_as_errors():
+    row = {"strategy": "none", "solver_status": "unknown", "first_feasible_seconds": None,
+           "passed_critical": None, "total_score": None, "elapsed_seconds": 1,
+           "error": {"stage": "initial", "type": "RuntimeError", "message": "unknown: no solution"},
+           "evaluation_error": None, "opening_error": None}
+    assert experiments.summarize([row])["none"]["errors"] == 0
+    row["error"] = {"stage": "initial", "type": "RuntimeError", "message": "unexpected"}
+    assert experiments.summarize([row])["none"]["errors"] == 1
 
 
 def test_unexpected_adapter_failure_is_not_silenced(monkeypatch):
@@ -61,7 +127,7 @@ def test_unexpected_adapter_failure_is_not_silenced(monkeypatch):
 
     monkeypatch.setattr(experiments, "prepare_generation", prepare)
     with pytest.raises(FpgCoreAdapterError):
-        experiments.build_catalogue(config(), {"rooms": [{"id": "bedroom_1"}]}, {})
+        experiments.build_catalogue(config(), {"rooms": [{"id": "bedroom_1"}]}, {"project_units_per_meter": 10})
 
 
 def test_hints_are_reproducible_and_bounded():
@@ -95,7 +161,8 @@ def test_baselines_share_prepared_scenario_and_capture_feedback(monkeypatch):
 
 def test_baseline_outputs_preserve_failures_and_solved_catalogue(monkeypatch, tmp_path):
     row = {"id": "100x100", "split": "held_out"}
-    catalogue = {"scenarios": [row], "config": {}, "profile": {}, "room_ids": []}
+    catalogue = {"scenarios": [row], "config": config(), "profile": {
+        "floor_plan_solver": {"initial": {"solver": {"num_search_workers": 1}}}}, "room_ids": []}
     source = tmp_path / "input.json"
     source.write_text(json.dumps(catalogue), encoding="utf-8")
     output = tmp_path / "results"

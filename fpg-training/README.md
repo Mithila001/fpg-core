@@ -51,20 +51,25 @@ the dedicated environment. The defaults use the MA2 `Full` medium preset and
 copies of the selected profile, preset requests, settings and dependency versions.
 
 ```powershell
-.\.venv\Scripts\python.exe -m fpg_training.experiments catalogue --output runs/catalogue-v1.json
-.\.venv\Scripts\python.exe -m fpg_training.experiments baselines --catalogue runs/catalogue-v1.json --output runs/baseline-v1 --seeds 42
+.\.venv\Scripts\python.exe -m fpg_training.experiments catalogue --output runs/catalogue-area-v1.json
+.\.venv\Scripts\python.exe -m fpg_training.experiments baselines --catalogue runs/catalogue-area-v1.json --output runs/baseline-area-v1 --seeds 42
 ```
 
-The first command prepares candidates without solving them. It tries widths
-90, 100, 110, 120 and 130 project units and ratios 1:1, 4:3 and 3:2. A ratio
-means length divided by width. One metre is 10 project units. Each length limit
-is the requested width multiplied by the ratio and rounded up to a whole unit.
-MA2 can select a smaller floor, so the catalogue records both the limits and
-the actual dimensions, area, aspect residual, area retention and coverage.
-Preparation failures, floors retaining less than 70% of requested area, floors
-whose aspect ratio differs by more than 5%, and duplicate actual floors are
-recorded under `rejected`. The thresholds and widths are provisional and must
-be reviewed against the resulting cases.
+The first command prepares 15 candidates without solving them. It combines
+130, 145 and 155 m² target areas with width:length ratios 1:1, 3:4, 4:3, 2:3
+and 3:2. Training translates these ratios into MA2's length:width convention.
+Limits use whole project units and round upward to avoid undershooting the
+target due to rounding. MA2 may select a smaller floor. The catalogue records
+both requested limits and actual dimensions, area, aspect residual, area
+retention and coverage. Prepared floors below the independent 130 m² Training
+minimum are rejected. Preparation failures, floors retaining less than 70% of
+requested area, floors whose aspect ratio differs by more than 5%, and duplicate
+actual floors are also recorded under `rejected`.
+
+The frozen Training profile supplies a 15 m² required area buffer and a 10 m²
+additional floor-area buffer. The former enters Core's architectural minimum
+calculation and the latter its maximum. Neither changes individual room minima.
+Training's 130 m² acceptance threshold is a separate post-preparation check.
 
 Accepted floors receive a deterministic seeded training or held-out split.
 They are initially marked `unverified`, because preprocessing does not prove
@@ -74,7 +79,7 @@ adjust `configs/default.toml` and write to a new catalogue path. Outputs are
 never overwritten by these commands.
 
 The baseline command runs no-hint, seeded random-centre and deterministic grid
-hints for each prepared case and seed. It uses one initial attempt, three
+hints for each prepared case and seed. It uses one initial attempt, 20
 seconds, one solver worker, no refinement, solver-selected hallways and zoning
 enabled, as configured in the catalogue. The first command above is inexpensive
 preprocessing. The second can perform up to 45 full generation runs for the
@@ -99,6 +104,14 @@ useful evidence. Send the catalogue, `summary.json`, `viability.json` and
 `results.jsonl` for analysis. Keep the frozen catalogue with those results. If
 the process is interrupted, completed records remain in `results.jsonl`; start
 a new output directory for a fresh complete comparison.
+
+Both commands show terminal tables and live elapsed time and estimated remaining
+time. The estimate is based on completed cases and can vary considerably. The
+baseline display repeats its solver limit and worker count while an attempt is
+running. Expected `unknown` and `infeasible` results appear without tracebacks;
+unexpected failures retain diagnostics. The configuration embedded in the
+catalogue controls the baseline run. Recreate the catalogue after changing
+`default.toml`, using a new output path.
 
 ## Development
 
