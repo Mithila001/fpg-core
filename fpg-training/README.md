@@ -37,11 +37,12 @@ MA2 exposes prepared generation and execution with room-centre hints. In debug
 mode, solver attempt details include time to the first feasible solution. See
 `../fpg-lab/docs/experiments/ma2-architecture.md` for the integration contract.
 The scenario catalogue and baseline commands are available as described below.
-The Gymnasium training environment remains to be implemented.
+The single-step Gymnasium environment is available. SAC training and checkpoint
+orchestration remain to be implemented.
 
 The initial configuration is available at `configs/default.toml`. The scenario
-and solver sections control catalogue and baseline runs. Reward and training
-settings are reserved for the later training environment.
+and solver sections control catalogue and baseline runs. The reward section is
+frozen into each catalogue and used by the environment.
 
 ## Scenario catalogue and baselines
 
@@ -112,6 +113,52 @@ running. Expected `unknown` and `infeasible` results appear without tracebacks;
 unexpected failures retain diagnostics. The configuration embedded in the
 catalogue controls the baseline run. Recreate the catalogue after changing
 `default.toml`, using a new output path.
+
+## Single-step Gymnasium environment
+
+`fpg_training.environment.FloorPlanEnv` takes a catalogue path or dictionary and
+defaults to its `train` split. Pass `split="held_out"` for evaluation. Use the
+same full catalogue for both splits so their normalization constants agree. A
+baseline run's `solved-catalogue.json` retains only cases with an observed
+feasible solve. This is evidence from the recorded seeds, not a guarantee that
+every action or new solver seed will succeed.
+
+Each reset selects a case, derives a solver seed from Gymnasium's RNG, and runs
+MA2 preparation. Its observation is a fixed `float32` vector. The first eight
+values are selected floor width, length, area and length/width aspect ratio,
+minimum coverage, minimum and maximum hallway counts, and zoning enabled. Width
+and length are divided by the largest axis in the entire catalogue, area by the
+largest catalogue floor area, and aspect by the largest catalogue length/width
+ratio. Hallway counts are divided by 10. The remaining four values per room,
+in the catalogue's room order, are prepared minimum and maximum widths and
+minimum and maximum areas, divided by the same axis and area constants.
+`env.normalization` exposes those constants for a future checkpoint. The Box
+upper bound is infinite because valid room bounds can exceed a catalogue floor;
+Gymnasium's checker may warn about this.
+
+The action has two values in `[-1, 1]` for each predefined room. Values map to
+room centres on the actual prepared floor. Hallways are excluded. One call to
+`step` invokes one initial MA2 attempt and returns `terminated=True` and
+`truncated=False`. Its `info` includes the solver status, seed, hint coordinates,
+timing, scoring and individual reward components. The frozen reward settings
+give unsuccessful attempts -1, feasible but critically invalid plans 1, and
+critically valid plans 2 plus quality and speed bonuses. The small speed bonus
+can outweigh a sufficiently small quality difference. Unexpected execution,
+opening, scoring or timing errors raise an exception instead of becoming
+training transitions.
+
+To manually check one real random episode from PowerShell in `fpg-training`,
+using an existing completed baseline catalogue, run:
+
+```powershell
+.\.venv\Scripts\python.exe -c "from fpg_training.environment import FloorPlanEnv; e=FloorPlanEnv('runs/baseline-area-v1/solved-catalogue.json'); o,i=e.reset(seed=42); print('reset',o.shape,i); o,r,t,tr,i=e.step(e.action_space.sample()); print('result',r,t,tr,i)"
+```
+
+The command performs one solver attempt and can take longer than its configured
+20-second initial limit because preparation and later pipeline stages also take
+time. A result prints the reward, `True False` for termination and truncation,
+and details including `attempt_count` equal to 1. `unknown` is a valid outcome.
+For analysis, share the printed reset and result lines, including any error.
 
 ## Development
 

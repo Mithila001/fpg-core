@@ -1,0 +1,101 @@
+import copy
+
+import numpy as np
+import pytest
+from fpg_training import environment
+from gymnasium.utils.env_checker import check_env
+from stable_baselines3.common.env_checker import check_env as check_sb3_env
+
+
+@pytest.fixture
+def setup_env(monkeypatch):
+    rooms = [
+        {"id": "room_a", "room_type": "bedroom", "size": {"min_width": 2, "max_width": 4, "min_area": 8, "max_area": 16}},
+        {"id": "room_b", "room_type": "kitchen", "size": {"min_width": 3, "max_width": 5, "min_area": 9, "max_area": 20}},
+        {"id": "hallway_1", "room_type": "hallway", "size": {"min_width": 1, "max_width": 2, "min_area": 2, "max_area": 100}},
+    ]
+    snapshot = {"input": {"specification": {"floor": {"width": 10, "length": 12}, "rooms": rooms}},
+                "coverage": {"minimum_ratio": 0.8}, "hallway_selection": {"minimum": 1, "maximum": 3},
+                "effective_solver": {"initial": {"hard_constraints": [{"key": "room_zoning", "settings": {"enabled": True}}]}},
+                "initial_time_limit": 20}
+    catalogue = {"room_ids": ["room_a", "room_b"], "profile": {},
+                 "scenarios": [{"id": "10x12", "width": 10, "length": 12, "split": "train", "request": {}}],
+                 "config": {"solver": {"hallway_mode": "solver", "hallway_min": 1, "hallway_max": 3,
+                                       "initial_time_limit": 20, "zoning_enabled": True},
+                            "scenario": {"solver_profile": "test"},
+                            "reward": {"infeasible": -1, "feasible": 1, "critically_valid": 2,
+                                       "quality_bonus_max": 0.9, "speed_bonus_max": 0.05}}}
+    result = {"status": "completed", "attempts": [{"status": "feasible", "duration_ms": 1500,
+              "details": {"first_feasible_seconds": 5.0}}], "evaluation_status": "completed",
+              "evaluation": {"result": {"passed_critical": True, "total_score": 80}}}
+    calls = []
+    monkeypatch.setattr(environment, "prepare_generation", lambda *args, **kwargs: copy.deepcopy(snapshot))
+    def execute(prepared, **kwargs):
+        calls.append((prepared, kwargs))
+        return copy.deepcopy(result)
+    monkeypatch.setattr(environment, "execute_generation", execute)
+    return environment.FloorPlanEnv(catalogue), snapshot, result, calls
+
+
+def test_gym_contract_and_action_mapping(setup_env):
+    env, snapshot, _, calls = setup_env
+    obs, info = env.reset(seed=42)
+    assert env.observation_space.contains(obs)
+    assert info["scenario_id"] == "10x12"
+    terminal, reward, terminated, truncated, details = env.step(np.array([-1, -1, 1, 1], dtype=np.float32))
+    assert env.observation_space.contains(terminal)
+    assert terminated and not truncated
+    assert details["hints"] == {"room_a": (0.0, 0.0), "room_b": (10.0, 12.0)}
+    assert len(calls) == 1 and calls[0][0] == snapshot
+    assert reward == pytest.approx(2 + .9 * .8 + .05 * .75)
+    with pytest.raises(RuntimeError):
+        env.step(env.action_space.sample())
+
+
+def test_reproducibility_and_input_validation(setup_env):
+    env, _, _, calls = setup_env
+    obs1, info1 = env.reset(seed=123)
+    obs2, info2 = env.reset(seed=123)
+    np.testing.assert_array_equal(obs1, obs2)
+    assert info1 == info2
+    for action in ([float('nan')] * 4, [2] * 4, [0]):
+        with pytest.raises(ValueError):
+            env.step(action)
+    assert not calls
+
+
+def test_outcomes_and_infrastructure_errors(setup_env):
+    env, _, result, _ = setup_env
+    def run():
+        env.reset(seed=1)
+        return env.step(np.zeros(4, dtype=np.float32))
+    result["attempts"][0].update(status="unknown", details={"first_feasible_seconds": None})
+    result.update(status="failed", error={"stage": "initial", "type": "RuntimeError", "message": "unknown: timeout"})
+    assert run()[1] == -1
+    result["attempts"][0].update(status="feasible", details={"first_feasible_seconds": 5.0})
+    result.update(status="completed", error=None, evaluation_status="invalid", evaluation={"result": {"passed_critical": False}})
+    assert run()[1] == 1
+    result["opening_error"] = {"message": "broken"}
+    with pytest.raises(RuntimeError, match="evaluation failed"):
+        run()
+    result["opening_error"] = None
+    result["attempts"][0]["status"] = "model_invalid"
+    with pytest.raises(RuntimeError, match="Solver execution failed"):
+        run()
+
+
+def test_missing_timing_and_mismatched_inventory_are_rejected(setup_env):
+    env, snapshot, result, _ = setup_env
+    result["attempts"][0]["details"]["first_feasible_seconds"] = None
+    env.reset(seed=1)
+    with pytest.raises(RuntimeError, match="first-feasible timing"):
+        env.step(np.zeros(4, dtype=np.float32))
+    snapshot["input"]["specification"]["rooms"][0]["id"] = "other"
+    with pytest.raises(ValueError, match="room inventory"):
+        env.reset(seed=1)
+
+
+def test_gym_and_sb3_checkers_with_mock_solver(setup_env):
+    env, _, _, _ = setup_env
+    check_env(env, skip_render_check=True)
+    check_sb3_env(env, warn=True)
