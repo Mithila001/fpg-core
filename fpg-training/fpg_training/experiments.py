@@ -14,6 +14,7 @@ import time
 import tomllib
 from pathlib import Path
 
+from fpg_lab.integrations.fpg_core.adapter import FpgCoreAdapterError
 from fpg_lab.m_series.ma2 import execute_generation, prepare_generation
 
 from fpg_core.floor_plan_preprocessing import FloorPlanPreprocessingError
@@ -100,6 +101,10 @@ def build_catalogue(config, preset, profile):
                     continue
             except (ValueError, FloorPlanPreprocessingError) as exc:
                 row["reason"] = f"preparation_failed: {exc}"
+            except FpgCoreAdapterError as exc:
+                if not isinstance(exc.__cause__, FloorPlanPreprocessingError):
+                    raise
+                row["reason"] = f"preparation_failed: {exc.__cause__}"
             rejected.append(row)
     # Stable seeded split by prepared floor, independent of input ordering.
     seed = config["training"]["seed"]

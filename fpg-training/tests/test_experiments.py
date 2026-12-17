@@ -2,7 +2,11 @@ import copy
 import json
 import sys
 
+import pytest
+from fpg_lab.integrations.fpg_core.adapter import FpgCoreAdapterError
 from fpg_training import experiments
+
+from fpg_core.floor_plan_preprocessing.exceptions import FloorPreparationError
 
 
 def config():
@@ -29,6 +33,35 @@ def test_catalogue_screening_and_split(monkeypatch):
     assert [r["id"] for r in first["scenarios"]] == ["100x100"]
     assert {r["reason"] for r in first["rejected"]} == {"duplicate_prepared_floor", "area_retention_below_threshold"}
     assert first == experiments.build_catalogue(config(), preset, {})
+
+
+def test_wrapped_preprocessing_failure_is_rejected(monkeypatch):
+    def prepare(request, profile, **kwargs):
+        width = request["floor_limits"]["max_width"]
+        if width == 100:
+            try:
+                raise FloorPreparationError("floor too small")
+            except FloorPreparationError as exc:
+                raise FpgCoreAdapterError("preprocessing failed") from exc
+        return {"input": {"specification": {"floor": {"width": width, "length": width}}},
+                "coverage": {}}
+
+    monkeypatch.setattr(experiments, "prepare_generation", prepare)
+    catalogue = experiments.build_catalogue(config(), {"rooms": [{"id": "bedroom_1"}]}, {})
+    assert len(catalogue["scenarios"]) == 2
+    assert catalogue["rejected"][0]["reason"] == "preparation_failed: floor too small"
+
+
+def test_unexpected_adapter_failure_is_not_silenced(monkeypatch):
+    def prepare(*args, **kwargs):
+        try:
+            raise RuntimeError("unexpected bug")
+        except RuntimeError as exc:
+            raise FpgCoreAdapterError("preprocessing failed") from exc
+
+    monkeypatch.setattr(experiments, "prepare_generation", prepare)
+    with pytest.raises(FpgCoreAdapterError):
+        experiments.build_catalogue(config(), {"rooms": [{"id": "bedroom_1"}]}, {})
 
 
 def test_hints_are_reproducible_and_bounded():
