@@ -15,6 +15,18 @@ pipeline takes data as parameters and returns data in memory. It creates no
 server, worker, store or run record. An optional callback reports checkpoints
 and may interrupt execution.
 
+Direct consumers can import `prepare_generation` and `execute_generation` from
+`fpg_lab.m_series.ma2`. Prepare once, inspect `snapshot["input"]["specification"]`,
+then call `execute_generation(snapshot, hint_points={room_id: (x, y)})`. Coordinates
+are room centres in project units, bounded by the prepared floor. Invalid IDs,
+coordinates or incompatible seed policies produce a failed setup result. The
+snapshot is not modified by supplied hints. For first-feasible solver timing,
+request `collect_diagnostics=True` and read each attempt's `details` field,
+including `first_feasible_seconds`, which is null when no solution was found.
+Preparation without hints requires a seed policy that does not require candidate
+hints. Prepared execution returns execution-stage statuses and errors directly;
+the convenience `generate` function additionally normalizes headless statuses.
+
 The interactive runtime owns the process lock, local JSON state and background
 worker. The flow stores a prepared snapshot before submitting execution. Its
 callback saves intermediate cases and checks for cancellation. Run pages read

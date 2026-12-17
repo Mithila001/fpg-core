@@ -15,6 +15,16 @@ from .extractor import extract_floor_plan
 from .model import BuiltModel
 
 
+class _FirstSolutionTime(cp_model.CpSolverSolutionCallback):
+    def __init__(self) -> None:
+        super().__init__()
+        self.first_feasible_seconds: float | None = None
+
+    def on_solution_callback(self) -> None:
+        if self.first_feasible_seconds is None:
+            self.first_feasible_seconds = float(self.WallTime())
+
+
 def _map_status(status_code: int) -> SolverStatus:
     if status_code == cp_model.OPTIMAL:
         return SolverStatus.OPTIMAL
@@ -55,7 +65,11 @@ def solve_built_model(
     if solver_config.relative_gap_limit is not None:
         solver.parameters.relative_gap_limit = float(solver_config.relative_gap_limit)
 
-    status_code = solver.Solve(built.context.model)
+    callback = _FirstSolutionTime() if collect_details else None
+    status_code = (
+        solver.Solve(built.context.model, callback)
+        if callback is not None else solver.Solve(built.context.model)
+    )
     status = _map_status(status_code)
     has_solution = status.has_solution
 
@@ -91,5 +105,6 @@ def solve_built_model(
         applied_hard_constraints=built.applied_hard_constraints,
         applied_soft_constraints=built.applied_soft_constraints,
         penalty_terms=built.penalty_terms,
+        first_feasible_seconds=callback.first_feasible_seconds if callback else None,
     )
     return result, diagnostics

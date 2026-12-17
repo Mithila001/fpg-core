@@ -66,6 +66,7 @@ class SolverDiagnostics:
     applied_hard_constraints: tuple[str, ...]
     applied_soft_constraints: tuple[str, ...]
     penalty_terms: tuple[str, ...]
+    first_feasible_seconds: float | None = None
 
 
 @dataclass(frozen=True, slots=True)

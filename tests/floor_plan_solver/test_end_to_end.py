@@ -56,6 +56,8 @@ def test_production_and_debug_execution(
     assert debug.result.status is production.result.status
     assert debug.result.solved
     assert isinstance(debug.details, SolverDiagnostics)
+    assert debug.details.first_feasible_seconds is not None
+    assert 0 <= debug.details.first_feasible_seconds <= debug.details.wall_time_seconds
     assert debug.metadata.mode is ExecutionMode.DEBUG
     assert debug.metadata.duration_seconds >= 0
 

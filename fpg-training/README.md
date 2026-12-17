@@ -33,7 +33,10 @@ Core and Lab must not depend on Training.
 
 The project foundation is complete. Dependencies, package imports, SAC training and TensorBoard have been successfully verified.
 
-The next implementation phase is MA2 training integration.
+MA2 exposes prepared generation and execution with room-centre hints. In debug
+mode, solver attempt details include time to the first feasible solution. See
+`../fpg-lab/docs/experiments/ma2-architecture.md` for the integration contract.
+Scenario generation and the training environment remain to be implemented.
 
 The initial configuration is available at `configs/default.toml`. Configuration semantics and MA2 integration remain to be implemented.
 

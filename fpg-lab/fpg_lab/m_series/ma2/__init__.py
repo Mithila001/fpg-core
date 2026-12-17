@@ -1,5 +1,5 @@
 """Register M-A-2 without opening its data store until the first visit."""
-from .pipeline import GenerationResult, generate
+from .pipeline import GenerationResult, execute_generation, generate, prepare_generation
 
 
 def register_pages(_lab_runtime=None):

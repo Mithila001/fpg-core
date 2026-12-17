@@ -549,8 +549,12 @@ SolverDiagnostics(
     applied_hard_constraints: tuple[str, ...],
     applied_soft_constraints: tuple[str, ...],
     penalty_terms: tuple[str, ...],
+    first_feasible_seconds: float | None = None,
 )
 ```
+
+`first_feasible_seconds` is the solver wall time at its first solution callback,
+or `None` when no solution was found. It is collected only in DEBUG mode.
 
 With hallway efficiency enabled and applicable, `penalty_terms` can contain
 `'hallway_efficiency'`.
@@ -653,7 +657,7 @@ The solver does not expose a separate warning collection. Expected solver outcom
 | `SeedSource` | enum | `NONE='none'; CANDIDATE_HINTS='candidate_hints'; EXISTING_FLOOR_PLAN='existing_floor_plan'` | Documented in the corresponding feature/shared section. |
 | `SoftConstraintUse` | dataclass/contract | `(key: 'str', weight: 'float', settings: 'Mapping[str, Any]' = <factory>) -> None` | Configuration for one enabled soft constraint and its objective weight. |
 | `SolverConfig` | dataclass/contract | `(max_time_seconds: 'float' = 30.0, num_search_workers: 'int' = 0, random_seed: 'int \| None' = None, log_search_progress: 'bool' = False, relative_gap_limit: 'float \| None' = None, cp_model_presolve: 'bool' = True) -> None` | OR-Tools runtime settings for one solve. |
-| `SolverDiagnostics` | dataclass/contract | `(raw_status: 'str', wall_time_seconds: 'float', objective_value: 'float \| None', best_objective_bound: 'float \| None', conflicts: 'int', branches: 'int', applied_hard_constraints: 'tuple[str, ...]', applied_soft_constraints: 'tuple[str, ...]', penalty_terms: 'tuple[str, ...]') -> None` | SolverDiagnostics(raw_status: 'str', wall_time_seconds: 'float', objective_value: 'float \| None', best_objective_bound: 'float \| None', conflicts: 'int', branches: 'int', applied_hard_constraints: 'tuple[str, ...]', applied_soft_constraints: 'tuple[str, ...]', penalty_terms: 'tuple[str, ...]') |
+| `SolverDiagnostics` | dataclass/contract | Solver status, wall time, objective information, constraint details and optional `first_feasible_seconds`. | DEBUG solver observations. |
 | `SolverStatus` | enum | `OPTIMAL='optimal'; FEASIBLE='feasible'; INFEASIBLE='infeasible'; MODEL_INVALID='model_invalid'; UNKNOWN='unknown'` | Documented in the corresponding feature/shared section. |
 | `InfeasibilityAnalysis` | dataclass/contract | `(status: 'SolverStatus', conflicting_constraints: 'tuple[str, ...]', assumed_constraints: 'tuple[str, ...]', always_enforced_constraints: 'tuple[str, ...]', wall_time_seconds: 'float', message: 'str') -> None` | Hard-only diagnostic solve; conflict keys form a sufficient, not minimal, set. |
 | `analyze_infeasibility` | function | `analyze_infeasibility(request: 'FloorPlanSolveRequest', *, registry: 'ConstraintRegistry \\| None' = None, max_time_seconds: 'float' = 30.0) -> 'InfeasibilityAnalysis'` | Find a sufficient conflicting group of configured hard constraints. |

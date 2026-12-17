@@ -166,6 +166,24 @@ def active_specification(spec, plan):
     return replace(spec, rooms=rooms, room_relations=tuple(relations))
 
 
+def _validate_hints(hint_points, spec, policy):
+    if hint_points is not None:
+        if not isinstance(hint_points, dict):
+            raise ValueError("Hint points must map room IDs to coordinate pairs")
+        room_ids = {str(room.id) for room in spec.rooms}
+        for room_id, point in hint_points.items():
+            if room_id not in room_ids or not isinstance(point, (tuple, list)) or len(point) != 2:
+                raise ValueError(f"Invalid hint for room {room_id!r}")
+            if any(type(value) not in (int, float) or not isfinite(value) for value in point):
+                raise ValueError(f"Invalid hint coordinates for room {room_id!r}")
+            if not (0 <= point[0] <= spec.floor.width and 0 <= point[1] <= spec.floor.length):
+                raise ValueError(f"Hint for room {room_id!r} is outside the floor")
+    if hint_points and policy.source not in (SeedSource.NONE, SeedSource.CANDIDATE_HINTS):
+        raise ValueError("Hint points are incompatible with the configured initial seed source")
+    if policy.source == SeedSource.CANDIDATE_HINTS and policy.require_source and not hint_points:
+        raise ValueError("The configured initial seed policy requires hint points")
+
+
 def prepare_generation(request, configuration, hallway_mode="fixed", hallway_count=2, hallway_min=1, hallway_max=3,
             refinement_rounds=0, configuration_id=None, initial_time_limit=None,
             random_seed=None, retry_until_feasible=False, maximum_attempts=10, refinement_choice="a", hint_points=None):
@@ -210,22 +228,8 @@ def prepare_generation(request, configuration, hallway_mode="fixed", hallway_cou
     requirements, spec, coverage, preprocessing = prepare_input(
         config, request, count, coverage_settings(validated.payload)
     )
-    if hint_points is not None:
-        if not isinstance(hint_points, dict):
-            raise ValueError("Hint points must map room IDs to coordinate pairs")
-        room_ids = {str(room.id) for room in spec.rooms}
-        for room_id, point in hint_points.items():
-            if room_id not in room_ids or not isinstance(point, (tuple, list)) or len(point) != 2:
-                raise ValueError(f"Invalid hint for room {room_id!r}")
-            if any(type(value) not in (int, float) or not isfinite(value) for value in point):
-                raise ValueError(f"Invalid hint coordinates for room {room_id!r}")
-            if not (0 <= point[0] <= spec.floor.width and 0 <= point[1] <= spec.floor.length):
-                raise ValueError(f"Hint for room {room_id!r} is outside the floor")
     policy = config.floor_plan_solver.initial.seed
-    if hint_points and policy.source not in (SeedSource.NONE, SeedSource.CANDIDATE_HINTS):
-        raise ValueError("Hint points are incompatible with the configured initial seed source")
-    if policy.source == SeedSource.CANDIDATE_HINTS and policy.require_source and not hint_points:
-        raise ValueError("The configured initial seed policy requires hint points")
+    _validate_hints(hint_points, spec, policy)
     initial, refine = effective_profiles(config, coverage["minimum_ratio"], initial_time_limit, seed, selection, refinement_choice)
     if hint_points:
         initial = replace(initial, seed=SeedPolicy(source=SeedSource.CANDIDATE_HINTS, apply_hints=True))
@@ -248,7 +252,7 @@ def prepare_generation(request, configuration, hallway_mode="fixed", hallway_cou
 
 
 
-def execute_generation(snapshot, *, progress=None, collect_diagnostics=True, codec=None, adapter_factory=FpgCoreAdapter, cancel_event=None, execution_id=None):
+def execute_generation(snapshot, *, hint_points=None, progress=None, collect_diagnostics=True, codec=None, adapter_factory=FpgCoreAdapter, cancel_event=None, execution_id=None):
     codec = codec or CoreConfigCodec()
     def save(cases=None, status=None, error=None):
         if cancel_event is not None and cancel_event.is_set():
@@ -261,6 +265,11 @@ def execute_generation(snapshot, *, progress=None, collect_diagnostics=True, cod
     try:
         save(status="running")
         config = validate_profile(snapshot["configuration"], codec).config
+        if hint_points is not None:
+            spec = SPEC.validate_python(snapshot["input"]["specification"])
+            _validate_hints(hint_points, spec, config.floor_plan_solver.initial.seed)
+            snapshot = deepcopy(snapshot)
+            snapshot["hint_points"] = deepcopy(hint_points)
         initial, refine = effective_profiles(
             config, snapshot["coverage"]["minimum_ratio"], snapshot["initial_time_limit"], snapshot["random_seed"],
             snapshot.get("hallway_selection"), snapshot.get("refinement_choice", "a"),
