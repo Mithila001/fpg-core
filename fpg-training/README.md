@@ -236,6 +236,48 @@ For analysis, share the printed reset and result lines, including any error.
 
 ## SAC training
 
+### V2 training and validation
+
+Use the chosen frozen catalogue for a fresh SAC run. V2 defaults to CPU,
+seed 42, gamma 0, one environment, 100 warm-up episodes, batches of 256,
+a 100,000-entry replay buffer, learning rate 0.0003, one rollout step per
+update cycle, four gradient steps, and automatic entropy. The effective
+settings and decoder are recorded in the run and checkpoint metadata.
+
+Checkpoints are saved every 100 episodes. Every 500 episodes, a separate
+process loads the saved checkpoint and validates deterministic policy hints
+on all validation cases with solver seeds 42–46. Validation writes its
+attempts and metrics under `validation/` and its TensorBoard metrics under
+`tensorboard/validation/`. It retries interrupted intervals on resume and
+keeps partial results in `.partial` directories. `best.json` ranks completed
+validation results by critical-pass rate, valid quality, feasibility rate,
+and lower median first-feasible time. The earlier checkpoint wins an exact
+tie. Resume uses the latest saved checkpoint.
+
+Run a separate four-episode VM smoke against the chosen 15-second catalogue.
+It uses one validation floor and one seed and runs five solver attempts.
+
+```bash
+cd ~/fpg-core/fpg-training
+source .venv/bin/activate
+python -m fpg_training.train start --catalogue runs/catalogue-v2-15s.json \
+  --output runs/sac-w2-v2-smoke --steps 4 --checkpoint-every 4 \
+  --learning-starts 1 --batch-size 2 --buffer-size 1000 \
+  --validation-every 4 --validation-scenario-ids 94x155 --validation-seeds 42
+```
+
+Check `run.json`, `checkpoints/step-000000000004/checkpoint.json`,
+`validation/step-000000000004/summary.json`, and `best.json`. The checkpoint
+should report 12 gradient updates and validation should contain one policy
+attempt. If episode four was saved but validation was interrupted, complete
+that interval without additional training episodes:
+
+```bash
+python -m fpg_training.validation runs/sac-w2-v2-smoke 4
+```
+
+### V1 training
+
 The runner uses the training split of a frozen catalogue, one environment,
 CPU, SAC `MlpPolicy` and `gamma=0`. From PowerShell in `fpg-training`, run a
 short real smoke test with:

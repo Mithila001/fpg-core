@@ -105,17 +105,26 @@ def save_checkpoint(model, run_dir):
     files = ("model.zip", "replay_buffer.pkl", "random_state.pkl")
     digests = {name: file_hash(temporary / name) for name in files}
     catalogue_hash = file_hash(run_dir / "catalogue.json")
-    write_json(temporary / "checkpoint.json", {"step": model.num_timesteps, "gradient_updates": model._n_updates,
+    metadata = {"step": model.num_timesteps, "gradient_updates": model._n_updates,
                "sha256": digests, "catalogue_sha256": catalogue_hash,
                "python": sys.version, "platform": platform.platform(), "revision": repository_revision(),
                "versions": {name: importlib.metadata.version(name)
-               for name in ("stable-baselines3", "torch", "gymnasium", "numpy", "fpg-core", "fpg-lab", "fpg-training")}})
+               for name in ("stable-baselines3", "torch", "gymnasium", "numpy", "fpg-core", "fpg-lab", "fpg-training")}}
+    run = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
+    if run.get("catalogue_version") == 2:
+        metadata.update(action_decoder_version=run["action_decoder_version"], training=run["training"])
+    write_json(temporary / "checkpoint.json", metadata)
     temporary.rename(final)
     return final
 
 
-def train(model, run_dir, steps, checkpoint_every):
+def train(model, run_dir, steps, checkpoint_every, validation_every=None):
     start = model.num_timesteps
+    def validate(step):
+        subprocess.run([sys.executable, "-m", "fpg_training.validation", str(run_dir), str(step)], check=True)
+
+    if validation_every and start and start % validation_every == 0:
+        validate(start)
     progress = Progress(steps, f"| solver limit {model.get_env().get_attr('catalogue')[0]['config']['solver']['initial_time_limit']}s")
     progress.start_step = start
     with (run_dir / "episodes.jsonl").open("a", encoding="utf-8") as records, progress:
@@ -123,11 +132,16 @@ def train(model, run_dir, steps, checkpoint_every):
         remaining = steps
         while remaining:
             chunk = min(checkpoint_every, remaining)
+            if validation_every:
+                chunk = min(chunk, checkpoint_every - model.num_timesteps % checkpoint_every,
+                            validation_every - model.num_timesteps % validation_every)
             progress.update(f"training from step {model.num_timesteps}", model.num_timesteps - start)
             model.learn(total_timesteps=chunk, reset_num_timesteps=False, callback=callback,
                         tb_log_name="SAC", log_interval=1)
             checkpoint = save_checkpoint(model, run_dir)
             print(f"Checkpoint saved: {checkpoint}", flush=True)
+            if validation_every and model.num_timesteps % validation_every == 0:
+                validate(model.num_timesteps)
             remaining -= chunk
     print(f"Completed {steps} steps in {time.monotonic() - progress.started:.1f}s")
 
@@ -143,6 +157,9 @@ def main():
     start.add_argument("--learning-starts", type=int)
     start.add_argument("--batch-size", type=int)
     start.add_argument("--buffer-size", type=int)
+    start.add_argument("--validation-every", type=int)
+    start.add_argument("--validation-seeds", type=int, nargs="+")
+    start.add_argument("--validation-scenario-ids", nargs="+")
     resume = sub.add_parser("resume")
     resume.add_argument("--run", type=Path, required=True)
     resume.add_argument("--checkpoint", type=Path)
@@ -153,8 +170,7 @@ def main():
         parser.error("steps must be positive")
     if args.command == "start":
         catalogue = json.loads(args.catalogue.read_text(encoding="utf-8"))
-        if catalogue.get("version") == 2:
-            parser.error("V2 training requires the SAC and validation support from Phase 3")
+        v2 = catalogue.get("version") == 2
         config = catalogue["config"]["training"]
         for key, default in (("checkpoint_every", 100), ("learning_starts", 100), ("batch_size", 256), ("buffer_size", 100000)):
             if getattr(args, key) is None:
@@ -165,19 +181,44 @@ def main():
                 or config["num_envs"] != 1 or not math.isfinite(config["gamma"]) or config["gamma"] != 0):
             parser.error("Expected SAC, MlpPolicy, one environment and gamma=0")
         env = FloorPlanEnv(catalogue, split="train")
+        sac_options, training = {}, {}
+        if v2:
+            sac_options = {key: config[key] for key in ("learning_rate", "train_freq", "gradient_steps", "ent_coef")}
+            if (config["device"] != "cpu" or sac_options["ent_coef"] != "auto" or sac_options["train_freq"] != 1
+                    or not math.isfinite(sac_options["learning_rate"]) or sac_options["learning_rate"] <= 0
+                    or any(type(sac_options[key]) is not int or sac_options[key] <= 0
+                           for key in ("train_freq", "gradient_steps"))):
+                parser.error("V2 requires CPU, automatic entropy, one-step train frequency and positive SAC settings")
+            interval = args.validation_every if args.validation_every is not None else config["validation_every"]
+            seeds = args.validation_seeds or config["validation_seeds"]
+            ids = [row["id"] for row in catalogue["scenarios"] if row["split"] == "validation"]
+            selected = args.validation_scenario_ids or ids
+            if (type(interval) is not int or interval <= 0 or not selected or len(set(selected)) != len(selected)
+                    or not set(selected) <= set(ids) or not seeds or len(set(seeds)) != len(seeds)
+                    or any(type(seed) is not int or not 0 <= seed < 2**31 - 1 for seed in seeds)):
+                parser.error("V2 validation requires a positive interval, validation cases and distinct solver seeds")
+            training = dict(sac_options, validation_every=interval, validation_seeds=seeds,
+                            validation_scenario_ids=selected, policy=config["policy"], num_envs=config["num_envs"],
+                            **{key: config[key] for key in ("algorithm", "device", "gamma", "seed")},
+                            **{key: getattr(args, key) for key in ("learning_starts", "batch_size", "buffer_size", "checkpoint_every")})
+        elif any(value is not None for value in (args.validation_every, args.validation_seeds, args.validation_scenario_ids)):
+            parser.error("Periodic validation requires a V2 catalogue")
         args.output.mkdir(parents=True, exist_ok=False)
         (args.output / "checkpoints").mkdir()
         write_json(args.output / "catalogue.json", catalogue)
-        write_json(args.output / "run.json", {"algorithm": "SAC", "seed": config["seed"], "device": config["device"],
+        run = {"algorithm": "SAC", "seed": config["seed"], "device": config["device"],
                    "gamma": config["gamma"], "learning_starts": args.learning_starts, "batch_size": args.batch_size,
                    "buffer_size": args.buffer_size,
                    "checkpoint_every": args.checkpoint_every, "revision": repository_revision(), "platform": platform.platform(),
-                   "room_ids": list(env.room_ids), "normalization": env.normalization})
+                   "room_ids": list(env.room_ids), "normalization": env.normalization}
+        if v2:
+            run.update(catalogue_version=2, action_decoder_version=catalogue["action_decoder_version"], training=training)
+        write_json(args.output / "run.json", run)
         model = SAC("MlpPolicy", env, seed=config["seed"], gamma=config["gamma"], device=config["device"],
                     learning_starts=args.learning_starts, batch_size=args.batch_size,
                     buffer_size=args.buffer_size,
                     tensorboard_log=str(args.output / "tensorboard") if catalogue["config"]["output"]["tensorboard_enabled"] else None,
-                    verbose=1)
+                    verbose=1, **sac_options)
         run_dir = args.output
     else:
         run_dir = args.run
@@ -199,6 +240,13 @@ def main():
         if list(env.room_ids) != run["room_ids"] or env.normalization != run["normalization"]:
             raise ValueError("Run catalogue does not match its saved observation contract")
         metadata = json.loads((checkpoint / "checkpoint.json").read_text(encoding="utf-8"))
+        if catalogue.get("version") == 2 or run.get("catalogue_version") == 2:
+            decoder = catalogue.get("action_decoder_version")
+            if (catalogue.get("version") != 2 or run.get("catalogue_version") != 2 or "sha256" not in metadata
+                    or not decoder or not decoder == run.get("action_decoder_version") == metadata.get("action_decoder_version")
+                    or metadata.get("training") != run.get("training")
+                    or args.checkpoint_every != run["training"]["checkpoint_every"]):
+                raise ValueError("V2 resume requires the original decoder, training settings and checkpoint cadence")
         if "sha256" in metadata:
             if set(metadata["sha256"]) != {"model.zip", "replay_buffer.pkl", "random_state.pkl"}:
                 raise ValueError("Checkpoint manifest is incomplete")
@@ -235,7 +283,8 @@ def main():
         parser.error("checkpoint interval must be positive")
     print(f"Training SAC on {config if args.command == 'start' else run}; solver {catalogue['config']['solver']}", flush=True)
     try:
-        train(model, run_dir, args.steps, args.checkpoint_every)
+        options = {"validation_every": run["training"]["validation_every"]} if run.get("catalogue_version") == 2 else {}
+        train(model, run_dir, args.steps, args.checkpoint_every, **options)
     finally:
         env.close()
 

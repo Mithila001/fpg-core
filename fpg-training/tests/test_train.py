@@ -5,7 +5,7 @@ import gymnasium as gym
 import numpy as np
 import pytest
 import torch
-from fpg_training import preflight, train
+from fpg_training import preflight, train, validation
 from gymnasium import spaces
 from stable_baselines3 import SAC
 
@@ -129,3 +129,62 @@ def test_catalogue_training_defaults_and_cli_override(monkeypatch, tmp_path):
     train.main()
     model, interval = seen[0]
     assert (model.learning_starts, model.batch_size, model.buffer_size, interval) == (3, 2, 20, 7)
+
+
+def test_v2_validation_resume_and_earlier_tie(monkeypatch, tmp_path):
+    import subprocess
+    import tomllib
+    from pathlib import Path
+
+    config = tomllib.loads((Path(__file__).resolve().parents[1] / "configs/v2.toml").read_text())
+    config["output"]["tensorboard_enabled"] = False
+    config["training"].update(validation_every=2, validation_seeds=[42], checkpoint_every=3,
+                              learning_starts=1, batch_size=2, buffer_size=16)
+    decoder = "zone-3x3-v1"
+    row = {"id": "validation-floor", "split": "validation"}
+    catalogue = {"version": 2, "action_decoder_version": decoder, "scenarios": [row], "config": config}
+    path = tmp_path / "catalogue.json"
+    path.write_text(json.dumps(catalogue))
+    output = tmp_path / "run"
+
+    class ValidationEnv(SmallEnv):
+        scenarios = [row]
+
+    monkeypatch.setattr(train, "FloorPlanEnv", SmallEnv)
+    monkeypatch.setattr(validation, "FloorPlanEnv", ValidationEnv)
+    commands, calls = [], []
+    original_run = subprocess.run
+
+    def run(command, **kwargs):
+        if "fpg_training.validation" not in command:
+            return original_run(command, **kwargs)
+        commands.append(int(command[-1]))
+        validation.validate_checkpoint(output, commands[-1])
+
+    def evaluate_case(env, model, row, seed):
+        assert seed == 42 and row["split"] == "validation"
+        calls.append(model.num_timesteps)
+        if len(calls) == 1:
+            raise RuntimeError("interrupted validation")
+        return {"scenario_id": row["id"], "seed": seed, "strategy": "policy", "split": "validation",
+                "action_decoder_version": decoder, "attempt_count": 1, "solver_status": "feasible",
+                "first_feasible_seconds": 1.0, "evaluation_status": "completed", "passed_critical": True,
+                "total_score": 90.0, "elapsed_seconds": 1.0, "error": None, "evaluation_error": None, "opening_error": None}
+
+    monkeypatch.setattr(subprocess, "run", run)
+    monkeypatch.setattr(validation, "evaluate_case", evaluate_case)
+    monkeypatch.setattr(sys, "argv", ["train", "start", "--catalogue", str(path), "--output", str(output), "--steps", "4"])
+    with pytest.raises(RuntimeError, match="interrupted validation"):
+        train.main()
+    assert list((output / "validation").glob("*.partial"))
+    assert not (output / "best.json").exists()
+    monkeypatch.setattr(sys, "argv", ["train", "resume", "--run", str(output), "--steps", "2"])
+    train.main()
+    assert commands == calls == [2, 2, 4]
+    best = json.loads((output / "best.json").read_text())
+    assert best["step"] == 2 and best["policy_summary"]["critical_pass"] == 1
+    assert best["model_sha256"] == train.file_hash(output / best["checkpoint"] / "model.zip")
+    latest = output / "checkpoints/step-000000000004"
+    assert json.loads((latest / "checkpoint.json").read_text())["gradient_updates"] == 12
+    validation.validate_checkpoint(output, 4)
+    assert calls == [2, 2, 4]
