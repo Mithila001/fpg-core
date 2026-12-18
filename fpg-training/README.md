@@ -46,6 +46,42 @@ frozen into each catalogue and used by the environment.
 
 ## Scenario catalogue and baselines
 
+### V2 catalogue preparation
+
+From the VM checkout, use the full V1 catalogue from the two-worker run.
+
+```bash
+cd ~/fpg-core/fpg-training
+source .venv/bin/activate
+python -m fpg_training.experiments catalogue --config configs/v2.toml --v1-reference runs/catalogue-area-w2-v1.json --output runs/catalogue-v2-10s.json
+```
+
+The command prepares 56 explicit width-to-length and target-area candidates
+with MA2. It runs zero solver attempts and typically takes a few seconds.
+It prints accepted floors, rejected candidates with reasons, split counts,
+and overlap with the supplied V1 catalogue. Send the console table and
+`runs/catalogue-v2-10s.json` for review before using the split for benchmarking.
+Supply the original full V1 catalogue if the path differs on the VM.
+
+The V2 catalogue records prepared dimensions in project units, coverage,
+split assignments, V1 reference hash, and normalization across all accepted
+floors. Allocation starts from the explicit provisional labels, then balances
+the surviving floors toward 75% train, 12.5% validation, and 12.5% test using
+seed 42 and prepared area and aspect bands. The test split excludes all
+prepared IDs in the supplied V1 reference. Review the actual counts and
+coverage in `allocation` before freezing. Preparation can reject large
+targets when the MA2 floor limit distorts the requested aspect ratio.
+
+V2 freezes a 10-second initial budget, two workers, solver-selected 1–3
+hallways, one attempt, zero refinement rounds, zoning enabled, and a 0.20
+maximum speed bonus. Its config also records the planned SAC and validation
+settings for Phase 3. The baseline command accepts `train`, `validation`, and
+`non_test` for V2. Its `annotated-catalogue.json` retains all accepted floors
+and records observed viability only for processed floors. Use the frozen
+catalogue for training and evaluation once the V2 decoder and runner are available.
+
+### V1 catalogue and baselines
+
 Run the following commands in PowerShell from the `fpg-training` directory, using
 the dedicated environment. The defaults use the MA2 `Full` medium preset and
 `research-default` profile from MA2's local `state.json`. The catalogue embeds

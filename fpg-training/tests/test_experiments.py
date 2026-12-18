@@ -1,6 +1,7 @@
 import copy
 import json
 import sys
+from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -32,6 +33,34 @@ def test_default_profile_copies_and_converts_buffers():
     assert profile["floor_plan_solver"]["initial"]["solver"]["num_search_workers"] == 1
     assert cfg["solver"]["initial_time_limit"] == 20
     assert json.loads(state_path.read_text(encoding="utf-8")) == state_before
+
+
+def test_v2_catalogue_freezes_prepared_splits_against_full_v1(tmp_path):
+    training = Path(__file__).resolve().parents[1]
+    state = training.parent / "fpg-lab/fpg_lab/m_series/ma2/data/state.json"
+    v1 = experiments.build_catalogue(*experiments.load_inputs(training / "configs/default.toml", state))
+    reference = tmp_path / "v1.json"
+    experiments.write_json(reference, v1)
+    config, preset, profile = experiments.load_inputs(training / "configs/v2.toml", state)
+    assert Counter(split for _, _, split in experiments.candidate_pairs(config["scenario"])) == {
+        "train": 42, "validation": 7, "test": 7}
+    with pytest.raises(ValueError, match="full V1 catalogue"):
+        experiments.build_catalogue(config, preset, profile)
+    first = experiments.build_catalogue(config, preset, profile, v1_reference=reference)
+    assert first == experiments.build_catalogue(config, preset, profile, v1_reference=reference)
+    assert first["version"] == 2
+    assert first["action_decoder_version"] == experiments.V2_ACTION_DECODER
+    rows = first["scenarios"]
+    assert len(first["room_ids"]) == 10
+    assert len(rows) + len(first["rejected"]) == 56
+    assert len({row["id"] for row in rows}) == len(rows)
+    assert first["allocation"]["counts"] == Counter(row["split"] for row in rows)
+    assert first["allocation"]["v1_overlap_ids"]
+    assert not {row["id"] for row in rows if row["split"] == "test"} & {row["id"] for row in v1["scenarios"]}
+    assert first["normalization"] == experiments.catalogue_normalization(rows)
+    experiments.write_json(reference, dict(v1, scenarios=v1["scenarios"][:-1]))
+    with pytest.raises(ValueError, match="full V1 catalogue"):
+        experiments.load_v1_reference(reference, profile["project_units_per_meter"])
 
 
 def test_catalogue_screening_and_split(monkeypatch):
@@ -159,9 +188,12 @@ def test_baselines_share_prepared_scenario_and_capture_feedback(monkeypatch):
     assert all(value["feasible"] == 1 for value in experiments.summarize(records).values())
 
 
-def test_baseline_outputs_preserve_failures_and_solved_catalogue(monkeypatch, tmp_path):
-    row = {"id": "100x100", "split": "held_out"}
-    catalogue = {"scenarios": [row], "config": config(), "profile": {
+@pytest.mark.parametrize("version,split", [(1, "held_out"), (2, "validation")])
+def test_baseline_outputs_preserve_failures_and_catalogue(monkeypatch, tmp_path, version, split):
+    row = {"id": "100x100", "split": split, "viability": "unverified"}
+    test = {"id": "110x110", "split": "test", "viability": "unverified"}
+    catalogue = {"version": version, "scenarios": [row] if version == 1 else [row, test],
+                 "config": config(), "profile": {
         "floor_plan_solver": {"initial": {"solver": {"num_search_workers": 1}}}}, "room_ids": []}
     source = tmp_path / "input.json"
     source.write_text(json.dumps(catalogue), encoding="utf-8")
@@ -181,5 +213,9 @@ def test_baseline_outputs_preserve_failures_and_solved_catalogue(monkeypatch, tm
     records = [json.loads(line) for line in (output / "results.jsonl").read_text().splitlines()]
     assert len(records) == 3
     assert json.loads((output / "viability.json").read_text())["100x100"] == "solved"
-    assert json.loads((output / "solved-catalogue.json").read_text())["scenarios"][0]["split"] == "held_out"
-    assert json.loads((output / "summary.json").read_text())["held_out"]["none"]["unknown"] == 1
+    assert json.loads((output / "summary.json").read_text())[split]["none"]["unknown"] == 1
+    if version == 1:
+        assert json.loads((output / "solved-catalogue.json").read_text())["scenarios"] == [dict(row, viability="solved")]
+    else:
+        assert json.loads((output / "annotated-catalogue.json").read_text())["scenarios"] == [
+            dict(row, viability="solved"), test]

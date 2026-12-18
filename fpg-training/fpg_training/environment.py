@@ -11,7 +11,7 @@ import numpy as np
 from fpg_lab.m_series.ma2 import execute_generation, prepare_generation
 from gymnasium import spaces
 
-from .experiments import settings
+from .experiments import V2_ACTION_DECODER, catalogue_normalization, settings
 from .presentation import quiet_expected_outcomes
 
 
@@ -25,8 +25,10 @@ class FloorPlanEnv(gym.Env):
         if isinstance(catalogue, (str, Path)):
             catalogue = json.loads(Path(catalogue).read_text(encoding="utf-8"))
         self.catalogue = copy.deepcopy(catalogue)
-        if split not in ("train", "held_out", "all"):
-            raise ValueError("split must be train, held_out or all")
+        v2 = catalogue.get("version") == 2
+        splits = ("train", "validation", "test", "all") if v2 else ("train", "held_out", "all")
+        if split not in splits:
+            raise ValueError(f"Choose a split supported by this catalogue: {', '.join(splits)}")
         self.scenarios = [row for row in self.catalogue["scenarios"]
                           if split == "all" or row["split"] == split]
         if not self.scenarios:
@@ -40,15 +42,10 @@ class FloorPlanEnv(gym.Env):
                 or not values[0] < values[1] < values[2] or min(values[3:]) < 0):
             raise ValueError("Invalid reward configuration")
         # Fixed across splits so a model sees the same normalization during evaluation.
-        rows = self.catalogue["scenarios"]
-        if any(type(r[axis]) not in (int, float) or not math.isfinite(r[axis]) or r[axis] <= 0
-               for r in rows for axis in ("width", "length")):
-            raise ValueError("Catalogue contains invalid floor dimensions")
-        self.normalization = {"axis": max(max(r["width"], r["length"]) for r in rows),
-                              "area": max(r["width"] * r["length"] for r in rows),
-                              "aspect": max(r["length"] / r["width"] for r in rows)}
-        if any(not math.isfinite(v) or v <= 0 for v in self.normalization.values()):
-            raise ValueError("Catalogue contains invalid floor dimensions")
+        self.normalization = catalogue_normalization(self.catalogue["scenarios"])
+        if v2 and (self.catalogue.get("action_decoder_version") != V2_ACTION_DECODER
+                   or self.catalogue.get("normalization") != self.normalization):
+            raise ValueError("V2 catalogue does not match the frozen observation and action contract")
         self.action_space = spaces.Box(-1.0, 1.0, shape=(2 * len(self.room_ids),), dtype=np.float32)
         self.observation_space = spaces.Box(0.0, np.inf, shape=(8 + 4 * len(self.room_ids),), dtype=np.float32)
         self.snapshot = None
@@ -111,6 +108,8 @@ class FloorPlanEnv(gym.Env):
         return observation, {"scenario_id": self.scenario["id"], "solver_seed": self.episode_seed}
 
     def step(self, action):
+        if self.catalogue.get("version") == 2:
+            raise RuntimeError("V2 policy steps require the zone-aware decoder from Phase 2")
         if self.snapshot is None:
             raise RuntimeError("Call reset before each step")
         action = np.asarray(action, dtype=np.float32)

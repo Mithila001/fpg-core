@@ -153,6 +153,8 @@ def main():
         parser.error("steps must be positive")
     if args.command == "start":
         catalogue = json.loads(args.catalogue.read_text(encoding="utf-8"))
+        if catalogue.get("version") == 2:
+            parser.error("V2 training requires the SAC and validation support from Phase 3")
         config = catalogue["config"]["training"]
         for key, default in (("checkpoint_every", 100), ("learning_starts", 100), ("batch_size", 256), ("buffer_size", 100000)):
             if getattr(args, key) is None:
