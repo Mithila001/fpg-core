@@ -38,23 +38,43 @@ class FakeModel:
         return np.zeros(2), None
 
 
-def test_matched_evaluation_and_selection(monkeypatch, tmp_path):
+@pytest.mark.parametrize("version,split", [(1, "held_out"), (2, "validation")])
+def test_matched_evaluation_and_selection(monkeypatch, tmp_path, version, split):
     run = tmp_path / "run"
     checkpoint = run / "checkpoints/step-000000000006"
     checkpoint.mkdir(parents=True)
     (checkpoint / "model.zip").write_bytes(b"model")
-    (checkpoint / "checkpoint.json").write_text(json.dumps({"step": 6}), encoding="utf-8")
-    catalogue = {"scenarios": [{"id": "floor", "split": "held_out"}], "room_ids": ["room"],
+    catalogue = {"scenarios": [{"id": "floor", "split": split}], "room_ids": ["room"],
                  "profile": {}, "config": {"solver": {}}, "versions": {}}
+    metadata = {"step": 6}
+    run_metadata = {"room_ids": ["room"], "normalization": {"axis": 10}, "device": "cpu"}
+    decoder = "zone-3x3-v1"
+    if version == 2:
+        catalogue.update(version=2, action_decoder_version=decoder, normalization={"axis": 10})
+        run_metadata["action_decoder_version"] = decoder
+        metadata.update(action_decoder_version=decoder, sha256={"model.zip": evaluate.file_hash(checkpoint / "model.zip")})
+        original_step = FakeEnv.step
+
+        def step(self, action):
+            obs, reward, terminated, truncated, info = original_step(self, action)
+            return obs, reward, terminated, truncated, dict(info, action_decoder_version=decoder, hints={})
+
+        monkeypatch.setattr(FakeEnv, "step", step)
     (run / "catalogue.json").write_text(json.dumps(catalogue), encoding="utf-8")
-    (run / "run.json").write_text(json.dumps({"room_ids": ["room"], "normalization": {"axis": 10}, "device": "cpu"}), encoding="utf-8")
+    if version == 2:
+        metadata["catalogue_sha256"] = evaluate.file_hash(run / "catalogue.json")
+    (checkpoint / "checkpoint.json").write_text(json.dumps(metadata), encoding="utf-8")
+    (run / "run.json").write_text(json.dumps(run_metadata), encoding="utf-8")
     calls = []
     def baseline(cat, row, seed, strategy):
         calls.append((row["id"], seed, strategy))
-        return {"scenario_id": row["id"], "split": row["split"], "seed": seed, "strategy": strategy,
+        record = {"scenario_id": row["id"], "split": row["split"], "seed": seed, "strategy": strategy,
                 "solver_status": "unknown", "attempt_count": 1, "first_feasible_seconds": None, "passed_critical": None,
                 "total_score": None, "error": None, "evaluation_error": None, "opening_error": None,
                 "elapsed_seconds": .01}
+        if version == 2:
+            record["action_decoder_version"] = decoder
+        return record
     monkeypatch.setattr(evaluate, "FloorPlanEnv", FakeEnv)
     monkeypatch.setattr(evaluate.SAC, "load", lambda *a, **k: FakeModel())
     monkeypatch.setattr(evaluate, "run_case", baseline)
@@ -63,8 +83,9 @@ def test_matched_evaluation_and_selection(monkeypatch, tmp_path):
                                       "--output", str(output), "--seeds", "41", "42"])
     evaluate.main()
     records = [json.loads(line) for line in (output / "results.jsonl").read_text().splitlines()]
-    assert len(records) == 8 and len(calls) == 6
-    assert {(r["seed"], r["strategy"]) for r in records} == {(s, t) for s in (41, 42) for t in ("none", "random", "grid", "policy")}
+    strategies = {"none", "random", "grid"} | ({"zone_random"} if version == 2 else set())
+    assert len(records) == 2 * (len(strategies) + 1) and len(calls) == 2 * len(strategies)
+    assert {(r["seed"], r["strategy"]) for r in records} == {(s, t) for s in (41, 42) for t in strategies | {"policy"}}
     summary = json.loads((output / "summary.json").read_text())
     assert summary["policy"]["feasible"] == 2 and summary["policy"]["critical_pass"] == 2
     monkeypatch.setattr(evaluate, "run_case", lambda *args: pytest.fail("baseline was rerun"))
@@ -74,7 +95,10 @@ def test_matched_evaluation_and_selection(monkeypatch, tmp_path):
     evaluate.main()
     assert json.loads((reused / "summary.json").read_text())["none"]["cases"] == 2
     baseline_catalogue = json.loads((output / "catalogue.json").read_text())
-    baseline_catalogue["profile"] = {"changed": True}
+    if version == 2:
+        baseline_catalogue.pop("action_decoder_version")
+    else:
+        baseline_catalogue["profile"] = {"changed": True}
     (output / "catalogue.json").write_text(json.dumps(baseline_catalogue), encoding="utf-8")
     monkeypatch.setattr(sys, "argv", ["evaluate", "run", "--run", str(run), "--checkpoint", str(checkpoint),
                                       "--output", str(tmp_path / "mismatch"), "--seeds", "41", "42", "--baseline", str(output)])

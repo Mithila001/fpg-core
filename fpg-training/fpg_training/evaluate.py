@@ -12,7 +12,7 @@ from pathlib import Path, PureWindowsPath
 from stable_baselines3 import SAC
 
 from .environment import FloorPlanEnv
-from .experiments import run_case, summarize, write_json
+from .experiments import baseline_strategies, run_case, summarize, valid_attempt, write_json
 from .presentation import Progress, quiet_expected_outcomes, table
 from .train import file_hash
 
@@ -24,13 +24,16 @@ def evaluate_case(env, model, row, seed):
     _, reward, terminated, truncated, info = env.step(action)
     if not terminated or truncated:
         raise RuntimeError("Evaluation did not finish in one step")
-    return {"scenario_id": row["id"], "split": row["split"], "seed": seed, "strategy": "policy",
+    record = {"scenario_id": row["id"], "split": row["split"], "seed": seed, "strategy": "policy",
             "status": "unsuccessful" if info["solver_status"] in ("unknown", "infeasible") else "completed",
             "solver_status": info["solver_status"], "attempt_count": info["attempt_count"],
             "solver_duration_ms": info["solver_duration_ms"], "first_feasible_seconds": info["first_feasible_seconds"],
             "evaluation_status": info["evaluation_status"], "passed_critical": info["passed_critical"],
             "total_score": info["total_score"], "reward": reward, "error": None,
             "evaluation_error": None, "opening_error": None, "elapsed_seconds": time.perf_counter() - started}
+    if "action_decoder_version" in info:
+        record.update(action_decoder_version=info["action_decoder_version"], hints=info["hints"])
+    return record
 
 
 def rank(summary):
@@ -65,6 +68,7 @@ def main():
     evaluate.add_argument("--output", type=Path, required=True)
     evaluate.add_argument("--seeds", type=int, nargs="+", default=[42])
     evaluate.add_argument("--baseline", type=Path, help="reuse compatible baseline run records")
+    evaluate.add_argument("--split", choices=("held_out", "validation"))
     select = sub.add_parser("select-best")
     select.add_argument("--run", type=Path, required=True)
     select.add_argument("--evaluations", type=Path, nargs="+", required=True)
@@ -75,6 +79,7 @@ def main():
     batch.add_argument("--output", type=Path, required=True)
     batch.add_argument("--seeds", type=int, nargs="+", default=[42])
     batch.add_argument("--baseline", type=Path)
+    batch.add_argument("--split", choices=("held_out", "validation"))
     args = parser.parse_args()
     if args.command == "batch":
         names = [path.name for path in args.checkpoints]
@@ -86,6 +91,8 @@ def main():
             destination = args.output / checkpoint.name
             command = [sys.executable, "-m", "fpg_training.evaluate", "run", "--run", str(args.run),
                        "--checkpoint", str(checkpoint), "--output", str(destination), "--seeds", *map(str, args.seeds)]
+            if args.split:
+                command.extend(["--split", args.split])
             if baseline:
                 command.extend(["--baseline", str(baseline)])
             subprocess.run(command, check=True)
@@ -99,11 +106,20 @@ def main():
             parser.error("seeds must be distinct integers from 0 through 2147483646")
         catalogue_path = args.run / "catalogue.json"
         catalogue = json.loads(catalogue_path.read_text(encoding="utf-8"))
+        v2 = catalogue.get("version") == 2
+        split = "validation" if v2 else "held_out"
+        if args.split and args.split != split:
+            evaluate.error(f"This catalogue requires the {split} split")
+        baselines = baseline_strategies(catalogue)
+        decoder = catalogue.get("action_decoder_version")
         run = json.loads((args.run / "run.json").read_text(encoding="utf-8"))
         metadata = json.loads((checkpoint / "checkpoint.json").read_text(encoding="utf-8"))
+        if v2 and ("sha256" not in metadata or run.get("action_decoder_version") != decoder
+                   or metadata.get("action_decoder_version") != decoder):
+            raise ValueError("V2 checkpoint and run must match the frozen action decoder and carry checkpoint hashes")
         if "sha256" in metadata and (file_hash(checkpoint / "model.zip") != metadata["sha256"]["model.zip"] or file_hash(catalogue_path) != metadata["catalogue_sha256"]):
             raise ValueError("Checkpoint model or catalogue hash does not match")
-        env = FloorPlanEnv(catalogue, split="held_out")
+        env = FloorPlanEnv(catalogue, split=split)
         if list(env.room_ids) != run["room_ids"] or env.normalization != run["normalization"]:
             raise ValueError("Run catalogue does not match its saved observation contract")
         model = SAC.load(checkpoint / "model.zip", device=run["device"])
@@ -113,14 +129,18 @@ def main():
         reused = {}
         if args.baseline:
             source = json.loads((args.baseline / "catalogue.json").read_text(encoding="utf-8"))
-            if (source["profile"] != catalogue["profile"] or source["config"]["solver"] != catalogue["config"]["solver"]
-                    or source["room_ids"] != catalogue["room_ids"] or source.get("versions") != catalogue.get("versions")):
-                raise ValueError("Baseline profile, solver, room order or dependency versions differ")
+            if (any(source.get(key) != catalogue.get(key) for key in (
+                    "profile", "room_ids", "versions", "normalization", "action_decoder_version"))
+                    or source.get("version", 1) != catalogue.get("version", 1)
+                    or source["config"]["solver"] != catalogue["config"]["solver"]
+                    or source["config"].get("scenario", {}).get("solver_profile")
+                    != catalogue["config"].get("scenario", {}).get("solver_profile")):
+                raise ValueError("Baseline catalogue version, profile, solver, room order or decoder contract differs")
             source_rows = {row["id"]: row for row in source["scenarios"]}
             for row in rows:
                 old = source_rows.get(row["id"])
                 if old is None or any(old.get(key) != row.get(key) for key in ("request", "width", "length", "split")):
-                    raise ValueError("Baseline scenarios do not match held-out cases")
+                    raise ValueError("Baseline scenarios do not match the selected cases")
             for line in (args.baseline / "results.jsonl").read_text(encoding="utf-8").splitlines():
                 record = json.loads(line)
                 key = (record["scenario_id"], record["seed"], record["strategy"])
@@ -128,12 +148,10 @@ def main():
                     raise ValueError("Baseline contains duplicate records")
                 reused[key] = record
             required = {(row["id"], seed, strategy) for row in rows for seed in args.seeds
-                        for strategy in ("none", "random", "grid")}
+                        for strategy in baselines}
             if not required.issubset(reused):
                 raise ValueError("Baseline does not contain all requested cases and seeds")
-            if any(reused[key].get("attempt_count") != 1 or reused[key].get("split") != "held_out"
-                   or reused[key].get("solver_status") not in ("feasible", "optimal", "unknown", "infeasible")
-                   for key in required):
+            if any(not valid_attempt(reused[key], split, decoder) for key in required):
                 raise ValueError("Baseline contains invalid attempt records")
             check = summarize([reused[key] for key in required])
             if any(value["errors"] or value["model_invalid"] or value["no_solver_status"] for value in check.values()):
@@ -142,13 +160,15 @@ def main():
         write_json(args.output / "catalogue.json", catalogue)
         settings = {"checkpoint": f"checkpoints/{checkpoint.name}", "model_sha256": file_hash(checkpoint / "model.zip"),
                     "catalogue_sha256": file_hash(catalogue_path), "seeds": args.seeds,
-                    "scenario_ids": [r["id"] for r in rows], "split": "held_out",
-                    "strategies": ["none", "random", "grid", "policy"], "step": metadata["step"],
+                    "scenario_ids": [r["id"] for r in rows], "split": split,
+                    "strategies": [*baselines, "policy"], "step": metadata["step"],
                     "baseline_source": str(args.baseline) if args.baseline else None}
+        if v2:
+            settings.update(catalogue_version=2, action_decoder_version=decoder)
         write_json(args.output / "evaluation.json", settings)
         records = []
         try:
-            with (args.output / "results.jsonl").open("x", encoding="utf-8") as file, Progress(len(rows)*len(args.seeds)*4) as progress, quiet_expected_outcomes():
+            with (args.output / "results.jsonl").open("x", encoding="utf-8") as file, Progress(len(rows) * len(args.seeds) * len(settings["strategies"])) as progress, quiet_expected_outcomes():
                 for row in rows:
                     for seed in args.seeds:
                         for strategy in settings["strategies"]:
@@ -169,10 +189,19 @@ def main():
                 s["first_feasible_median_seconds"], s["unknown"], s["errors"]) for name, s in summary.items()])
         print(f"Evaluation saved to {args.output}")
         return
-    expected_hash = file_hash(args.run / "catalogue.json")
+    catalogue_path = args.run / "catalogue.json"
+    expected_hash = file_hash(catalogue_path)
+    catalogue = json.loads(catalogue_path.read_text(encoding="utf-8"))
+    v2 = catalogue.get("version") == 2
+    decoder = catalogue.get("action_decoder_version")
+    baseline_strategies(catalogue)
+    validation_ids = {row["id"] for row in catalogue["scenarios"] if row["split"] == "validation"}
     candidates, comparison = [], None
     for directory in args.evaluations:
         data = json.loads((directory / "evaluation.json").read_text(encoding="utf-8"))
+        if v2 and (data["split"] != "validation" or data.get("action_decoder_version") != decoder
+                   or set(data["scenario_ids"]) != validation_ids):
+            raise ValueError("V2 checkpoint selection requires all frozen validation cases and the matching decoder")
         summary = json.loads((directory / "summary.json").read_text(encoding="utf-8"))
         checkpoint = checkpoint_in_run(args.run, data["checkpoint"])
         if (data["catalogue_sha256"] != expected_hash or checkpoint.parent.resolve() != (args.run / "checkpoints").resolve()
@@ -188,6 +217,8 @@ def main():
         required = {(scenario, seed, strategy) for scenario in key[0] for seed in key[1] for strategy in key[2]}
         if len(actual) != len(required) or set(actual) != required or summarize(records) != summary:
             raise ValueError("Evaluation records do not match the reported summary")
+        if v2 and any(not valid_attempt(record, "validation", decoder) for record in records):
+            raise ValueError("V2 evaluation contains invalid attempt records")
         if set(summary) != set(key[2]) or any(s["cases"] != expected or s["errors"] or s["model_invalid"] or s["no_solver_status"] for s in summary.values()):
             raise ValueError("Evaluation is incomplete or contains operational errors")
         candidates.append((rank(summary["policy"]), data, directory))

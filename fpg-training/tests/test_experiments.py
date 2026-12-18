@@ -192,9 +192,12 @@ def test_baselines_share_prepared_scenario_and_capture_feedback(monkeypatch):
 def test_baseline_outputs_preserve_failures_and_catalogue(monkeypatch, tmp_path, version, split):
     row = {"id": "100x100", "split": split, "viability": "unverified"}
     test = {"id": "110x110", "split": "test", "viability": "unverified"}
-    catalogue = {"version": version, "scenarios": [row] if version == 1 else [row, test],
+    train = {"id": "120x120", "split": "train", "viability": "unverified"}
+    catalogue = {"version": version, "scenarios": [row] if version == 1 else [row, test, train],
                  "config": config(), "profile": {
         "floor_plan_solver": {"initial": {"solver": {"num_search_workers": 1}}}}, "room_ids": []}
+    if version == 2:
+        catalogue["action_decoder_version"] = experiments.V2_ACTION_DECODER
     source = tmp_path / "input.json"
     source.write_text(json.dumps(catalogue), encoding="utf-8")
     output = tmp_path / "results"
@@ -207,15 +210,26 @@ def test_baseline_outputs_preserve_failures_and_catalogue(monkeypatch, tmp_path,
                 "evaluation_error": None, "opening_error": None, "elapsed_seconds": 2}
 
     monkeypatch.setattr(experiments, "run_case", run_case)
-    monkeypatch.setattr(sys, "argv", ["experiments", "baselines", "--catalogue", str(source),
-                                      "--output", str(output), "--seeds", "42"])
+    command = ["experiments", "baselines", "--catalogue", str(source), "--output", str(output), "--seeds", "42"]
+    if version == 2:
+        monkeypatch.setattr(sys, "argv", [*command, "--scenario-ids", test["id"]])
+        with pytest.raises(SystemExit):
+            experiments.main()
+        command.extend(["--scenario-ids", row["id"]])
+    monkeypatch.setattr(sys, "argv", command)
     experiments.main()
     records = [json.loads(line) for line in (output / "results.jsonl").read_text().splitlines()]
-    assert len(records) == 3
+    assert len(records) == (3 if version == 1 else 4)
     assert json.loads((output / "viability.json").read_text())["100x100"] == "solved"
     assert json.loads((output / "summary.json").read_text())[split]["none"]["unknown"] == 1
     if version == 1:
         assert json.loads((output / "solved-catalogue.json").read_text())["scenarios"] == [dict(row, viability="solved")]
     else:
         assert json.loads((output / "annotated-catalogue.json").read_text())["scenarios"] == [
-            dict(row, viability="solved"), test]
+            dict(row, viability="solved"), test, train]
+        target = tmp_path / "15s.json"
+        monkeypatch.setattr(sys, "argv", ["experiments", "rebudget", "--catalogue", str(source),
+                                          "--output", str(target), "--initial-time-limit", "15"])
+        experiments.main()
+        catalogue["config"]["solver"]["initial_time_limit"] = 15
+        assert json.loads(target.read_text()) == catalogue

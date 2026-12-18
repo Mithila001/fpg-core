@@ -77,8 +77,41 @@ hallways, one attempt, zero refinement rounds, zoning enabled, and a 0.20
 maximum speed bonus. Its config also records the planned SAC and validation
 settings for Phase 3. The baseline command accepts `train`, `validation`, and
 `non_test` for V2. Its `annotated-catalogue.json` retains all accepted floors
-and records observed viability only for processed floors. Use the frozen
-catalogue for training and evaluation once the V2 decoder and runner are available.
+and records observed viability only for processed floors.
+
+### V2 solver budget benchmark
+
+From `fpg-training` on the VM, run the same six prepared train and validation
+floors and solver seed for each baseline. The four strategies are `none`,
+`random`, `grid`, and `zone_random`.
+
+```bash
+source .venv/bin/activate
+panel=(89x177 94x155 112x141 115x114 140x93 144x108)
+time python -m fpg_training.experiments baselines --catalogue runs/catalogue-v2-10s.json \
+  --output runs/v2-budget-10s --split non_test --scenario-ids "${panel[@]}" --seeds 42
+```
+
+This runs 24 solver attempts, typically a few minutes at the 10-second
+budget. The summary includes critical-pass and feasible counts across all
+attempts, mean valid quality, median time to first feasible, and total episode
+time per strategy. Return `summary.json`, `viability.json`, `results.jsonl`,
+and `run.json` from the benchmark directory for the budget decision.
+
+If the 10-second results warrant a longer budget, keep the same panel and
+seed. The new catalogue carries forward the frozen scenario IDs, split
+assignments, normalization, and profile.
+
+```bash
+python -m fpg_training.experiments rebudget --catalogue runs/catalogue-v2-10s.json \
+  --initial-time-limit 15 --output runs/catalogue-v2-15s.json
+time python -m fpg_training.experiments baselines --catalogue runs/catalogue-v2-15s.json \
+  --output runs/v2-budget-15s --split non_test --scenario-ids "${panel[@]}" --seeds 42
+```
+
+Use 20 seconds only if the 15-second evidence calls for it. To cache matched
+validation baselines after choosing a budget, use its catalogue with
+`--split validation --seeds 42 43 44 45 46` and a fresh output path.
 
 ### V1 catalogue and baselines
 
@@ -153,9 +186,10 @@ catalogue controls the baseline run. Recreate the catalogue after changing
 ## Single-step Gymnasium environment
 
 `fpg_training.environment.FloorPlanEnv` takes a catalogue path or dictionary and
-defaults to its `train` split. Pass `split="held_out"` for evaluation. Use the
-same full catalogue for both splits so their normalization constants agree. A
-baseline run's `solved-catalogue.json` retains only cases with an observed
+defaults to its `train` split. Use `split="held_out"` for V1 evaluation or
+`split="validation"` for V2 validation. Use the same full catalogue across
+splits so their normalization constants agree. A V1 baseline run's
+`solved-catalogue.json` retains only cases with an observed
 feasible solve. This is evidence from the recorded seeds, not a guarantee that
 every action or new solver seed will succeed.
 
@@ -172,8 +206,12 @@ minimum and maximum areas, divided by the same axis and area constants.
 upper bound is infinite because valid room bounds can exceed a catalogue floor;
 Gymnasium's checker may warn about this.
 
-The action has two values in `[-1, 1]` for each predefined room. Values map to
-room centres on the actual prepared floor. Hallways are excluded. One call to
+The Full action has 20 values in `[-1, 1]` and its observation has 48 features.
+V1 maps each pair over the full prepared floor. V2 maps each pair to room
+centres allowed by the effective MA2 3×3 zoning grid, with row zero at the
+front. The decoder gives each permitted cell equal probability for uniform
+actions. The seeded `zone_random` baseline uses the same decoder. Hallways
+have no learned hint. One call to
 `step` invokes one initial MA2 attempt and returns `terminated=True` and
 `truncated=False`. Its `info` includes the solver status, seed, hint coordinates,
 timing, scoring and individual reward components. The frozen reward settings
@@ -244,6 +282,12 @@ the first run completed without interruption. Share `run.json`,
 `episodes.jsonl`, the checkpoint metadata and console output for review.
 
 ## Held-out evaluation and checkpoint selection
+
+V2 `run` and `batch` use the validation split and evaluate four baseline
+strategies alongside the policy. Reuse requires matching the catalogue
+version, decoder, normalization, effective profile, solver settings, cases,
+and seeds. Checkpoint selection accepts V2 validation results. Independent
+test evaluation is reserved for Phase 5.
 
 Run a paired comparison against the three existing baselines from PowerShell in
 `fpg-training`. This example uses the resumed smoke-test checkpoint:

@@ -13,6 +13,7 @@ from gymnasium import spaces
 
 from .experiments import V2_ACTION_DECODER, catalogue_normalization, settings
 from .presentation import quiet_expected_outcomes
+from .zone_hints import zone_hints
 
 
 class FloorPlanEnv(gym.Env):
@@ -108,8 +109,6 @@ class FloorPlanEnv(gym.Env):
         return observation, {"scenario_id": self.scenario["id"], "solver_seed": self.episode_seed}
 
     def step(self, action):
-        if self.catalogue.get("version") == 2:
-            raise RuntimeError("V2 policy steps require the zone-aware decoder from Phase 2")
         if self.snapshot is None:
             raise RuntimeError("Call reset before each step")
         action = np.asarray(action, dtype=np.float32)
@@ -117,9 +116,13 @@ class FloorPlanEnv(gym.Env):
             raise ValueError("Action must be finite and within the action space")
         snapshot, self.snapshot = self.snapshot, None
         floor = snapshot["input"]["specification"]["floor"]
-        points = {room_id: (float((action[2*i] + 1) * 0.5 * floor["width"]),
-                            float((action[2*i+1] + 1) * 0.5 * floor["length"]))
-                  for i, room_id in enumerate(self.room_ids)}
+        v2 = self.catalogue.get("version") == 2
+        if v2:
+            points = zone_hints(snapshot, self.room_ids, action)
+        else:
+            points = {room_id: (float((action[2*i] + 1) * 0.5 * floor["width"]),
+                                float((action[2*i+1] + 1) * 0.5 * floor["length"]))
+                      for i, room_id in enumerate(self.room_ids)}
         with quiet_expected_outcomes():
             result = execute_generation(snapshot, hint_points=points, collect_diagnostics=True)
         attempts = result.get("attempts", [])
@@ -162,4 +165,6 @@ class FloorPlanEnv(gym.Env):
                 "solver_status": status, "attempt_count": len(attempts), "first_feasible_seconds": first,
                 "passed_critical": critical, "total_score": score, "evaluation_status": result.get("evaluation_status"),
                 "reward_components": components, "hints": points, "solver_duration_ms": attempt.get("duration_ms")}
+        if v2:
+            info["action_decoder_version"] = V2_ACTION_DECODER
         return self._observation(snapshot), reward, True, False, info

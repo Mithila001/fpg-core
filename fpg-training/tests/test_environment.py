@@ -1,8 +1,12 @@
 import copy
+from collections import Counter
+from pathlib import Path
 
 import numpy as np
 import pytest
 from fpg_training import environment
+from fpg_training import experiments
+from fpg_training.zone_hints import zone_hints
 from gymnasium.utils.env_checker import check_env
 from stable_baselines3.common.env_checker import check_env as check_sb3_env
 
@@ -50,6 +54,49 @@ def test_gym_contract_and_action_mapping(setup_env):
     assert reward == pytest.approx(2 + .9 * .8 + .05 * .75)
     with pytest.raises(RuntimeError):
         env.step(env.action_space.sample())
+
+
+def test_v2_policy_and_random_share_effective_room_zones(setup_env, monkeypatch):
+    _, _, _, calls = setup_env
+    training = Path(__file__).resolve().parents[1]
+    state = training.parent / "fpg-lab/fpg_lab/m_series/ma2/data/state.json"
+    config, request, profile = experiments.load_inputs(training / "configs/v2.toml", state)
+    request.update(floor_limits={"max_width": 126, "max_length": 125}, aspect_ratio=1)
+    snapshot = experiments.prepare_generation(request, profile, **experiments.settings(config, 42))
+    floor = snapshot["input"]["specification"]["floor"]
+    row = dict(floor, id="floor", split="validation", request=request)
+    catalogue = {"version": 2, "action_decoder_version": experiments.V2_ACTION_DECODER,
+                 "config": config, "profile": profile, "scenarios": [row],
+                 "normalization": experiments.catalogue_normalization([row]),
+                 "room_ids": [room["id"] for room in request["rooms"]]}
+    env = environment.FloorPlanEnv(catalogue, split="validation")
+    monkeypatch.setattr(environment, "prepare_generation", lambda *a, **kw: snapshot)
+    observation, _ = env.reset(seed=42)
+    assert (observation.shape, env.action_space.shape) == ((48,), (20,))
+    _, _, _, _, info = env.step(np.zeros(20))
+    assert info["hints"] == calls[-1][1]["hint_points"] == zone_hints(snapshot, env.room_ids, [0] * 20)
+    monkeypatch.setattr(experiments, "execute_generation", environment.execute_generation)
+    result = experiments.run_case(catalogue, row, 42, "zone_random")
+    assert result["hints"] == calls[-1][1]["hint_points"]
+    assert experiments.valid_attempt(result, "validation", experiments.V2_ACTION_DECODER)
+    assert result["hints"] == experiments.run_case(catalogue, row, 42, "zone_random")["hints"]
+
+    types = {str(room["id"]): room["room_type"] for room in snapshot["input"]["specification"]["rooms"]}
+    zoning = next(item["settings"] for item in snapshot["effective_solver"]["initial"]["hard_constraints"]
+                  if item["key"] == "room_zoning")
+    blocked = {rule["room_type"]: set(rule["prohibited"]) for rule in zoning["rules"]}
+    cells = {room_id: Counter() for room_id in env.room_ids}
+    for x in np.linspace(-1, 1, 37):
+        for y in np.linspace(-1, 1, 73):
+            points = zone_hints(snapshot, env.room_ids, [x, y] * 10)
+            for room_id, (px, py) in points.items():
+                assert 0 <= px <= floor["width"] and 0 <= py <= floor["length"]
+                cell = min(2, int(3 * px / floor["width"])) + 3 * min(2, int(3 * py / floor["length"]))
+                cells[room_id][cell] += 1
+    for room_id, counts in cells.items():
+        assert counts.keys() == set(range(9)) - blocked.get(types[room_id], set())
+    dining = next(counts for room_id, counts in cells.items() if types[room_id] == "dining_room")
+    assert max(dining.values()) / min(dining.values()) < 1.2
 
 
 def test_reproducibility_and_input_validation(setup_env):

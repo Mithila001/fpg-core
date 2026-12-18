@@ -21,9 +21,19 @@ from fpg_lab.m_series.ma2 import execute_generation, prepare_generation
 from fpg_core.floor_plan_preprocessing import FloorPlanPreprocessingError
 
 from . import presentation
+from .zone_hints import zone_hints
 
 V2_SPLITS = ("train", "validation", "test")
 V2_ACTION_DECODER = "zone-3x3-v1"
+
+
+def baseline_strategies(catalogue):
+    standard = ("none", "random", "grid")
+    if catalogue.get("version") == 2:
+        if catalogue.get("action_decoder_version") != V2_ACTION_DECODER:
+            raise ValueError("Unsupported V2 action decoder")
+        return (*standard, "zone_random")
+    return standard
 
 
 def candidate_pairs(scenario):
@@ -318,17 +328,24 @@ def hints(strategy, room_ids, floor, seed):
 
 def run_case(catalogue, row, seed, strategy):
     started = time.perf_counter()
+    if strategy not in baseline_strategies(catalogue):
+        raise ValueError(f"Unknown baseline {strategy!r} for this catalogue")
     snapshot = prepare_generation(row["request"], catalogue["profile"], **settings(catalogue["config"], seed))
     floor = snapshot["input"]["specification"]["floor"]
     if (floor["width"], floor["length"]) != (row["width"], row["length"]):
         raise ValueError(f"Prepared floor changed for {row['id']}")
-    points = hints(strategy, catalogue["room_ids"], floor, seed)
+    if strategy == "zone_random":
+        rng = random.Random(seed)
+        action = [2 * rng.random() - 1 for _ in range(2 * len(catalogue["room_ids"]))]
+        points = zone_hints(snapshot, catalogue["room_ids"], action)
+    else:
+        points = hints(strategy, catalogue["room_ids"], floor, seed)
     result = execute_generation(snapshot, hint_points=points, collect_diagnostics=True)
     attempts = result.get("attempts", [])
     attempt = attempts[0] if attempts else {}
     details = attempt.get("details") or {}
     evaluation = (result.get("evaluation") or {}).get("result") or {}
-    return {"scenario_id": row["id"], "split": row["split"], "seed": seed,
+    record = {"scenario_id": row["id"], "split": row["split"], "seed": seed,
             "strategy": strategy, "status": result.get("status"),
             "solver_status": attempt.get("status"), "attempt_count": len(attempts),
             "solver_duration_ms": attempt.get("duration_ms"),
@@ -340,6 +357,28 @@ def run_case(catalogue, row, seed, strategy):
             "error": result.get("error"), "evaluation_error": result.get("evaluation_error"),
             "opening_error": result.get("opening_error"),
             "elapsed_seconds": time.perf_counter() - started}
+    if catalogue.get("version") == 2:
+        record.update(action_decoder_version=catalogue["action_decoder_version"], hints=points)
+    return record
+
+
+def valid_attempt(record, split, decoder=None):
+    status = record.get("solver_status")
+    if (record.get("attempt_count") != 1 or record.get("split") != split
+            or status not in ("feasible", "optimal", "unknown", "infeasible")
+            or record.get("action_decoder_version") != decoder):
+        return False
+    if decoder is None:
+        return True
+    elapsed = record.get("elapsed_seconds")
+    if type(elapsed) not in (int, float) or not math.isfinite(elapsed) or elapsed < 0:
+        return False
+    first, critical, score = (record.get(key) for key in ("first_feasible_seconds", "passed_critical", "total_score"))
+    if status in ("unknown", "infeasible"):
+        return first is None and critical is None and score is None
+    return (type(first) in (int, float) and math.isfinite(first) and first >= 0
+            and type(critical) is bool and record.get("evaluation_status") == ("completed" if critical else "invalid")
+            and (not critical or (type(score) in (int, float) and math.isfinite(score) and 0 <= score <= 100)))
 
 
 def summarize(records):
@@ -360,7 +399,9 @@ def summarize(records):
                 and r["error"].get("stage") == "initial"
                 and r["error"].get("type") == "RuntimeError"
                 and r["error"].get("message", "").startswith(r["solver_status"] + ": ")))
-                or r["evaluation_error"] is not None or r["opening_error"] is not None for r in rows),
+                or r["evaluation_error"] is not None or r["opening_error"] is not None
+                or ("action_decoder_version" in r and not valid_attempt(r, r["split"], V2_ACTION_DECODER))
+                for r in rows),
             "mean_valid_score": statistics.mean(valid_scores) if valid_scores else None,
             "first_feasible_median_seconds": statistics.median(times) if times else None,
             "first_feasible_p95_seconds": times[math.ceil(.95 * len(times)) - 1] if times else None,
@@ -369,8 +410,10 @@ def summarize(records):
     return output
 
 
-def write_json(path, data):
-    path.write_text(json.dumps(data, indent=2, allow_nan=False) + "\n", encoding="utf-8")
+def write_json(path, data, *, exclusive=False):
+    payload = json.dumps(data, indent=2, allow_nan=False) + "\n"
+    with path.open("x" if exclusive else "w", encoding="utf-8") as file:
+        file.write(payload)
 
 
 def main():
@@ -381,11 +424,16 @@ def main():
     catalogue_parser.add_argument("--state", type=Path, default=Path("../fpg-lab/fpg_lab/m_series/ma2/data/state.json"))
     catalogue_parser.add_argument("--output", type=Path, required=True)
     catalogue_parser.add_argument("--v1-reference", type=Path, help="Full V1 catalogue for the V2 test overlap check")
+    rebudget = sub.add_parser("rebudget", help="Freeze a new V2 solver budget with identical scenario membership")
+    rebudget.add_argument("--catalogue", type=Path, required=True)
+    rebudget.add_argument("--output", type=Path, required=True)
+    rebudget.add_argument("--initial-time-limit", type=int, choices=(10, 15, 20), required=True)
     baseline = sub.add_parser("baselines")
     baseline.add_argument("--catalogue", type=Path, required=True)
     baseline.add_argument("--output", type=Path, required=True)
     baseline.add_argument("--seeds", type=int, nargs="+", default=[42, 43, 44])
     baseline.add_argument("--split", choices=["all", "train", "held_out", "non_test", "validation"])
+    baseline.add_argument("--scenario-ids", nargs="+", help="Run only these prepared floor IDs in the chosen split")
     args = parser.parse_args()
     if args.command == "catalogue":
         config, preset, profile = load_inputs(args.config, args.state)
@@ -402,9 +450,7 @@ def main():
                 progress.update(f"{row['ratio']} {row['target_area_m2']} m2 {status}", progress.completed + 1)
             catalogue = build_catalogue(config, preset, profile, progress=on_candidate, v1_reference=args.v1_reference)
         args.output.parent.mkdir(parents=True, exist_ok=True)
-        with args.output.open("x", encoding="utf-8") as file:
-            json.dump(catalogue, file, indent=2, allow_nan=False)
-            file.write("\n")
+        write_json(args.output, catalogue, exclusive=True)
         presentation.table(("Ratio W:L", "Target m2", "Limits", "Prepared", "Result"), [
             (row["ratio"], row["target_area_m2"], f"{row['requested_width']}x{row['requested_length']}",
              f"{row['width']}x{row['length']}" if "width" in row else "-", row.get("reason", row.get("split")))
@@ -417,9 +463,20 @@ def main():
                   f"within test: {len(allocation['test_v1_overlap_ids'])}")
         return
     catalogue = json.loads(args.catalogue.read_text(encoding="utf-8"))
-    if not args.seeds or any(seed < 0 or seed >= 2**31 for seed in args.seeds) or len(set(args.seeds)) != len(args.seeds):
-        parser.error("Seeds must be distinct nonnegative 31-bit integers")
     v2 = catalogue.get("version") == 2
+    strategies = baseline_strategies(catalogue)
+    if args.command == "rebudget":
+        if not v2:
+            rebudget.error("An existing V2 catalogue is required")
+        catalogue["config"]["solver"]["initial_time_limit"] = args.initial_time_limit
+        for row in catalogue["scenarios"]:
+            row["viability"] = "unverified"
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        write_json(args.output, catalogue, exclusive=True)
+        print(f"Saved {args.initial_time_limit}s budget for the same {len(catalogue['scenarios'])} floors: {args.output}")
+        return
+    if any(seed < 0 or seed >= 2**31 - 1 for seed in args.seeds) or len(set(args.seeds)) != len(args.seeds):
+        baseline.error("Seeds must be distinct integers from 0 through 2147483646")
     splits = ("non_test", "train", "validation") if v2 else ("all", "train", "held_out")
     split = args.split or splits[0]
     if split not in splits:
@@ -427,20 +484,29 @@ def main():
     rows = [row for row in catalogue["scenarios"]
             if (row["split"] == split or split == "all"
                 or (split == "non_test" and row["split"] in ("train", "validation")))]
+    if args.scenario_ids:
+        available = {row["id"]: row for row in rows}
+        if len(set(args.scenario_ids)) != len(args.scenario_ids) or not set(args.scenario_ids) <= available.keys():
+            baseline.error("Scenario IDs must be distinct and belong to the selected split")
+        rows = [available[scenario_id] for scenario_id in args.scenario_ids]
     if not rows:
         parser.error("No scenarios match the requested split")
     args.output.mkdir(parents=True, exist_ok=False)
     write_json(args.output / "catalogue.json", catalogue)
-    write_json(args.output / "run.json", {"seeds": args.seeds, "split": split, "strategies": ["none", "random", "grid"]})
+    run = {"seeds": args.seeds, "split": split, "strategies": strategies,
+           "scenario_ids": [row["id"] for row in rows], "catalogue_version": catalogue.get("version", 1),
+           "action_decoder_version": catalogue.get("action_decoder_version")}
+    started = time.perf_counter()
     records = []
     presentation.solver_settings(catalogue["config"], catalogue["profile"])
     solver = catalogue["config"]["solver"]
     workers = catalogue["profile"]["floor_plan_solver"]["initial"]["solver"]["num_search_workers"]
     context = f"| limit {solver['initial_time_limit']}s workers {workers}"
-    with (args.output / "results.jsonl").open("x", encoding="utf-8") as file, presentation.Progress(len(rows) * len(args.seeds) * 3, context) as progress, presentation.quiet_expected_outcomes():
+    write_json(args.output / "run.json", run)
+    with (args.output / "results.jsonl").open("x", encoding="utf-8") as file, presentation.Progress(len(rows) * len(args.seeds) * len(strategies), context) as progress, presentation.quiet_expected_outcomes():
         for row in rows:
             for seed in args.seeds:
-                for strategy in ("none", "random", "grid"):
+                for strategy in strategies:
                     progress.update(f"{row['id']} seed={seed} {strategy} running")
                     record = run_case(catalogue, row, seed, strategy)
                     file.write(json.dumps(record, allow_nan=False) + "\n")
@@ -464,10 +530,13 @@ def main():
     else:
         verified["scenarios"] = [dict(row, viability="solved") for row in rows if viability[row["id"]] == "solved"]
         write_json(args.output / "solved-catalogue.json", verified)
-    presentation.table(("Strategy", "Cases", "Feasible", "Unknown", "Infeasible", "Errors"), [
-        (name, result["cases"], result["feasible"], result["unknown"], result["infeasible"], result["errors"])
+    elapsed = time.perf_counter() - started
+    write_json(args.output / "run.json", dict(run, elapsed_seconds=elapsed, completed_attempts=len(records)))
+    presentation.table(("Strategy", "Cases", "Feasible", "Critical pass", "Valid quality", "First median s", "Episode time s", "Errors"), [
+        (name, result["cases"], result["feasible"], result["critical_pass"], result["mean_valid_score"],
+         result["first_feasible_median_seconds"], round(result["episode_seconds"], 2), result["errors"])
         for name, result in summarize(records).items()])
-    print(f"Results saved to {args.output}")
+    print(f"Saved {len(records)} attempts in {elapsed:.1f}s to {args.output}")
 
 
 if __name__ == "__main__":
