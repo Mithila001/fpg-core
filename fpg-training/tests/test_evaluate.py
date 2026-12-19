@@ -38,7 +38,7 @@ class FakeModel:
         return np.zeros(2), None
 
 
-@pytest.mark.parametrize("version,split", [(1, "held_out"), (2, "validation")])
+@pytest.mark.parametrize("version,split", [(1, "held_out"), (2, "validation"), (2, "test")])
 def test_matched_evaluation_and_selection(monkeypatch, tmp_path, version, split):
     run = tmp_path / "run"
     checkpoint = run / "checkpoints/step-000000000006"
@@ -46,6 +46,9 @@ def test_matched_evaluation_and_selection(monkeypatch, tmp_path, version, split)
     (checkpoint / "model.zip").write_bytes(b"model")
     catalogue = {"scenarios": [{"id": "floor", "split": split}], "room_ids": ["room"],
                  "profile": {}, "config": {"solver": {}}, "versions": {}}
+    if split == "test":
+        catalogue["scenarios"].extend([{"id": "train", "split": "train"},
+                                       {"id": "validation", "split": "validation"}])
     metadata = {"step": 6}
     run_metadata = {"room_ids": ["room"], "normalization": {"axis": 10}, "device": "cpu"}
     decoder = "zone-3x3-v1"
@@ -80,18 +83,20 @@ def test_matched_evaluation_and_selection(monkeypatch, tmp_path, version, split)
     monkeypatch.setattr(evaluate, "run_case", baseline)
     output = tmp_path / "evaluation"
     monkeypatch.setattr(sys, "argv", ["evaluate", "run", "--run", str(run), "--checkpoint", str(checkpoint),
-                                      "--output", str(output), "--seeds", "41", "42"])
+                                      "--output", str(output), "--seeds", "41", "42"] + (["--split", "test"] if split == "test" else []))
     evaluate.main()
     records = [json.loads(line) for line in (output / "results.jsonl").read_text().splitlines()]
     strategies = {"none", "random", "grid"} | ({"zone_random"} if version == 2 else set())
     assert len(records) == 2 * (len(strategies) + 1) and len(calls) == 2 * len(strategies)
     assert {(r["seed"], r["strategy"]) for r in records} == {(s, t) for s in (41, 42) for t in strategies | {"policy"}}
+    assert {r["scenario_id"] for r in records} == {"floor"}
+    assert json.loads((output / "evaluation.json").read_text())["split"] == split
     summary = json.loads((output / "summary.json").read_text())
     assert summary["policy"]["feasible"] == 2 and summary["policy"]["critical_pass"] == 2
     monkeypatch.setattr(evaluate, "run_case", lambda *args: pytest.fail("baseline was rerun"))
     reused = tmp_path / "reused"
     monkeypatch.setattr(sys, "argv", ["evaluate", "run", "--run", str(run), "--checkpoint", str(checkpoint),
-                                      "--output", str(reused), "--seeds", "41", "42", "--baseline", str(output)])
+                                      "--output", str(reused), "--seeds", "41", "42", "--baseline", str(output), "--split", split])
     evaluate.main()
     assert json.loads((reused / "summary.json").read_text())["none"]["cases"] == 2
     baseline_catalogue = json.loads((output / "catalogue.json").read_text())
@@ -101,11 +106,16 @@ def test_matched_evaluation_and_selection(monkeypatch, tmp_path, version, split)
         baseline_catalogue["profile"] = {"changed": True}
     (output / "catalogue.json").write_text(json.dumps(baseline_catalogue), encoding="utf-8")
     monkeypatch.setattr(sys, "argv", ["evaluate", "run", "--run", str(run), "--checkpoint", str(checkpoint),
-                                      "--output", str(tmp_path / "mismatch"), "--seeds", "41", "42", "--baseline", str(output)])
+                                      "--output", str(tmp_path / "mismatch"), "--seeds", "41", "42", "--baseline", str(output), "--split", split])
     with pytest.raises(ValueError, match="differ"):
         evaluate.main()
     choice = tmp_path / "best.json"
     monkeypatch.setattr(sys, "argv", ["evaluate", "select-best", "--run", str(run), "--evaluations", str(output), "--output", str(choice)])
+    if split == "test":
+        with pytest.raises(ValueError, match="requires all frozen validation"):
+            evaluate.main()
+        assert not choice.exists()
+        return
     evaluate.main()
     selected = json.loads(choice.read_text())
     assert selected["policy_summary"]["critical_pass"] == 2
@@ -134,8 +144,9 @@ def test_batch_reuses_first_evaluation_for_later_checkpoints(monkeypatch, tmp_pa
     monkeypatch.setattr(evaluate.subprocess, "run", lambda command, check: commands.append(command))
     root = tmp_path / "batch"
     monkeypatch.setattr(sys, "argv", ["evaluate", "batch", "--run", str(tmp_path / "run"),
-                                      "--checkpoints", "step-0001", "step-0002", "--output", str(root)])
+                                      "--checkpoints", "step-0001", "step-0002", "--output", str(root), "--split", "test"])
     evaluate.main()
+    assert all(command[command.index("--split") + 1] == "test" for command in commands)
     assert "--baseline" not in commands[0]
     assert commands[1][-2:] == ["--baseline", str(root / "step-0001")]
 

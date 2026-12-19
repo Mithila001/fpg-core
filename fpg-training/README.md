@@ -325,11 +325,22 @@ the first run completed without interruption. Share `run.json`,
 
 ## Held-out evaluation and checkpoint selection
 
-V2 `run` and `batch` use the validation split and evaluate four baseline
-strategies alongside the policy. Reuse requires matching the catalogue
-version, decoder, normalization, effective profile, solver settings, cases,
-and seeds. Checkpoint selection accepts V2 validation results. Independent
-test evaluation is reserved for Phase 5.
+V2 `run` and `batch` default to the validation split; pass `--split test`
+to evaluate the frozen independent test split. Both compare no hints, grid,
+unrestricted random, zone-aware random, and deterministic policy hints on the
+same cases and solver seeds. V1 uses `held_out` only. Reuse requires matching
+the catalogue version, decoder, normalization, effective profile, solver settings,
+cases, and seeds. Checkpoint selection accepts V2 validation results only.
+Test evaluation neither trains the model nor changes `best.json`.
+
+After selecting a checkpoint, run the independent test once in a fresh output
+directory (adjust paths and seeds for the saved run):
+
+```bash
+python -m fpg_training.evaluate run --run runs/sac-w2-v2 \
+  --checkpoint runs/sac-w2-v2/checkpoints/step-000000001000 \
+  --output runs/eval-sac-w2-v2-test --split test --seeds 42 43 44 45 46
+```
 
 Run a paired comparison against the three existing baselines from PowerShell in
 `fpg-training`. This example uses the resumed smoke-test checkpoint:

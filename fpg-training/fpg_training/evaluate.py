@@ -1,4 +1,4 @@
-"""Evaluate SAC and baseline hints on matched held-out cases and select a checkpoint."""
+"""Evaluate SAC and baseline hints on matched cases and select a checkpoint."""
 from __future__ import annotations
 
 import argparse
@@ -68,7 +68,8 @@ def main():
     evaluate.add_argument("--output", type=Path, required=True)
     evaluate.add_argument("--seeds", type=int, nargs="+", default=[42])
     evaluate.add_argument("--baseline", type=Path, help="reuse compatible baseline run records")
-    evaluate.add_argument("--split", choices=("held_out", "validation"))
+    evaluate.add_argument("--split", choices=("held_out", "validation", "test"),
+                          help="V1: held_out; V2: validation (default) or independent test")
     select = sub.add_parser("select-best")
     select.add_argument("--run", type=Path, required=True)
     select.add_argument("--evaluations", type=Path, nargs="+", required=True)
@@ -79,7 +80,8 @@ def main():
     batch.add_argument("--output", type=Path, required=True)
     batch.add_argument("--seeds", type=int, nargs="+", default=[42])
     batch.add_argument("--baseline", type=Path)
-    batch.add_argument("--split", choices=("held_out", "validation"))
+    batch.add_argument("--split", choices=("held_out", "validation", "test"),
+                       help="V1: held_out; V2: validation (default) or independent test")
     args = parser.parse_args()
     if args.command == "batch":
         names = [path.name for path in args.checkpoints]
@@ -107,9 +109,9 @@ def main():
         catalogue_path = args.run / "catalogue.json"
         catalogue = json.loads(catalogue_path.read_text(encoding="utf-8"))
         v2 = catalogue.get("version") == 2
-        split = "validation" if v2 else "held_out"
-        if args.split and args.split != split:
-            evaluate.error(f"This catalogue requires the {split} split")
+        split = args.split or ("validation" if v2 else "held_out")
+        if split not in (("validation", "test") if v2 else ("held_out",)):
+            evaluate.error("V2 catalogues require validation or test; V1 catalogues require held_out")
         baselines = baseline_strategies(catalogue)
         decoder = catalogue.get("action_decoder_version")
         run = json.loads((args.run / "run.json").read_text(encoding="utf-8"))
