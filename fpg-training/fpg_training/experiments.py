@@ -222,15 +222,10 @@ def allocate_v2(rows, scenario, v1_ids, units):
             "test_v1_overlap_ids": sorted(row["id"] for row in groups["test"] if row["id"] in v1_ids)}
 
 
-def build_catalogue(config, preset, profile, progress=None, *, v1_reference=None):
+def prepare_candidates(config, preset, profile, pairs, progress=None):
     scenario = config["scenario"]
-    v2 = "candidate_pairs" in scenario
-    if v2 and v1_reference is None:
-        raise ValueError("V2 requires the full V1 catalogue to check independent test dimensions")
-    if v2:
-        v1_ids, reference = load_v1_reference(v1_reference, profile["project_units_per_meter"])
     accepted, rejected, seen = [], [], set()
-    for ratio, target_area, provisional_split in candidate_pairs(scenario):
+    for ratio, target_area, provisional_split in pairs:
         parts = ratio.split(":")
         if len(parts) != 2:
             raise ValueError(f"Invalid aspect ratio {ratio!r}")
@@ -245,7 +240,7 @@ def build_catalogue(config, preset, profile, progress=None, *, v1_reference=None
         request["aspect_ratio"] = length_part / width_part
         row = {"request": request, "ratio": ratio, "requested_width": width,
                "requested_length": length, "target_area_m2": target_area}
-        if v2:
+        if provisional_split is not None:
             row["provisional_split"] = provisional_split
         try:
             snapshot = prepare_generation(request, profile, **settings(config, config["training"]["seed"]))
@@ -283,6 +278,17 @@ def build_catalogue(config, preset, profile, progress=None, *, v1_reference=None
         rejected.append(row)
         if progress:
             progress(row, "rejected")
+    return accepted, rejected
+
+
+def build_catalogue(config, preset, profile, progress=None, *, v1_reference=None):
+    scenario = config["scenario"]
+    v2 = "candidate_pairs" in scenario
+    if v2 and v1_reference is None:
+        raise ValueError("V2 requires the full V1 catalogue to check independent test dimensions")
+    if v2:
+        v1_ids, reference = load_v1_reference(v1_reference, profile["project_units_per_meter"])
+    accepted, rejected = prepare_candidates(config, preset, profile, candidate_pairs(scenario), progress)
     if v2:
         allocation = allocate_v2(accepted, scenario, v1_ids, profile["project_units_per_meter"])
     else:
@@ -304,6 +310,46 @@ def build_catalogue(config, preset, profile, progress=None, *, v1_reference=None
     if v2:
         catalogue.update(action_decoder_version=V2_ACTION_DECODER, normalization=catalogue_normalization(accepted),
                          allocation=dict(allocation, v1_reference=reference))
+    return catalogue
+
+
+def freeze_v3(source, config_path, v1_reference=None):
+    raw = source.read_bytes()
+    catalogue = json.loads(raw)
+    rows, config, profile = (catalogue[key] for key in ("scenarios", "config", "profile"))
+    expected_counts = {"train": 22, "validation": 4, "test": 4}
+    if (catalogue.get("version") != 2 or catalogue.get("v3") is not None
+            or catalogue.get("action_decoder_version") != V2_ACTION_DECODER
+            or Counter(row["split"] for row in rows) != expected_counts
+            or len({(row["width"], row["length"]) for row in rows}) != len(rows)
+            or catalogue["normalization"] != catalogue_normalization(rows)
+            or config["solver"]["initial_time_limit"] != 15 or config["solver"]["workers"] != 2
+            or profile["floor_plan_solver"]["initial"]["solver"]["num_search_workers"] != 2):
+        raise ValueError("Supply the original 22/4/4 V2 training catalogue with the 15s, two-worker solver")
+    with config_path.open("rb") as file:
+        overrides = tomllib.load(file)
+    for section in ("reward", "training"):
+        config[section].update(overrides[section])
+    metadata = {"source_catalogue": source.name, "source_sha256": hashlib.sha256(raw).hexdigest(),
+                "test_set": "v2_regression"}
+    if v1_reference is not None:
+        _, reference = load_v1_reference(v1_reference, profile["project_units_per_meter"])
+        if reference["sha256"] != catalogue["allocation"]["v1_reference"]["sha256"]:
+            raise ValueError("Supply the exact full V1 reference recorded in the V2 allocation")
+        historical = json.loads(v1_reference.read_bytes())
+        used = {(row["width"], row["length"]) for prior in (catalogue, historical)
+                for key in ("scenarios", "rejected") for row in prior[key] if "width" in row}
+        pairs = [(ratio, area, "test") for ratio, area in overrides["test"]["candidates"]]
+        retained = [row for row in rows if row["split"] != "test"]
+        fresh, rejected = prepare_candidates(config, retained[0]["request"], profile, pairs)
+        if (len(fresh) != 4 or rejected or any((row["width"], row["length"]) in used for row in fresh)
+                or catalogue_normalization(retained + fresh) != catalogue["normalization"]):
+            raise ValueError("Fresh test floors failed preparation, overlap or normalization checks; "
+                             "omit --v1-reference to freeze the V2 regression test set")
+        catalogue["scenarios"] = retained + [dict(row, split="test") for row in fresh]
+        catalogue["allocation"] = {"counts": expected_counts, "v1_reference": reference}
+        metadata["test_set"] = "fresh"
+    catalogue["v3"] = metadata
     return catalogue
 
 
@@ -428,6 +474,11 @@ def main():
     rebudget.add_argument("--catalogue", type=Path, required=True)
     rebudget.add_argument("--output", type=Path, required=True)
     rebudget.add_argument("--initial-time-limit", type=int, choices=(10, 15, 20), required=True)
+    v3_parser = sub.add_parser("freeze-v3", help="Freeze V3 using the catalogue saved by the V2 training run")
+    v3_parser.add_argument("--catalogue", type=Path, required=True)
+    v3_parser.add_argument("--config", type=Path, default=Path("configs/v3.toml"))
+    v3_parser.add_argument("--output", type=Path, required=True)
+    v3_parser.add_argument("--v1-reference", type=Path, help="Exact full V1 reference for fresh test dimensions")
     baseline = sub.add_parser("baselines")
     baseline.add_argument("--catalogue", type=Path, required=True)
     baseline.add_argument("--output", type=Path, required=True)
@@ -435,6 +486,14 @@ def main():
     baseline.add_argument("--split", choices=["all", "train", "held_out", "non_test", "validation"])
     baseline.add_argument("--scenario-ids", nargs="+", help="Run only these prepared floor IDs in the chosen split")
     args = parser.parse_args()
+    if args.command == "freeze-v3":
+        catalogue = freeze_v3(args.catalogue, args.config, args.v1_reference)
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        write_json(args.output, catalogue, exclusive=True)
+        test_ids = [row["id"] for row in catalogue["scenarios"] if row["split"] == "test"]
+        print(f"Saved V3 catalogue: {args.output} | 22 train, 4 validation, 4 test "
+              f"({catalogue['v3']['test_set']}: {', '.join(test_ids)})")
+        return
     if args.command == "catalogue":
         config, preset, profile = load_inputs(args.config, args.state)
         if "candidate_pairs" in config["scenario"] and args.v1_reference is None:

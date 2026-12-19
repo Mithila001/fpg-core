@@ -114,20 +114,22 @@ def test_resume_restores_pending_environment_and_random_state(monkeypatch, tmp_p
         assert torch.equal(value, resumed.policy.state_dict()[key])
 
 
-def test_catalogue_training_defaults_and_cli_override(monkeypatch, tmp_path):
+@pytest.mark.parametrize("steps_option, expected_steps", [([], 3000), (["--steps", "1"], 1)])
+def test_catalogue_training_defaults_and_cli_override(monkeypatch, tmp_path, steps_option, expected_steps):
     catalogue = {"config": {"training": {"algorithm": "SAC", "policy": "MlpPolicy", "num_envs": 1,
                  "gamma": 0, "seed": 42, "device": "cpu", "learning_starts": 3,
-                 "batch_size": 4, "buffer_size": 20, "checkpoint_every": 7},
+                 "batch_size": 4, "buffer_size": 20, "checkpoint_every": 7, "episodes": 3000},
                  "solver": {"initial_time_limit": 20}, "output": {"tensorboard_enabled": False}}}
     source = tmp_path / "catalogue.json"
     source.write_text(json.dumps(catalogue), encoding="utf-8")
     monkeypatch.setattr(train, "FloorPlanEnv", SmallEnv)
     seen = []
-    monkeypatch.setattr(train, "train", lambda model, run, steps, interval: seen.append((model, interval)))
+    monkeypatch.setattr(train, "train", lambda model, run, steps, interval: seen.append((model, steps, interval)))
     monkeypatch.setattr(sys, "argv", ["train", "start", "--catalogue", str(source), "--output", str(tmp_path / "run"),
-                                      "--steps", "1", "--batch-size", "2"])
+                                      "--batch-size", "2", *steps_option])
     train.main()
-    model, interval = seen[0]
+    model, steps, interval = seen[0]
+    assert steps == expected_steps
     assert (model.learning_starts, model.batch_size, model.buffer_size, interval) == (3, 2, 20, 7)
 
 

@@ -152,7 +152,7 @@ def main():
     start = sub.add_parser("start")
     start.add_argument("--catalogue", type=Path, required=True)
     start.add_argument("--output", type=Path, required=True)
-    start.add_argument("--steps", type=int, required=True)
+    start.add_argument("--steps", type=int, help="Override the episode count frozen in the catalogue")
     start.add_argument("--checkpoint-every", type=int)
     start.add_argument("--learning-starts", type=int)
     start.add_argument("--batch-size", type=int)
@@ -166,12 +166,14 @@ def main():
     resume.add_argument("--steps", type=int, required=True)
     resume.add_argument("--checkpoint-every", type=int)
     args = parser.parse_args()
-    if args.steps <= 0:
-        parser.error("steps must be positive")
     if args.command == "start":
         catalogue = json.loads(args.catalogue.read_text(encoding="utf-8"))
         v2 = catalogue.get("version") == 2
         config = catalogue["config"]["training"]
+        if args.steps is None:
+            args.steps = config.get("episodes")
+        if type(args.steps) is not int or args.steps <= 0:
+            start.error("supply positive --steps or a catalogue with a positive training.episodes")
         for key, default in (("checkpoint_every", 100), ("learning_starts", 100), ("batch_size", 256), ("buffer_size", 100000)):
             if getattr(args, key) is None:
                 setattr(args, key, config.get(key, default))
@@ -221,6 +223,8 @@ def main():
                     verbose=1, **sac_options)
         run_dir = args.output
     else:
+        if args.steps <= 0:
+            resume.error("steps must be positive")
         run_dir = args.run
         if args.checkpoint is None:
             available = sorted(p for p in (run_dir / "checkpoints").glob("step-*")

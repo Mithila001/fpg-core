@@ -44,6 +44,118 @@ The initial configuration is available at `configs/default.toml`. The scenario
 and solver sections control catalogue and baseline runs. The reward section is
 frozen into each catalogue and used by the environment.
 
+## V3 catalogue and smoke run
+
+From `fpg-training/` on Ubuntu, activate the environment used by V2. Use
+`catalogue.json` from the completed V2 training run as the source. The V3
+configuration overlays the frozen reward and SAC settings and preserves the
+15-second, two-worker solver, the MA2 profile and the 22 training and four
+validation scenarios. The catalogue still uses format 2 and `zone-3x3-v1`.
+The `v3` field records the source hash and test-set provenance.
+
+```bash
+source .venv/bin/activate
+v2=runs/sac-w2-v2/catalogue.json
+v1_name=$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["allocation"]["v1_reference"]["filename"])' "$v2")
+v1="runs/$v1_name"
+python -m fpg_training.experiments freeze-v3 --catalogue "$v2" \
+  --v1-reference "$v1" --output runs/catalogue-v3.json
+```
+
+Adjust `v2` and `v1` to the actual artifact locations if needed. Catalogue
+preparation takes seconds and runs only MA2 preprocessing. It checks that the
+four new test dimensions satisfy the V2 area and aspect filters, differ from
+every prepared dimension in the historical catalogues, and preserve V2's
+normalization. It prints the selected test IDs. If the exact V1 reference is
+unavailable or the fresh floors fail screening, repeat the final command
+without `--v1-reference`. The output then records `v2_regression`, which is a
+comparison set previously evaluated with seeds 42–46.
+
+V3 gives unknown or infeasible solver outcomes −1. For a feasible but critically
+invalid plan, the reward is `1 + 0.5 × pass_fraction` across applicable official
+critical evaluators. Geometry integrity, enclosed voids and exterior exposure
+get one vote each. If geometry integrity fails, it supplies the only vote
+because both other evaluations rely on geometry. Valid plans receive
+`2 + 0.90 × quality / 100 + 0.05 × max(0, 1 − first_feasible_seconds / 15)`.
+Operational errors raise as before. `episodes.jsonl` records the reward
+components and the evaluator votes used for invalid plans. TensorBoard logs
+each reward component, including `floorplan/reward_critical`.
+
+Run six episodes and one validation case in a separate directory. Keep the
+15-second solver budget so the smoke run can exercise the feasible reward
+branches. Allow roughly two minutes, plus Python startup time.
+
+```bash
+(
+set -euo pipefail
+smoke_root=$(mktemp -d runs/v3-smoke.XXXXXX)
+smoke="$smoke_root/run"
+printf 'Smoke output is in %s\n' "$smoke_root"
+validation_id=$(python -c 'import json; print(next(r["id"] for r in json.load(open("runs/catalogue-v3.json"))["scenarios"] if r["split"] == "validation"))')
+python -u -m fpg_training.train start --catalogue runs/catalogue-v3.json \
+  --output "$smoke" --steps 6 --learning-starts 1 --batch-size 2 --buffer-size 32 \
+  --checkpoint-every 3 --validation-every 6 --validation-seeds 42 \
+  --validation-scenario-ids "$validation_id" 2>&1 | tee "$smoke_root/console.log"
+python - "$smoke" <<'PY'
+import json, math, sys
+from pathlib import Path
+from fpg_training.environment import FloorPlanEnv
+
+run = Path(sys.argv[1])
+def read(path):
+    return json.loads((run / path).read_text())
+
+catalogue = read('catalogue.json')
+config = catalogue['config']
+training = read('run.json')['training']
+assert (config['training']['episodes'], training['learning_rate'], training['gradient_steps']) == (3000, 0.0001, 2)
+assert (config['solver']['initial_time_limit'], config['solver']['workers']) == (15, 2)
+assert (config['reward']['critical_bonus_max'], config['reward']['speed_bonus_max']) == (0.50, 0.05)
+checkpoints = [read(f'checkpoints/step-{step:012d}/checkpoint.json') for step in (3, 6)]
+assert [c['step'] for c in checkpoints] == [3, 6]
+assert checkpoints[1]['gradient_updates'] > checkpoints[0]['gradient_updates'] > 0
+validation = read('validation/step-000000000006/summary.json')['policy']
+assert validation['cases'] == 1 and validation['errors'] == 0 and read('best.json')['step'] == 6
+episodes = [json.loads(line) for line in (run / 'episodes.jsonl').read_text().splitlines()]
+assert [r['step'] for r in episodes] == list(range(1, 7))
+env = FloorPlanEnv(catalogue)
+for row in episodes:
+    assert row['action_decoder_version'] == 'zone-3x3-v1'
+    env.reset(options={'scenario_id': row['scenario_id'], 'solver_seed': row['solver_seed']})
+    snapshot = env.snapshot
+    spec = snapshot['input']['specification']
+    width, length = (spec['floor'][axis] for axis in ('width', 'length'))
+    zoning = next(c['settings'] for c in snapshot['effective_solver']['initial']['hard_constraints'] if c['key'] == 'room_zoning')
+    blocked = {rule['room_type']: rule['prohibited'] for rule in zoning['rules']}
+    rooms = {str(room['id']): room['room_type'] for room in spec['rooms']}
+    assert zoning['enabled'] and set(row['hints']) == set(env.room_ids)
+    for room, (x, y) in row['hints'].items():
+        assert 0 <= x <= width and 0 <= y <= length
+        cell = min(2, int(3*x/width)) + 3*min(2, int(3*y/length))
+        assert cell not in blocked.get(rooms[room], ())
+    if row['passed_critical'] is True:
+        expected = 2 + .9 * row['total_score'] / 100 + .05 * max(0, 1 - row['first_feasible_seconds'] / 15)
+    elif row['passed_critical'] is False:
+        votes = row['critical_checks'].values()
+        expected = 1 + .5 * sum(votes) / len(votes)
+    else:
+        assert row['solver_status'] in ('unknown', 'infeasible')
+        expected = -1
+    assert math.isclose(row['reward'], expected, abs_tol=1e-6)
+    assert math.isclose(sum(row['reward_components'].values()), expected, abs_tol=1e-6)
+print('Smoke checks passed', {'run': str(run), 'test_set': catalogue['v3']['test_set'],
+      'gradient_updates': [c['gradient_updates'] for c in checkpoints],
+      'outcomes': [r['passed_critical'] for r in episodes], 'validation': validation})
+PY
+)
+```
+
+Expect checkpoints at steps 3 and 6, a validation summary and `best.json` at
+step 6, and `Smoke checks passed`. Six episodes can miss some outcome types.
+Return the catalogue command output and the final smoke line. If the command
+fails, send `console.log` from the printed smoke directory and the verification
+traceback. The smoke run uses its own model and replay buffer.
+
 ## Scenario catalogue and baselines
 
 ### V2 catalogue preparation

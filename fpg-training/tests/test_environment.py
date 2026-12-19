@@ -146,6 +146,40 @@ def test_missing_timing_and_mismatched_inventory_are_rejected(setup_env):
         env.reset(seed=1)
 
 
+def test_v3_rewards_use_one_vote_per_applicable_critical_evaluator(setup_env):
+    previous, _, result, _ = setup_env
+    previous.catalogue["config"]["reward"]["critical_bonus_max"] = 0.5
+    env = environment.FloorPlanEnv(previous.catalogue)
+    evaluation = result["evaluation"]
+    def run():
+        env.reset(seed=42)
+        return env.step(np.zeros(4, dtype=np.float32))
+
+    valid_reward = run()[1]
+    result["evaluation_status"] = "invalid"
+    evaluation["result"]["passed_critical"] = False
+    evaluation["details"] = {"evaluator_results": [
+        dict(group_key="critical", evaluator_key="geometry_integrity", status="completed", passed_threshold=True),
+        dict(group_key="critical", evaluator_key="voids", status="completed", passed_threshold=False,
+             findings=[{}, {}, {}]),
+        dict(group_key="critical", evaluator_key="exposure", status="not_applicable", passed_threshold=None),
+        dict(group_key="functional", status="skipped", passed_threshold=None),
+    ]}
+    _, reward, _, _, info = run()
+    assert reward == 1.25 < valid_reward
+    assert info["critical_checks"] == {"geometry_integrity": True, "voids": False}
+    assert info["reward_components"] == {"base": 1, "critical": .25, "quality": 0, "speed": 0}
+    evaluation["details"]["evaluator_results"][0]["passed_threshold"] = False
+    _, reward, _, _, info = run()
+    assert reward == 1.0 and info["critical_checks"] == {"geometry_integrity": False}
+    evaluation["details"]["evaluator_results"].append(evaluation["details"]["evaluator_results"][0])
+    with pytest.raises(RuntimeError, match="Invalid critical evaluator result"):
+        run()
+    evaluation.pop("details")
+    with pytest.raises(RuntimeError, match="missing a failed critical evaluator"):
+        run()
+
+
 def test_gym_and_sb3_checkers_with_mock_solver(setup_env):
     env, _, _, _ = setup_env
     check_env(env, skip_render_check=True)

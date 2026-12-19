@@ -16,6 +16,24 @@ from .presentation import quiet_expected_outcomes
 from .zone_hints import zone_hints
 
 
+def _critical_checks(evaluation):
+    """Get one vote per applicable official critical evaluator."""
+    checks = {}
+    for row in (evaluation.get("details") or {}).get("evaluator_results", ()):
+        if row["group_key"] != "critical" or row["status"] == "not_applicable":
+            continue
+        key, passed = row["evaluator_key"], row["passed_threshold"]
+        if row["status"] != "completed" or type(passed) is not bool or key in checks:
+            raise RuntimeError("Invalid critical evaluator result")
+        checks[key] = passed
+    if False not in checks.values():
+        raise RuntimeError("Critically invalid plan is missing a failed critical evaluator")
+    # A geometry failure makes geometry-dependent votes unreliable.
+    if checks.get("geometry_integrity") is False:
+        return {"geometry_integrity": False}
+    return checks
+
+
 class FloorPlanEnv(gym.Env):
     """Choose normalized room-centre hints for one prepared MA2 solver attempt."""
 
@@ -42,6 +60,10 @@ class FloorPlanEnv(gym.Env):
         if (any(type(x) not in (int, float) or not math.isfinite(x) for x in values)
                 or not values[0] < values[1] < values[2] or min(values[3:]) < 0):
             raise ValueError("Invalid reward configuration")
+        self.critical_bonus_max = self.reward_config.get("critical_bonus_max", 0.0)
+        if (type(self.critical_bonus_max) not in (int, float)
+                or not 0 <= self.critical_bonus_max < values[2] - values[1]):
+            raise ValueError("Critical bonus must be nonnegative and stay below the valid reward tier")
         # Fixed across splits so a model sees the same normalization during evaluation.
         self.normalization = catalogue_normalization(self.catalogue["scenarios"])
         if v2 and (self.catalogue.get("action_decoder_version") != V2_ACTION_DECODER
@@ -140,13 +162,17 @@ class FloorPlanEnv(gym.Env):
             raise RuntimeError(f"MA2 evaluation failed: {result.get('opening_error') or result.get('evaluation_error')}")
         reward_config = self.reward_config
         components = {"base": reward_config["infeasible"], "quality": 0.0, "speed": 0.0}
+        checks = None
+        if self.critical_bonus_max:
+            components["critical"] = 0.0
         score = None
         critical = None
         first = (attempt.get("details") or {}).get("first_feasible_seconds")
         if status in ("feasible", "optimal"):
             if first is None or not math.isfinite(first) or first < 0:
                 raise RuntimeError("Solved attempt is missing valid first-feasible timing")
-            evaluation = (result.get("evaluation") or {}).get("result") or {}
+            scoring = result.get("evaluation") or {}
+            evaluation = scoring.get("result") or {}
             critical = evaluation.get("passed_critical")
             if result.get("evaluation_status") not in ("completed", "invalid") or type(critical) is not bool:
                 raise RuntimeError("Solved attempt has no usable critical evaluation")
@@ -160,11 +186,16 @@ class FloorPlanEnv(gym.Env):
                 components["base"] = reward_config["critically_valid"]
                 components["quality"] = reward_config["quality_bonus_max"] * score / 100
                 components["speed"] = reward_config["speed_bonus_max"] * max(0, 1 - first / snapshot["initial_time_limit"])
+            elif self.critical_bonus_max:
+                checks = _critical_checks(scoring)
+                components["critical"] = self.critical_bonus_max * (sum(checks.values()) / len(checks))
         reward = float(sum(components.values()))
         info = {"scenario_id": self.scenario["id"], "solver_seed": self.episode_seed,
                 "solver_status": status, "attempt_count": len(attempts), "first_feasible_seconds": first,
                 "passed_critical": critical, "total_score": score, "evaluation_status": result.get("evaluation_status"),
                 "reward_components": components, "hints": points, "solver_duration_ms": attempt.get("duration_ms")}
+        if checks is not None:
+            info["critical_checks"] = checks
         if v2:
             info["action_decoder_version"] = V2_ACTION_DECODER
         return self._observation(snapshot), reward, True, False, info
