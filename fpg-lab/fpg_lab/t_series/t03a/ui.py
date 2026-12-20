@@ -2,6 +2,8 @@
 
 from copy import deepcopy
 from time import perf_counter
+from threading import Event
+import plotly.graph_objects as go
 from typing import Any
 from uuid import uuid4
 
@@ -10,6 +12,9 @@ from nicegui import app, run, ui
 from fpg_lab.core.serialization import to_jsonable
 from fpg_lab.ui.components import action_button, shell
 from fpg_lab.visualization import figures
+
+from .comparison import MODES, aggregate, prepare_experiment, run_one
+from .settings import system_settings
 
 from .canvas import Canvas, install
 from .evaluation import evaluate
@@ -343,47 +348,154 @@ async def result_page(evaluation_id):
                 ui.label(f'{route["source"]} → {route["target"]} is unreachable.')
         for hall, item in result["evaluators"]["traffic"]["details"].items():
             ui.label(f'{hall}: {item["classification"]}')
-    def current():
-        return (app.storage.tab.get("t03a_result") or {}).get("id") == evaluation_id
+    ui.separator()
+    ui.label("Generation Comparison").classes("text-h5")
+    defaults = system_settings()["floor_plan_solver"]["initial"]["solver"]
+    counts = {}
+    with ui.row().classes("w-full"):
+        for mode in MODES:
+            with ui.column():
+                enabled = ui.checkbox(mode, value=mode == "Hint Guided + Zoning")
+                count = ui.number("Runs", value=1, min=1, max=100, step=1)
+                counts[mode] = (enabled, count)
+    with ui.row().classes("w-full"):
+        limit = ui.number("Initial time limit (seconds)", value=defaults["max_time_seconds"], min=0.01)
+        workers = ui.number("Workers (0 = automatic)", value=defaults["num_search_workers"], min=0, max=256, step=1)
+        rounds = ui.number("Refinement rounds", value=0, min=0, max=5, step=1)
+        choice = ui.select(["a", "b"], value="a", label="Refinement profile")
+        seed = ui.number("Base seed", value=defaults["random_seed"] if defaults["random_seed"] is not None else 42, min=0, step=1)
+    budget = ui.label()
+    status = ui.label()
+    progress = ui.linear_progress(value=0).classes("w-full")
+    output = ui.column().classes("w-full")
+    cancel = Event()
+    running = False
+    progress_state = {"started": None, "message": ""}
+
+    def refresh_status():
+        if running and progress_state["started"] is not None:
+            status.set_text(f'{progress_state["message"]} - {perf_counter() - progress_state["started"]:.1f} s')
+
+    ui.timer(0.5, refresh_status)
+
+    def options():
+        def integer(value, name):
+            if value is None or int(value) != value:
+                raise ValueError(f"{name} must be a whole number")
+            return int(value)
+        return {"counts": {name: integer(field.value, "Runs") if toggle.value else 0
+                           for name, (toggle, field) in counts.items()},
+                "time_limit": limit.value, "workers": integer(workers.value, "Workers"),
+                "refinement_rounds": integer(rounds.value, "Refinement rounds"),
+                "refinement_choice": choice.value, "seed": integer(seed.value, "Seed")}
+
+    def update_budget(_=None):
+        try:
+            opts = options()
+            total = sum(opts["counts"].values())
+            budget.set_text(f"Requested runs: {total} - Initial solver budget: {total * float(opts['time_limit']):.1f} seconds")
+        except (ValueError, TypeError):
+            budget.set_text("Enter valid generation settings")
+
+    for toggle, field in counts.values():
+        toggle.on_value_change(update_budget)
+        field.on_value_change(update_budget)
+    limit.on_value_change(update_budget)
+    update_budget()
+
+    def render(experiment):
+        output.clear()
+        with output:
+            summaries = [{"mode": name, **aggregate([r for r in experiment["runs"] if r["mode"] == name])}
+                         for name, count in experiment["options"]["counts"].items() if count]
+            keys = list(summaries[0]) if summaries else []
+            ui.table(columns=[{"name": k, "label": k.replace("_", " ").title(), "field": k}
+                              for k in keys], rows=summaries, row_key="mode").classes("w-full")
+            for key, title in (("feasibility_rate", "Feasibility rate"),
+                               ("valid_rate", "Critical validation pass rate"),
+                               ("first_mean", "Mean time to first feasible solution")):
+                chart = go.Figure(go.Bar(x=[r["mode"] for r in summaries], y=[r[key] for r in summaries]))
+                chart.update_layout(title=title)
+                ui.plotly(chart).classes("w-full")
+            for title, values in (
+                ("Floor plan scores", lambda row: ((row["outcome"].get("evaluation") or {}).get("result") or {}).get("total_score")),
+                ("Generation duration (seconds)", lambda row: row["duration"]),
+            ):
+                chart = go.Figure()
+                for summary in summaries:
+                    samples = [values(row) for row in experiment["runs"] if row["mode"] == summary["mode"]]
+                    chart.add_trace(go.Box(name=summary["mode"], y=[v for v in samples if v is not None], boxpoints="all"))
+                chart.update_layout(title=title)
+                ui.plotly(chart).classes("w-full")
+            labels = {str(i): f'{r["mode"]} - Run {r["index"]} - Seed {r["seed"]} - {r["outcome"]["status"]}'
+                      for i, r in enumerate(experiment["runs"])}
+            selected = ui.select(labels, label="Inspect a run").classes("w-full")
+            details = ui.column().classes("w-full")
+            def inspect(event):
+                details.clear()
+                if event.value is None:
+                    return
+                row = experiment["runs"][int(event.value)]
+                outcome = row["outcome"]
+                with details:
+                    ui.label(f'Duration {row["duration"]:.2f} s')
+                    ui.json_editor({"content": {"json": {k: v for k, v in outcome.items() if k != "floor_plan"}}}).classes("w-full")
+                    if outcome.get("floor_plan"):
+                        ui.plotly(figures.floor_plan(outcome["floor_plan"])).classes("w-full")
+            selected.on_value_change(inspect)
 
     async def generate():
         nonlocal running
-        if running or not current():
+        if running:
+            return
+        if (app.storage.tab.get("t03a_result") or {}).get("id") != evaluation_id:
+            ui.notify("Evaluate the current arrangement again.", type="warning")
+            return
+        try:
+            experiment = prepare_experiment(saved, read_settings(), options())
+        except (ValueError, TypeError, KeyError) as exc:
+            ui.notify(str(exc), type="negative")
             return
         running = True
+        cancel.clear()
         generate_button.disable()
-        output.clear()
-        with output:
-            status = ui.label("Generating floor plan…")
+        cancel_button.enable()
+        total = sum(experiment["options"]["counts"].values())
         started = perf_counter()
+        progress_state["started"] = started
+        experiment["status"] = "running"
         try:
-            outcome = await run.io_bound(generate_evaluated, saved, read_settings())
-            if not current():
-                status.set_text("Arrangement changed. Evaluate it again to generate a floor plan.")
-                return
-            attempts = outcome.get("attempts", [])
-            solver_status = attempts[-1]["status"] if attempts else "unavailable"
-            feasibility = {
-                "feasible": "Feasible", "optimal": "Feasible (optimal)",
-                "infeasible": "Infeasible", "unknown": "No feasible plan found within the limit",
-            }.get(solver_status, f"Solver status: {solver_status}")
-            status.set_text(f'{feasibility} · Generation {outcome["status"]} · {perf_counter() - started:.2f} s')
-            with output:
-                for key in ("error", "opening_error", "evaluation_error"):
-                    error = outcome.get(key)
-                    if error:
-                        ui.label(error["message"]).classes("text-negative")
-                if outcome.get("floor_plan") is not None:
-                    ui.plotly(figures.floor_plan(to_jsonable(outcome["floor_plan"]))).classes("w-full")
+            for mode, count in experiment["options"]["counts"].items():
+                for index in range(count):
+                    if cancel.is_set():
+                        break
+                    progress_state["message"] = f'{len(experiment["runs"])} / {total} - {mode} - Run {index + 1}'
+                    refresh_status()
+                    row = await run.io_bound(run_one, experiment, mode, index, cancel)
+                    experiment["runs"].append(row)
+                    app.storage.tab["t03a_comparison"] = deepcopy(experiment)
+                    progress.set_value(len(experiment["runs"]) / total)
+                    render(experiment)
+                if cancel.is_set():
+                    break
+            experiment["status"] = "cancelled" if cancel.is_set() else "completed"
         except Exception as exc:
-            status.set_text(f"Generation could not run: {exc}")
+            experiment["status"] = "failed"
+            experiment["error"] = str(exc)
         finally:
+            experiment["duration"] = perf_counter() - started
+            app.storage.tab["t03a_comparison"] = experiment
+            status.set_text(f'{experiment["status"].title()} - {len(experiment["runs"])} / {total} runs - {experiment["duration"]:.1f} s')
+            render(experiment)
             running = False
-            if current():
-                generate_button.enable()
+            generate_button.enable()
+            cancel_button.disable()
 
-    running = False
     with ui.row():
         action_button("Edit candidate", role="general", on_click=lambda: ui.navigate.to("/experiments/t03a/configure"))
-        generate_button = action_button("Generate Floor Plan", role="main", on_click=generate)
-    output = ui.column().classes("w-full")
+        generate_button = action_button("Run comparison", role="main", on_click=generate)
+        cancel_button = action_button("Cancel", role="general", on_click=cancel.set)
+        cancel_button.disable()
+    previous = app.storage.tab.get("t03a_comparison")
+    if previous and previous.get("evaluation", {}).get("id") == evaluation_id:
+        render(previous)

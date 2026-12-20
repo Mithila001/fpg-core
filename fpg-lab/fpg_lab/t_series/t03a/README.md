@@ -25,7 +25,13 @@ not change the zoom level. The arrangement and latest result belong to the curre
 browser tab. Changing preparation inputs automatically prepares a new
 arrangement and resets placement; the canvas displays the actual prepared floor,
 which can be smaller than the requested maximum dimensions. The result view reports the critical and functional contributions
-and findings. Use **Generate Floor Plan** on that view to run MA2 headlessly.
+and findings. Use **Run comparison** on that view to run MA2 headlessly.
+Select baseline, zoning, hints, or both, and choose independent run counts.
+The modes share the prepared specification and corresponding runs use matching
+seeds. The comparison stores the evaluated map, configuration, individual
+outcomes, and settings in the current browser tab. The initial time budget does
+not include refinement or post-processing. Cancellation retains completed runs
+and takes effect at MA2's stage boundaries.
 It uses the evaluated room centers and the same prepared floor, room limits,
 identities and hallway count. Circles, capsules and discrete hallway lengths
 are used by the hint map evaluation. The solver receives center hints and uses
