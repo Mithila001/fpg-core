@@ -9,9 +9,10 @@ The local system configuration and template inputs started from the effective
 M-A-1 research-default profile and saved presets at commit
 `ce789d16c2781881523a376e94479d92a4e82089`, with T03-A-owned room-size references
 in `system_configuration.json`. These references set each room type's minimum
-width and area range by small, medium, or large house size; medium is the default
-for the templates. Runtime preparation uses only the trial-owned files and
-supported Core preprocessing. Experimental thresholds and weights are in
+and maximum widths and areas for small, medium, and large house sizes. Runtime
+preparation uses MA2's lower-level preprocessing with the trial-owned settings.
+The trial's configured hallway count range must fit MA2's supported range of
+1–10. Experimental thresholds and weights are in
 `configuration.json`. Lengths use ten project units per metre, and areas use one
 hundred square units per square metre.
 
@@ -24,7 +25,14 @@ not change the zoom level. The arrangement and latest result belong to the curre
 browser tab. Changing preparation inputs automatically prepares a new
 arrangement and resets placement; the canvas displays the actual prepared floor,
 which can be smaller than the requested maximum dimensions. The result view reports the critical and functional contributions
-and findings.
+and findings. Use **Generate Floor Plan** on that view to run MA2 headlessly.
+It uses the evaluated room centers and the same prepared floor, room limits,
+identities and hallway count. Circles, capsules and discrete hallway lengths
+are used by the hint map evaluation. The solver receives center hints and uses
+the trial's solver and opening settings, including its own coverage target.
+The result view shows the plan when one is available, the solver outcome and
+the elapsed generation time. Editing the configuration or arrangement requires
+a new evaluation before generation.
 
 Run a reproducible headless candidate from the Lab directory:
 

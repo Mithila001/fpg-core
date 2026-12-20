@@ -2,8 +2,31 @@ from copy import deepcopy
 
 import pytest
 
+from fpg_lab.core.serialization import to_jsonable
+from fpg_lab.t_series.t03a import preparation
+from fpg_lab.t_series.t03a.geometry import initial_candidate
 from fpg_lab.t_series.t03a.preparation import prepare, templates
 from fpg_lab.t_series.t03a.settings import read_settings
+
+
+def test_generation_uses_evaluated_specification_and_only_center_hints(monkeypatch):
+    settings = read_settings()
+    prepared = prepare(templates()["Average"], 2, settings)
+    points = initial_candidate(prepared, settings)
+    saved = {"specification": to_jsonable(prepared.specification),
+             "specification_id": prepared.identity, "size": prepared.size, "points": points}
+
+    def execute(snapshot, *, hint_points, collect_diagnostics):
+        assert snapshot["input"]["specification"] == saved["specification"]
+        assert snapshot["hallway_selection"] == {"mode": "fixed"}
+        assert hint_points == {p["room_id"]: [p["x"], p["y"]] for p in points}
+        return {"status": "completed"}
+
+    monkeypatch.setattr(preparation, "execute_generation", execute)
+    assert preparation.generate_evaluated(saved, settings)["status"] == "completed"
+    settings["hallway_count"]["max"] = 4
+    with pytest.raises(ValueError, match="Configuration changed"):
+        preparation.generate_evaluated(saved, settings)
 
 
 @pytest.mark.parametrize(("name", "width", "length", "count"), [

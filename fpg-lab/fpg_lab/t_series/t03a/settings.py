@@ -4,6 +4,8 @@ import json
 from math import isfinite
 from pathlib import Path
 
+from fpg_lab.m_series.ma2.preprocessing import hallway_selection
+
 ROOT = Path(__file__).resolve().parent
 
 
@@ -39,8 +41,7 @@ def validate_settings(settings):
     if [sum(value[i] for value in weights.values()) for i in (0, 1)] != [60, 40]:
         raise ValueError("Critical and functional weights must sum to 60 and 40")
     count = settings["hallway_count"]
-    if any(type(count[k]) is not int for k in ("min", "max")) or not 0 <= count["min"] <= count["max"] <= 10:
-        raise ValueError("Invalid hallway count range")
+    hallway_selection("solver", None, count["min"], count["max"], None)
     for row in settings["proximity"]:
         if (row["zero"] <= row["preferred"] or row["weight"] < 0
                 or row.get("mode", "one_to_one") not in ("one_to_one", "one_to_many")):

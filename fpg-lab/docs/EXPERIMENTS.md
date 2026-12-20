@@ -25,6 +25,8 @@ Optional T trials are discovered from `fpg_lab/t_series/` and appear alongside E
 and P on the Lab home page. [T01A](../fpg_lab/t_series/t01a/README.md) (when present) explores diverse hint maps with MAP-Elites and Gaussian mutation.
 [T03A](../fpg_lab/t_series/t03a/README.md) evaluates spatial hints using
 approximate room footprints and independent critical and functional scores.
+It can generate a floor plan from an evaluated arrangement using MA2's headless
+pipeline and T03-A's own configuration.
 See the [T-series policy](experiments/t.md) for development, discovery and removal.
 
 ## M-series flagship experiments

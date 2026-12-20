@@ -126,7 +126,7 @@ def footprints(spec, candidate, size, settings=None):
                 if orientation not in (None, "vertical"):
                     raise ValueError("Garage must be vertical")
                 orientation = "vertical"
-                minimum_length = system["ma1"]["room_sizing"]["special_rooms"]["garage"]["minimum_length"]
+                minimum_length = aspect["ma1_special_dimensions"]["garage_minimum_length"]
                 ratios = aspect["overrides"]["garage"]
                 low = max(room.size.min_width, sqrt(area * ratios["min_ratio"]))
                 high = min(room.size.max_width, sqrt(area * ratios["max_ratio"]), area / minimum_length)
@@ -137,9 +137,9 @@ def footprints(spec, candidate, size, settings=None):
             else:
                 if orientation not in ("horizontal", "vertical"):
                     raise ValueError(f"Invalid veranda orientation for {room.id}")
-                ratio = system["ma1"]["room_sizing"]["special_rooms"]["veranda"]["long_to_short_ratio"]
-                low = max(room.size.min_width, sqrt(area / ratio["max"]))
-                high = min(room.size.max_width, sqrt(area / ratio["min"]))
+                ratio = aspect["ma1_special_dimensions"]["veranda_ratio"]
+                low = max(room.size.min_width, sqrt(area / ratio["max_ratio"]))
+                high = min(room.size.max_width, sqrt(area / ratio["min_ratio"]))
                 if low > high + geometry["tolerance"]:
                     raise ValueError(f"Veranda nominal dimensions cannot satisfy the prepared specification: {room.id}")
                 width = max(low, min(high, sqrt(area / geometry["veranda_ratio"])))

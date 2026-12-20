@@ -22,3 +22,22 @@ run inputs and drafts separate from saved profiles.
 
 Run focused tests and the Core verifier for integration changes. Keep the
 affected documentation current and report outstanding verification.
+
+
+## Implementation Continuity and Completion
+
+When the user authorizes implementation of a complete plan, treat all approved phases and deliverables as one execution scope.
+
+- Maintain a checklist of outstanding requirements.
+- Continue autonomously between implementation phases.
+- Do not terminate execution after completing an intermediate milestone.
+- Do not request repeated authorization for work already approved.
+- Do not confuse passing tests with completing the requested functionality.
+- Do not leave required functionality as placeholders or stubs.
+- Before concluding, compare the actual implementation against the complete approved requirements.
+
+Only stop when the authorized scope is complete, a genuine blocker prevents further progress, an execution limit is reached, or additional user permission is required.
+
+When encountering a localized blocker, continue with independent remaining tasks where possible.
+
+This rule does not override explicit requests for phased approval, implementation-only work, or mandatory permission boundaries.

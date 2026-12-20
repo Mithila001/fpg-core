@@ -1,4 +1,4 @@
-"""Adapt existing preprocessing to a single, hint-free M-A-2 generation request."""
+"""Prepare generation specifications with the caller's resolved configuration."""
 from dataclasses import replace
 from math import isfinite
 from random import Random
@@ -88,7 +88,8 @@ def calculate_coverage(spec, settings):
     }
 
 
-def prepare_input(config, request, hallway_count, settings):
+def prepare_input(config, request, hallway_count, settings, *, debug=True):
+    hallway_selection("fixed", hallway_count, None, None, None)
     request = validate_preset(request)
     policy = config.preprocessing
     minimum, maximum = hallway_widths(config.floor_plan_solver.initial)
@@ -109,7 +110,7 @@ def prepare_input(config, request, hallway_count, settings):
         policy, max_hallway_room_count=hallway_count, hallway_min_width=minimum,
         room_relations=references,
     )
-    prepared = FpgCoreAdapter(replace(config, preprocessing=policy)).preprocess(core_request(request), debug=True)
+    prepared = FpgCoreAdapter(replace(config, preprocessing=policy)).preprocess(core_request(request), debug=debug)
     spec = prepared.result.generation_spec
     # The legacy preprocessor derives a narrower hallway max-width from the
     # area buffer. Override only the M-A-2 solver-facing specification.
@@ -117,9 +118,9 @@ def prepare_input(config, request, hallway_count, settings):
         replace(room, size=replace(room.size, min_width=minimum, max_width=maximum))
         if room.room_type is RoomType.HALLWAY else room for room in spec.rooms
     ))
-    aspect = next(use for use in config.floor_plan_solver.initial.hard_constraints
-                  if use.key == "aspect_ratio")
-    special = aspect.settings.get(SPECIAL_DIMENSIONS)
+    special = next((use.settings.get(SPECIAL_DIMENSIONS)
+                    for use in config.floor_plan_solver.initial.hard_constraints
+                    if use.key == "aspect_ratio"), None)
     if special is not None:
         # The shared preprocessor historically fixes veranda width to X.
         # With the symmetric shape policy its width means the shorter side.

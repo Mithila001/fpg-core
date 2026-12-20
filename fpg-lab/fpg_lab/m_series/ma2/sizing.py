@@ -39,14 +39,28 @@ def _rows(room_type, sizes, width, *, length=None, axis_width=False, elongation=
     result = []
     previous_max = None
     for category in SIZE_CATEGORIES:
-        pair = sizes[category]
+        variant = sizes[category]
         label = f"{room_type}.sizes.{category}"
-        if not isinstance(pair, list) or len(pair) != 2:
-            raise ValueError(f"{label} must be [minimum_area, maximum_area]")
-        lo, hi = (_positive_integer(v, label) for v in pair)
+        if isinstance(variant, dict):
+            limits = _object(variant, ("min_width", "max_width", "min_area", "max_area"), label)
+            if any(type(v) not in (int, float) or not isfinite(v) or v <= 0 for v in limits.values()):
+                raise ValueError(f"{label} must contain positive finite limits")
+            minimum = limits["min_width"]
+            lo, hi = limits["min_area"], limits["max_area"]
+            if (minimum > limits["max_width"]
+                    or hi < max(minimum * max(minimum, length or minimum),
+                                minimum * minimum * elongation)):
+                raise ValueError(f"{label} cannot fit its minimum dimensions")
+        else:
+            if width is None or not isinstance(variant, list) or len(variant) != 2:
+                raise ValueError(f"{label} must define width and area limits")
+            lo, hi = (_positive_integer(v, label) for v in variant)
         if lo > hi or (previous_max is not None and lo < previous_max):
             raise ValueError(f"{label} must be ordered and not overlap the previous category")
         previous_max = hi
+        if isinstance(variant, dict):
+            result.append({"room_type": room_type, "size": category, **limits})
+            continue
         # Core enforces the minimum width on both axes. Account for that in floor
         # sizing as well (e.g. 1.5 x 1.5 m is already 2.25 m²).
         min_area = max(lo, width * (length or width), width * width * elongation)
@@ -69,6 +83,20 @@ def _rows(room_type, sizes, width, *, length=None, axis_width=False, elongation=
     return result
 
 
+def _shared_width(room, name, key, *other_keys):
+    # Older MA2 profiles used one width and area pairs. Explicit rows have
+    # one source of truth and are compiled without deriving either bound.
+    keys = (*other_keys, "sizes")
+    if not isinstance(room, dict) or key not in room:
+        _object(room, keys, name)
+        return None
+    _object(room, (*keys, key), name)
+    sizes = _object(room["sizes"], SIZE_CATEGORIES, f"{name}.sizes")
+    if any(isinstance(variant, dict) for variant in sizes.values()):
+        raise ValueError(f"{name} cannot combine {key} with explicit size limits")
+    return _positive_integer(room[key], f"{name}.{key}")
+
+
 def compile_sizing(sizing, *, legacy=False):
     """Validate area/shape ranges and emit existing Core size references.
 
@@ -79,22 +107,21 @@ def compile_sizing(sizing, *, legacy=False):
     special = _object(sizing["special_rooms"], ("garage", "veranda", "hallway"), "special_rooms")
     rows, ratios = [], {}
     for name, room in regular.items():
-        _object(room, ("minimum_width", "aspect_ratio", "sizes"), name)
-        width = _positive_integer(room["minimum_width"], f"{name}.minimum_width")
+        width = _shared_width(room, name, "minimum_width", "aspect_ratio")
         ratios[name] = _ratio(room["aspect_ratio"], f"{name}.aspect_ratio")
         ratio = ratios[name]
         elongation = 1 if legacy else max(1, ratio["min_ratio"], 1 / ratio["max_ratio"])
         rows.extend(_rows(name, room["sizes"], width, elongation=elongation, legacy=legacy))
 
-    garage = _object(special["garage"], ("minimum_width", "minimum_length", "sizes"), "garage")
-    width = _positive_integer(garage["minimum_width"], "garage.minimum_width")
+    garage = special["garage"]
+    width = _shared_width(garage, "garage", "minimum_width", "minimum_length")
     length = _positive_integer(garage["minimum_length"], "garage.minimum_length")
-    if length < width:
+    if width is not None and length < width:
         raise ValueError("garage.minimum_length must be at least its minimum_width")
     rows.extend(_rows("garage", garage["sizes"], width, length=length, axis_width=True, legacy=legacy))
 
-    veranda = _object(special["veranda"], ("minimum_depth", "long_to_short_ratio", "sizes"), "veranda")
-    depth = _positive_integer(veranda["minimum_depth"], "veranda.minimum_depth")
+    veranda = special["veranda"]
+    depth = _shared_width(veranda, "veranda", "minimum_depth", "long_to_short_ratio")
     ratios["veranda"] = _ratio(veranda["long_to_short_ratio"], "veranda.long_to_short_ratio", minimum=1)
     rows.extend(_rows(
         "veranda", veranda["sizes"], depth, axis_width=legacy,

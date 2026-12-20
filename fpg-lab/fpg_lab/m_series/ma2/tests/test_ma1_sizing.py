@@ -36,9 +36,19 @@ def test_default_sizing_compiles_without_mutating_source():
 
 def test_invalid_sizing():
     sizing = read_json(ROOT / "configuration.default.json")["ma2"]["room_sizing"]
-    sizing["regular_rooms"]["bedroom"]["sizes"]["medium"] = [1000, 1500]
+    sizing["regular_rooms"]["bedroom"]["sizes"]["medium"]["min_area"] = 1000
     with pytest.raises(ValueError, match="overlap"):
         compile_sizing(sizing)
+
+
+def test_explicit_variant_limits_survive_profile_compilation():
+    profile = read_json(ROOT / "configuration.default.json")
+    variants = profile["ma2"]["room_sizing"]["regular_rooms"]["bedroom"]["sizes"]
+    variants["medium"] = {"min_width": 28, "max_width": 37, "min_area": 1120, "max_area": 1490}
+    rows = compile_profile(profile)["preprocessing"]["room_sizes"]
+    assert [row for row in rows if row["room_type"] == "bedroom"] == [
+        {"room_type": "bedroom", "size": size, **limits} for size, limits in variants.items()
+    ]
 
 
 def test_preset_category_is_explicit():

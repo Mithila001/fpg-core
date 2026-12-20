@@ -7,12 +7,14 @@ from uuid import uuid4
 
 from nicegui import app, run, ui
 
+from fpg_lab.core.serialization import to_jsonable
 from fpg_lab.ui.components import action_button, shell
+from fpg_lab.visualization import figures
 
 from .canvas import Canvas, install
 from .evaluation import evaluate
 from .geometry import eligible_hallway_lengths, footprints, initial_candidate, random_candidate
-from .preparation import prepare, templates
+from .preparation import generate_evaluated, prepare, templates
 from .settings import read_settings
 
 
@@ -51,6 +53,7 @@ async def configure_page():
     def save():
         app.storage.tab["t03a_draft"] = {key: deepcopy(state[key])
                                          for key in ("request", "template", "hallways", "candidate")}
+        app.storage.tab["t03a_draft"]["specification_id"] = state["spec"].identity
 
     room_pick: Any
     with ui.row().classes("w-full t03a-workspace"):
@@ -84,6 +87,7 @@ async def configure_page():
             evaluate_button = action_button("Evaluate", role="main", on_click=lambda: execute())
 
     def changed(_):
+        app.storage.tab.pop("t03a_result", None)
         state["revision"] += 1
         state["configuration_revision"] += 1
         state["stale"] = True
@@ -103,10 +107,11 @@ async def configure_page():
             save()
 
     def move(event):
-        if state["running"]:
+        if state["stale"]:
             return
         entry = next((r for r in state["candidate"] if r["room_id"] == event["room_id"]), None)
         if entry:
+            app.storage.tab.pop("t03a_result", None)
             entry.update(x=event["x"], y=event["y"])
             state["revision"] += 1
             if room_pick.value == entry["room_id"]:
@@ -166,6 +171,8 @@ async def configure_page():
     def room_changed(_):
         if state["loading_room"]:
             return
+        app.storage.tab.pop("t03a_result", None)
+        state["revision"] += 1
         state["room_revision"] += 1
         revision = state["room_revision"]
         ui.timer(.4, lambda: apply_room(quiet=True) if revision == state["room_revision"] else None, once=True)
@@ -174,8 +181,12 @@ async def configure_page():
         control.on_value_change(room_changed)
 
     def prepare_form(automatic=False):
+        nonlocal settings
         if state["running"]:
             return
+        state["stale"] = True
+        evaluate_button.disable()
+        app.storage.tab.pop("t03a_result", None)
         try:
             request = deepcopy(choices[preset.value])
             request["size"] = size.value
@@ -192,9 +203,12 @@ async def configure_page():
                 request["rooms"].extend({"room_type": kind} for _ in range(max(0, count - len(existing))))
             if halls.value is None or int(halls.value) != halls.value:
                 raise ValueError("Hallway count must be a whole number")
-            spec = prepare(request, int(halls.value), settings)
+            current_settings = read_settings()
+            spec = prepare(request, int(halls.value), current_settings)
+            candidate = initial_candidate(spec, current_settings)
+            settings = current_settings
             state.update(request=request, template=preset.value, hallways=int(halls.value),
-                         spec=spec, candidate=initial_candidate(spec, settings), stale=False)
+                         spec=spec, candidate=candidate, stale=False)
             state["revision"] += 1
             state["configuration_revision"] += 1
             room_pick.options = [str(r.id) for r in spec.rooms]
@@ -222,7 +236,8 @@ async def configure_page():
     preset.on_value_change(preset_changed)
 
     def randomize():
-        if state["spec"] and not state["running"]:
+        if state["spec"] and not state["running"] and not state["stale"]:
+            app.storage.tab.pop("t03a_result", None)
             state["candidate"] = random_candidate(state["spec"], state["candidate"], None)
             state["revision"] += 1
             redraw()
@@ -235,6 +250,8 @@ async def configure_page():
             return
         state["room_revision"] += 1
         state["running"] = True
+        revision = state["revision"]
+        prepared = state["spec"]
         evaluate_button.disable()
         try:
             canvas_rooms = await ui.run_javascript(
@@ -245,16 +262,18 @@ async def configure_page():
                 entry.update(x=positions[entry["room_id"]]["x"], y=positions[entry["room_id"]]["y"])
             candidate = deepcopy(state["candidate"])
             started = perf_counter()
-            envelope = {"specification_id": state["spec"].identity, "points": candidate}
-            revision = state["revision"]
-            result = await run.io_bound(evaluate, state["spec"], envelope, False, settings)
+            envelope = {"specification_id": prepared.identity, "points": candidate}
+            result = await run.io_bound(evaluate, prepared, envelope, False, read_settings())
             elapsed = perf_counter() - started
             if revision != state["revision"]:
                 ui.notify("Configuration changed during evaluation. Prepare and evaluate again.", type="warning")
                 return
             identifier = uuid4().hex
             save()
-            app.storage.tab["t03a_result"] = {"id": identifier, "result": result, "elapsed": elapsed}
+            app.storage.tab["t03a_result"] = {
+                "id": identifier, "result": result, "elapsed": elapsed, **envelope,
+                "specification": to_jsonable(prepared.specification), "size": prepared.size,
+            }
             ui.navigate.to(f"/experiments/t03a/results/{identifier}")
         except Exception as exc:
             ui.notify(str(exc), type="negative")
@@ -267,8 +286,9 @@ async def configure_page():
 
     try:
         state["spec"] = prepare(state["request"], state["hallways"], settings)
-        if state["candidate"] is None:
+        if state["candidate"] is None or saved.get("specification_id") != state["spec"].identity:
             state["candidate"] = initial_candidate(state["spec"], settings)
+            app.storage.tab.pop("t03a_result", None)
         room_pick.options = [str(r.id) for r in state["spec"].rooms]
         room_pick.update()
         room_pick.set_value(str(state["spec"].rooms[0].id))
@@ -284,7 +304,7 @@ async def result_page(evaluation_id):
     await ui.context.client.connected()
     shell("T-03-A · Results", back_link="/experiments/t03a/configure")
     saved = app.storage.tab.get("t03a_result")
-    if not saved or saved["id"] != evaluation_id:
+    if not saved or saved["id"] != evaluation_id or "specification" not in saved:
         ui.label("This result is unavailable in this tab.")
         return
     result = saved["result"]
@@ -323,4 +343,47 @@ async def result_page(evaluation_id):
                 ui.label(f'{route["source"]} → {route["target"]} is unreachable.')
         for hall, item in result["evaluators"]["traffic"]["details"].items():
             ui.label(f'{hall}: {item["classification"]}')
-    action_button("Edit candidate", role="main", on_click=lambda: ui.navigate.to("/experiments/t03a/configure"))
+    def current():
+        return (app.storage.tab.get("t03a_result") or {}).get("id") == evaluation_id
+
+    async def generate():
+        nonlocal running
+        if running or not current():
+            return
+        running = True
+        generate_button.disable()
+        output.clear()
+        with output:
+            status = ui.label("Generating floor plan…")
+        started = perf_counter()
+        try:
+            outcome = await run.io_bound(generate_evaluated, saved, read_settings())
+            if not current():
+                status.set_text("Arrangement changed. Evaluate it again to generate a floor plan.")
+                return
+            attempts = outcome.get("attempts", [])
+            solver_status = attempts[-1]["status"] if attempts else "unavailable"
+            feasibility = {
+                "feasible": "Feasible", "optimal": "Feasible (optimal)",
+                "infeasible": "Infeasible", "unknown": "No feasible plan found within the limit",
+            }.get(solver_status, f"Solver status: {solver_status}")
+            status.set_text(f'{feasibility} · Generation {outcome["status"]} · {perf_counter() - started:.2f} s')
+            with output:
+                for key in ("error", "opening_error", "evaluation_error"):
+                    error = outcome.get(key)
+                    if error:
+                        ui.label(error["message"]).classes("text-negative")
+                if outcome.get("floor_plan") is not None:
+                    ui.plotly(figures.floor_plan(to_jsonable(outcome["floor_plan"]))).classes("w-full")
+        except Exception as exc:
+            status.set_text(f"Generation could not run: {exc}")
+        finally:
+            running = False
+            if current():
+                generate_button.enable()
+
+    running = False
+    with ui.row():
+        action_button("Edit candidate", role="general", on_click=lambda: ui.navigate.to("/experiments/t03a/configure"))
+        generate_button = action_button("Generate Floor Plan", role="main", on_click=generate)
+    output = ui.column().classes("w-full")

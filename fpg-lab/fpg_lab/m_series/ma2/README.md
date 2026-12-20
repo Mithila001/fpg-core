@@ -35,6 +35,15 @@ units. The bundled `requirements.default.json` and
 `requirements.average.json` seed the Full and Average presets. Named local
 profiles and presets may differ from those bundled defaults.
 
+Each small, medium and large room sizing variant stores `min_width`,
+`max_width`, `min_area` and `max_area` in its `sizes` entry. Compilation
+preserves these limits. The garage minimum length and veranda aspect ratio
+remain separate shape constraints. Hallway widths and minimum area come from
+the hallway settings, and category lengths are references for new runs.
+Existing MA2 profiles with a shared width and area pairs still compile. To set
+independent widths, replace all three area pairs for that room type with
+explicit limits and remove its shared width or veranda depth field.
+
 Interactive state lives in `data/state.json` under this package. Compressed run
 snapshots and results live under `data/runs/`. The runtime owns a process lock
 and performs atomic state writes. It does not use shared Lab SQLite storage.

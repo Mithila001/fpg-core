@@ -41,20 +41,14 @@ def test_repeatable_evaluation_and_scoring_totals():
                if name in ("zone", "clearance", "distribution", "purity", "circulation", "traffic"))
 
 
-def test_missing_optionals_and_zero_hallway_policy():
+def test_missing_optionals_and_rejects_zero_hallways():
     request = deepcopy(templates()["Average"])
     request["rooms"] = [room for room in request["rooms"]
                         if room["room_type"] in ("bedroom", "bathroom", "living_room", "kitchen")]
     settings = read_settings()
     settings["hallway_count"]["min"] = 0
-    spec = prepare(request, 0, settings)
-    candidate = initial_candidate(spec)
-    result = evaluate(spec, {"specification_id": spec.identity, "points": candidate},
-                      settings=settings)
-    assert result["evaluators"]["proximity"]["functional"] is None
-    assert result["evaluators"]["traffic"]["functional"] is None
-    assert result["evaluators"]["adjacency"]["critical"] < 100
-    assert result["score"] == pytest.approx(result["critical_contribution"] + result["functional_contribution"])
+    with pytest.raises(ValueError, match="Hallway counts must be integers from 1 to 10"):
+        prepare(request, 0, settings)
 
 
 def test_third_party_obstruction_and_hallway_separation():

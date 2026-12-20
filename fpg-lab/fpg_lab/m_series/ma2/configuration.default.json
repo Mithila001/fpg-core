@@ -3191,170 +3191,210 @@
     "room_sizing": {
       "regular_rooms": {
         "bedroom": {
-          "minimum_width": 25,
           "aspect_ratio": {
             "min": 0.6,
             "max": 1.8
           },
           "sizes": {
-            "small": [
-              850,
-              1100
-            ],
-            "medium": [
-              1100,
-              1500
-            ],
-            "large": [
-              1500,
-              2000
-            ]
+            "small": {
+              "min_width": 25,
+              "max_width": 33.166247903554,
+              "min_area": 850,
+              "max_area": 1100
+            },
+            "medium": {
+              "min_width": 25,
+              "max_width": 38.72983346207417,
+              "min_area": 1100,
+              "max_area": 1500
+            },
+            "large": {
+              "min_width": 25,
+              "max_width": 44.721359549995796,
+              "min_area": 1500,
+              "max_area": 2000
+            }
           }
         },
         "living_room": {
-          "minimum_width": 25,
           "aspect_ratio": {
             "min": 0.6,
             "max": 1.8
           },
           "sizes": {
-            "small": [
-              950,
-              1400
-            ],
-            "medium": [
-              1400,
-              2200
-            ],
-            "large": [
-              2200,
-              3200
-            ]
+            "small": {
+              "min_width": 25,
+              "max_width": 37.416573867739416,
+              "min_area": 950,
+              "max_area": 1400
+            },
+            "medium": {
+              "min_width": 25,
+              "max_width": 46.9041575982343,
+              "min_area": 1400,
+              "max_area": 2200
+            },
+            "large": {
+              "min_width": 25,
+              "max_width": 56.568542494923804,
+              "min_area": 2200,
+              "max_area": 3200
+            }
           }
         },
         "dining_room": {
-          "minimum_width": 25,
           "aspect_ratio": {
             "min": 0.6,
             "max": 1.8
           },
           "sizes": {
-            "small": [
-              850,
-              1100
-            ],
-            "medium": [
-              1100,
-              1500
-            ],
-            "large": [
-              1500,
-              2000
-            ]
+            "small": {
+              "min_width": 25,
+              "max_width": 33.166247903554,
+              "min_area": 850,
+              "max_area": 1100
+            },
+            "medium": {
+              "min_width": 25,
+              "max_width": 38.72983346207417,
+              "min_area": 1100,
+              "max_area": 1500
+            },
+            "large": {
+              "min_width": 25,
+              "max_width": 44.721359549995796,
+              "min_area": 1500,
+              "max_area": 2000
+            }
           }
         },
         "kitchen": {
-          "minimum_width": 18,
           "aspect_ratio": {
             "min": 0.6,
             "max": 1.8
           },
           "sizes": {
-            "small": [
-              550,
-              800
-            ],
-            "medium": [
-              800,
-              1200
-            ],
-            "large": [
-              1200,
-              1800
-            ]
+            "small": {
+              "min_width": 18,
+              "max_width": 28.284271247461902,
+              "min_area": 550,
+              "max_area": 800
+            },
+            "medium": {
+              "min_width": 18,
+              "max_width": 34.64101615137755,
+              "min_area": 800,
+              "max_area": 1200
+            },
+            "large": {
+              "min_width": 18,
+              "max_width": 42.42640687119285,
+              "min_area": 1200,
+              "max_area": 1800
+            }
           }
         },
         "bathroom": {
-          "minimum_width": 15,
           "aspect_ratio": {
             "min": 0.6,
             "max": 1.8
           },
           "sizes": {
-            "small": [
-              200,
-              350
-            ],
-            "medium": [
-              350,
-              550
-            ],
-            "large": [
-              550,
-              800
-            ]
+            "small": {
+              "min_width": 15,
+              "max_width": 18.708286933869708,
+              "min_area": 225,
+              "max_area": 350
+            },
+            "medium": {
+              "min_width": 15,
+              "max_width": 23.45207879911715,
+              "min_area": 350,
+              "max_area": 550
+            },
+            "large": {
+              "min_width": 15,
+              "max_width": 28.284271247461902,
+              "min_area": 550,
+              "max_area": 800
+            }
           }
         },
         "attached_bathroom": {
-          "minimum_width": 15,
           "aspect_ratio": {
             "min": 0.6,
             "max": 1.8
           },
           "sizes": {
-            "small": [
-              200,
-              300
-            ],
-            "medium": [
-              300,
-              450
-            ],
-            "large": [
-              450,
-              650
-            ]
+            "small": {
+              "min_width": 15,
+              "max_width": 17.320508075688775,
+              "min_area": 225,
+              "max_area": 300
+            },
+            "medium": {
+              "min_width": 15,
+              "max_width": 21.213203435596427,
+              "min_area": 300,
+              "max_area": 450
+            },
+            "large": {
+              "min_width": 15,
+              "max_width": 25.495097567963924,
+              "min_area": 450,
+              "max_area": 650
+            }
           }
         }
       },
       "special_rooms": {
         "garage": {
-          "minimum_width": 24,
           "minimum_length": 48,
           "sizes": {
-            "small": [
-              1152,
-              1600
-            ],
-            "medium": [
-              1600,
-              2000
-            ],
-            "large": [
-              2000,
-              2600
-            ]
+            "small": {
+              "min_width": 24,
+              "max_width": 33.333333333333336,
+              "min_area": 1152,
+              "max_area": 1600
+            },
+            "medium": {
+              "min_width": 24,
+              "max_width": 41.666666666666664,
+              "min_area": 1600,
+              "max_area": 2000
+            },
+            "large": {
+              "min_width": 24,
+              "max_width": 54.166666666666664,
+              "min_area": 2000,
+              "max_area": 2600
+            }
           }
         },
         "veranda": {
-          "minimum_depth": 15,
           "long_to_short_ratio": {
             "min": 1.2,
             "max": 3.5
           },
           "sizes": {
-            "small": [
-              300,
-              500
-            ],
-            "medium": [
-              500,
-              900
-            ],
-            "large": [
-              900,
-              1400
-            ]
+            "small": {
+              "min_width": 15,
+              "max_width": 20.412414523193153,
+              "min_area": 300,
+              "max_area": 500
+            },
+            "medium": {
+              "min_width": 15,
+              "max_width": 27.386127875258307,
+              "min_area": 500,
+              "max_area": 900
+            },
+            "large": {
+              "min_width": 15,
+              "max_width": 34.15650255319866,
+              "min_area": 900,
+              "max_area": 1400
+            }
           }
         },
         "hallway": {
