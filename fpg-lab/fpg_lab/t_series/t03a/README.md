@@ -25,7 +25,12 @@ not change the zoom level. The arrangement and latest result belong to the curre
 browser tab. Changing preparation inputs automatically prepares a new
 arrangement and resets placement; the canvas displays the actual prepared floor,
 which can be smaller than the requested maximum dimensions. The result view reports the critical and functional contributions
-and findings. Use **Run comparison** on that view to run MA2 headlessly.
+and findings. Its clearance, occupancy and distribution, adjacency, and
+circulation and traffic views display the evaluated footprints. Drag to pan
+and use the mouse wheel to zoom. Adjacency lines connect room centers for
+relationships with findings. Circulation lines connect room centers along
+reachable room sequences and are schematic rather than exact routed geometry.
+Use **Generation comparison** on that view to run MA2 headlessly.
 
 Save a named setup from the configuration sidebar to retain its room inventory
 and arrangement in `data/setups.json`. Selecting a setup loads it, and the
@@ -40,6 +45,9 @@ seeds. The comparison stores the evaluated map, configuration, individual
 outcomes, and settings in the current browser tab. The initial time budget does
 not include refinement or post-processing. Cancellation retains completed runs
 and takes effect at MA2's stage boundaries.
+Comparisons continue when the page is reloaded while the Lab process remains
+running. Reopening the comparison restores its settings and completed runs.
+Comparison data is held in tab storage and depends on the Lab process.
 It uses the evaluated room centers and the same prepared floor, room limits,
 identities and hallway count. Circles, capsules and discrete hallway lengths
 are used by the hint map evaluation. The solver receives center hints and uses

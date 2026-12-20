@@ -177,8 +177,8 @@
     "candidate": [
       {
         "room_id": "bedroom_1",
-        "x": 81.22713864306783,
-        "y": 43.16666666666664
+        "x": 87.5575221238938,
+        "y": 124.3702064896755
       },
       {
         "room_id": "bedroom_2",
@@ -187,8 +187,8 @@
       },
       {
         "room_id": "bedroom_3",
-        "x": 83.19174041297934,
-        "y": 120.22271386430688
+        "x": 82.53687315634217,
+        "y": 42.51179941002958
       },
       {
         "room_id": "bathroom_1",
@@ -237,6 +237,138 @@
         "room_id": "hallway_2",
         "x": 52.33628318584073,
         "y": 81.0398230088496,
+        "orientation": "vertical",
+        "length": 30
+      }
+    ],
+    "specification_id": "92f04e87bbf804285ea0ff25059fdad263ee36180e07af5c36abdaa2c5bcab5a"
+  },
+  "s3": {
+    "request": {
+      "size": "medium",
+      "floor_limits": {
+        "max_width": 140.0,
+        "max_length": 160.0
+      },
+      "aspect_ratio": "4:3",
+      "rooms": [
+        {
+          "room_type": "bedroom",
+          "id": "bedroom_1",
+          "name": "Bedroom 1"
+        },
+        {
+          "room_type": "bedroom",
+          "id": "bedroom_2",
+          "name": "Bedroom 2"
+        },
+        {
+          "room_type": "bedroom",
+          "id": "bedroom_3",
+          "name": "Bedroom 3"
+        },
+        {
+          "room_type": "bathroom",
+          "id": "bathroom_1",
+          "name": "Bathroom"
+        },
+        {
+          "room_type": "attached_bathroom",
+          "id": "attached_bathroom_1",
+          "name": "Attached Bathroom 1"
+        },
+        {
+          "room_type": "living_room",
+          "id": "living_room_1",
+          "name": "Living Room"
+        },
+        {
+          "room_type": "kitchen",
+          "id": "kitchen_1",
+          "name": "Kitchen"
+        },
+        {
+          "room_type": "dining_room",
+          "id": "dining_room_1",
+          "name": "Dining Room"
+        },
+        {
+          "room_type": "veranda",
+          "id": "veranda_1",
+          "name": "Veranda"
+        },
+        {
+          "room_type": "garage",
+          "id": "garage_1",
+          "name": "Garage"
+        }
+      ]
+    },
+    "template": "Full",
+    "hallways": 2,
+    "candidate": [
+      {
+        "room_id": "bedroom_1",
+        "x": 63.251603837826536,
+        "y": 121.5106866913146
+      },
+      {
+        "room_id": "bedroom_2",
+        "x": 16.365540601804643,
+        "y": 81.26898816257673
+      },
+      {
+        "room_id": "bedroom_3",
+        "x": 85.39639295470303,
+        "y": 66.10283774650665
+      },
+      {
+        "room_id": "bathroom_1",
+        "x": 86.0420072168085,
+        "y": 98.11914804848057
+      },
+      {
+        "room_id": "attached_bathroom_1",
+        "x": 89.57830913862314,
+        "y": 136.94095441189793
+      },
+      {
+        "room_id": "living_room_1",
+        "x": 55.42457429829543,
+        "y": 25.33524375598455
+      },
+      {
+        "room_id": "kitchen_1",
+        "x": 18.9719753865548,
+        "y": 124.28328955468297
+      },
+      {
+        "room_id": "dining_room_1",
+        "x": 51.35240721695907,
+        "y": 68.54316074671686
+      },
+      {
+        "room_id": "veranda_1",
+        "x": 88.65925755283608,
+        "y": 21.844859854397484,
+        "orientation": "vertical"
+      },
+      {
+        "room_id": "garage_1",
+        "x": 15.793510324483767,
+        "y": 28.868731563421832
+      },
+      {
+        "room_id": "hallway_1",
+        "x": 59.472478983320734,
+        "y": 92.40167183851185,
+        "orientation": "horizontal",
+        "length": 30
+      },
+      {
+        "room_id": "hallway_2",
+        "x": 40.338280888798934,
+        "y": 102.3371892531083,
         "orientation": "vertical",
         "length": 30
       }

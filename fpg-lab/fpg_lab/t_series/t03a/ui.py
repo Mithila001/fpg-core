@@ -1,8 +1,8 @@
 """Three-page T03-A workspace."""
 
+import asyncio
 from copy import deepcopy
 from time import perf_counter
-from threading import Event
 import plotly.graph_objects as go
 from typing import Any
 from uuid import uuid4
@@ -11,15 +11,17 @@ from nicegui import app, run, ui
 
 from fpg_lab.core.serialization import to_jsonable
 from fpg_lab.ui.components import action_button, shell
+from fpg_lab.ui.result_layout import ResultWorkspace
 from fpg_lab.visualization import figures
 
-from .comparison import MODES, aggregate, prepare_experiment, run_one
+from .comparison import JOBS, MODES, aggregate, execute_experiment, prepare_experiment
 from .settings import system_settings
 
 from .canvas import Canvas, install
 from .evaluation import evaluate
 from .geometry import eligible_hallway_lengths, footprints, initial_candidate, random_candidate
 from .preparation import generate_evaluated, prepare, templates
+from .result_visuals import evaluation_figure
 from .saved_setups import delete_setup, list_setups, save_setup
 from .settings import read_settings
 
@@ -368,49 +370,143 @@ async def configure_page():
 async def result_page(evaluation_id):
     ui.dark_mode().enable()
     await ui.context.client.connected()
-    shell("T-03-A · Results", back_link="/experiments/t03a/configure")
     saved = app.storage.tab.get("t03a_result")
     if not saved or saved["id"] != evaluation_id or "specification" not in saved:
+        shell("T-03-A results", back_link="/experiments/t03a/configure")
         ui.label("This result is unavailable in this tab.")
         return
     result = saved["result"]
-    ui.label(f'Score {result["score"]:.1f} / 100').classes("text-h4")
-    ui.label(f'Critical {result["critical_contribution"]:.1f} / 60 · Functional {result["functional_contribution"]:.1f} / 40')
-    ui.label(f'Evaluation time {saved["elapsed"]:.3f} s')
-    rows = []
-    for name, item in result["evaluators"].items():
-        rows.append({"name": name.replace("_", " ").title(),
-                     "critical": "N/A" if item["critical"] is None else f'{item["critical"]:.1f}',
-                     "functional": "N/A" if item["functional"] is None else f'{item["functional"]:.1f}',
-                     "critical_points": f'{item["critical_contribution"]:.1f}',
-                     "functional_points": f'{item["functional_contribution"]:.1f}'})
-    ui.table(columns=[{"name": "name", "label": "Evaluator", "field": "name", "align": "left"},
-                      {"name": "critical", "label": "Critical / 100", "field": "critical"},
-                      {"name": "functional", "label": "Functional / 100", "field": "functional"},
-                      {"name": "critical_points", "label": "Critical points", "field": "critical_points"},
-                      {"name": "functional_points", "label": "Functional points", "field": "functional_points"}],
-             rows=rows, row_key="name", pagination=0).classes("w-full")
-    with ui.expansion("Findings").classes("w-full"):
+    ui.add_head_html("""<style>
+      .lab-result-grid { grid-template-columns: minmax(0, 1fr) minmax(400px, 480px) !important; }
+      .lab-result-context .q-expansion-item__content { padding: 0 8px; }
+      .t03a-finding { width:100%; padding:8px 10px; border-left:3px solid #75beff;
+        background:#292d32; border-radius:4px; gap:2px; overflow-wrap:anywhere; }
+    </style>""")
+    views = ("Summary", "Clearance", "Occupancy & distribution", "Adjacency", "Circulation & traffic")
+    workspace = ResultWorkspace("T-03-A evaluation", back_link="/experiments/t03a/configure",
+                                views=views, default="Summary")
+    with workspace.controls:
+        ui.label(f'Score {result["score"]:.1f} / 100').classes("text-h5")
+        ui.label(f'Critical {result["critical_contribution"]:.1f} / 60')
+        ui.label(f'Functional {result["functional_contribution"]:.1f} / 40')
+        ui.label(f'Evaluation time {saved["elapsed"]:.3f} s').classes("text-sm lab-muted")
+        action_button("Generation comparison", role="main",
+                      on_click=lambda: ui.navigate.to(f"/experiments/t03a/comparison/{evaluation_id}"))
+    with workspace.main("Summary"):
+        ui.label("Evaluation summary").classes("text-h6")
+        rows = [{"name": name.replace("_", " ").title(),
+                 "critical": "N/A" if item["critical"] is None else f'{item["critical"]:.1f}',
+                 "functional": "N/A" if item["functional"] is None else f'{item["functional"]:.1f}',
+                 "critical_points": f'{item["critical_contribution"]:.1f}',
+                 "functional_points": f'{item["functional_contribution"]:.1f}'}
+                for name, item in result["evaluators"].items()]
+        ui.table(columns=[{"name": key, "label": label, "field": key, "align": "left"}
+                          for key, label in (("name", "Evaluator"), ("critical", "Critical / 100"),
+                                             ("functional", "Functional / 100"),
+                                             ("critical_points", "Critical points"),
+                                             ("functional_points", "Functional points"))],
+                 rows=rows, row_key="name", pagination=0).classes("w-full")
+        ui.label("Findings").classes("text-h6")
+        findings = []
         if result["area_shortfall"]:
-            ui.label(f'Nominal area shortfall {result["area_shortfall"]:.1f}')
-        for finding in result["hallway_span_findings"]:
-            ui.label(f'{finding["room_id"]} length {finding["length"]:.1f} exceeds the {finding["reference"]:.1f} cluster-span reference.')
-        for finding in result["evaluators"]["zone"]["details"]:
-            ui.label(f'{finding["room_id"]} is in a prohibited zone.')
-        for finding in result["evaluators"]["clearance"]["details"]["findings"]:
-            ui.label(f'{finding["room_id"]} {finding["rule"]} {finding["score"]:.1f} / 100')
-        for finding in result["evaluators"]["adjacency"]["details"]:
-            ui.label(f'{finding["room_id"]} adjacency opportunity {finding["score"]:.1f} / 100')
-        for item in result["evaluators"]["occupancy"]["details"]:
-            if item["score"] < 99.9:
-                ui.label(f'{item["room_id"]} overlap {item["overlap"]:.0%}, overflow {item["overflow"]:.0%}')
-        for route in result["evaluators"]["circulation"]["details"]["routes"]:
-            if route["path"] is None:
-                ui.label(f'{route["source"]} → {route["target"]} is unreachable.')
-        for hall, item in result["evaluators"]["traffic"]["details"].items():
-            ui.label(f'{hall}: {item["classification"]}')
-    action_button("Generation comparison", role="main",
-                  on_click=lambda: ui.navigate.to(f"/experiments/t03a/comparison/{evaluation_id}"))
+            findings.append(f'Nominal area shortfall: {result["area_shortfall"]:.1f}')
+        findings.extend(f'{x["room_id"]}: hallway length {x["length"]:.1f}, reference {x["reference"]:.1f}'
+                        for x in result["hallway_span_findings"])
+        findings.extend(f'{x["room_id"]}: prohibited zone' for x in result["evaluators"]["zone"]["details"])
+        findings.extend(f'{x["room_id"]}: {x["rule"]} ({x["score"]:.1f} / 100)'
+                        for x in result["evaluators"]["clearance"]["details"]["findings"])
+        findings.extend(f'{x["room_id"]}: adjacency opportunity {x["score"]:.1f} / 100'
+                        for x in result["evaluators"]["adjacency"]["details"])
+        findings.extend(f'{x["room_id"]}: overlap {x["overlap"]:.0%}, overflow {x["overflow"]:.0%}'
+                        for x in result["evaluators"]["occupancy"]["details"] if x["score"] < 99.9)
+        findings.extend(f'{x["source"]} to {x["target"]}: unreachable'
+                        for x in result["evaluators"]["circulation"]["details"]["routes"] if x["path"] is None)
+        for finding in findings:
+            ui.label(finding).classes("text-sm")
+        if not findings:
+            ui.label("No findings.").classes("lab-muted")
+    explanations = {
+        "Clearance": "Red footprints have clearance findings. Hover for room details.",
+        "Occupancy & distribution": "Red footprints have overlap or overflow. Green footprints meet occupancy thresholds.",
+        "Adjacency": "Dashed lines show target relationships with less than full adjacency opportunity.",
+        "Circulation & traffic": "Lines connect rooms in reachable routes. Blue indicates public and purple private traffic.",
+    }
+    for view in views[1:]:
+        with workspace.main(view).classes("w-full h-full"):
+            ui.label(explanations[view]).classes("text-sm lab-muted")
+            ui.plotly(evaluation_figure(saved, view)).props(':config="{scrollZoom: true, responsive: true}"').classes("w-full grow").style("min-height: 480px")
+        with workspace.context(view):
+            names = {"Clearance": ("clearance",), "Occupancy & distribution": ("occupancy", "distribution"),
+                     "Adjacency": ("adjacency",), "Circulation & traffic": ("circulation", "traffic")}[view]
+            for name in names:
+                item = result["evaluators"][name]
+                ui.label(name.replace("_", " ").title()).classes("text-base font-semibold")
+                for category in ("critical", "functional"):
+                    value = item[category]
+                    ui.label(f'{category.title()}: {value:.1f} / 100' if value is not None else f'{category.title()}: N/A')
+            if view == "Occupancy & distribution":
+                details = result["evaluators"]["distribution"]["details"]
+                ui.label(f'Maximum gap diameter: {details["maximum_gap_diameter"]:.1f}')
+                ui.label(f'Deep gap ratio: {details["deep_gap_ratio"]:.1%}')
+                with ui.expansion("Room occupancy", value=True).classes("w-full"):
+                    for room in result["evaluators"]["occupancy"]["details"]:
+                        ui.label(f'{room["room_id"]}: {room["score"]:.1f} / 100').classes("font-medium")
+                        ui.label(f'Overlap {room["overlap"]:.1%} - Overflow {room["overflow"]:.1%}').classes("text-sm lab-muted")
+            if view == "Clearance":
+                details = result["evaluators"]["clearance"]["details"]
+                with ui.expansion("Clearance findings", value=True).classes("w-full"):
+                    if not details["findings"]:
+                        ui.label("No clearance findings.").classes("lab-muted")
+                    for finding in details["findings"]:
+                        ui.label(f'{finding["room_id"]}: {finding["rule"]}').classes("font-medium")
+                        ui.label(f'Score {finding["score"]:.1f} / 100').classes("text-sm lab-muted")
+                with ui.expansion("Directional measurements").classes("w-full"):
+                    for measurement in details["length_measurements"]:
+                        ui.label(f'{measurement["room_id"]} - {measurement["direction"]}').classes("font-medium")
+                        ui.label(f'Longest clear span {measurement["longest"]:.1f} / {measurement["effective_target"]:.1f} units').classes("text-sm lab-muted")
+            if view == "Adjacency":
+                findings = result["evaluators"]["adjacency"]["details"]
+                with ui.expansion("Required relationships", value=True).classes("w-full"):
+                    relations = [relation for relation in saved["specification"]["room_relations"]
+                                 if relation["strength"] == "hard"]
+                    if not relations:
+                        ui.label("No required relationships.").classes("lab-muted")
+                    for relation in sorted(relations, key=lambda rel: not any(
+                            item["room_id"] == rel["source_room_id"]
+                            and item["targets"] == rel["target_room_ids"] for item in findings)):
+                        room = relation["source_room_id"]
+                        finding = next((item for item in findings
+                                        if item["room_id"] == room
+                                        and item["targets"] == relation["target_room_ids"]), None)
+                        with ui.column().classes("t03a-finding"):
+                            ui.label(room).classes("font-medium")
+                            ui.label("Targets: " + ", ".join(relation["target_room_ids"])).classes("text-sm")
+                            policy = relation["match_policy"].upper()
+                            text = (f'{policy} targets - opportunity {finding["score"]:.1f} / 100'
+                                    if finding else f"{policy} targets - no adjacency finding")
+                            ui.label(text).classes("text-sm lab-muted")
+            if view == "Circulation & traffic":
+                routes = result["evaluators"]["circulation"]["details"]["routes"]
+                with ui.expansion("Routes", value=True).classes("w-full"):
+                    if not routes:
+                        ui.label("No applicable routes.").classes("lab-muted")
+                    for route in sorted(routes, key=lambda item: item["score"]):
+                        with ui.column().classes("t03a-finding"):
+                            ui.label(f'{route["source"]} to {route["target"]}').classes("font-medium")
+                            path = route["path"]
+                            if path:
+                                ui.label(f'{route["traffic"].title()} - score {route["score"]:.1f} / 100').classes("text-sm")
+                                ui.label(f'Distance {path["distance"]:.1f} units - connection quality {path["quality"]:.1f} / 100').classes("text-sm lab-muted")
+                                ui.label("Via " + " → ".join(path["rooms"])).classes("text-sm lab-muted")
+                            else:
+                                ui.label(f'{route["traffic"].title()} - unreachable').classes("text-sm text-negative")
+                with ui.expansion("Hallway traffic", value=True).classes("w-full"):
+                    traffic = result["evaluators"]["traffic"]["details"]
+                    if not traffic:
+                        ui.label("No hallway traffic data.").classes("lab-muted")
+                    for name, info in traffic.items():
+                        ui.label(f'{name}: {info["classification"]}').classes("font-medium")
+                        ui.label(f'Public route weight {info["public"]:.2f} - private route weight {info["private"]:.2f}').classes("text-sm lab-muted")
 
 
 async def comparison_page(evaluation_id):
@@ -421,12 +517,18 @@ async def comparison_page(evaluation_id):
     if not saved or saved["id"] != evaluation_id or "specification" not in saved:
         ui.label("This result is unavailable in this tab.")
         return
+    tab_storage = app.storage.tab
+    tab_id = ui.context.client.tab_id
     ui.add_head_html("""<style>
     .comparison-workspace {display:flex; flex-wrap:nowrap; height:calc(100vh - 150px); align-items:stretch}
     .comparison-plan {flex:1; min-width:0; height:100%; overflow:hidden; flex-wrap:nowrap}
     .comparison-content {flex:1; min-height:0; overflow-y:auto; width:100%}
-    .comparison-figure {width:100%; height: min(70vh, 800px); min-height:400px}
-    .comparison-controls {width:460px; max-width:45%; height:100%; overflow-y:auto}
+    .comparison-figure {width:100%; height:calc(100vh - 280px); min-height:480px}
+    .comparison-controls {width:460px; max-width:45%; height:100%; overflow-y:auto; overflow-x:hidden; padding:0 12px 20px}
+    .comparison-mode {display:flex; flex-wrap:nowrap; align-items:center; width:100%}
+    .comparison-mode .q-checkbox {flex:1; min-width:0}
+    .comparison-mode .q-field {width:80px; flex:none}
+    .comparison-fields {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px 12px; width:100%}
     </style>""")
     with ui.row().classes("w-full comparison-workspace"):
         with ui.column().classes("comparison-plan"):
@@ -447,33 +549,25 @@ async def comparison_page(evaluation_id):
             ui.label("Generation Comparison").classes("text-h5")
             defaults = system_settings()["floor_plan_solver"]["initial"]["solver"]
             counts = {}
-            with ui.row().classes("w-full"):
+            with ui.column().classes("w-full gap-1"):
                 for mode in MODES:
-                    with ui.column():
-                        enabled = ui.checkbox(mode, value=mode == "Hint Guided + Zoning")
-                        count = ui.number("Runs", value=1, min=1, max=100, step=1)
+                    with ui.row().classes("comparison-mode"):
+                        enabled = ui.checkbox(mode, value=mode == "Hint Guided + Zoning").props("dense")
+                        count = ui.number("Runs", value=1, min=1, max=100, step=1).props("dense")
                         counts[mode] = (enabled, count)
-            with ui.row().classes("w-full"):
-                limit = ui.number("Initial time limit (seconds)", value=defaults["max_time_seconds"], min=0.01)
-                workers = ui.number("Workers (0 = automatic)", value=defaults["num_search_workers"], min=0, max=256, step=1)
-                rounds = ui.number("Refinement rounds", value=0, min=0, max=5, step=1)
-                choice = ui.select(["a", "b"], value="a", label="Refinement profile")
-                seed = ui.number("Base seed", value=defaults["random_seed"] if defaults["random_seed"] is not None else 42, min=0, step=1)
+            with ui.element("div").classes("comparison-fields"):
+                limit = ui.number("Initial time limit (seconds)", value=defaults["max_time_seconds"], min=0.01).classes("w-full")
+                workers = ui.number("Workers (0 = automatic)", value=defaults["num_search_workers"], min=0, max=256, step=1).classes("w-full")
+                rounds = ui.number("Refinement rounds", value=0, min=0, max=5, step=1).classes("w-full")
+                choice = ui.select(["a", "b"], value="a", label="Refinement profile").classes("w-full")
+                seed = ui.number("Base seed", value=defaults["random_seed"] if defaults["random_seed"] is not None else 42, min=0, step=1).classes("w-full")
             budget = ui.label()
             status = ui.label()
             progress = ui.linear_progress(value=0).classes("w-full")
-            cancel = Event()
             running_experiment = {"value": None}
             current_selection = {"value": None}
             selection_changed = {"manual": False, "updating": False}
-            running = False
-            progress_state = {"started": None, "message": ""}
-
-            def refresh_status():
-                if running and progress_state["started"] is not None:
-                    status.set_text(f'{progress_state["message"]} - {perf_counter() - progress_state["started"]:.1f} s')
-
-            ui.timer(0.5, refresh_status)
+            progress_state = {}
 
             def options():
                 def integer(value, name):
@@ -552,7 +646,12 @@ async def comparison_page(evaluation_id):
                 outcome = row["outcome"]
                 with plan_view:
                     if outcome.get("floor_plan"):
-                        ui.plotly(figures.floor_plan(outcome["floor_plan"])).classes("comparison-figure")
+                        plan = outcome["floor_plan"]
+                        chart = figures.floor_plan(plan)
+                        chart.update_layout(showlegend=False, dragmode="pan",
+                                            margin=dict(l=40, r=20, t=35, b=40))
+                        chart.update_xaxes(constrain="range")
+                        ui.plotly(chart).props(':config="{scrollZoom: true, responsive: true}"').classes("comparison-figure")
                     else:
                         ui.label("No floor plan was generated for this run.").classes("lab-muted")
                 with details:
@@ -570,11 +669,37 @@ async def comparison_page(evaluation_id):
 
             selected.on_value_change(choose_run)
 
-            async def generate():
-                nonlocal running
-                if running:
+            def sync_job():
+                job = JOBS.get(tab_id)
+                experiment = job["experiment"] if job else tab_storage.get("t03a_comparison")
+                if not experiment or experiment.get("evaluation", {}).get("id") != evaluation_id:
                     return
-                if (app.storage.tab.get("t03a_result") or {}).get("id") != evaluation_id:
+                total = sum(experiment["options"]["counts"].values())
+                complete = len(experiment["runs"])
+                marker = (complete, experiment["status"], experiment.get("error"))
+                if progress_state.get("marker") != marker:
+                    progress_state["marker"] = marker
+                    render(experiment)
+                    progress.set_value(complete / total if total else 0)
+                    if not job and experiment["status"] == "completed" and any(
+                        row["outcome"].get("floor_plan") for row in experiment["runs"]
+                    ):
+                        result_tabs.set_value(plan_tab)
+                active = job is not None
+                generate_button.set_enabled(not active)
+                cancel_button.set_enabled(active)
+                message = job.get("current") if job else experiment["status"].title()
+                duration = experiment.get("duration", 0)
+                if job:
+                    duration = perf_counter() - job["started"]
+                status.set_text(f'{message or "Starting"} - {complete} / {total} runs - {duration:.1f} s')
+                if experiment.get("error"):
+                    status.set_text(status.text + f' - {experiment["error"]}')
+
+            def generate():
+                if tab_id in JOBS:
+                    return
+                if (tab_storage.get("t03a_result") or {}).get("id") != evaluation_id:
                     ui.notify("Evaluate the current arrangement again.", type="warning")
                     return
                 try:
@@ -582,54 +707,37 @@ async def comparison_page(evaluation_id):
                 except (ValueError, TypeError, KeyError) as exc:
                     ui.notify(str(exc), type="negative")
                     return
-                running = True
                 current_selection["value"] = None
                 selection_changed["manual"] = False
-                cancel.clear()
                 generate_button.disable()
-                cancel_button.enable()
-                total = sum(experiment["options"]["counts"].values())
-                started = perf_counter()
-                progress_state["started"] = started
-                experiment["status"] = "running"
-                try:
-                    for mode, count in experiment["options"]["counts"].items():
-                        for index in range(count):
-                            if cancel.is_set():
-                                break
-                            progress_state["message"] = f'{len(experiment["runs"])} / {total} - {mode} - Run {index + 1}'
-                            refresh_status()
-                            row = await run.io_bound(run_one, experiment, mode, index, cancel)
-                            experiment["runs"].append(row)
-                            app.storage.tab["t03a_comparison"] = deepcopy(experiment)
-                            progress.set_value(len(experiment["runs"]) / total)
-                            render(experiment)
-                        if cancel.is_set():
-                            break
-                    experiment["status"] = "cancelled" if cancel.is_set() else "completed"
-                except Exception as exc:
-                    experiment["status"] = "failed"
-                    experiment["error"] = str(exc)
-                finally:
-                    experiment["duration"] = perf_counter() - started
-                    app.storage.tab["t03a_comparison"] = experiment
-                    status.set_text(f'{experiment["status"].title()} - {len(experiment["runs"])} / {total} runs - {experiment["duration"]:.1f} s')
-                    if not selection_changed["manual"] or current_selection["value"] is None:
-                        current_selection["value"] = next(
-                            (str(i) for i, row in reversed(list(enumerate(experiment["runs"])))
-                             if row["outcome"].get("floor_plan")), current_selection["value"])
-                    render(experiment)
-                    if any(row["outcome"].get("floor_plan") for row in experiment["runs"]):
-                        result_tabs.set_value(plan_tab)
-                    running = False
-                    generate_button.enable()
-                    cancel_button.disable()
+                asyncio.create_task(execute_experiment(tab_id, tab_storage, experiment))
+
+            def cancel_comparison():
+                job = JOBS.get(tab_id)
+                if job:
+                    job["cancel"].set()
+                    status.set_text("Cancelling after the current solver stage...")
 
             with ui.row():
                 action_button("Edit candidate", role="general", on_click=lambda: ui.navigate.to("/experiments/t03a/configure"))
                 generate_button = action_button("Run comparison", role="main", on_click=generate)
-                cancel_button = action_button("Cancel", role="general", on_click=cancel.set)
+                cancel_button = action_button("Cancel", role="general", on_click=cancel_comparison)
                 cancel_button.disable()
-            previous = app.storage.tab.get("t03a_comparison")
+            previous = tab_storage.get("t03a_comparison")
             if previous and previous.get("evaluation", {}).get("id") == evaluation_id:
-                render(previous)
+                if previous.get("status") == "running" and tab_id not in JOBS:
+                    previous = deepcopy(previous)
+                    previous["status"] = "interrupted"
+                    tab_storage["t03a_comparison"] = previous
+                opts = previous["options"]
+                for mode, (toggle, field) in counts.items():
+                    toggle.set_value(opts["counts"][mode] > 0)
+                    field.set_value(max(1, opts["counts"][mode]))
+                limit.set_value(opts["time_limit"])
+                workers.set_value(opts["workers"])
+                rounds.set_value(opts["refinement_rounds"])
+                choice.set_value(opts["refinement_choice"])
+                seed.set_value(opts["seed"])
+                update_budget()
+            ui.timer(0.5, sync_job)
+            sync_job()

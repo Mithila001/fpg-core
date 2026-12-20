@@ -1,4 +1,5 @@
 from copy import deepcopy
+import asyncio
 
 from fpg_lab.t_series.t03a import comparison
 from fpg_lab.t_series.t03a.comparison import MODES, aggregate
@@ -64,3 +65,18 @@ def test_modes_change_only_zoning_and_hints(monkeypatch):
         assert any(c["key"] == "room_zoning" for c in snapshot["configuration"]["floor_plan_solver"]["initial"]["hard_constraints"]) is expected_zoning
         assert snapshot["initial_time_limit"] == 5
         assert snapshot["maximum_attempts"] == 1
+
+
+def test_comparison_survives_page_context_and_retains_runs(monkeypatch):
+    storage = {}
+    experiment = {"options": {"counts": {"Baseline": 2}}, "runs": []}
+    monkeypatch.setattr(comparison, "run_one", lambda experiment, mode, index, cancel:
+                        {"mode": mode, "index": index + 1})
+
+    async def execute():
+        await comparison.execute_experiment("test-tab", storage, experiment)
+
+    asyncio.run(execute())
+    assert storage["t03a_comparison"]["status"] == "completed"
+    assert [row["index"] for row in storage["t03a_comparison"]["runs"]] == [1, 2]
+    assert "test-tab" not in comparison.JOBS

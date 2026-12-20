@@ -1,5 +1,7 @@
 """Run repeatable comparisons using the evaluated T03-A specification."""
+import asyncio
 from copy import deepcopy
+from threading import Event
 from math import isfinite
 from statistics import mean, median, stdev
 from time import perf_counter
@@ -94,3 +96,37 @@ def aggregate(runs):
             "first_mean": mean(first) if first else None, "first_median": median(first) if first else None,
             "duration_mean": mean(durations) if durations else None,
             "duration_median": median(durations) if durations else None}
+
+
+# Active jobs live in the Lab process; saved snapshots stay in the originating tab.
+JOBS = {}
+
+
+async def execute_experiment(tab_id, tab_storage, experiment):
+    cancel = Event()
+    job = {"experiment": experiment, "cancel": cancel, "current": None, "started": perf_counter()}
+    JOBS[tab_id] = job
+    started = perf_counter()
+    experiment["status"] = "running"
+    tab_storage["t03a_comparison"] = deepcopy(experiment)
+    try:
+        for mode, count in experiment["options"]["counts"].items():
+            for index in range(count):
+                if cancel.is_set():
+                    break
+                job["current"] = f"{mode} - Run {index + 1}"
+                row = await asyncio.to_thread(run_one, experiment, mode, index, cancel)
+                experiment["runs"].append(row)
+                experiment["duration"] = perf_counter() - started
+                tab_storage["t03a_comparison"] = deepcopy(experiment)
+            if cancel.is_set():
+                break
+        experiment["status"] = "cancelled" if cancel.is_set() else "completed"
+    except Exception as exc:
+        experiment["status"] = "failed"
+        experiment["error"] = str(exc)
+    finally:
+        experiment["duration"] = perf_counter() - started
+        job["current"] = None
+        tab_storage["t03a_comparison"] = deepcopy(experiment)
+        JOBS.pop(tab_id, None)
