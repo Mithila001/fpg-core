@@ -15,13 +15,19 @@ dependencies = [
     "torch",
     "tensorboard",
     "fpg-core",
-    "fpg-lab",
+    "optuna",
+    "pydantic",
+    "shapely",
 ]
 
 [project.optional-dependencies]
+legacy = ["fpg-lab"]
 dev = [
     "pytest",
 ]
 
 [tool.setuptools.packages.find]
 include = ["fpg_training*"]
+
+[tool.setuptools.package-data]
+"fpg_training.t03a" = ["*.json", "*.toml"]

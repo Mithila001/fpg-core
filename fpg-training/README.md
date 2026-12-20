@@ -8,7 +8,7 @@ FPG Training is an independent Python package within the FPG repository.
 
 Dependency direction:
 
-FPG Training → FPG Lab (MA2) → FPG Core
+T03-A PPO uses FPG Core. The original SAC commands use FPG Lab and Core.
 
 Core and Lab must not depend on Training.
 
@@ -16,7 +16,7 @@ Core and Lab must not depend on Training.
 
 - Python 3.13
 - Gymnasium
-- Stable-Baselines3 (SAC)
+- Stable-Baselines3 (SAC and PPO)
 - PyTorch (CPU)
 - NumPy
 - TensorBoard
@@ -30,6 +30,10 @@ Core and Lab must not depend on Training.
 - `requirements-windows.txt` — Verified Windows dependency snapshot.
 
 ## Current Status
+
+The independent T03-A PPO workflow is documented in the
+[T03-A training guide](fpg_training/t03a/README.md). The sections below describe
+the original SAC experiments.
 
 The project foundation is complete. Dependencies, package imports, SAC training and TensorBoard have been successfully verified.
 
@@ -496,7 +500,9 @@ output directory to rerun it.
 
 ## Development
 
-Use the dedicated `.venv` environment. Core and Lab are installed as editable dependencies.
+Use the dedicated `.venv` environment. Install Lab explicitly or use the
+`legacy` extra for the SAC commands. T03-A PPO requires only Core and the
+Training dependencies.
 
 Generated training artifacts must remain under `runs/` and must not be tracked by Git.
 

@@ -32,6 +32,8 @@ def markdown_files() -> list[Path]:
     files: list[Path] = []
     for directory, children, names in os.walk(ROOT):
         children[:] = [name for name in children if name not in SKIP_DIRS]
+        if Path(directory) == ROOT / "fpg-training" and "runs" in children:
+            children.remove("runs")
         files.extend(
             Path(directory) / name for name in names if name.lower().endswith(".md")
         )

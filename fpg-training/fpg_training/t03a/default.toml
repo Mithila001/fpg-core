@@ -1,0 +1,64 @@
+
+[catalogue]
+seed = 42
+hallway_min = 1
+hallway_max = 4
+
+[environment]
+movement = 0.10
+steps_per_object = 10
+zone_probability = 0.75
+quality_coefficient = 1.0
+
+[ppo]
+learning_rate = 0.0003
+gamma = 0.99
+gae_lambda = 0.95
+n_steps = 2048
+batch_size = 64
+n_epochs = 10
+clip_range = 0.20
+ent_coef = 0.01
+layers = [128, 128]
+device = "cpu"
+n_envs = 1
+
+[training]
+seed = 42
+steps = 16384
+validation_every = 4096
+torch_threads = 1
+
+[validation]
+scenario_limit = 0
+steps_per_object = 10
+seeds = [42, 43]
+guided = [true, false]
+
+[benchmark]
+evaluations = 100
+steps = 2048
+
+[study]
+rollout_choices = [512, 1024, 2048]
+target_trials = 30
+final_evaluation = true
+# seconds = 28800
+
+[confirmation]
+enabled = false
+seeds = [43, 44]
+steps = 16384
+# seconds = 7200
+
+[solver]
+seconds = 20
+workers = 1
+attempts = 1
+refinements = 0
+seeds = [42, 43, 44]
+scenario_limit = 10
+hallway_count = 2
+steps_per_object = 10
+agent_select_hallways = false
+# budget_seconds = 4000

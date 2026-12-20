@@ -1,0 +1,28 @@
+{
+  "hallway_count": {"min": 1, "max": 3},
+  "geometry": {"tolerance": 0.000001, "area_scale": 0.8, "quad_segs": 16, "hallway_lengths": {"small": [20], "medium": [20, 30], "large": [20, 30, 40, 50]}, "garage_ratio": 0.55, "veranda_ratio": 2.2},
+  "weights": {"zone": [6, 4], "clearance": [15, 4], "occupancy": [18, 0], "distribution": [0, 8], "purity": [0, 6], "proximity": [0, 4], "adjacency": [15, 0], "circulation": [6, 8], "traffic": [0, 6]},
+  "preferred_zones": {"bathroom": [3, 5, 6, 7, 8], "attached_bathroom": [3, 5, 6, 7, 8], "living_room": [0, 1, 2, 3, 4, 5], "kitchen": [3, 4, 5, 6, 7, 8], "dining_room": [3, 4, 5, 6, 7, 8], "hallway": [3, 4, 5, 6, 7, 8], "veranda": [0, 1, 2], "garage": [0, 2]},
+  "occupancy": {"overlap_multiplier": 1.0, "overflow_multiplier": 1.0, "overlap_tolerance": 0.0, "overflow_tolerance": 0.0, "mean_weight": 80, "worst_weight": 20},
+  "distribution": {"spacing": 2.5, "max_samples": 80, "gap_preferred": 20, "gap_zero": 40, "deep_distance": 10, "deep_ratio_zero": 0.08, "gap_weight": 60, "deep_weight": 40},
+  "proximity": [{"types": ["kitchen", "dining_room"], "preferred": 5, "zero": 40, "weight": 40, "mode": "one_to_one"}, {"types": ["living_room", "veranda"], "preferred": 5, "zero": 25, "weight": 20, "mode": "one_to_one"}, {"types": ["dining_room", "living_room"], "preferred": 10, "zero": 50, "weight": 40, "mode": "one_to_one"}],
+  "connection": {"preferred_gap": 5, "zero_gap": 25, "maximum_gap": 15, "maximum_obstruction": 0.2},
+  "clearance": {"critical_weights": [25, 30, 25, 10, 10], "functional_weights": [30, 20, 25, 25], "bedroom_kitchen_length": 20, "bathroom_length": 10, "rear_length": 10, "rear_required_count": 1, "living_front_length": 40, "setback": {"living_room": [10, 30], "garage": [30, 60], "veranda": [30, 60]}, "kitchen_rear_fraction": 0.5, "dining_length": 20, "bathroom_setback": 20},
+  "purity": {"direct_penalty": 1.0, "regional_penalty": 0.5, "connection_tolerance": 5, "purity_weight": 60, "compactness_weight": 40,
+    "groups": [
+      {"name": "private", "members": ["bedroom", "attached_bathroom"], "allowed": ["bathroom", "hallway"], "weight": 40, "preferred": 10, "zero": 45},
+      {"name": "daily_living", "members": ["living_room", "dining_room", "kitchen"], "allowed": ["bathroom", "hallway", "garage"], "weight": 40, "preferred": 10, "zero": 40},
+      {"name": "entrance", "members": ["living_room", "veranda", "garage"], "allowed": ["hallway"], "weight": 20, "preferred": 5, "zero": 30}
+    ]},
+  "adjacency_weights": {"entrance": 15, "bedroom": 20, "bathroom": 15, "attached_bathroom": 15, "kitchen_dining": 20, "hallway": 15},
+  "circulation": {"critical_weights": [40, 20, 20, 20], "distance_weight": 80, "detour_weight": 20, "detour_preferred": 1.3, "detour_zero": 2.5, "hallway_spacing": 10, "kitchen_dining_limit": 40, "transit": {"always": ["hallway", "living_room"], "public": ["dining_room"]},
+    "routes": [
+      ["veranda", "living_room", "public", 60, 150, 1.5], ["living_room", "kitchen", "public", 80, 160, 1.2],
+      ["kitchen", "dining_room", "public", 50, 100, 1.4], ["living_room", "dining_room", "public", 50, 100, 1.0],
+      ["living_room", "bathroom", "public", 70, 140, 1.2], ["living_room", "bedroom", "private", 80, 160, 1.5],
+      ["bedroom", "bathroom", "private", 50, 100, 1.3], ["bedroom", "attached_bathroom", "private", 30, 70, 1.5],
+      ["bedroom", "kitchen", "private", 100, 200, 1.0], ["garage", "living_room", "public", 70, 150, 0.8],
+      ["garage", "kitchen", "public", 100, 200, 0.8], ["veranda", "kitchen", "public", 100, 200, 0.8]
+    ]},
+  "traffic": {"single_hall_multiplier": 0.35, "multiple_hall_multiplier": 1.0, "area_preferred": 0.5, "area_zero": 1.0, "separation_weight": 60, "utilization_weight": 25, "area_weight": 15}
+}
