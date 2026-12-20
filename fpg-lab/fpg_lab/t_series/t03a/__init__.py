@@ -18,4 +18,9 @@ def register_pages(runtime):
         from .ui import result_page
         await result_page(evaluation_id)
 
+    @ui.page("/experiments/t03a/comparison/{evaluation_id}")
+    async def comparison(evaluation_id):
+        from .ui import comparison_page
+        await comparison_page(evaluation_id)
+
     return "Hint map evaluation", "Approximate evaluation of spatial hints"

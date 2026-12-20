@@ -26,7 +26,15 @@ browser tab. Changing preparation inputs automatically prepares a new
 arrangement and resets placement; the canvas displays the actual prepared floor,
 which can be smaller than the requested maximum dimensions. The result view reports the critical and functional contributions
 and findings. Use **Run comparison** on that view to run MA2 headlessly.
+
+Save a named setup from the configuration sidebar to retain its room inventory
+and arrangement in `data/setups.json`. Selecting a setup loads it, and the
+selected name and current draft remain available in the browser tab. Save
+updates the chosen name, and Delete removes it. If system settings
+change, the arrangement is prepared again before use.
 Select baseline, zoning, hints, or both, and choose independent run counts.
+The comparison workspace shows aggregate tables and charts in its Summary tab.
+The Floor plans tab lets you select a run and inspect its plan and details.
 The modes share the prepared specification and corresponding runs use matching
 seeds. The comparison stores the evaluated map, configuration, individual
 outcomes, and settings in the current browser tab. The initial time budget does
