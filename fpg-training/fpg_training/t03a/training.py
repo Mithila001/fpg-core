@@ -11,6 +11,7 @@ import os
 from stable_baselines3 import PPO
 from stable_baselines3.common.callbacks import BaseCallback
 import torch
+from torch.utils.tensorboard import SummaryWriter
 
 from .environment import EnvConfig, HintEnv
 
@@ -135,6 +136,7 @@ def train(path: Path, settings, scenarios, config, *, steps=None, seed=None, dea
         raise ValueError("Checkpoint exceeds the configured training budget")
     best_score = max((r["score"] for r in saved["validations"]), default=-1.0)
     saved["status"] = "running"
+    writer = SummaryWriter(log_dir=str(path / "tensorboard"))
     try:
         while True:
             step = model.num_timesteps
@@ -147,6 +149,10 @@ def train(path: Path, settings, scenarios, config, *, steps=None, seed=None, dea
                     saved["best_step"] = step
                 saved["validations"].append({"step": step, **metrics})
                 write_json(progress_file, saved)
+                for key, value in metrics.items():
+                    if key != "episodes":
+                        writer.add_scalar(f"validation/{key}", value, step)
+                writer.flush()
                 print(f"{path.name}: {step}/{steps} steps, validation {metrics['score']:.2f}", flush=True)
                 if on_validation is not None:
                     on_validation(step, metrics)
@@ -167,6 +173,12 @@ def train(path: Path, settings, scenarios, config, *, steps=None, seed=None, dea
             saved["segments"].append({"steps": rollout_steps, "step": model.num_timesteps,
                                       "seconds": perf_counter() - start, "metrics": training_metrics})
             write_json(progress_file, saved)
+            for key, value in training_metrics.items():
+                writer.add_scalar(key, value, model.num_timesteps)
+            for episode in callback.episodes:
+                for key in ("score", "improvement", "critical_score", "functional_score"):
+                    writer.add_scalar(f"episode/{key}", episode[key], episode["step"])
+            writer.flush()
         saved["status"] = "completed"
     except (KeyboardInterrupt, TimeoutError):
         saved["status"] = "interrupted"
@@ -175,6 +187,7 @@ def train(path: Path, settings, scenarios, config, *, steps=None, seed=None, dea
         saved["status"] = "failed"
         raise
     finally:
+        writer.close()
         write_json(progress_file, saved)
         env.close()
         panel.close()

@@ -84,6 +84,12 @@ snapshots, per-trial `progress.json` and `episodes.jsonl`, trial rankings in
 Solver case files retain final floor plans, scored hint maps and errors. The
 report includes time and on-disk artifact sizes.
 
+TensorBoard records PPO, episode, and validation metrics at their training steps.
+Each trial and confirmation seed has a separate `tensorboard/` directory.
+From `fpg-training`, run `python -m tensorboard.main --logdir runs/t03a-overnight`
+to view the study. Point the dashboard at a fresh study directory to show only
+the new run.
+
 ## Milestone 1 on Windows
 
 Run from `fpg-training` in PowerShell using the existing dedicated environment.
