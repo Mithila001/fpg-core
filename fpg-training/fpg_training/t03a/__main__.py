@@ -8,7 +8,7 @@ from importlib.metadata import version
 from pathlib import Path
 import tomllib
 
-from .catalogue import build_catalogue
+from .catalogue import build_catalogue, scenario_panel
 from .environment import EnvConfig
 from .serialization import to_jsonable
 from .settings import ROOT, system_settings
@@ -22,8 +22,8 @@ def configuration(path):
     values = tomllib.loads(DEFAULT.read_text(encoding="utf-8"))
     if path:
         override = tomllib.loads(path.read_text(encoding="utf-8"))
-        optional = {"training": {"seconds"}, "study": {"seconds"}, "confirmation": {"seconds"},
-                    "solver": {"budget_seconds"}}
+        optional = {"training": {"seconds", "tensorboard_detailed"}, "study": {"seconds"},
+                    "confirmation": {"seconds"}, "solver": {"budget_seconds", "diverse_panel", "exclude_scenarios"}}
         for section, edits in override.items():
             if section not in values or set(edits) - (values[section].keys() | optional.get(section, set())):
                 raise ValueError(f"Unknown configuration options in {section}")
@@ -33,6 +33,7 @@ def configuration(path):
         "training": ("steps", "validation_every", "torch_threads"),
         "ppo": ("n_steps", "n_envs", "batch_size", "n_epochs"),
         "validation": ("steps_per_object",),
+        "comparison": ("steps_per_object", "hallway_count"),
         "confirmation": ("steps",), "study": ("target_trials",),
         "solver": ("workers", "attempts", "scenario_limit", "hallway_count", "steps_per_object"),
         "benchmark": ("evaluations", "steps"),
@@ -42,10 +43,24 @@ def configuration(path):
     solver = values["solver"]
     if not 0 <= solver["refinements"] <= 5 or solver["seconds"] <= 0:
         raise ValueError("Invalid solver limit")
-    for key in ("validation", "solver", "confirmation"):
+    limit = values["validation"]["scenario_limit"]
+    if type(limit) is not int or limit < 0:
+        raise ValueError("Validation scenario_limit must be a nonnegative integer")
+    for key in ("validation", "solver", "confirmation", "comparison"):
         seeds = values[key]["seeds"]
         if len(seeds) != len(set(seeds)) or any(type(s) is not int or not 0 <= s < 2**31 for s in seeds):
             raise ValueError(f"Invalid seeds in {key}")
+    for key in ("validation", "comparison"):
+        guided = values[key]["guided"]
+        if (not values[key]["seeds"] or not guided or any(type(item) is not bool for item in guided)
+                or len(set(guided)) != len(guided)):
+            raise ValueError(f"Expected seeds and distinct initialization methods in {key}")
+    for value in (values["training"].get("tensorboard_detailed", False), solver.get("diverse_panel", False)):
+        if type(value) is not bool:
+            raise ValueError("tensorboard_detailed and diverse_panel must be boolean")
+    excluded = solver.get("exclude_scenarios", [])
+    if not isinstance(excluded, list) or any(not isinstance(item, str) for item in excluded):
+        raise ValueError("exclude_scenarios must be a list of scenario IDs")
     return values
 
 
@@ -60,18 +75,25 @@ def prepare_run(out, config, mode, development):
     freeze(out / "sources.json", {"copied_sha256": read_json(ROOT / "sources.json"),
                                  "packages": {p: version(p) for p in ("fpg-core", "ortools", "shapely",
                                                                        "numpy", "gymnasium", "stable-baselines3", "torch")}})
-    write_json(out / "run.json", {"mode": mode, "development": development, "configuration": config})
+    context = {"mode": mode, "development": development, "configuration": config}
+    if mode == "v2":
+        freeze(out / "run.json", context)
+    else:
+        write_json(out / "run.json", context)
     return settings, scenarios
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("catalogue", "benchmark", "single-trial", "optimization", "evaluation"))
+    parser.add_argument("mode", choices=("catalogue", "benchmark", "single-trial", "optimization", "evaluation", "v2"))
     parser.add_argument("--config", type=Path, help="TOML overrides for the bundled defaults")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--model-run", type=Path, help="Directory containing selection.json or a single trial")
+    parser.add_argument("--trial21-checkpoint", type=Path, help="Optional historical PPO ZIP for the V2 comparison")
     parser.add_argument("--development", action="store_true", help="Use a small development catalogue with no test cases")
     args = parser.parse_args()
+    if args.mode == "v2" and args.config is None:
+        parser.error("v2 requires --config configs/t03a-v2.toml or a V2 TOML override")
     config = configuration(args.config)
     out = args.output
     settings, scenarios = prepare_run(out, config, args.mode, args.development)
@@ -86,6 +108,21 @@ def main():
                          deadline=deadline(config["training"].get("seconds")))
             write_json(out / "selection.json", {"checkpoint": "single/best.zip",
                                                  "environment": config["environment"], "score": best["score"]})
+        elif args.mode == "v2":
+            from .refinement import compare
+
+            panel = scenario_panel(scenarios, "validation", config["validation"]["scenario_limit"])
+            freeze(out / "validation-panel.json", [
+                {"id": s["id"], "family": s["family"], "condition": s["condition"],
+                 "aspect_ratio": s["request"]["aspect_ratio"]} for s in panel
+            ])
+            best = train(out / "single", settings, scenarios, config,
+                         deadline=deadline(config["training"].get("seconds")),
+                         focused_logs=out / "tensorboard" / "v2", panel_scenarios=panel)
+            selected = {"checkpoint": "single/best.zip", "environment": config["environment"],
+                        "score": best["score"], "step": best["step"]}
+            write_json(out / "selection.json", selected)
+            compare(out, out / selected["checkpoint"], args.trial21_checkpoint, settings, panel, config)
         elif args.mode == "optimization":
             optimize(out, settings, scenarios, config, development=args.development)
         elif args.mode == "evaluation":

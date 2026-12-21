@@ -20,6 +20,30 @@ CONDITIONS = {"compact": 1.18, "moderate": 1.35, "spacious": 1.52}
 MAX_ORDINARY_ROOMS = 12
 
 
+def scenario_panel(scenarios, split, limit, *, excluded=()):
+    """Balance families first, then cover floor ratios and space conditions."""
+    groups = {}
+    for scenario in scenarios:
+        if scenario["split"] == split and scenario["id"] not in excluded:
+            groups.setdefault(scenario["family"], []).append(scenario)
+    panel, ratios, conditions = [], Counter(), Counter()
+    while groups and (not limit or len(panel) < limit):
+        for family, cases in list(groups.items()):
+            case = min(cases, key=lambda s: (
+                ratios[s["request"]["aspect_ratio"]] + conditions[s["condition"]],
+                conditions[s["condition"]], ratios[s["request"]["aspect_ratio"]], s["id"],
+            ))
+            panel.append(case)
+            ratios[case["request"]["aspect_ratio"]] += 1
+            conditions[case["condition"]] += 1
+            cases.remove(case)
+            if not cases:
+                del groups[family]
+            if limit and len(panel) == limit:
+                break
+    return panel
+
+
 def build_catalogue(seed=42, hallway_min=1, hallway_max=4):
     hallway_selection("solver", None, hallway_min, hallway_max, None)
     settings = read_settings()

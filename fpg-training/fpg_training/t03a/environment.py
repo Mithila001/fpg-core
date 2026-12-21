@@ -1,6 +1,7 @@
 
 """Two-stage Gymnasium environment whose only feedback is T03-A."""
 
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 from math import hypot
 
@@ -75,8 +76,9 @@ def score(prepared, points, settings):
 
 
 class HintEnv(gym.Env):
-    def __init__(self, settings, scenarios, split="train", config=EnvConfig()):
+    def __init__(self, settings, scenarios, split="train", config=EnvConfig(), *, diagnostics=False):
         self.settings, self.config = settings, config
+        self.diagnostics = diagnostics
         self.scenarios = {s["id"]: s for s in scenarios if s["split"] == split}
         if not self.scenarios:
             raise ValueError(f"No scenarios for {split}")
@@ -107,10 +109,11 @@ class HintEnv(gym.Env):
         if self.forced_count is not None and self.forced_count not in self.choices:
             raise ValueError("Unavailable forced hallway count")
         self.points = self.current = self.best = self.best_points = None
+        self.actions, self.selected = Counter(), Counter()
         self.initial_score = self.budget = self.remaining = self.count = 0
         return self._observation(), {"scenario": self.scenario["id"]}
 
-    def step(self, action):
+    def step(self, action, *, greedy=False):
         action = np.asarray(action)
         if action.shape != (6,) or not np.isfinite(action).all():
             raise ValueError("Expected six finite actions")
@@ -120,6 +123,7 @@ class HintEnv(gym.Env):
             self.prepared = self.choices[self.count]
             self.points = initialize(self.prepared, self.settings, self.np_random, self.guided)
             self.current = self.best = score(self.prepared, self.points, self.settings)
+            self.initial = self.current
             self.best_points = [point.copy() for point in self.points]
             self.initial_score = self.current["score"]
             self.budget = self.remaining = self.config.steps_per_object * len(self.points)
@@ -128,16 +132,37 @@ class HintEnv(gym.Env):
             raise RuntimeError("Reset the environment after the episode")
         index = bucket(action[1], range(len(self.points)))
         point, room = self.points[index], self.prepared.rooms[index]
+        before = point.copy() if self.diagnostics or greedy else None
         w, h = self.prepared.floor.width, self.prepared.floor.length
         dx, dy = map(float, action[2:4])
-        scale = self.config.movement * min(w, h) / max(1, hypot(dx, dy))
-        point["x"] = min(w, max(0, point["x"] + dx * scale))
-        point["y"] = min(h, max(0, point["y"] + dy * scale))
+        norm = hypot(dx, dy)
+        scale = self.config.movement * min(w, h) / max(1, norm)
+        x, y = point["x"] + dx * scale, point["y"] + dy * scale
+        point["x"] = min(w, max(0, x))
+        point["y"] = min(h, max(0, y))
         if room.room_type.value == HALL:
             point["orientation"] = bucket(action[4], ("horizontal", "vertical"))
             point["length"] = bucket(action[5], eligible_hallway_lengths(room, self.prepared.size, self.settings))
         previous = self.current["score"]
-        self.current = score(self.prepared, self.points, self.settings)
+        proposed = score(self.prepared, self.points, self.settings)
+        delta = proposed["score"] - previous
+        if self.diagnostics:
+            old_shape = self.current["footprints"][index]
+            new_shape = proposed["footprints"][index]
+            self.selected[room.room_type.value] += 1
+            self.actions.update({
+                "changed": (old_shape["axis"], old_shape["radius"]) != (new_shape["axis"], new_shape["radius"]),
+                "improving": delta > 0,
+                "regressing": delta < 0, "unchanged": delta == 0,
+                "movement": hypot(point["x"] - before["x"], point["y"] - before["y"]),
+                "clipped": x != point["x"] or y != point["y"], "movement_capped": norm > 1,
+                "orientation": point.get("orientation") != before.get("orientation"),
+                "length": point.get("length") != before.get("length"),
+            })
+        if greedy and delta <= 0:
+            self.points[index] = before
+        else:
+            self.current = proposed
         if self.current["score"] > self.best["score"]:
             self.best = self.current
             self.best_points = [entry.copy() for entry in self.points]
@@ -149,11 +174,17 @@ class HintEnv(gym.Env):
         return self._observation(), reward, done, False, self.summary() if done else {}
 
     def summary(self):
-        return {"scenario": self.scenario["id"], "hallway_count": self.count,
+        result = {"scenario": self.scenario["id"], "hallway_count": self.count,
                 "guided": bool(self.guided), "initial_score": self.initial_score,
                 **{key: self.best[key] for key in ("score", "critical_score", "functional_score")},
                 "improvement": self.best["score"] - self.initial_score,
                 "adjustments": self.budget}
+        if self.diagnostics:
+            result.update(family=self.scenario["family"], actions=dict(self.actions),
+                          selections=dict(self.selected), final_score=self.current["score"],
+                          episode_reward=(self.current["score"] - self.initial_score
+                                          + self.config.quality_coefficient * self.best["score"]) / 100)
+        return result
 
     def _observation(self):
         p = self.prepared
@@ -216,3 +247,31 @@ class HintEnv(gym.Env):
                 if rel.match_policy.value == "and":
                     links[2, ids[str(rel.source_room_id)], ids[str(target)]] = 1
         return np.clip(np.concatenate((np.asarray(header, dtype=np.float32), rows.ravel(), links.ravel())), 0, 1)
+
+
+def summarize_behavior(episodes):
+    actions, selections, counts = Counter(), Counter(), Counter()
+    by_family = defaultdict(Counter)
+    retained = 0
+    for row in episodes:
+        actions.update(row["actions"])
+        selections.update(row["selections"])
+        count = str(row["hallway_count"])
+        counts[count] += 1
+        by_family[row["family"]][count] += 1
+        retained += row["improvement"] == 0
+    total = selections.total()
+    halls = selections[HALL]
+    return {
+        "episodes": len(episodes), "adjustments": total,
+        "hallway_counts": dict(counts),
+        "hallway_counts_by_family": {key: dict(value) for key, value in by_family.items()},
+        "selections_by_type": dict(selections),
+        "selection_pct_by_type": {key: 100 * value / total for key, value in selections.items()},
+        **{f"{key}_pct": 100 * actions[key] / max(1, total)
+           for key in ("changed", "improving", "regressing", "unchanged", "clipped", "movement_capped")},
+        "retained_initial_pct": 100 * retained / max(1, len(episodes)),
+        "mean_movement": actions["movement"] / max(1, total),
+        "hallway_orientation_change_pct": 100 * actions["orientation"] / max(1, halls),
+        "hallway_length_change_pct": 100 * actions["length"] / max(1, halls),
+    }

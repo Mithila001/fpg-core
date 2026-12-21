@@ -12,6 +12,7 @@ from stable_baselines3 import PPO
 import torch
 
 from .environment import EnvConfig, HintEnv, initialize, score
+from .catalogue import scenario_panel
 from .pipeline import execute_generation
 from .preparation import generation_profile
 from .serialization import to_jsonable
@@ -38,7 +39,12 @@ def evaluate_checkpoint(path, checkpoint, settings, scenarios, config, *, split=
     if split not in ("test", "development"):
         raise ValueError("Solver evaluation requires the independent test or development split")
     source_split = "test" if split == "test" else "validation"
-    panel = [s for s in scenarios if s["split"] == source_split][:options["scenario_limit"]]
+    excluded = set(options.get("exclude_scenarios", ()))
+    if options.get("diverse_panel", False):
+        panel = scenario_panel(scenarios, source_split, options["scenario_limit"], excluded=excluded)
+    else:
+        panel = [s for s in scenarios if s["split"] == source_split and s["id"] not in excluded][
+            :options["scenario_limit"]]
     if not panel or not options["seeds"]:
         raise ValueError("The solver panel is empty")
     profiles = {zoning: solver_profile(zoning, options["workers"]) for zoning in (False, True)}

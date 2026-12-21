@@ -4,11 +4,14 @@
 from copy import deepcopy
 import csv
 from hashlib import sha256
+import json
 from pathlib import Path
 from statistics import fmean, pstdev
 from time import monotonic
+from zipfile import ZIP_DEFLATED, ZipFile
 
-from .training import freeze, read_json, train, write_json
+from .environment import summarize_behavior
+from .training import freeze, publish, read_json, train, write_json
 
 
 def deadline(seconds):
@@ -133,6 +136,7 @@ def optimize(path, settings, scenarios, config, *, development=False):
 
 def export_trials(path, study):
     from optuna.trial import TrialState
+    from torch.utils.tensorboard import SummaryWriter
 
     ordered = sorted(study.get_trials(states=(TrialState.COMPLETE,)), key=lambda t: (-t.value, t.number))
     ranks = {t.number: i + 1 for i, t in enumerate(ordered)}
@@ -142,6 +146,12 @@ def export_trials(path, study):
          "intermediate": {str(k): v for k, v in t.intermediate_values.items()}}
         for t in study.get_trials()
     ])
+    with SummaryWriter(str(path / "study-tensorboard" / "study"), purge_step=0) as writer:
+        best = float("-inf")
+        for trial in sorted(ordered, key=lambda t: t.number):
+            best = max(best, trial.value)
+            writer.add_scalar("study/trial_validation_score", trial.value, trial.number)
+            writer.add_scalar("study/best_validation_score", best, trial.number)
 
 
 def select(path, study, settings, scenarios, config):
@@ -189,7 +199,7 @@ def report(path, status):
         result = read_json(file)
         segments = result["segments"]
         elapsed = sum(segment["seconds"] for segment in segments)
-        steps = sum(segment["steps"] for segment in segments)
+        steps = result.get("executed_steps", sum(segment["steps"] for segment in segments))
         training.append({"directory": file.parent.relative_to(path).as_posix(), "status": result["status"],
                          "steps": steps, "seconds": elapsed, "steps_per_second": steps / elapsed if elapsed else None,
                          "validation_checks": len(result["validations"]), "best_step": result.get("best_step"),
@@ -210,15 +220,13 @@ def report(path, status):
         write_csv(path / "trials.csv", [{**r, "params": str(r["params"]), "metrics": str(r["metrics"]),
                                          "intermediate": str(r["intermediate"])} for r in trials])
     context = optional("run.json")
+    focused = context and context["mode"] == "v2"
     result = {"status": status, "run": context, "source_versions": optional("sources.json"),
               "split_counts": optional("split-counts.json"), "benchmark": optional("benchmark.json"),
               "training": training, "trials": trials, "selection": optional("selection.json"),
-              "evaluation": evaluation,
-              "artifact_bytes": sum(file.stat().st_size for file in path.rglob("*")
-                                    if file.is_file() and file.name not in ("report.json", "report.md"))}
-    write_json(path / "report.json", result)
+              "evaluation": evaluation}
     lines = ["# T03-A PPO experiment", "", f"Status: {status}",
-             f"Dataset: {result['split_counts']}", f"Artifact bytes: {result['artifact_bytes']}"]
+             f"Dataset: {result['split_counts']}"]
     if result["benchmark"]:
         lines.append(f"Benchmark: {result['benchmark']}")
     if training:
@@ -230,6 +238,12 @@ def report(path, status):
             lines.append(f"\n{state} trials: {count}")
     if result["selection"]:
         lines.append(f"\nSelected checkpoint: `{result['selection']['checkpoint']}`")
+    if focused:
+        report_v2(path, result, lines, optional)
+    result["artifact_bytes"] = sum(file.stat().st_size for file in path.rglob("*")
+                                   if file.is_file() and file.name not in
+                                   ("report.json", "report.md", "results-summary.zip", "results-summary.tmp.zip"))
+    lines.insert(4, f"Artifact bytes before report and archive: {result['artifact_bytes']}")
     for name, data in evaluation.items():
         lines.extend(["", f"{name} ({data['completed']}/{data['planned']})",
                       "", "Strategy | Feasibility | Critical pass | Valid quality | Errors",
@@ -238,6 +252,73 @@ def report(path, status):
                      f"{row['valid_quality']} | {row['errors']}" for key, row in data["comparisons"].items())
     lines.append("\nSee report.json for machine-readable results and the run directory for frozen inputs and validation records.")
     (path / "report.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    write_json(path / "report.json", result)
+    if focused:
+        archive = path / "results-summary.zip"
+        temporary = path / "results-summary.tmp.zip"
+        with ZipFile(temporary, "w", compression=ZIP_DEFLATED) as summary:
+            for name in ("report.md", "report.json", "validation.csv", "validation-panel.json",
+                         "refinement.csv", "refinement.json"):
+                if (path / name).is_file():
+                    summary.write(path / name, name)
+        publish(temporary, archive)
+
+
+def report_v2(path, result, lines, optional):
+    panel = optional("validation-panel.json") or []
+    families = sorted({row["family"] for row in panel})
+    result["validation_panel"] = panel
+    lines.append(f"\nValidation panel: {len(panel)} scenarios across {len(families)} residential configurations.")
+    if families:
+        lines.append(f"Available validation configurations represented: {', '.join(families)}.")
+    progress = optional("single/progress.json")
+    spec = optional("single/training.json")
+    if spec:
+        result["training_configuration"] = spec
+        lines.append(f"\nTraining target: {spec['requested_steps']:,} steps. "
+                     f"Rollout-aligned target: {spec['steps']:,}. Seed: {spec['seed']}. "
+                     f"Validation interval: {spec['validation_every']:,}.")
+        lines.append(f"PPO settings: `{json.dumps(spec['ppo'], sort_keys=True)}`")
+        lines.append(f"Environment settings: `{json.dumps(spec['environment'], sort_keys=True)}`")
+    if progress:
+        validations = progress["validations"]
+        episode_file = path / "single" / "episodes.jsonl"
+        episodes = ([json.loads(row) for row in episode_file.read_text(encoding="utf-8").splitlines()]
+                    if episode_file.exists() else [])
+        behavior = summarize_behavior(episodes)
+        result["training_behavior"] = behavior
+        lines.append(f"\nCompleted training episodes: {behavior['episodes']}. "
+                     f"Hallway counts: {behavior['hallway_counts']}. "
+                     f"Geometric changes: {behavior['changed_pct']:.1f}%. "
+                     f"Improving adjustments: {behavior['improving_pct']:.1f}%.")
+        if validations:
+            progression = [{k: v for k, v in row.items() if k != "episodes"} for row in validations]
+            write_csv(path / "validation.csv", progression)
+            result["validation_progression"] = progression
+            result["validation_behavior"] = [
+                {"step": row["step"], **summarize_behavior(row["episodes"])} for row in validations
+            ]
+            result["validation_seconds"] = sum(row["seconds"] for row in validations)
+            lines.extend(["", f"Validation took {result['validation_seconds']:.1f} seconds in total.", "",
+                          "Step | Mean best | Critical | Functional | Mean improvement | Seconds",
+                          "---: | ---: | ---: | ---: | ---: | ---:"])
+            lines.extend(f"{r['step']} | {r['score']:.2f} | {r['critical_score']:.2f} | {r['functional_score']:.2f} | "
+                         f"{r['improvement']:.2f} | {r['seconds']:.1f}" for r in progression)
+    refinement = optional("refinement.json")
+    result["refinement"] = refinement
+    if refinement:
+        lines.append(f"\nRefinement comparison took {refinement['seconds']:.1f} seconds. "
+                     f"Trial 21 checkpoint: {refinement['previous_trial21']}.")
+        for initialization, comparisons in refinement["comparisons"].items():
+            lines.extend(["", f"### {initialization.replace('_', ' ').capitalize()}", "",
+                          "Strategy | Mean best | Mean final | Mean improvement | Improved | Mean calls | PPO edge",
+                          "--- | ---: | ---: | ---: | ---: | ---: | ---:"])
+            for name, row in comparisons.items():
+                edge = refinement["paired_trained_ppo"][initialization].get(name)
+                delta = f"{edge['mean_delta']:+.2f}" if edge else ""
+                lines.append(f"{name} | {row['best_score']:.2f} | {row['final_score']:.2f} | "
+                             f"{row['improvement']:.2f} | {row['improved_pct']:.1f}% | "
+                             f"{row['evaluator_calls']:.1f} | {delta}")
 
 
 def write_csv(path, rows):

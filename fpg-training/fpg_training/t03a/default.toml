@@ -35,6 +35,12 @@ steps_per_object = 10
 seeds = [42, 43]
 guided = [true, false]
 
+[comparison]
+hallway_count = 2
+steps_per_object = 10
+seeds = [42, 43]
+guided = [true, false]
+
 [benchmark]
 evaluations = 100
 steps = 2048

@@ -86,9 +86,91 @@ report includes time and on-disk artifact sizes.
 
 TensorBoard records PPO, episode, and validation metrics at their training steps.
 Each trial and confirmation seed has a separate `tensorboard/` directory.
-From `fpg-training`, run `python -m tensorboard.main --logdir runs/t03a-overnight`
-to view the study. Point the dashboard at a fresh study directory to show only
-the new run.
+For new Optuna studies, point TensorBoard at the study's `study-tensorboard/`
+directory for trial scores and the running best. Point it at a specific trial,
+confirmation seed, or historical study directory for the detailed series.
+
+## Focused V2 experiment on Ubuntu
+
+After synchronizing the checkout, start training in the existing `fpg-training`
+tmux session and use its existing Python environment.
+
+```bash
+cd ~/fpg-core/fpg-training
+set -o pipefail
+mkdir -p runs/t03a-v2/tensorboard
+.venv/bin/python -u -m fpg_training.t03a v2 --config configs/t03a-v2.toml \
+  --output runs/t03a-v2 2>&1 | tee -a runs/t03a-v2/console.log
+```
+
+Add `--trial21-checkpoint /path/to/trial-0021/best.zip` to include a compatible
+historical PPO checkpoint in the comparison. Use a fresh output directory to
+start a fresh model. Reuse the same directory and configuration to recover
+training from its latest completed update. The refinement stage restarts on
+retry. The 100,000-step target rounds up to 100,352. Validation runs at step
+zero, every 8,192 steps, and at the final update. The checkpoint with the
+highest mean best validation score is selected, including step zero if it wins.
+
+The validation panel balances the held-out room inventories, aspect ratios and
+space conditions. The default split contains two validation room inventories,
+so the results cover variants of those two configurations. The comparison
+reuses that panel, with two seeds and two initialization methods. It fixes
+hallway count at two or the nearest eligible count. Random refinement keeps
+the best candidate from its walk. Greedy refinement keeps only proposals that
+strictly improve its current score. Both use the same seeded proposal stream.
+Every active method uses one initialization evaluation and ten adjustments per
+object by default. The untouched reference uses one evaluation. The trained and
+untrained PPO use deterministic inference. The comparison reports geometry and
+score effects of proposed adjustments, including rejected greedy proposals.
+Hallway orientation and length change percentages use hallway adjustments as
+their denominator. The training and validation diagnostics record agent-chosen
+hallway counts.
+
+From a second pane in `~/fpg-core/fpg-training`, use:
+
+```bash
+tail -f runs/t03a-v2/console.log
+du -sh runs/t03a-v2
+```
+
+Use the existing TensorBoard pane to stop its foreground process with Ctrl+C,
+then start it with the V2 log directory. Keep the listener at its existing
+address and open the existing HTTPS URL.
+
+```bash
+cd ~/fpg-core/fpg-training
+mkdir -p runs/t03a-v2/tensorboard
+.venv/bin/tensorboard --logdir "$PWD/runs/t03a-v2/tensorboard" --host 127.0.0.1 --port 6006
+```
+
+The dashboard shows one run named `v2`. Its 12 default scalars cover learning,
+validation, adjustment behavior and throughput. Set `training.tensorboard_detailed`
+to `true` in a fresh run configuration for PPO and per-episode diagnostics.
+To inspect historical data deliberately, stop TensorBoard and point its
+`--logdir` at the historical run or the full `runs` directory.
+
+V2 writes `report.md`, `report.json`, `validation.csv`, and `refinement.csv`.
+Find the compact archive at `runs/t03a-v2/results-summary.zip`. It contains
+the reports and comparison data. Checkpoints, event files and console logs
+stay in the run directory. The archive is also written when the CLI handles
+an interruption or failure.
+
+V2 uses the hint-map evaluator only. To run the optional solver assessment,
+use the separate `evaluation` mode with the V2 model run and a separate
+output directory:
+
+```bash
+.venv/bin/python -u -m fpg_training.t03a evaluation --config configs/t03a-v2.toml \
+  --model-run runs/t03a-v2 --output runs/t03a-v2-solver
+```
+
+For a fresh final assessment, set `solver.exclude_scenarios` to the IDs in
+earlier solver evaluation manifests under `evaluation.json` before running
+that command. The V2 solver panel spreads the eligible independent test cases
+across room inventories, ratios and space conditions. The six existing
+strategies use matched solver limits, seeds and fixed counts. Set
+`solver.agent_select_hallways = true` to add a separately reported
+agent-selected hallway comparison.
 
 ## Milestone 1 on Windows
 
