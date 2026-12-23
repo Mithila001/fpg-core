@@ -70,8 +70,9 @@ payload. P-03-A's existing evaluation-row and route extraction helpers also allo
 independently collected diagnostics to supply a skipped score result. Missing,
 failed, skipped or incomplete route data disables the controls and shows a short
 status. Display separation affects only visualization points; evaluated route
-coordinates, distances and scores remain unchanged. Three.js `Line2` geometry
-provides consistent world-space line width and retains scene depth testing.
+coordinates, distances and scores remain unchanged. Flat, unlit mesh strokes provide a consistent 4 cm world-space width, rounded
+joins and endpoints, and retain scene depth testing. The display centerline and
+existing clearance-aware separation are unchanged.
 
 ## Manual editing
 

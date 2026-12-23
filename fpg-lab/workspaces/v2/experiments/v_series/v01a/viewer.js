@@ -1,7 +1,4 @@
 import * as THREE from "three";
-import { Line2 } from "/v01a-assets/lines/Line2.js";
-import { LineGeometry } from "/v01a-assets/lines/LineGeometry.js";
-import { LineMaterial } from "/v01a-assets/lines/LineMaterial.js";
 
 const instances = new WeakMap();
 const mounting = new WeakMap();
@@ -322,8 +319,10 @@ export function update(container, payload) {
   return result;
 }
 
-const ROUTE_COLORS = ["#56b4e9", "#e69f00", "#009e73", "#cc79a7", "#0072b2", "#d55e00",
-  "#f0e442", "#8f7bd1", "#4cc9c0", "#f28482"];
+const ROUTE_COLORS = ["#347fa5", "#b77a36", "#347e68", "#a65b87", "#5266ad",
+  "#b65d48", "#9b8b35", "#8063a6", "#368e91", "#a65e65"];
+const TRAFFIC_WIDTH = 0.04;
+const TRAFFIC_Z = 0.021;
 
 function trafficColor(route, index, colorBy) {
   if (colorBy !== "score" || !Number.isFinite(route.score)) return ROUTE_COLORS[index % ROUTE_COLORS.length];
@@ -333,6 +332,41 @@ function trafficColor(route, index, colorBy) {
     score < 50 ? score / 50 : (score - 50) / 50);
 }
 
+// A flat stroke with round joins and caps. Keep the display centerline intact:
+// rounding the centerline itself could cut across a wall or doorway.
+function trafficStroke(points, units) {
+  const radius = TRAFFIC_WIDTH / 2;
+  const vertices = [];
+  const triangle = (a, b, c) => {
+    for (const [x, y] of [a, b, c]) vertices.push(x, y, TRAFFIC_Z);
+  };
+  const path = points.map(([x, y]) => [x / units, y / units]);
+  for (let i = 1; i < path.length; i++) {
+    const a = path[i - 1], b = path[i];
+    const dx = b[0] - a[0], dy = b[1] - a[1];
+    const length = Math.hypot(dx, dy);
+    if (length < 1e-8) continue;
+    const nx = -dy / length * radius, ny = dx / length * radius;
+    const al = [a[0] + nx, a[1] + ny], ar = [a[0] - nx, a[1] - ny];
+    const bl = [b[0] + nx, b[1] + ny], br = [b[0] - nx, b[1] - ny];
+    triangle(al, ar, br);
+    triangle(al, br, bl);
+  }
+  if (!vertices.length) return null;
+  // Opaque coplanar discs fill the joints and cap both ends without seams.
+  const sides = 16;
+  for (const center of path) {
+    const rim = i => {
+      const angle = i * 2 * Math.PI / sides;
+      return [center[0] + radius * Math.cos(angle), center[1] + radius * Math.sin(angle)];
+    };
+    for (let i = 0; i < sides; i++) triangle(center, rim(i), rim(i + 1));
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(vertices, 3));
+  return geometry;
+}
+
 function addTraffic(model, traffic, units, settings) {
   if (!settings.trafficVisible || !traffic?.available) return;
   const selected = settings.trafficRoute === "all" ? null : Number(settings.trafficRoute);
@@ -340,13 +374,13 @@ function addTraffic(model, traffic, units, settings) {
     if (selected !== null && selected !== index) continue;
     const points = route.display_points ?? route.points;
     if (!Array.isArray(points) || points.length < 2) continue;
-    const geometry = new LineGeometry();
-    geometry.setPositions(points.flatMap(([x, y]) => [x / units, y / units, 0.021]));
-    const material = new LineMaterial({ color: trafficColor(route, index, settings.trafficColorBy),
-      linewidth: 0.065, worldUnits: true, depthTest: true, depthWrite: false });
-    material.resolution.set(1, 1);
-    const line = new Line2(geometry, material);
-    line.computeLineDistances();
+    const geometry = trafficStroke(points, units);
+    if (!geometry) continue;
+    const material = new THREE.MeshBasicMaterial({
+      color: trafficColor(route, index, settings.trafficColorBy),
+      depthTest: true, depthWrite: false, toneMapped: false,
+    });
+    const line = new THREE.Mesh(geometry, material);
     line.renderOrder = 1;
     line.userData.kind = "traffic";
     model.add(line);
