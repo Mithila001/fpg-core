@@ -7,8 +7,12 @@ from fpg_core.floor_plan_solver.config import FloorPlanSolverConfig, Preparation
 from fpg_core.floor_plan_solver.model import ModelContext, _create_room_variables, apply_seed_policy, create_model_context
 from fpg_core.floor_plan_solver.constraints.geometry import adjacency_literal, exact_or_literal, frontmost_wall_y
 from fpg_core.floor_plan_solver.preparation import (
-    CoordinateScale, PreparedFloor, PreparedProblem, PreparedRoom, PreparedRoomSeed, PreparedSeed,
+    CoordinateScale, PreparedFloor, PreparedProblem, PreparedRelation, PreparedRoom, PreparedRoomSeed, PreparedSeed,
 )
+from fpg_core.floor_plan_solver.constraints.room_specific.h_hallway_parallel_overlap import HallwayParallelOverlapConstraint
+from fpg_core.floor_plan_solver.constraints.room_specific.h_attached_bathroom_pairing import _exact_equality_literal
+from fpg_core.floor_plan_solver.constraints.s_room_size_relations import RoomSizeRelationsConstraint
+from fpg_core.floor_plan_solver.constraints.s_room_relations import SoftRoomRelationsConstraint
 
 
 def room(**changes):
@@ -280,3 +284,103 @@ def test_adjacency_uses_effective_present_minima():
     solver = cp_model.CpSolver()
     assert solver.Solve(model) in (cp_model.OPTIMAL, cp_model.FEASIBLE)
     assert solver.Value(second.present) == 1
+
+
+def test_parallel_overlap_orientations_and_diagnostics():
+    model = cp_model.CpModel()
+    item = room()
+    variables = _create_room_variables(model, problem(item), item)
+    context = ModelContext(model, problem(item), FloorPlanSolverConfig("test", (), ()), {"r": variables})
+    before = len(model.Proto().variables)
+    HallwayParallelOverlapConstraint().apply(context, {})
+    assert len(model.Proto().variables) == before
+    for first_size, second_size, absent, guard, feasible in (
+        ((8, 8), (8, 8), False, True, False),
+        ((6, 10), (6, 10), False, True, False),
+        ((10, 6), (6, 10), False, True, True),
+        ((8, 8), (8, 8), True, True, True),
+        ((8, 8), (8, 8), False, False, True),
+    ):
+        item = room(width_axis=RoomWidthAxis.ANY, max_short_side=17)
+        other = replace(item, id="s", id_key="s", variable_name="s")
+        model = cp_model.CpModel()
+        first = _create_room_variables(model, problem(item), item)
+        second = _create_room_variables(model, problem(other), other, optional=True)
+        context = ModelContext(model, problem(item), FloorPlanSolverConfig("test", (), ()), {"r": first, "s": second})
+        assumption = model.NewBoolVar("diagnostic")
+        context._diagnostic_assumption = assumption
+        HallwayParallelOverlapConstraint().apply(context, {"horizontal_max_overlap": 4, "vertical_max_overlap": 4})
+        assert sum(v.name.startswith("horizontal_") for v in model.Proto().variables) == 2
+        model.Add(assumption == int(guard))
+        for variables, size in ((first, first_size), (second, second_size)):
+            model.Add(variables.x == 0)
+            model.Add(variables.y == 0)
+            if variables is not second or not absent:
+                model.Add(variables.width == size[0])
+                model.Add(variables.length == size[1])
+        model.Add(second.present == int(not absent))
+        status = cp_model.CpSolver().Solve(model)
+        assert (status in (cp_model.OPTIMAL, cp_model.FEASIBLE)) == feasible
+
+
+def test_exact_equality_reification():
+    for left, right, expected in ((3, 3, 1), (3, 4, 0), (4, 3, 0)):
+        model = cp_model.CpModel()
+        context = ModelContext(model, problem(room()), FloorPlanSolverConfig("test", (), ()), {})
+        a, b = model.NewIntVar(0, 5, "a"), model.NewIntVar(0, 5, "b")
+        equal = _exact_equality_literal(context, a, b, "equal")
+        model.Add(a == left)
+        model.Add(b == right)
+        model.Add(equal == 1 - expected)
+        assert cp_model.CpSolver().Solve(model) == cp_model.INFEASIBLE
+
+
+def test_size_extrema_single_and_multiple_rooms():
+    for count, expected_extrema in ((1, 0), (2, 1)):
+        model = cp_model.CpModel()
+        bedroom = room(room_type=RoomType.BEDROOM)
+        bathroom = replace(bedroom, id="b", id_key="b", variable_name="b", room_type=RoomType.BATHROOM)
+        items = [bedroom, bathroom]
+        if count == 2:
+            items.append(replace(bedroom, id="r2", id_key="r2", variable_name="r2"))
+        variables = {r.id_key: _create_room_variables(model, problem(r), r) for r in items}
+        context = ModelContext(model, problem(bedroom), FloorPlanSolverConfig("test", (), ()), variables)
+        penalty = RoomSizeRelationsConstraint().build_penalty(context, {"cross_type_rules": [
+            {"compared_type": RoomType.BEDROOM, "reference_type": RoomType.BATHROOM, "max_ratio": 1}
+        ], "same_type_rules": []})
+        assert sum(v.name.startswith("size_extreme") for v in model.Proto().variables) == expected_extrema
+        for v in variables.values():
+            model.Add(v.width == 4)
+            model.Add(v.length == 4)
+        solver = cp_model.CpSolver()
+        assert solver.Solve(model) in (cp_model.OPTIMAL, cp_model.FEASIBLE)
+        assert solver.Value(penalty) == 0
+
+
+def test_soft_relation_mandatory_and_optional_penalty():
+    for policy in ("and", "or"):
+        for optional, present, expected in ((False, 1, 10000), (True, 1, 10000), (True, 0, 0)):
+            source = room()
+            target = replace(source, id="s", id_key="s", variable_name="s")
+            relation = PreparedRelation("r", "r", ("s",), ("s",), policy, "soft")
+            prepared = replace(problem(source), rooms=(source, target), relations=(relation,))
+            model = cp_model.CpModel()
+            first = _create_room_variables(model, prepared, source, optional=optional)
+            second = _create_room_variables(model, prepared, target)
+            context = ModelContext(model, prepared, FloorPlanSolverConfig("test", (), ()), {"r": first, "s": second})
+            penalty = SoftRoomRelationsConstraint().build_penalty(context, {"minimum_overlap": 2})
+            assert any(v.name.startswith("soft_relation_miss") for v in model.Proto().variables) == optional
+            model.Add(first.present == present)
+            model.Add(first.x == 0)
+            model.Add(first.y == 0)
+            model.Add(second.x == 12)
+            model.Add(second.y == 12)
+            if present:
+                model.Add(first.width == 4)
+                model.Add(first.length == 4)
+            model.Add(second.width == 4)
+            model.Add(second.length == 4)
+            model.Minimize(penalty)
+            solver = cp_model.CpSolver()
+            assert solver.Solve(model) in (cp_model.OPTIMAL, cp_model.FEASIBLE)
+            assert solver.Value(penalty) == expected

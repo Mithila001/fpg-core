@@ -17,23 +17,10 @@ def _exact_equality_literal(
 ) -> Any:
     """Return a Boolean literal equivalent to ``left == right``."""
 
-    left_le_right = _exact_less_equal_literal(
-        context,
-        left,
-        right,
-        f"{name}_left_le_right",
-    )
-    right_le_left = _exact_less_equal_literal(
-        context,
-        right,
-        left,
-        f"{name}_right_le_left",
-    )
-    return _exact_and_literal(
-        context,
-        (left_le_right, right_le_left),
-        name,
-    )
+    literal = context.model.NewBoolVar(context.new_name(name))
+    context.model.Add(left == right).OnlyEnforceIf(literal)
+    context.model.Add(left != right).OnlyEnforceIf(literal.Not())
+    return literal
 
 
 def _exact_less_equal_literal(

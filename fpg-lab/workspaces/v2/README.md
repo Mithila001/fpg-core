@@ -41,6 +41,17 @@ dimension, rounded down to the position grid. Endpoint domains start at that
 minimum dimension and end at the floor boundary; optional room endpoints also
 include zero for absence. The existing endpoint equations enforce containment.
 
+Hallway parallel-overlap rules reuse each hallway's orientation and apply one
+guarded cap per orientation pair. Exact bathroom-pair edge equalities use
+direct reification. Single-room area extrema reuse the room area, and soft
+relations use the negated satisfaction literal for mandatory sources.
+
+Two attached-bathroom pairing cases remain for a separate correctness review:
+custom overlap requirements larger than a participating dimension can make
+contained intervals appear to share enough wall, and overlapping configured
+room-type lists can allow a room to pair with itself. Bundled bedroom and
+attached-bathroom dimensions avoid the first case at the default overlap.
+
 Each initial, refinement A and refinement B configuration independently sets
 `preparation.coordinate_step` in integer solver units. Room positions and
 dimensions use that grid: dimensional minima round up and maxima round down,

@@ -55,7 +55,7 @@ class SoftRoomRelationsConstraint:
             else:
                 satisfied = exact_or_literal(context, options, name)
             penalties.append(
-                violation_when_present(
+                satisfied.Not() if not source.optional else violation_when_present(
                     context,
                     satisfied,
                     source.present,
