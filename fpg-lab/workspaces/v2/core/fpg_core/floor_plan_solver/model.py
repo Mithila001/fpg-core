@@ -114,6 +114,16 @@ def _create_room_variables(
     length_min = -(-room.min_length // coordinate_step) * coordinate_step
     width_max = width_max // coordinate_step * coordinate_step
     length_max = length_max // coordinate_step * coordinate_step
+    if 0 < width_min <= width_max and 0 < length_min <= length_max:
+        # Use the original effective bounds for both axes in this single pass.
+        new_width_min = max(width_min, -(-room.min_area // length_max))
+        new_width_max = min(width_max, room.max_area // length_min)
+        new_length_min = max(length_min, -(-room.min_area // width_max))
+        new_length_max = min(length_max, room.max_area // width_min)
+        width_min = -(-new_width_min // coordinate_step) * coordinate_step
+        width_max = new_width_max // coordinate_step * coordinate_step
+        length_min = -(-new_length_min // coordinate_step) * coordinate_step
+        length_max = new_length_max // coordinate_step * coordinate_step
     width = _room_domain(model, width_min, width_max, optional, f"{prefix}_width")
     length = _room_domain(model, length_min, length_max, optional, f"{prefix}_length")
     if coordinate_step > 1:

@@ -28,6 +28,9 @@ dimensions, area and end coordinates. Hallway count and optional interval
 constraints still govern selection and overlap. For a fixed width axis, that
 axis's maximum also includes the prepared maximum width; flexible-axis rooms
 retain the either-axis width rule.
+The solver also intersects each dimension with bounds implied by the prepared
+area range and the other dimension's effective limits. This keeps all existing
+room requirements and leaves the prepared room data unchanged.
 
 Each initial, refinement A and refinement B configuration independently sets
 `preparation.coordinate_step` in integer solver units. Room positions and
