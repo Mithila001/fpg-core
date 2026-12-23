@@ -165,3 +165,24 @@ def test_window_retains_sill_but_door_does_not():
     assert heights_at(15) == [0.4]
     assert heights_at(35) == []
     assert heights_at(25) == [1.0]
+
+
+def test_veranda_and_garage_exterior_wall_visibility():
+    from experiments.v_series.v01a.walls import wall_payload
+
+    for room_type, expected in (("veranda", 0), ("garage", 3)):
+        plan = _plan("outdoor")
+        plan["rooms"][0]["room_type"] = room_type
+        result = wall_payload(plan, 10)
+        assert len(result["walls"]) == expected
+        assert all(wall["ring"] != [[0, 0], [50, 0]] for wall in result["walls"])
+        if room_type == "veranda":
+            assert result["wall_footprints"] == []
+
+        adjacent = _plan("living")["rooms"][0]
+        for point in adjacent["boundary"]["points"]:
+            point["y"] += 40
+        plan["rooms"].append(adjacent)
+        result = wall_payload(plan, 10)
+        assert len([wall for wall in result["walls"] if wall["kind"] == "shared"]) == 1
+        assert len(result["walls"]) == (4 if room_type == "veranda" else 6)

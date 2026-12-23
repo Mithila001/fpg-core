@@ -1,9 +1,9 @@
 """Visualization wall footprints derived from Core's opening wall analysis."""
 
-from fpg_core.domain import FloorPlan
+from fpg_core.domain import FloorPlan, RoomType
 from fpg_core.floor_plan_openings import DEFAULT_OPENING_CONFIG
 from fpg_core.floor_plan_openings.analysis import analyze_floor_plan
-from fpg_core.floor_plan_openings.domain import WallKind, WallOrientation
+from fpg_core.floor_plan_openings.domain import WallKind, WallOrientation, WallSide
 from pydantic import TypeAdapter
 from shapely.geometry import LineString
 from shapely.ops import unary_union
@@ -19,6 +19,12 @@ def wall_payload(plan, units):
     walls = []
     footprints = []
     for wall in prepared.walls:
+        if wall.kind is WallKind.EXTERIOR:
+            room_type = prepared.rooms_by_id[wall.room_ids[0]].room_type
+            if room_type is RoomType.VERANDA or (
+                room_type is RoomType.GARAGE and wall.exterior_side is WallSide.SOUTH
+            ):
+                continue
         fixed = wall.fixed_coordinate / prepared.scale
         start, end = wall.start / prepared.scale, wall.end / prepared.scale
         ring = ([[start, fixed], [end, fixed]]
@@ -31,6 +37,8 @@ def wall_payload(plan, units):
         })
         # Square caps close corners and T-junctions; union removes overlapping faces.
         footprints.append(LineString(ring).buffer(thickness / 2, cap_style=3))
+    if not footprints:
+        return {"walls": walls, "wall_footprints": []}
     joined = unary_union(footprints)
     # Flat caps preserve the saved opening width; the cutter spans wall thickness.
     doors, windows = [], []
