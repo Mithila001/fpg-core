@@ -25,12 +25,23 @@ class RoomZoningConstraint:
                     constraint = model.Add(expression >= limit if edge == 0 else expression < 2 * limit)
                     context.require(constraint).OnlyEnforceIf(room.present)
                     prohibited -= cells
+            comparisons = {}
             for cell in prohibited:
                 col, row = cell % 3, cell // 3
                 alternatives = []
-                for expression, bound, lower in ((x, col * width, True), (x, (col + 1) * width, False),
-                                                  (y, row * length, True), (y, (row + 1) * length, False)):
-                    literal = model.NewBoolVar(context.new_name("zone_outside"))
-                    model.Add(expression < bound if lower else expression >= bound).OnlyEnforceIf(literal)
+                for axis, expression, bound, lower, possible in (
+                    ("x", x, col * width, True, col > 0),
+                    ("x", x, (col + 1) * width, False, col < 2),
+                    ("y", y, row * length, True, row > 0),
+                    ("y", y, (row + 1) * length, False, row < 2),
+                ):
+                    if not possible:
+                        continue
+                    key = (axis, bound, lower)
+                    if key not in comparisons:
+                        literal = model.NewBoolVar(context.new_name("zone_outside"))
+                        model.Add(expression < bound if lower else expression >= bound).OnlyEnforceIf(literal)
+                        comparisons[key] = literal
+                    literal = comparisons[key]
                     alternatives.append(literal)
                 context.require(model.AddBoolOr(alternatives)).OnlyEnforceIf(room.present)

@@ -40,6 +40,11 @@ Position domains end at the floor span minus the effective minimum room
 dimension, rounded down to the position grid. Endpoint domains start at that
 minimum dimension and end at the floor boundary; optional room endpoints also
 include zero for absence. The existing endpoint equations enforce containment.
+Zoning shares identical room-center comparisons and omits outside-grid
+alternatives that containment makes impossible. Hard exposure rules enforce
+qualifications directly; soft exposure rules retain their reified scoring.
+Soft shared-wall rules reuse each side's absence literal across wall groups and
+reuse a single group penalty directly.
 
 Hallway parallel-overlap rules reuse each hallway's orientation and apply one
 guarded cap per orientation pair. Exact bathroom-pair edge equalities use

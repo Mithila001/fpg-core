@@ -1,5 +1,5 @@
 from experiments.p_series.p03a.configuration import default_profile
-﻿import json
+import json
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -40,7 +40,7 @@ def test_solver_and_evaluator_agree_on_recessed_front_exposure(kind, shield_widt
         present = model.NewBoolVar(name)
         model.Add(present == 1)
         room_type = RoomType(room_type)
-        rooms[name] = SimpleNamespace(room=SimpleNamespace(id_key=name, room_type=room_type), present=present,
+        rooms[name] = SimpleNamespace(room=SimpleNamespace(id_key=name, room_type=room_type), present=present, optional=False,
                                       x=x, y=y, x_end=x+width, y_end=y+length)
         polygon = Polygon(tuple(Point(a, b) for a, b in ((x, y), (x+width, y), (x+width, y+length), (x, y+length))))
         plan_rooms.append(FloorPlanRoom(RoomId(name), room_type, name, polygon))
@@ -94,7 +94,7 @@ def test_each_room_needs_a_fully_exposed_wall(kind):
             for name, room_type, (x, y, width, length) in boxes:
                 present = model.NewBoolVar(name)
                 model.Add(present == 1)
-                rooms[name] = SimpleNamespace(room=SimpleNamespace(id_key=name, room_type=RoomType(room_type)), present=present, x=x, y=y, x_end=x+width, y_end=y+length)
+                rooms[name] = SimpleNamespace(room=SimpleNamespace(id_key=name, room_type=RoomType(room_type)), present=present, optional=False, x=x, y=y, x_end=x+width, y_end=y+length)
             ctx = SimpleNamespace(model=model, room_variables=rooms, require=lambda constraint: constraint, exposure_cache={}, exposure_blocker_cache={}, problem=SimpleNamespace(scale=CoordinateScale(1), floor=SimpleNamespace(width=50, length=50)), new_name=lambda *args: str(next(counter)))
             apply_rules(ctx, {'rules': [rule]}, 'exterior_wall_exposure')
             status = cp_model.CpSolver().Solve(model)

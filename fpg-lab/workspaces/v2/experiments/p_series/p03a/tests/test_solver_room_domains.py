@@ -13,6 +13,9 @@ from fpg_core.floor_plan_solver.constraints.room_specific.h_hallway_parallel_ove
 from fpg_core.floor_plan_solver.constraints.room_specific.h_attached_bathroom_pairing import _exact_equality_literal
 from fpg_core.floor_plan_solver.constraints.s_room_size_relations import RoomSizeRelationsConstraint
 from fpg_core.floor_plan_solver.constraints.s_room_relations import SoftRoomRelationsConstraint
+from fpg_core.floor_plan_solver.constraints.h_room_zoning import RoomZoningConstraint
+from fpg_core.floor_plan_solver.constraints.exposure_rules import apply_rules, SoftExteriorWallExposure
+from fpg_core.floor_plan_solver.constraints.h_fully_shared_wall import SoftFullySharedWallConstraint
 
 
 def room(**changes):
@@ -384,3 +387,103 @@ def test_soft_relation_mandatory_and_optional_penalty():
             solver = cp_model.CpSolver()
             assert solver.Solve(model) in (cp_model.OPTIMAL, cp_model.FEASIBLE)
             assert solver.Value(penalty) == expected
+
+
+def test_zoning_edges_boundaries_reuse_and_guard():
+    item = room()
+    prepared = replace(problem(item), floor=PreparedFloor(30, 30))
+    for prohibited, x, y, optional, present, guard, expected in (
+        ([0], 3, 3, False, 1, 1, False),
+        ([0], 8, 3, False, 1, 1, True),
+        ([1], 8, 3, False, 1, 1, False),
+        ([4], 8, 8, False, 1, 1, False),
+        ([4], 18, 8, False, 1, 1, True),
+        ([0, 1, 2], 3, 3, False, 1, 1, False),
+        ([0, 3, 6], 8, 3, False, 1, 1, True),
+        ([0], 3, 3, False, 1, 0, True),
+        ([0], 0, 0, True, 0, 1, True),
+    ):
+        model = cp_model.CpModel()
+        variables = _create_room_variables(model, prepared, item, optional)
+        context = ModelContext(model, prepared, FloorPlanSolverConfig("test", (), ()), {"r": variables})
+        guard_var = model.NewBoolVar("guard")
+        context._diagnostic_assumption = guard_var
+        RoomZoningConstraint().apply(context, {"rules": [{"room_type": "hallway", "prohibited": prohibited}]})
+        model.Add(guard_var == guard)
+        model.Add(variables.present == present)
+        model.Add(variables.x == x)
+        model.Add(variables.y == y)
+        if present:
+            model.Add(variables.width == 4)
+            model.Add(variables.length == 4)
+        status = cp_model.CpSolver().Solve(model)
+        assert (status in (cp_model.OPTIMAL, cp_model.FEASIBLE)) == expected
+
+    model = cp_model.CpModel()
+    variables = _create_room_variables(model, prepared, item)
+    context = ModelContext(model, prepared, FloorPlanSolverConfig("test", (), ()), {"r": variables})
+    RoomZoningConstraint().apply(context, {"rules": [{"room_type": "hallway", "prohibited": [0, 1]}]})
+    assert sum(v.name.startswith("zone_outside") for v in model.Proto().variables) == 4
+
+
+def test_exposure_hard_soft_optional_and_diagnostics():
+    for policy, optional, present, guard, soft, expected in (
+        ("all", False, 1, 1, False, False),
+        ("all", False, 1, 0, False, True),
+        ("all", True, 0, 1, False, True),
+        ("at_least", True, 0, 1, False, False),
+        ("at_least", True, 0, 0, False, True),
+        ("all", False, 1, 1, True, 10000),
+        ("all", True, 0, 1, True, 0),
+    ):
+        item = room()
+        model = cp_model.CpModel()
+        variables = _create_room_variables(model, problem(item), item, optional)
+        context = ModelContext(model, problem(item), FloorPlanSolverConfig("test", (), ()), {"r": variables})
+        assumption = model.NewBoolVar("guard")
+        context._diagnostic_assumption = assumption
+        model.Add(assumption == guard)
+        model.Add(variables.present == present)
+        rule = {"id": "front", "room_types": [RoomType.HALLWAY],
+                "match": {"policy": policy, "count": 1},
+                "requirement": {"side": "front", "coverage": "no_exposure"}}
+        if soft:
+            penalty = SoftExteriorWallExposure().build_penalty(context, {"rules": [rule]})
+        else:
+            apply_rules(context, {"rules": [rule]}, "exposure")
+        solver = cp_model.CpSolver()
+        status = solver.Solve(model)
+        if soft:
+            assert status in (cp_model.OPTIMAL, cp_model.FEASIBLE)
+            assert solver.Value(penalty) == expected
+        else:
+            assert (status in (cp_model.OPTIMAL, cp_model.FEASIBLE)) == expected
+
+    for policy, rooms, expected in (("all", False, True), ("at_least", False, False),
+                                    ("at_least", True, True)):
+        item = room()
+        model = cp_model.CpModel()
+        variables = {"r": _create_room_variables(model, problem(item), item)} if rooms else {}
+        context = ModelContext(model, problem(item), FloorPlanSolverConfig("test", (), ()), variables)
+        rule = {"id": "front", "room_types": [RoomType.HALLWAY],
+                "match": {"policy": policy, "count": 1},
+                "requirement": {"side": "front", "coverage": "full_wall"}}
+        apply_rules(context, {"rules": [rule]}, "exposure")
+        status = cp_model.CpSolver().Solve(model)
+        assert (status in (cp_model.OPTIMAL, cp_model.FEASIBLE)) == expected
+
+
+def test_shared_wall_absence_reuse_and_single_option():
+    for count, optional, present in ((2, False, 1), (4, False, 1), (2, True, 0)):
+        item = room()
+        model = cp_model.CpModel()
+        variables = _create_room_variables(model, problem(item), item, optional)
+        context = ModelContext(model, problem(item), FloorPlanSolverConfig("test", (), ()), {"r": variables})
+        rule = {"room_types": [RoomType.HALLWAY], "minimum_shared_sides": count, "arrangement": "any"}
+        penalty = SoftFullySharedWallConstraint().build_penalty(context, {"rules": [rule]})
+        assert sum(v.name.startswith("shared_wall_absent") for v in model.Proto().variables) == 4
+        assert sum(v.name.startswith("shared_wall_best") for v in model.Proto().variables) == (count != 4)
+        model.Add(variables.present == present)
+        solver = cp_model.CpSolver()
+        assert solver.Solve(model) in (cp_model.OPTIMAL, cp_model.FEASIBLE)
+        assert solver.Value(penalty) == (10000 if present else 0)
