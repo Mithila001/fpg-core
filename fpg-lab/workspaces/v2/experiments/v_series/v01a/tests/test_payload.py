@@ -65,7 +65,7 @@ def test_uses_last_saved_stage_and_keeps_generated_openings():
     assert payload["units"] == 10
     assert len(payload["walls"]) == 4
     assert len(payload["wall_footprints"]) == 1
-    assert len(payload["wall_footprints"][0]["holes"]) == 1
+    assert len(payload["wall_footprints"][0]["holes"]) == 0
 
 
 def test_falls_back_to_post_process_when_openings_stage_has_no_plan():
@@ -130,3 +130,20 @@ def test_shared_wall_is_analyzed_once_and_joined():
     assert shared[0]["thickness"] == 1
     assert len(result["wall_footprints"]) == 1
     assert len(result["wall_footprints"][0]["holes"]) == 2
+
+
+def test_opening_cuts_wall_at_saved_width():
+    from shapely.geometry import Point, Polygon
+    from shapely.ops import unary_union
+    from experiments.v_series.v01a.walls import wall_payload
+
+    plan = _plan("living", [{
+        "start": {"x": 10, "y": 0}, "end": {"x": 20, "y": 0},
+    }])
+    result = wall_payload(plan, 10)
+    shape = unary_union([Polygon(p["ring"], p["holes"])
+                         for p in result["wall_footprints"]])
+    for y in (-0.9, 0, 0.9):
+        assert not shape.covers(Point(15, y))
+        assert shape.covers(Point(9.9, y))
+        assert shape.covers(Point(20.1, y))

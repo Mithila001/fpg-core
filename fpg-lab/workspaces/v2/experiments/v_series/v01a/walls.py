@@ -13,7 +13,7 @@ _PLAN = TypeAdapter(FloorPlan)
 
 def wall_payload(plan, units):
     """Return analyzed centerlines and joined wall footprints in project units."""
-    # Openings do not affect wall analysis; cutouts are a later rendering step.
+    # Analyze room geometry independently of saved opening metadata.
     source = _PLAN.validate_python({**plan, "openings": []})
     prepared = analyze_floor_plan(source, DEFAULT_OPENING_CONFIG)
     walls = []
@@ -32,6 +32,15 @@ def wall_payload(plan, units):
         # Square caps close corners and T-junctions; union removes overlapping faces.
         footprints.append(LineString(ring).buffer(thickness / 2, cap_style=3))
     joined = unary_union(footprints)
+    # Flat caps preserve the saved opening width; the cutter spans wall thickness.
+    cuts = []
+    for opening in plan.get("openings", []):
+        start, end = opening["start"], opening["end"]
+        line = LineString([(start["x"], start["y"]), (end["x"], end["y"])])
+        if line.length > 0:
+            cuts.append(line.buffer(0.2 * units, cap_style=2))
+    if cuts:
+        joined = joined.difference(unary_union(cuts))
     polygons = [joined] if joined.geom_type == "Polygon" else list(joined.geoms)
     return {
         "walls": walls,
