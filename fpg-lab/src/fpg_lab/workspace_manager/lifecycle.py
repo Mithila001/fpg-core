@@ -63,7 +63,7 @@ class WorkspaceManager:
         self._lock = Lock()
         self._closed = False
 
-    def open(self, workspace, route):
+    def open(self, workspace, route, *, restart=False):
         with self._lock:
             if self._closed:
                 raise RuntimeError("Lab is shutting down")
@@ -71,7 +71,7 @@ class WorkspaceManager:
             if server and server.process.poll() is not None:
                 server.release_owner()
                 self._server = server = None
-            if server and (server.workspace.id != workspace.id or not server.ready()):
+            if server and (restart or server.workspace.id != workspace.id or not server.ready()):
                 self._switch_off(server)
                 self._server = server = None
             if server is None:

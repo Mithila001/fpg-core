@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import re
+from urllib.parse import urlencode
 from copy import deepcopy
 from typing import Any, Literal
 
@@ -144,6 +145,16 @@ def shell(
     dashboard = os.environ.get("FPG_LAB_DASHBOARD", "/")
     with ui.header().classes("lab-header border-b shadow-none items-center gap-6"):
         ui.link("FPG Lab", dashboard).classes("text-xl font-bold no-underline lab-accent")
+        if os.environ.get("FPG_LAB_SERVER_TOKEN"):
+            async def restart_workspace():
+                route = await ui.run_javascript("window.location.pathname")
+                query = urlencode({"workspace_id": os.environ["FPG_LAB_WORKSPACE"],
+                                   "route": route})
+                ui.navigate.to(f"{dashboard.rstrip('/')}/restart-workspace?{query}")
+
+            ui.space()
+            action_button("Restart workspace", role="subtle", icon="refresh",
+                          on_click=restart_workspace).props("dense")
     ui.query("body").classes("lab-workspace")
     if title is not None:
         with ui.row().classes("w-full items-center justify-between"):

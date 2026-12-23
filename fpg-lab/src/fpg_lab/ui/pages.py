@@ -8,6 +8,30 @@ from .components import action_button, format_experiment_code, shell
 
 
 def register_pages(workspaces, manager):
+    @ui.page("/restart-workspace")
+    def restart_workspace(workspace_id: str = "", route: str = ""):
+        shell("Restart workspace", compact=True)
+        workspace = next((item for item in workspaces if item.id == workspace_id), None)
+        if workspace is None or not any(
+            experiment.route == route and route for experiment in workspace.experiments
+        ):
+            ui.label("Unknown workspace or experiment route.")
+            ui.link("Back to experiments", "/")
+            return
+
+        status = ui.label(f"Restarting {workspace.id.upper()}…")
+
+        async def restart():
+            try:
+                url = await asyncio.to_thread(manager.open, workspace, route, restart=True)
+            except (OSError, RuntimeError) as exc:
+                status.set_text(str(exc))
+                ui.link("Back to experiments", "/")
+            else:
+                ui.navigate.to(url)
+
+        ui.timer(0.1, restart, once=True)
+
     @ui.page("/")
     def home():
         shell("Experiments")
