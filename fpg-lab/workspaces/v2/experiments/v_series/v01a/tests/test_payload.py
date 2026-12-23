@@ -126,7 +126,7 @@ def test_shared_wall_is_analyzed_once_and_joined():
     result = wall_payload(plan, 10)
     shared = [wall for wall in result["walls"] if wall["kind"] == "shared"]
     assert len(shared) == 1
-    assert shared[0]["thickness"] == 1
+    assert all(wall["thickness"] == 1.5 for wall in result["walls"])
     assert len(result["wall_footprints"]) == 1
     assert len(result["wall_footprints"][0]["holes"]) == 2
 
@@ -142,7 +142,7 @@ def test_opening_cuts_wall_at_saved_width():
     result = wall_payload(plan, 10)
     shape = unary_union([Polygon(p["ring"], p["holes"])
                          for p in result["wall_footprints"]])
-    for y in (-0.9, 0, 0.9):
+    for y in (-0.7, 0, 0.7):
         assert not shape.covers(Point(15, y))
         assert shape.covers(Point(9.9, y))
         assert shape.covers(Point(20.1, y))
@@ -186,3 +186,19 @@ def test_veranda_and_garage_exterior_wall_visibility():
         result = wall_payload(plan, 10)
         assert len([wall for wall in result["walls"] if wall["kind"] == "shared"]) == 1
         assert len(result["walls"]) == (4 if room_type == "veranda" else 6)
+
+
+def test_garage_wall_ends_are_flat_and_rear_corners_are_joined():
+    from shapely.geometry import Point, Polygon
+    from shapely.ops import unary_union
+    from experiments.v_series.v01a.walls import wall_payload
+
+    plan = _plan("garage")
+    plan["rooms"][0]["room_type"] = "garage"
+    result = wall_payload(plan, 10)
+    shape = unary_union([Polygon(p["ring"], p["holes"])
+                         for p in result["wall_footprints"]])
+    assert shape.bounds[1] == 0
+    assert shape.covers(Point(0, 0))
+    assert shape.covers(Point(-0.7, 40.7))
+    assert not shape.covers(Point(0, -0.1))

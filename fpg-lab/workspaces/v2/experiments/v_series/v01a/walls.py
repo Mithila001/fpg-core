@@ -5,7 +5,7 @@ from fpg_core.floor_plan_openings import DEFAULT_OPENING_CONFIG
 from fpg_core.floor_plan_openings.analysis import analyze_floor_plan
 from fpg_core.floor_plan_openings.domain import WallKind, WallOrientation, WallSide
 from pydantic import TypeAdapter
-from shapely.geometry import LineString
+from shapely.geometry import LineString, Point
 from shapely.ops import unary_union
 
 _PLAN = TypeAdapter(FloorPlan)
@@ -17,7 +17,8 @@ def wall_payload(plan, units):
     source = _PLAN.validate_python({**plan, "openings": []})
     prepared = analyze_floor_plan(source, DEFAULT_OPENING_CONFIG)
     walls = []
-    footprints = []
+    thickness = 0.15 * units
+    half = thickness / 2
     for wall in prepared.walls:
         if wall.kind is WallKind.EXTERIOR:
             room_type = prepared.rooms_by_id[wall.room_ids[0]].room_type
@@ -30,15 +31,24 @@ def wall_payload(plan, units):
         ring = ([[start, fixed], [end, fixed]]
                 if wall.orientation is WallOrientation.HORIZONTAL
                 else [[fixed, start], [fixed, end]])
-        thickness = (0.2 if wall.kind is WallKind.EXTERIOR else 0.1) * units
         walls.append({
             "id": wall.id, "ring": ring, "kind": wall.kind.value,
             "room_ids": list(wall.room_ids), "thickness": thickness,
         })
-        # Square caps close corners and T-junctions; union removes overlapping faces.
-        footprints.append(LineString(ring).buffer(thickness / 2, cap_style=3))
-    if not footprints:
+    if not walls:
         return {"walls": walls, "wall_footprints": []}
+
+    # Flat wall ends, with square junction patches only at connected endpoints.
+    lines = [LineString(wall["ring"]) for wall in walls]
+    footprints = [line.buffer(half, cap_style=2) for line in lines]
+    junctions = set()
+    for index, line in enumerate(lines):
+        for endpoint in (line.coords[0], line.coords[-1]):
+            point = Point(endpoint)
+            if any(other.distance(point) < 1e-8
+                   for i, other in enumerate(lines) if i != index):
+                junctions.add(endpoint)
+    footprints.extend(Point(point).buffer(half, cap_style=3) for point in junctions)
     joined = unary_union(footprints)
     # Flat caps preserve the saved opening width; the cutter spans wall thickness.
     doors, windows = [], []
