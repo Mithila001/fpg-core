@@ -1,4 +1,7 @@
 import * as THREE from "three";
+import { Line2 } from "/v01a-assets/lines/Line2.js";
+import { LineGeometry } from "/v01a-assets/lines/LineGeometry.js";
+import { LineMaterial } from "/v01a-assets/lines/LineMaterial.js";
 
 const instances = new WeakMap();
 const mounting = new WeakMap();
@@ -147,7 +150,8 @@ async function createViewer(container, controlsUrl, projection) {
     container, scene, camera, renderer, controls, OrbitControls, projection, disposed: false,
     frame: 0, payload: null, resizeObserver: null, onPageHide: null,
     model, grid, modelRadius: 5, viewHeight: 12,
-    settings: { wallHeight: 1, walls: true, colors: true, grid: true, edges: true, foundation: true, labels: true },
+    settings: { wallHeight: 1, walls: true, colors: true, grid: true, edges: true, foundation: true, labels: true,
+      trafficVisible: false, trafficRoute: "all", trafficColorBy: "route" },
   };
   state.resizeObserver = new ResizeObserver(() => resize(state));
   state.resizeObserver.observe(container);
@@ -226,6 +230,7 @@ export function update(container, payload) {
   const units = payload?.units ?? 10;
   if (!Number.isFinite(units) || units <= 0) throw new Error("Invalid project units");
   const next = new THREE.Group();
+  state.settings.trafficRoute = "all";
   const points = ring => ring.map(([x, y]) => new THREE.Vector2(x / units, y / units));
   for (const footprint of payload?.foundation_footprints ?? []) {
     const shape = new THREE.Shape(points(footprint.ring));
@@ -278,6 +283,7 @@ export function update(container, payload) {
     outline.position.z = footprint.bottom;
     next.add(outline);
   }
+  addTraffic(next, payload?.traffic, units, state.settings);
   const bounds = new THREE.Box3().setFromObject(next);
   const center = new THREE.Vector3();
   const size = new THREE.Vector3();
@@ -314,6 +320,59 @@ export function update(container, payload) {
   };
   container.dataset.v01aPayload = JSON.stringify(result);
   return result;
+}
+
+const ROUTE_COLORS = ["#56b4e9", "#e69f00", "#009e73", "#cc79a7", "#0072b2", "#d55e00",
+  "#f0e442", "#8f7bd1", "#4cc9c0", "#f28482"];
+
+function trafficColor(route, index, colorBy) {
+  if (colorBy !== "score" || !Number.isFinite(route.score)) return ROUTE_COLORS[index % ROUTE_COLORS.length];
+  const score = Math.max(0, Math.min(100, route.score));
+  const color = new THREE.Color(score < 50 ? "#e45b5b" : "#e7bc4b");
+  return color.lerp(new THREE.Color(score < 50 ? "#e7bc4b" : "#55bd80"),
+    score < 50 ? score / 50 : (score - 50) / 50);
+}
+
+function addTraffic(model, traffic, units, settings) {
+  if (!settings.trafficVisible || !traffic?.available) return;
+  const selected = settings.trafficRoute === "all" ? null : Number(settings.trafficRoute);
+  for (const [index, route] of (traffic.routes ?? []).entries()) {
+    if (selected !== null && selected !== index) continue;
+    const points = route.display_points ?? route.points;
+    if (!Array.isArray(points) || points.length < 2) continue;
+    const geometry = new LineGeometry();
+    geometry.setPositions(points.flatMap(([x, y]) => [x / units, y / units, 0.021]));
+    const material = new LineMaterial({ color: trafficColor(route, index, settings.trafficColorBy),
+      linewidth: 0.065, worldUnits: true, depthTest: true, depthWrite: false });
+    material.resolution.set(1, 1);
+    const line = new Line2(geometry, material);
+    line.computeLineDistances();
+    line.renderOrder = 1;
+    line.userData.kind = "traffic";
+    model.add(line);
+  }
+}
+
+function replaceTraffic(state) {
+  for (const object of [...state.model.children]) {
+    if (object.userData.kind !== "traffic") continue;
+    state.model.remove(object);
+    object.geometry.dispose();
+    object.material.dispose();
+  }
+  addTraffic(state.model, state.payload?.traffic, state.payload?.units ?? 10, state.settings);
+}
+
+export function setTraffic(container, settings) {
+  const state = instances.get(container);
+  if (!state || state.disposed || !settings || typeof settings.visible !== "boolean" ||
+      !["all", ...((state.payload?.traffic?.routes ?? []).map((_, i) => String(i)))].includes(settings.route) ||
+      !["route", "score"].includes(settings.colorBy)) return false;
+  state.settings.trafficVisible = settings.visible;
+  state.settings.trafficRoute = settings.route;
+  state.settings.trafficColorBy = settings.colorBy;
+  replaceTraffic(state);
+  return true;
 }
 
 export function setProjection(container, projection) {

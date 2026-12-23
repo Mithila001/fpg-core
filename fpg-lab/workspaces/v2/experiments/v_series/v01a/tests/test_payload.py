@@ -130,6 +130,73 @@ def test_case_without_any_saved_stage_plan_has_no_payload():
     assert _case_payload({"snapshot": {}}, case) is None
 
 
+def _traffic_route(source, destination, points, score=75):
+    return {"source_id": source, "destination_id": destination, "points": points,
+            "distance": 42, "score": score}
+
+
+def test_traffic_payload_reads_completed_saved_evaluation_and_preserves_coordinates():
+    from experiments.v_series.v01a.traffic import traffic_payload
+
+    points = [[0, 0], [10, 0], [10, 10]]
+    case = {"scoring": {"details": {"evaluator_results": [{
+        "evaluator_key": "architectural_floor_traffic_quality", "status": "completed",
+        "visualization_payload": {"rules": [{"rule": {"rule_id": "a-b"},
+                                                "routes": [_traffic_route("a", "b", points)]}]},
+    }]}}}
+    result = traffic_payload(case, [{"id": "a", "name": "Living"}, {"id": "b", "name": "Bed"}])
+
+    assert result["available"] is True
+    assert result["routes"][0]["name"] == "Living → Bed"
+    assert result["routes"][0]["points"] == points
+    assert result["routes"][0]["display_points"] == points
+    assert result["routes"][0]["distance"] == 42
+    assert result["routes"][0]["score"] == 75
+
+
+def test_traffic_payload_uses_independent_diagnostic_for_skipped_result():
+    from experiments.v_series.v01a.traffic import traffic_payload
+
+    case = {"scoring": {"details": {"evaluator_results": [{
+        "evaluator_key": "architectural_floor_traffic_quality", "status": "skipped",
+    }]}}, "evaluation_diagnostics": [{
+        "evaluator_key": "architectural_floor_traffic_quality", "status": "completed",
+        "evaluation": {"status": "completed", "visualization_payload": {"routes": [
+            _traffic_route("a", "b", [[0, 0], [10, 0]])
+        ]}},
+    }]}
+
+    assert traffic_payload(case, [])["available"] is True
+
+
+def test_traffic_payload_reports_missing_or_incomplete_routes():
+    from experiments.v_series.v01a.traffic import traffic_payload
+
+    assert traffic_payload({}, [])["available"] is False
+    case = {"scoring": {"details": {"evaluator_results": [{
+        "evaluator_key": "architectural_floor_traffic_quality", "status": "completed",
+        "visualization_payload": {"routes": [_traffic_route("a", "b", [[1, 2]])]},
+    }]}}}
+    assert traffic_payload(case, [])["message"] == "No complete walking routes were saved."
+
+
+def test_shared_route_segments_are_separated_even_when_reversed():
+    from experiments.v_series.v01a.traffic import traffic_payload
+
+    routes = [_traffic_route("a", "b", [[0, 0], [10, 0], [20, 0]]),
+              _traffic_route("c", "d", [[20, 0], [10, 0], [0, 0]])]
+    case = {"scoring": {"details": {"evaluator_results": [{
+        "evaluator_key": "architectural_floor_traffic_quality", "status": "completed",
+        "visualization_payload": {"routes": routes},
+    }]}}}
+
+    result = traffic_payload(case, [])
+    first, second = [route["display_points"] for route in result["routes"]]
+    assert first != result["routes"][0]["points"]
+    assert first[0][1] == -second[-1][1]
+    assert first[-1][1] == -second[0][1]
+
+
 def test_shared_wall_is_analyzed_once_and_joined():
     from experiments.v_series.v01a.walls import wall_payload
 

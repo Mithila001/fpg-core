@@ -15,6 +15,7 @@ from fpg_lab.ui.result_layout import ResultWorkspace
 
 from .walls import wall_payload
 from .labels import label_regions
+from .traffic import traffic_payload
 
 
 def _case_payload(record, case):
@@ -54,6 +55,11 @@ def _register_assets(app):
     app.add_static_file(
         local_file=three_core, url_path="/v01a-assets/three.core.js",
     )
+    lines = assets / "node_modules" / "three" / "examples" / "jsm" / "lines"
+    for module in ("Line2.js", "LineGeometry.js", "LineMaterial.js",
+                   "LineSegments2.js", "LineSegmentsGeometry.js"):
+        app.add_static_file(local_file=lines / module,
+                            url_path=f"/v01a-assets/lines/{module}")
     controls_url = app.add_static_file(
         local_file=controls, url_path="/v01a-assets/OrbitControls.js",
     )
@@ -165,9 +171,32 @@ def register_pages(*, standalone=False):
         with workspace.context("3D View").classes("v01a-visualization-context"):
             with ui.tabs().props("dense align=left no-caps").classes("w-full") as tabs:
                 evaluation_tab = ui.tab("Evaluation")
+                traffic_tab = ui.tab("Traffic")
             with ui.tab_panels(tabs, value=evaluation_tab).classes("v01a-tab-panels"):
                 with ui.tab_panel(evaluation_tab).classes("p-0"):
                     ui.label("No evaluation overlays available yet.").classes("text-sm lab-muted")
+                with ui.tab_panel(traffic_tab).classes("p-0"):
+                    traffic_message = ui.label("Select a saved case.").classes("text-xs lab-muted")
+                    show_paths = ui.checkbox("Show walking paths", value=False).props("dense").classes("text-sm")
+                    route_picker = ui.select({"all": "All routes"}, value="all", label="Route").props(
+                        "outlined dense options-dense"
+                    ).classes("w-full")
+                    color_picker = ui.select(
+                        {"route": "Individual route", "score": "Evaluation score"},
+                        value="route", label="Color by",
+                    ).props("outlined dense options-dense").classes("w-full")
+                    route_detail = ui.label().classes("text-xs lab-muted whitespace-pre-wrap")
+                    with ui.column().classes("w-full gap-0") as score_legend:
+                        ui.element("div").classes("w-full rounded").style(
+                            "height: 5px; background: linear-gradient(90deg, #e45b5b, #e7bc4b, #55bd80)"
+                        )
+                        ui.label("0 poor · 50 fair · 100 strong").classes(
+                            "w-full text-xs lab-muted text-center"
+                        )
+                    score_legend.set_visibility(False)
+                    show_paths.set_enabled(False)
+                    route_picker.set_enabled(False)
+                    color_picker.set_enabled(False)
 
         client = ui.context.client
         await client.connected()
@@ -185,6 +214,53 @@ def register_pages(*, standalone=False):
 
         record = None
         load_generation = 0
+        current_traffic = {"available": False, "routes": []}
+
+        def update_traffic_controls(data):
+            nonlocal current_traffic
+            current_traffic = data
+            available = data.get("available", False)
+            traffic_message.set_text(data.get("message", ""))
+            traffic_message.set_visibility(not available)
+            if not available:
+                show_paths.value = False
+            options = {"all": "All routes"}
+            options.update({str(i): route["name"] for i, route in enumerate(data.get("routes", []))})
+            route_picker.options = options
+            route_picker.value = "all"
+            route_picker.set_enabled(available)
+            route_picker.update()
+            show_paths.set_enabled(available)
+            color_picker.set_enabled(available)
+            route_detail.set_text("")
+            score_legend.set_visibility(available and color_picker.value == "score")
+
+        def update_route_detail():
+            selected = route_picker.value
+            route = (current_traffic.get("routes", [])[int(selected)]
+                     if selected != "all" and selected is not None else None)
+            if not route:
+                route_detail.set_text("")
+            else:
+                distance = route.get("distance")
+                score = route.get("score")
+                detail = []
+                if isinstance(distance, (int, float)):
+                    detail.append(
+                        f"Walking distance: {distance / current_traffic.get('units', 10):.2f} m"
+                    )
+                if isinstance(score, (int, float)):
+                    detail.append(f"Evaluation score: {score:.1f} / 100")
+                route_detail.set_text(" · ".join(detail) or "No distance or score was saved.")
+            score_legend.set_visibility(color_picker.value == "score" and current_traffic.get("available", False))
+
+        async def change_traffic(_event=None):
+            update_route_detail()
+            await viewer_control("setTraffic", {
+                "visible": show_paths.value,
+                "route": route_picker.value,
+                "colorBy": color_picker.value,
+            })
 
         async def update_viewer(payload):
             try:
@@ -206,6 +282,7 @@ def register_pages(*, standalone=False):
         async def render_case():
             if record is None or case_picker.value is None:
                 result_status.set_text("Select a saved run and case.")
+                update_traffic_controls({"available": False, "message": "Select a saved case.", "routes": []})
                 await update_viewer(None)
                 return
 
@@ -213,6 +290,7 @@ def register_pages(*, standalone=False):
             index = case_picker.value
             if not isinstance(index, int) or not 0 <= index < len(cases):
                 result_status.set_text("The selected case is unavailable.")
+                update_traffic_controls({"available": False, "message": "Selected case is unavailable.", "routes": []})
                 await update_viewer(None)
                 return
             case = cases[index]
@@ -223,15 +301,25 @@ def register_pages(*, standalone=False):
                     result_status.set_text(
                         f"{name} has no final floor plan (status: {case.get('status', 'unknown')})."
                     )
+                    update_traffic_controls({"available": False,
+                                              "message": "No floor plan is available for this case.",
+                                              "routes": []})
                     await update_viewer(None)
                     return
+                traffic = traffic_payload(case, payload.get("rooms", []))
+                traffic["units"] = payload.get("units", 10)
+                payload["traffic"] = traffic
+                update_traffic_controls(traffic)
                 sent = await update_viewer(payload)
             except (KeyError, TypeError, ValueError, AttributeError) as exc:
                 result_status.set_text(f"Saved floor-plan data is invalid: {exc}")
+                update_traffic_controls({"available": False,
+                                         "message": "Saved case data is invalid.", "routes": []})
                 await update_viewer(None)
                 return
             if not sent:
                 return
+            await change_traffic()
             result_status.set_text(
                 f"Run #{run_picker.value} · {name} · {case.get('status', 'unknown')}"
             )
@@ -257,6 +345,7 @@ def register_pages(*, standalone=False):
                     case_picker.value = None
                     case_picker.update()
                     result_status.set_text(f"Could not load run #{run_id}: {exc}")
+                    update_traffic_controls({"available": False, "message": "Run could not be loaded.", "routes": []})
                     await update_viewer(None)
                 return
             if generation != load_generation:
@@ -270,6 +359,7 @@ def register_pages(*, standalone=False):
                 case_picker.value = None
                 case_picker.update()
                 result_status.set_text(f"Run #{run_id} contains invalid saved case data.")
+                update_traffic_controls({"available": False, "message": "Saved case data is invalid.", "routes": []})
                 await update_viewer(None)
                 return
             loaded["cases"] = cases
@@ -283,6 +373,7 @@ def register_pages(*, standalone=False):
             case_picker.update()
             if not cases:
                 result_status.set_text("This run has no saved cases.")
+                update_traffic_controls({"available": False, "message": "This run has no saved cases.", "routes": []})
                 await update_viewer(None)
             else:
                 await render_case()
@@ -335,6 +426,10 @@ def register_pages(*, standalone=False):
         view_picker.on_value_change(change_view)
         for key, control in toggles.items():
             bind_toggle(key, control)
+
+        show_paths.on_value_change(change_traffic)
+        route_picker.on_value_change(change_traffic)
+        color_picker.on_value_change(change_traffic)
 
         run_picker.on_value_change(change_run)
         case_picker.on_value_change(change_case)

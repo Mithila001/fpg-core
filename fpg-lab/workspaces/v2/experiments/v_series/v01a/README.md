@@ -9,6 +9,8 @@ geometry, plus adaptive room-name and area labels where they fit.
 - `experiment.toml` registers the UI experiment with the Lab catalogue.
 - `__init__.py` and `ui.py` register the page, read saved P-03-A runs, build the
   shared floor-plan payload and send it to the browser.
+- `traffic.py` reuses P-03-A evaluation extraction and prepares display-only
+  walking routes, including modest offsets for shared route segments.
 - `__main__.py` supports independent launch.
 - `viewer.js` owns the Three.js scene, cameras, controls, resize handling and
   disposal. It renders the floor-plan payload and reports room/opening counts.
@@ -56,9 +58,20 @@ space, including verandas; hallways remain unlabeled.
 ## Viewer controls
 
 The header contains global appearance checkboxes. The fixed sidebar contains
-saved-result selection, camera controls and wall height. The remaining sidebar
-space is reserved for independently scrollable visualization tabs; the Evaluation
-tab is currently an empty state until overlays are implemented.
+saved-result selection, camera controls and wall height. The independently
+scrollable visualization tabs include Evaluation and Traffic. Traffic has a
+**Show walking paths** checkbox (off by default), an all-routes or individual
+source-to-destination selector, and route or evaluation-score coloring. Selecting
+one route shows its saved walking distance and score when available. Score colors
+run from red (0) through amber (50) to green (100).
+
+The overlay uses the saved `architectural_floor_traffic_quality` visualization
+payload. P-03-A's existing evaluation-row and route extraction helpers also allow
+independently collected diagnostics to supply a skipped score result. Missing,
+failed, skipped or incomplete route data disables the controls and shows a short
+status. Display separation affects only visualization points; evaluated route
+coordinates, distances and scores remain unchanged. Three.js `Line2` geometry
+provides consistent world-space line width and retains scene depth testing.
 
 ## Manual editing
 
@@ -82,9 +95,19 @@ without changing shared visualization infrastructure.
 5. Select a run and a case that has a final floor plan. Expect a `Payload
    received` message with the saved room and opening counts. A run with no cases
    or a case with no final floor plan should show an explanatory empty state.
-6. Resize the window; the canvas should fill the viewport and retain a valid
+6. Open the Traffic tab. If the saved case has detailed traffic diagnostics,
+   enable **Show walking paths** and inspect **All routes** and individual routes.
+   Change **Color by** to Evaluation score and confirm the red-to-green legend.
+   Select an individual route and check its distance and score. Try a case with
+   multiple routes sharing a corridor; the lines should appear beside one another
+   where space allows. Orbit the scene to check that walls occlude paths normally.
+7. Change traffic controls while the camera is moved; the camera and other viewer
+   controls should remain in place. Select another saved case and confirm old
+   paths disappear or are replaced. Cases without diagnostics should show an
+   unavailable message and disabled controls.
+8. Resize the window; the canvas should fill the viewport and retain a valid
    camera projection.
-7. Navigate away and reopen V-01-A; expect one responsive viewer with no stale
+9. Navigate away and reopen V-01-A; expect one responsive viewer with no stale
    canvas or duplicate controls.
 
 If the viewer reports an initialization error, confirm the Lab environment has
@@ -94,11 +117,12 @@ exist in the V2 workspace data. Browser WebGL support is required.
 
 ## Current limitations
 
-Evaluation overlays will depend on detailed visualization payloads collected
-during debug/diagnostic execution. Saved results without these details may not
-support overlays. Future integration should consider making visualization data
-collection independently configurable from debug mode. Missing data should be
-handled without automatically recomputing evaluation.
+Detailed evaluation visualization payloads currently depend on debug/diagnostic
+execution and may be unavailable in some saved results. Missing data is handled
+without automatically recomputing evaluation. Shared-segment detection currently
+matches route segments with the same endpoints (allowing small coordinate
+rounding differences); partial collinear overlaps with different segmentation
+may remain overlapped. Offsets are bounded and may still overlap in narrow spaces.
 
 There is no stage selection, refinement animation, export control or advanced
 rendering configuration.
