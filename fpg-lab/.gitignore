@@ -3,3 +3,5 @@
 /config/local/
 /.qa/
 /.test-tmp/
+
+/workspaces/v2/experiments/v_series/v01a/assets/node_modules/
