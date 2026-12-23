@@ -35,7 +35,7 @@ def _case_payload(record, case):
     payload.update(wall_payload(document["floor_plan"], document["project_units_per_meter"]))
     room_types = {room["id"]: room["room_type"] for room in document["floor_plan"]["rooms"]}
     for room in payload.get("rooms", []):
-        if room_types[room["id"]] not in ("hallway", "veranda"):
+        if room_types[room["id"]] != "hallway":
             room["label_layout"] = label_regions(room["ring"], payload["units"])
     return payload
 

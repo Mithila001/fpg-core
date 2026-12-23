@@ -67,6 +67,21 @@ def test_uses_last_saved_stage_and_keeps_generated_openings():
     assert sorted(p["bottom"] for p in payload["wall_footprints"]) == [0, 0, 2.1]
 
 
+def test_veranda_rooms_receive_area_labels():
+    plan = _plan("veranda")
+    plan["rooms"][0]["room_type"] = "veranda"
+    case = {
+        "name": "case-b",
+        "active_specification": {"floor": {"width": 100, "length": 80}},
+        "stages": [_stage("Post-process", plan)],
+    }
+
+    payload = _case_payload(_record(), case)
+
+    assert payload["rooms"][0]["label_layout"]["area"] == 20
+    assert payload["rooms"][0]["label_layout"]["regions"]
+
+
 def test_falls_back_to_post_process_when_openings_stage_has_no_plan():
     case = {
         "name": "case-b",

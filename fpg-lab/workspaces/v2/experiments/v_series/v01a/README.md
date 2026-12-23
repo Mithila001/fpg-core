@@ -1,9 +1,8 @@
 # V-01-A — 3D Floor Plan Visualization Playground
 
 V-01-A is a small NiceGUI and Three.js playground for inspecting saved P-03-A
-results. This initial version verifies local module loading, viewer lifecycle,
-camera interaction and saved-payload delivery. The scene contains placeholder
-geometry; it does not draw architectural floor plans.
+results. It renders saved floor plans with room, wall, opening and foundation
+geometry, plus adaptive room-name and area labels where they fit.
 
 ## Files
 
@@ -12,7 +11,7 @@ geometry; it does not draw architectural floor plans.
   shared floor-plan payload and send it to the browser.
 - `__main__.py` supports independent launch.
 - `viewer.js` owns the Three.js scene, cameras, controls, resize handling and
-  disposal. It records the latest payload and reports room/opening counts.
+  disposal. It renders the floor-plan payload and reports room/opening counts.
 - `assets/package.json` and `assets/package-lock.json` pin Three.js 0.180.0.
   `assets/node_modules/` is local, ignored and not served as a directory.
 
@@ -51,8 +50,8 @@ The viewer exports `mount(container, controlsUrl, projection)`,
 `update(container, payload)`, `setProjection(container, projection)`,
 `reset(container)` and `disposeViewer(container)`. Python sends JSON-safe payloads
 through `ui.run_javascript`; `update()` returns the case, room count and opening
-count as confirmation. The payload is not yet converted into architectural
-geometry.
+count as confirmation. Room names and areas appear on rooms with usable label
+space, including verandas; hallways remain unlabeled.
 
 ## Manual editing
 
@@ -66,7 +65,8 @@ without changing shared visualization infrastructure.
 1. From `fpg-lab/`, run `python -m fpg_lab run v2/v01a`; expect the local server
    on port 8084. Alternatively start `python -m fpg_lab` and open the V-01-A
    dashboard card.
-2. Confirm the placeholder platform, marker and grid render in the viewport.
+2. Confirm the selected saved plan renders with room fills, walls, foundation,
+   and room labels where the label fits.
 3. Drag to orbit, use the wheel to zoom, and use right-drag (or the configured
    OrbitControls pan gesture) to pan.
 4. Switch between Orthographic and Perspective. The camera should retain its
@@ -87,6 +87,5 @@ exist in the V2 workspace data. Browser WebGL support is required.
 
 ## Current limitations
 
-Floor-plan payloads are transferred and counted but not rendered as floor,
-room, door or window geometry. There is no stage selection, refinement
-animation, export control or advanced rendering configuration.
+There is no stage selection, refinement animation, export control or advanced
+rendering configuration.
