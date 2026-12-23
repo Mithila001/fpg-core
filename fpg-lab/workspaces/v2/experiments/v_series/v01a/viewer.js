@@ -176,13 +176,22 @@ export function update(container, payload) {
     mesh.name = String(room.id);
     next.add(mesh);
   }
+  // Joined footprints avoid duplicate faces and gaps at wall junctions.
+  const points = ring => ring.map(([x, y]) => new THREE.Vector2(x / units, y / units));
+  for (const footprint of payload?.wall_footprints ?? []) {
+    const shape = new THREE.Shape(points(footprint.ring));
+    shape.holes = footprint.holes.map(ring => new THREE.Path(points(ring)));
+    const geometry = new THREE.ExtrudeGeometry(shape, { depth: 1, bevelEnabled: false });
+    const material = new THREE.MeshStandardMaterial({ color: "#a8adb5", roughness: 0.9 });
+    next.add(new THREE.Mesh(geometry, material));
+  }
   const bounds = new THREE.Box3().setFromObject(next);
   const center = new THREE.Vector3();
   const size = new THREE.Vector3();
   if (!bounds.isEmpty()) {
     bounds.getCenter(center);
     bounds.getSize(size);
-    next.position.copy(center.negate());
+    next.position.set(-center.x, -center.y, 0);
   }
   for (const mesh of state.model.children) {
     mesh.geometry.dispose();
@@ -206,6 +215,7 @@ export function update(container, payload) {
     case: payload?.case ?? null,
     rooms: payload?.rooms?.length ?? 0,
     openings: payload?.openings?.length ?? 0,
+    walls: payload?.walls?.length ?? 0,
   };
   container.dataset.v01aPayload = JSON.stringify(result);
   return result;

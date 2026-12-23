@@ -13,6 +13,9 @@ from fpg_lab.ui.components import action_button
 from fpg_lab.ui.result_layout import ResultWorkspace
 
 
+from .walls import wall_payload
+
+
 def _case_payload(record, case):
     """Adapt the last persisted stage plan, retaining openings when present."""
     stage = next((
@@ -25,9 +28,11 @@ def _case_payload(record, case):
         return None
     name = str(case.get("name") or "Case")
     document = export_stage(record, case, stage)
-    return floor_plan_payload(
+    payload = floor_plan_payload(
         document["floor_plan"], document, name, "Saved P-03-A floor plan",
     )
+    payload.update(wall_payload(document["floor_plan"], document["project_units_per_meter"]))
+    return payload
 
 
 def _register_assets(app):
@@ -146,7 +151,7 @@ def register_pages(*, standalone=False):
             if isinstance(result, dict):
                 payload_status.set_text(
                     f"Payload received · {result.get('rooms', 0)} rooms · "
-                    f"{result.get('openings', 0)} openings"
+                    f"{result.get('walls', 0)} walls · {result.get('openings', 0)} openings"
                 )
             return True
 

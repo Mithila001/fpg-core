@@ -63,6 +63,9 @@ def test_uses_last_saved_stage_and_keeps_generated_openings():
     assert [room["id"] for room in payload["rooms"]] == ["living"]
     assert [opening["id"] for opening in payload["openings"]] == ["window-1"]
     assert payload["units"] == 10
+    assert len(payload["walls"]) == 4
+    assert len(payload["wall_footprints"]) == 1
+    assert len(payload["wall_footprints"][0]["holes"]) == 1
 
 
 def test_falls_back_to_post_process_when_openings_stage_has_no_plan():
@@ -111,3 +114,19 @@ def test_case_without_any_saved_stage_plan_has_no_payload():
     }
 
     assert _case_payload({"snapshot": {}}, case) is None
+
+
+def test_shared_wall_is_analyzed_once_and_joined():
+    from experiments.v_series.v01a.walls import wall_payload
+
+    plan = _plan("left")
+    right = _plan("right")["rooms"][0]
+    for point in right["boundary"]["points"]:
+        point["x"] += 50
+    plan["rooms"].append(right)
+    result = wall_payload(plan, 10)
+    shared = [wall for wall in result["walls"] if wall["kind"] == "shared"]
+    assert len(shared) == 1
+    assert shared[0]["thickness"] == 1
+    assert len(result["wall_footprints"]) == 1
+    assert len(result["wall_footprints"][0]["holes"]) == 2
