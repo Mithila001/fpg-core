@@ -64,7 +64,7 @@ def test_uses_last_saved_stage_and_keeps_generated_openings():
     assert [opening["id"] for opening in payload["openings"]] == ["window-1"]
     assert payload["units"] == 10
     assert len(payload["walls"]) == 4
-    assert sorted(p["height"] for p in payload["wall_footprints"]) == [0.4, 1.0]
+    assert sorted(p["bottom"] for p in payload["wall_footprints"]) == [0, 0, 2.1]
 
 
 def test_falls_back_to_post_process_when_openings_stage_has_no_plan():
@@ -141,7 +141,7 @@ def test_opening_cuts_wall_at_saved_width():
     }])
     result = wall_payload(plan, 10)
     shape = unary_union([Polygon(p["ring"], p["holes"])
-                         for p in result["wall_footprints"]])
+                         for p in result["wall_footprints"] if p["bottom"] == 0])
     for y in (-0.7, 0, 0.7):
         assert not shape.covers(Point(15, y))
         assert shape.covers(Point(9.9, y))
@@ -160,11 +160,11 @@ def test_window_retains_sill_but_door_does_not():
     ])
     footprints = wall_payload(plan, 10)["wall_footprints"]
     def heights_at(x):
-        return [p["height"] for p in footprints
-                if Polygon(p["ring"], p["holes"]).covers(Point(x, 0))]
-    assert heights_at(15) == [0.4]
+        return [p["height"] for p in footprints if p["bottom"] == 0
+                and Polygon(p["ring"], p["holes"]).covers(Point(x, 0))]
+    assert heights_at(15) == [0.9]
     assert heights_at(35) == []
-    assert heights_at(25) == [1.0]
+    assert heights_at(25) == [2.8]
 
 
 def test_veranda_and_garage_exterior_wall_visibility():
@@ -225,3 +225,22 @@ def test_foundation_supports_walls_and_door_thresholds():
     result = wall_payload(plan, 10)
     slab = Polygon(result["foundation_footprints"][0]["ring"])
     assert slab.bounds == (0, 0, 50, 40)
+
+
+def test_cased_opening_arch_and_header():
+    from shapely.geometry import Point, Polygon
+    from experiments.v_series.v01a.walls import wall_payload
+
+    plan = _plan("living", [{
+        "opening_type": "door", "purpose": "cased_opening",
+        "start": {"x": 10, "y": 0}, "end": {"x": 30, "y": 0},
+    }])
+    pieces = wall_payload(plan, 10)["wall_footprints"]
+    def solid(x, z):
+        return any(p["bottom"] <= z < p["bottom"] + p["height"]
+                   and Polygon(p["ring"], p["holes"]).covers(Point(x, 0))
+                   for p in pieces)
+    assert not solid(20, 1.9)
+    assert solid(11, 1.9)
+    assert solid(20, 2.2)
+    assert not solid(11, 0.5)

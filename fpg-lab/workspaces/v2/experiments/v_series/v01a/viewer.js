@@ -208,12 +208,19 @@ export function update(container, payload) {
     const material = new THREE.MeshStandardMaterial({ color: "#a8adb5", roughness: 0.9 });
     const wall = new THREE.Mesh(geometry, material);
     wall.userData.kind = 'wall';
+    wall.userData.bottom = footprint.bottom;
+    wall.userData.height = footprint.height;
+    wall.position.z = footprint.bottom;
     next.add(wall);
+    if (footprint.outline === false) continue;
     const edges = new THREE.EdgesGeometry(geometry, 35);
     const outline = new THREE.LineSegments(edges, new THREE.LineBasicMaterial({
       color: "#343b45", transparent: true, opacity: 0.32,
     }));
     outline.userData.kind = 'edge';
+    outline.userData.bottom = footprint.bottom;
+    outline.userData.height = footprint.height;
+    outline.position.z = footprint.bottom;
     next.add(outline);
   }
   const bounds = new THREE.Box3().setFromObject(next);
@@ -291,8 +298,10 @@ function applySettings(state) {
     switch (object.userData.kind) {
       case "wall":
       case "edge":
-        object.scale.z = s.wallHeight;
-        object.visible = s.walls && s.wallHeight > 0 &&
+        const visibleHeight = Math.max(0, Math.min(object.userData.height,
+          s.wallHeight - object.userData.bottom));
+        object.scale.z = visibleHeight / object.userData.height;
+        object.visible = s.walls && visibleHeight > 0 &&
           (object.userData.kind !== "edge" || s.edges);
         break;
       case "foundation":
