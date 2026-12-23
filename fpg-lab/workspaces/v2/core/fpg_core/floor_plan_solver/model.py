@@ -106,8 +106,6 @@ def _create_room_variables(
     present = model.NewBoolVar(f"{prefix}_present")
     if not optional:
         model.Add(present == 1)
-    x = model.NewIntVar(0, floor.width, f"{prefix}_x")
-    y = model.NewIntVar(0, floor.length, f"{prefix}_y")
     width_max = min(room.max_width, room.max_short_side) if room.width_axis is RoomWidthAxis.X else room.max_width
     length_max = min(room.max_length, room.max_short_side) if room.width_axis is RoomWidthAxis.Y else room.max_length
     width_min = -(-room.min_width // coordinate_step) * coordinate_step
@@ -124,17 +122,21 @@ def _create_room_variables(
         width_max = new_width_max // coordinate_step * coordinate_step
         length_min = -(-new_length_min // coordinate_step) * coordinate_step
         length_max = new_length_max // coordinate_step * coordinate_step
+    x_max = (floor.width - width_min) // coordinate_step * coordinate_step
+    y_max = (floor.length - length_min) // coordinate_step * coordinate_step
+    x = _room_domain(model, 0, x_max, optional, f"{prefix}_x")
+    y = _room_domain(model, 0, y_max, optional, f"{prefix}_y")
     width = _room_domain(model, width_min, width_max, optional, f"{prefix}_width")
     length = _room_domain(model, length_min, length_max, optional, f"{prefix}_length")
     if coordinate_step > 1:
         for variable, minimum, maximum, name in (
-            (x, 0, floor.width, "x"), (y, 0, floor.length, "y"),
+            (x, 0, x_max, "x"), (y, 0, y_max, "y"),
             (width, width_min, width_max, "width"), (length, length_min, length_max, "length"),
         ):
             grid = _room_domain(model, minimum // coordinate_step, maximum // coordinate_step, optional, f"{prefix}_{name}_grid")
             model.Add(variable == coordinate_step * grid)
-    x_end = model.NewIntVar(0, floor.width, f"{prefix}_x_end")
-    y_end = model.NewIntVar(0, floor.length, f"{prefix}_y_end")
+    x_end = _room_domain(model, width_min, floor.width, optional, f"{prefix}_x_end")
+    y_end = _room_domain(model, length_min, floor.length, optional, f"{prefix}_y_end")
     area = _room_domain(model, room.min_area, room.max_area, optional, f"{prefix}_area")
 
     model.Add(x_end == x + width)

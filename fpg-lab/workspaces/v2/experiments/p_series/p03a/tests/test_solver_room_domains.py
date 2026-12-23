@@ -87,7 +87,7 @@ def test_hints_use_receiving_grid_and_bounds():
     hint = context.model.Proto().solution_hint
     values = dict(zip(list(hint.vars), list(hint.values)))
     v = context.room_variables["r"]
-    assert [values[x.Index()] for x in (v.x, v.y, v.width, v.length)] == [8, 20, 8, 4]
+    assert [values[x.Index()] for x in (v.x, v.y, v.width, v.length)] == [8, 16, 8, 4]
     assert cp_model.CpSolver().Solve(context.model) in (cp_model.OPTIMAL, cp_model.FEASIBLE)
 
     tie_seed = replace(seed, rooms={"r": replace(seed.rooms["r"], x=6, width=6)})
@@ -146,3 +146,39 @@ def test_area_empty_range_and_flexible_orientations():
         model.Add(variables.width == width)
         model.Add(variables.length == length)
         assert cp_model.CpSolver().Solve(model) in (cp_model.OPTIMAL, cp_model.FEASIBLE)
+
+
+def test_position_and_endpoint_domains_use_area_minima():
+    item = room(min_width=2, max_width=20, min_length=8, max_length=10,
+                max_short_side=20, min_area=60, max_area=100)
+    prepared = replace(problem(item), floor=PreparedFloor(21, 23))
+    for optional in (False, True):
+        model = cp_model.CpModel()
+        variables = _create_room_variables(model, prepared, item, optional, 2)
+        assert domain(variables.x) == domain(variables.y) == [0, 14]
+        assert domain(variables.x_end) == ([0, 0, 6, 21] if optional else [6, 21])
+        assert domain(variables.y_end) == ([0, 0, 8, 23] if optional else [8, 23])
+        for name in ("x", "y"):
+            index = next(i for i, v in enumerate(model.Proto().variables) if v.name == f"r_{name}_grid")
+            assert domain(model.GetIntVarFromProtoIndex(index)) == [0, 7]
+        model.Add(variables.x == 14)
+        model.Add(variables.present == 1)
+        assert cp_model.CpSolver().Solve(model) in (cp_model.OPTIMAL, cp_model.FEASIBLE)
+        model = cp_model.CpModel()
+        variables = _create_room_variables(model, prepared, item, optional, 2)
+        model.Add(variables.y == 14)
+        model.Add(variables.present == 1)
+        assert cp_model.CpSolver().Solve(model) in (cp_model.OPTIMAL, cp_model.FEASIBLE)
+
+    small = replace(prepared, floor=PreparedFloor(5, 23))
+    for optional in (False, True):
+        model = cp_model.CpModel()
+        variables = _create_room_variables(model, small, item, optional, 2)
+        solver = cp_model.CpSolver()
+        status = solver.Solve(model)
+        if optional:
+            assert status in (cp_model.OPTIMAL, cp_model.FEASIBLE)
+            assert all(solver.Value(v) == 0 for v in (variables.present, variables.x, variables.y,
+                       variables.width, variables.length, variables.area, variables.x_end, variables.y_end))
+        else:
+            assert status == cp_model.INFEASIBLE

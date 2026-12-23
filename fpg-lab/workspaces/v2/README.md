@@ -31,6 +31,10 @@ retain the either-axis width rule.
 The solver also intersects each dimension with bounds implied by the prepared
 area range and the other dimension's effective limits. This keeps all existing
 room requirements and leaves the prepared room data unchanged.
+Position domains end at the floor span minus the effective minimum room
+dimension, rounded down to the position grid. Endpoint domains start at that
+minimum dimension and end at the floor boundary; optional room endpoints also
+include zero for absence. The existing endpoint equations enforce containment.
 
 Each initial, refinement A and refinement B configuration independently sets
 `preparation.coordinate_step` in integer solver units. Room positions and
