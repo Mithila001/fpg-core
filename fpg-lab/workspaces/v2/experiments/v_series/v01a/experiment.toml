@@ -1,0 +1,4 @@
+id = "v01a"
+title = "3D Floor Plan Visualization Playground"
+description = "Explore saved P-03-A results in a minimal Three.js viewer"
+ui = true

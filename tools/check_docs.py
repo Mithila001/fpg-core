@@ -15,6 +15,7 @@ SKIP_DIRS = {
     ".git",
     ".venv",
     "venv",
+    "node_modules",
     "build",
     "dist",
     "__pycache__",

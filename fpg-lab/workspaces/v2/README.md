@@ -1,7 +1,8 @@
 # Workspace V2
 
 V2 hosts [P-03-A](experiments/p_series/p03a/README.md), an independent copy of
-MA2's generation and evaluation baseline. Its [manifest](workspace.toml)
+MA2's generation and evaluation baseline, and [V-01-A](experiments/v_series/v01a/README.md),
+a Three.js playground for saved P-03-A results. Its [manifest](workspace.toml)
 records the official origin `1700e9a128b5ecaf615a20c6c3642231931a9da0`
 (Core 0.2.0). The V2 Core hallway connectivity constraint also permits one
 intermediate hallway between a hallway and its anchor, while each active

@@ -1,0 +1,277 @@
+"""Saved-result selection and browser viewer integration for V-01-A."""
+
+import json
+from pathlib import Path
+
+from infrastructure.visualization.floor_plan import floor_plan_payload
+from nicegui import run, ui
+
+from experiments.p_series.p03a.storage import Store
+from fpg_lab.ui.components import action_button
+from fpg_lab.ui.result_layout import ResultWorkspace
+
+
+def _case_payload(record, case):
+    """Adapt a saved case's final plan using its matching input document."""
+    plan = case.get("floor_plan")
+    if not plan:
+        return None
+    snapshot = record.get("snapshot") or {}
+    name = str(case.get("name") or "Case")
+    document = snapshot.get("input") or (snapshot.get("maps") or {}).get(name)
+    if document and case.get("active_specification"):
+        document = {**document, "specification": case["active_specification"]}
+    return floor_plan_payload(plan, document, name, "Saved P-03-A floor plan")
+
+
+def _register_assets(app):
+    assets = Path(__file__).parent / "assets"
+    three = assets / "node_modules" / "three" / "build" / "three.module.js"
+    three_core = assets / "node_modules" / "three" / "build" / "three.core.js"
+    controls = (assets / "node_modules" / "three" / "examples" / "jsm" / "controls"
+                / "OrbitControls.js")
+    viewer = Path(__file__).with_name("viewer.js")
+
+    three_url = app.add_static_file(
+        local_file=three, url_path="/v01a-assets/three.module.js",
+    )
+    app.add_static_file(
+        local_file=three_core, url_path="/v01a-assets/three.core.js",
+    )
+    controls_url = app.add_static_file(
+        local_file=controls, url_path="/v01a-assets/OrbitControls.js",
+    )
+    viewer_url = app.add_static_file(
+        local_file=viewer, url_path="/v01a-assets/viewer.js", max_cache_age=0,
+    )
+
+    # OrbitControls imports the bare `three` specifier. A NiceGUI import-map
+    # override resolves it to the exact locally served Three.js module.
+    from nicegui.dependencies import register_importmap_override
+
+    register_importmap_override("three", three_url)
+    return viewer_url, controls_url
+
+
+def register_pages(*, standalone=False):
+    from nicegui import app
+
+    viewer_url, controls_url = _register_assets(app)
+
+    @ui.page("/experiments/v01a")
+    async def playground():
+        store = Store()
+        workspace = ResultWorkspace(
+            "3D Floor Plan Visualization Playground",
+            back_link="/",
+            back_label="Back to experiments",
+            views=("3D View",),
+            with_shell=True,
+        )
+
+        ui.add_css("""
+            .v01a-layout { width: 100%; height: 100%; min-height: 0; }
+            .v01a-viewport {
+                position: relative; width: 100%; min-width: 0; min-height: 520px;
+                flex: 1 1 auto; overflow: hidden; background: #1b1d22;
+                border: 1px solid #414a57; border-radius: 5px;
+            }
+            .v01a-viewport canvas { display: block; width: 100%; height: 100%; }
+            .v01a-status {
+                position: absolute; top: 10px; left: 10px; z-index: 1;
+                max-width: calc(100% - 20px); padding: 5px 8px;
+                color: #c7d1df; background: #191b20dd; border-radius: 4px;
+                pointer-events: none;
+            }
+            @media (max-width: 850px) {
+                .v01a-viewport { min-height: 420px; }
+            }
+        """)
+
+        with workspace.main("3D View").classes("v01a-layout"):
+            with ui.element("div").classes("v01a-viewport") as viewport:
+                payload_status = ui.label("Starting viewer…").classes("v01a-status")
+        with workspace.controls:
+            ui.label("Saved P-03-A result").classes("text-base font-semibold")
+            run_picker = ui.select({}, label="Run").props(
+                "outlined dense clearable options-dense"
+            ).classes("w-full")
+            case_picker = ui.select({}, label="Case").props(
+                "outlined dense clearable options-dense"
+            ).classes("w-full")
+            camera_picker = ui.select(
+                {"orthographic": "Orthographic", "perspective": "Perspective"},
+                value="orthographic", label="Camera",
+            ).props("outlined dense").classes("w-full")
+            reset_button = action_button("Reset camera", role="subtle").props(
+                "dense outline no-caps"
+            )
+            result_status = ui.label("Loading saved runs…").classes(
+                "text-sm whitespace-pre-wrap lab-muted"
+            )
+
+        client = ui.context.client
+        await client.connected()
+        try:
+            await ui.run_javascript(
+                f"import({json.dumps(viewer_url)}).then(module => "
+                f"module.mount(getHtmlElement({viewport.id}),"
+                f"{json.dumps(controls_url)},'orthographic'))",
+                timeout=15.0,
+            )
+        except Exception as exc:
+            result_status.set_text(f"3D viewer failed to initialize: {exc}")
+            payload_status.set_text("Viewer unavailable")
+            return
+
+        record = None
+        load_generation = 0
+
+        async def update_viewer(payload):
+            try:
+                result = await ui.run_javascript(
+                    f"import({json.dumps(viewer_url)}).then(module => "
+                    f"module.update(getHtmlElement({viewport.id}),"
+                    f"{json.dumps(payload, allow_nan=False)}))"
+                )
+            except (TypeError, ValueError, RuntimeError) as exc:
+                result_status.set_text(f"Could not send the floor-plan payload: {exc}")
+                return False
+            if isinstance(result, dict):
+                payload_status.set_text(
+                    f"Payload received · {result.get('rooms', 0)} rooms · "
+                    f"{result.get('openings', 0)} openings"
+                )
+            return True
+
+        async def render_case():
+            if record is None or case_picker.value is None:
+                result_status.set_text("Select a saved run and case.")
+                await update_viewer(None)
+                return
+
+            cases = record.get("cases") or []
+            index = case_picker.value
+            if not isinstance(index, int) or not 0 <= index < len(cases):
+                result_status.set_text("The selected case is unavailable.")
+                await update_viewer(None)
+                return
+            case = cases[index]
+            name = str(case.get("name") or f"Case {index + 1}")
+            if not case.get("floor_plan"):
+                result_status.set_text(
+                    f"{name} has no final floor plan (status: {case.get('status', 'unknown')})."
+                )
+                await update_viewer(None)
+                return
+
+            try:
+                payload = _case_payload(record, case)
+                sent = await update_viewer(payload)
+            except (KeyError, TypeError, ValueError, AttributeError) as exc:
+                result_status.set_text(f"Saved floor-plan data is invalid: {exc}")
+                await update_viewer(None)
+                return
+            if not sent:
+                return
+            result_status.set_text(
+                f"Run #{run_picker.value} · {name} · {case.get('status', 'unknown')}"
+            )
+
+        async def load_run(run_id):
+            nonlocal record, load_generation
+            load_generation += 1
+            generation = load_generation
+            if run_id is None:
+                record = None
+                case_picker.options = {}
+                case_picker.value = None
+                case_picker.update()
+                result_status.set_text("Select a saved run and case.")
+                await update_viewer(None)
+                return
+            try:
+                loaded = await run.io_bound(store.read_run, int(run_id))
+            except (OSError, RuntimeError, ValueError, TypeError) as exc:
+                if generation == load_generation:
+                    record = None
+                    case_picker.options = {}
+                    case_picker.value = None
+                    case_picker.update()
+                    result_status.set_text(f"Could not load run #{run_id}: {exc}")
+                    await update_viewer(None)
+                return
+            if generation != load_generation:
+                return
+            cases = (loaded.get("cases") or []) if isinstance(loaded, dict) else None
+            if not isinstance(loaded, dict) or not isinstance(cases, list) or any(
+                not isinstance(case, dict) for case in cases
+            ):
+                record = None
+                case_picker.options = {}
+                case_picker.value = None
+                case_picker.update()
+                result_status.set_text(f"Run #{run_id} contains invalid saved case data.")
+                await update_viewer(None)
+                return
+            loaded["cases"] = cases
+            record = loaded
+            case_picker.options = {
+                index: f"{case.get('name') or f'Case {index + 1}'} · "
+                f"{case.get('status', 'unknown')}"
+                for index, case in enumerate(cases)
+            }
+            case_picker.value = next(iter(case_picker.options), None)
+            case_picker.update()
+            if not cases:
+                result_status.set_text("This run has no saved cases.")
+                await update_viewer(None)
+            else:
+                await render_case()
+
+        async def change_run(event):
+            await load_run(event.value)
+
+        async def change_case(_event):
+            await render_case()
+
+        async def change_camera(event):
+            try:
+                await ui.run_javascript(
+                    f"import({json.dumps(viewer_url)}).then(module => "
+                    f"module.setProjection(getHtmlElement({viewport.id}),"
+                    f"{json.dumps(event.value)}))"
+                )
+            except (RuntimeError, ValueError) as exc:
+                result_status.set_text(f"Could not change camera: {exc}")
+
+        async def reset_camera():
+            try:
+                await ui.run_javascript(
+                    f"import({json.dumps(viewer_url)}).then(module => "
+                    f"module.reset(getHtmlElement({viewport.id})))"
+                )
+            except (RuntimeError, ValueError) as exc:
+                result_status.set_text(f"Could not reset camera: {exc}")
+
+        run_picker.on_value_change(change_run)
+        case_picker.on_value_change(change_case)
+        camera_picker.on_value_change(change_camera)
+        reset_button.on_click(reset_camera)
+
+        try:
+            history = await run.io_bound(store.history, 50)
+        except (OSError, RuntimeError, ValueError) as exc:
+            result_status.set_text(f"Could not list saved runs: {exc}")
+            payload_status.set_text("No payload loaded")
+            return
+        run_picker.options = {
+            run_id: f"Run #{run_id} · {status}" for run_id, status in history
+        }
+        run_picker.value = next(iter(run_picker.options), None)
+        run_picker.update()
+        if run_picker.value is None:
+            result_status.set_text("No saved P-03-A runs are available.")
+            payload_status.set_text("No payload loaded")
+        else:
+            await load_run(run_picker.value)

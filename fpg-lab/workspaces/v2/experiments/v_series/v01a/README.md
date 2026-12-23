@@ -1,0 +1,89 @@
+# V-01-A — 3D Floor Plan Visualization Playground
+
+V-01-A is a small NiceGUI and Three.js playground for inspecting saved P-03-A
+results. This initial version verifies local module loading, viewer lifecycle,
+camera interaction and saved-payload delivery. The scene contains placeholder
+geometry; it does not draw architectural floor plans.
+
+## Files
+
+- `experiment.toml` registers the UI experiment with the Lab catalogue.
+- `__init__.py` and `ui.py` register the page, read saved P-03-A runs, build the
+  shared floor-plan payload and send it to the browser.
+- `__main__.py` supports independent launch.
+- `viewer.js` owns the Three.js scene, cameras, controls, resize handling and
+  disposal. It records the latest payload and reports room/opening counts.
+- `assets/package.json` and `assets/package-lock.json` pin Three.js 0.180.0.
+  `assets/node_modules/` is local, ignored and not served as a directory.
+
+## Run
+
+From the Lab checkout with its virtual environment active:
+
+```powershell
+python -m fpg_lab run v2/v01a
+```
+
+The standalone server uses `http://127.0.0.1:8084/` by default. Pass
+`--port 8085` after the experiment ID to choose another port. To open it through
+the existing Lab interface, start `python -m fpg_lab` and choose the V-01-A card
+from the dashboard.
+
+Three.js is installed under `assets/node_modules/three`; V-01-A serves only its
+ES module, its `three.core.js` companion and OrbitControls. If the ignored local
+installation needs to be restored, run `npm ci` from the `assets` directory;
+this uses the committed lockfile and does not require a bundler.
+
+## Saved results and browser communication
+
+The run selector reads `Store.history(limit=50)` and loads selections with
+`Store.read_run(run_id)`. The case selector uses the saved cases in the run,
+including unsuccessful cases so that missing final plans can be reported. For a
+case with a plan, V-01-A resolves `snapshot["input"]` or the mapped input at
+`snapshot["maps"][case_name]`, applies `active_specification` when present, and
+calls the shared `floor_plan_payload()` adapter.
+
+`ui.py` loads the locally served `viewer.js` after the NiceGUI client connects.
+The viewer exports `mount(container, controlsUrl, projection)`,
+`update(container, payload)`, `setProjection(container, projection)`,
+`reset(container)` and `disposeViewer(container)`. Python sends JSON-safe payloads
+through `ui.run_javascript`; `update()` returns the case, room count and opening
+count as confirmation. The payload is not yet converted into architectural
+geometry.
+
+## Manual editing
+
+Keep UI controls, saved-result selection and Python/browser calls in `ui.py`.
+Keep scene objects, camera behavior and resource cleanup in `viewer.js`. The
+viewer is a single experiment-local module so it can be edited and refreshed
+without changing shared visualization infrastructure.
+
+## Manual verification
+
+1. From `fpg-lab/`, run `python -m fpg_lab run v2/v01a`; expect the local server
+   on port 8084. Alternatively start `python -m fpg_lab` and open the V-01-A
+   dashboard card.
+2. Confirm the placeholder platform, marker and grid render in the viewport.
+3. Drag to orbit, use the wheel to zoom, and use right-drag (or the configured
+   OrbitControls pan gesture) to pan.
+4. Switch between Orthographic and Perspective. The camera should retain its
+   position and target. Press **Reset camera**; it should return to the default
+   viewing position.
+5. Select a run and a case that has a final floor plan. Expect a `Payload
+   received` message with the saved room and opening counts. A run with no cases
+   or a case with no final floor plan should show an explanatory empty state.
+6. Resize the window; the canvas should fill the viewport and retain a valid
+   camera projection.
+7. Navigate away and reopen V-01-A; expect one responsive viewer with no stale
+   canvas or duplicate controls.
+
+If the viewer reports an initialization error, confirm the Lab environment has
+NiceGUI installed and that the ignored Three.js installation exists at
+`assets/node_modules/three`. If no runs appear, first verify that P-03-A runs
+exist in the V2 workspace data. Browser WebGL support is required.
+
+## Current limitations
+
+Floor-plan payloads are transferred and counted but not rendered as floor,
+room, door or window geometry. There is no stage selection, refinement
+animation, export control or advanced rendering configuration.

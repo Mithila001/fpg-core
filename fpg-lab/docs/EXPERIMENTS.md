@@ -2,6 +2,7 @@
 
 `python -m fpg_lab list` shows the live catalogue from experiment manifests.
 Use the dashboard to open UI experiments, or follow the guides for direct execution.
+Visualization experiments follow the [V-series guide](experiments/v.md).
 
 | Workspace | ID | Guide |
 | --- | --- | --- |
@@ -11,3 +12,4 @@ Use the dashboard to open UI experiments, or follow the guides for direct execut
 | V1 | T-02-A | [Sequence-pair search over rectangular layouts](../workspaces/v1/experiments/t_series/t02a/README.md) |
 | V1 | T-03-A | [Evaluation and comparison of spatial hints](../workspaces/v1/experiments/t_series/t03a/README.md) |
 | V2 | P-03-A | [Independent MA2 baseline](../workspaces/v2/experiments/p_series/p03a/README.md) |
+| V2 | V-01-A | [3D floor-plan visualization playground](../workspaces/v2/experiments/v_series/v01a/README.md) |
