@@ -1,8 +1,8 @@
 """Copy legacy V1 records on demand and keep the originals available."""
 
 from pathlib import Path
-from shutil import copy2, copytree
-from tempfile import TemporaryDirectory
+from shutil import copy2, copytree, rmtree
+from uuid import uuid4
 
 from fpg_lab.foundation.configuration import lab_settings, write_config
 from fpg_lab.foundation.execution import claim_file
@@ -16,11 +16,8 @@ def copy_missing(source, target):
     with claim_file(target.parent / ".migration.lock", f"Migration in progress for {target}; retry"):
         if target.exists():
             return
-        with TemporaryDirectory(dir=target.parent, prefix=".migration-") as temporary:
-            staging = Path(temporary).resolve()
-            if staging.parent != target.parent.resolve():
-                raise ValueError(f"Migration directory escaped {target.parent}")
-            payload = staging / "copy"
+        payload = target.parent / f".migration-{uuid4().hex}"
+        try:
             if source.is_dir():
                 copytree(source, payload, ignore=lambda _, names: {
                     name for name in names if name.endswith(".lock")
@@ -29,6 +26,11 @@ def copy_missing(source, target):
                 copy2(source, payload)
             if not target.exists():
                 payload.rename(target)
+        finally:
+            if payload.is_dir():
+                rmtree(payload)
+            elif payload.exists():
+                payload.unlink()
 
 
 def legacy_configuration(workspace):
