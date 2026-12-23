@@ -42,14 +42,19 @@ function resize(state) {
   state.camera.updateProjectionMatrix();
 }
 
-function resetCamera(state) {
+const VIEWS = {
+  isometric: [8, -10, 8], top: [0, -0.0001, 1],
+  front: [0, -1, 0], rear: [0, 1, 0], left: [-1, 0, 0], right: [1, 0, 0],
+};
+
+function resetCamera(state, view = "isometric") {
   const aspect = Math.max(0.01, state.container.clientWidth / Math.max(1, state.container.clientHeight));
   const radius = state.modelRadius;
   state.viewHeight = 2.4 * radius / Math.min(1, aspect);
   const halfFov = Math.atan(Math.tan(Math.PI / 8) * Math.min(1, aspect));
   const distance = 1.2 * radius / Math.sin(halfFov);
   state.controls.target.set(0, 0, 0);
-  state.camera.position.copy(new THREE.Vector3(8, -10, 8).normalize().multiplyScalar(distance));
+  state.camera.position.copy(new THREE.Vector3(...VIEWS[view]).normalize().multiplyScalar(distance));
   state.camera.up.set(0, 0, 1);
   state.camera.zoom = 1;
   state.camera.lookAt(state.controls.target);
@@ -142,6 +147,7 @@ async function createViewer(container, controlsUrl, projection) {
     container, scene, camera, renderer, controls, OrbitControls, projection, disposed: false,
     frame: 0, payload: null, resizeObserver: null, onPageHide: null,
     model, grid, modelRadius: 5, viewHeight: 12,
+    settings: { wallHeight: 1, walls: true, colors: true, grid: true, edges: true, foundation: true },
   };
   state.resizeObserver = new ResizeObserver(() => resize(state));
   state.resizeObserver.observe(container);
@@ -174,6 +180,7 @@ export function update(container, payload) {
     const geometry = new THREE.ExtrudeGeometry(shape, { depth: FLOOR_DEPTH, bevelEnabled: false });
     const material = new THREE.MeshStandardMaterial({ color: "#92969d", roughness: 0.95 });
     const mesh = new THREE.Mesh(geometry, material);
+    mesh.userData.kind = 'foundation';
     mesh.position.z = -FLOOR_DEPTH;
     next.add(mesh);
   }
@@ -188,6 +195,8 @@ export function update(container, payload) {
     const mesh = new THREE.Mesh(geometry, material);
     // Lift the finish slightly above the slab to avoid coplanar flicker.
     mesh.position.z = 0.001;
+    mesh.userData.kind = 'room';
+    mesh.userData.roomColor = color.clone();
     mesh.name = String(room.id);
     next.add(mesh);
   }
@@ -197,11 +206,15 @@ export function update(container, payload) {
     shape.holes = footprint.holes.map(ring => new THREE.Path(points(ring)));
     const geometry = new THREE.ExtrudeGeometry(shape, { depth: footprint.height, bevelEnabled: false });
     const material = new THREE.MeshStandardMaterial({ color: "#a8adb5", roughness: 0.9 });
-    next.add(new THREE.Mesh(geometry, material));
+    const wall = new THREE.Mesh(geometry, material);
+    wall.userData.kind = 'wall';
+    next.add(wall);
     const edges = new THREE.EdgesGeometry(geometry, 35);
-    next.add(new THREE.LineSegments(edges, new THREE.LineBasicMaterial({
+    const outline = new THREE.LineSegments(edges, new THREE.LineBasicMaterial({
       color: "#343b45", transparent: true, opacity: 0.32,
-    })));
+    }));
+    outline.userData.kind = 'edge';
+    next.add(outline);
   }
   const bounds = new THREE.Box3().setFromObject(next);
   const center = new THREE.Vector3();
@@ -228,6 +241,7 @@ export function update(container, payload) {
   state.grid.position.z = GRID_Z;
   state.scene.add(state.grid);
   state.payload = payload;
+  applySettings(state);
   resetCamera(state);
   const result = {
     case: payload?.case ?? null,
@@ -267,4 +281,44 @@ export function reset(container) {
 
 export function disposeViewer(container) {
   dispose(instances.get(container));
+}
+
+
+function applySettings(state) {
+  const s = state.settings;
+  state.grid.visible = s.grid;
+  for (const object of state.model.children) {
+    switch (object.userData.kind) {
+      case "wall":
+      case "edge":
+        object.scale.z = s.wallHeight;
+        object.visible = s.walls && s.wallHeight > 0 &&
+          (object.userData.kind !== "edge" || s.edges);
+        break;
+      case "foundation":
+        object.visible = s.foundation;
+        break;
+      case "room":
+        object.material.color.copy(s.colors ? object.userData.roomColor : new THREE.Color("#a9adb3"));
+        break;
+    }
+  }
+}
+
+export function setSetting(container, key, value) {
+  const state = instances.get(container);
+  if (!state || state.disposed || !Object.hasOwn(state.settings, key)) return false;
+  if (key === "wallHeight") {
+    if (!Number.isFinite(value) || value < 0 || value > 2.8) return false;
+  } else if (typeof value !== "boolean") return false;
+  state.settings[key] = value;
+  applySettings(state);
+  return true;
+}
+
+export function setView(container, view) {
+  const state = instances.get(container);
+  if (!state || state.disposed || !Object.hasOwn(VIEWS, view)) return false;
+  resetCamera(state, view);
+  return true;
 }

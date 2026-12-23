@@ -110,13 +110,32 @@ def register_pages(*, standalone=False):
             case_picker = ui.select({}, label="Case").props(
                 "outlined dense clearable options-dense"
             ).classes("w-full")
-            camera_picker = ui.select(
+            ui.separator()
+            ui.label("Camera").classes("text-base font-semibold")
+            camera_picker = ui.radio(
                 {"orthographic": "Orthographic", "perspective": "Perspective"},
-                value="orthographic", label="Camera",
+                value="orthographic",
+            ).props("dense").classes("w-full")
+            view_picker = ui.select(
+                {key: key.title() for key in ("isometric", "top", "front", "rear", "left", "right")},
+                value="isometric", label="View preset",
             ).props("outlined dense").classes("w-full")
             reset_button = action_button("Reset camera", role="subtle").props(
                 "dense outline no-caps"
             )
+            ui.separator()
+            ui.label("Appearance").classes("text-base font-semibold")
+            height_label = ui.label("Wall height: 1.0 m").classes("text-sm")
+            height_slider = ui.slider(min=0, max=2.8, step=0.1, value=1.0).props("label").classes("w-full")
+            toggles = {
+                key: ui.checkbox(label, value=True).props("dense")
+                for key, label in (
+                    ("walls", "Show walls"), ("colors", "Room colors"),
+                    ("grid", "Show grid"), ("edges", "Edge outlines"),
+                    ("foundation", "Show foundation"),
+                )
+            }
+            ui.separator()
             result_status = ui.label("Loading saved runs…").classes(
                 "text-sm whitespace-pre-wrap lab-muted"
             )
@@ -263,6 +282,30 @@ def register_pages(*, standalone=False):
                 )
             except (RuntimeError, ValueError) as exc:
                 result_status.set_text(f"Could not reset camera: {exc}")
+
+        async def viewer_control(method, *args):
+            arguments = ",".join(json.dumps(arg) for arg in args)
+            await ui.run_javascript(
+                f"import({json.dumps(viewer_url)}).then(module => "
+                f"module.{method}(getHtmlElement({viewport.id}),{arguments}))"
+            )
+
+        async def change_height(event):
+            height_label.set_text(f"Wall height: {event.value:.1f} m")
+            await viewer_control("setSetting", "wallHeight", event.value)
+
+        async def change_view(event):
+            await viewer_control("setView", event.value)
+
+        def bind_toggle(key, control):
+            async def change(event):
+                await viewer_control("setSetting", key, event.value)
+            control.on_value_change(change)
+
+        height_slider.on_value_change(change_height)
+        view_picker.on_value_change(change_view)
+        for key, control in toggles.items():
+            bind_toggle(key, control)
 
         run_picker.on_value_change(change_run)
         case_picker.on_value_change(change_case)
