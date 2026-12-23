@@ -53,6 +53,13 @@ through `ui.run_javascript`; `update()` returns the case, room count and opening
 count as confirmation. Room names and areas appear on rooms with usable label
 space, including verandas; hallways remain unlabeled.
 
+## Viewer controls
+
+The header contains global appearance checkboxes. The fixed sidebar contains
+saved-result selection, camera controls and wall height. The remaining sidebar
+space is reserved for independently scrollable visualization tabs; the Evaluation
+tab is currently an empty state until overlays are implemented.
+
 ## Manual editing
 
 Keep UI controls, saved-result selection and Python/browser calls in `ui.py`.
@@ -86,6 +93,12 @@ NiceGUI installed and that the ignored Three.js installation exists at
 exist in the V2 workspace data. Browser WebGL support is required.
 
 ## Current limitations
+
+Evaluation overlays will depend on detailed visualization payloads collected
+during debug/diagnostic execution. Saved results without these details may not
+support overlays. Future integration should consider making visualization data
+collection independently configurable from debug mode. Missing data should be
+handled without automatically recomputing evaluation.
 
 There is no stage selection, refinement animation, export control or advanced
 rendering configuration.

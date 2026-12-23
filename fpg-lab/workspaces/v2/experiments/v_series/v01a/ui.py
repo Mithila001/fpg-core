@@ -86,6 +86,22 @@ def register_pages(*, standalone=False):
         )
 
         ui.add_css("""
+            .lab-result-sidebar:has(.v01a-fixed-controls) {
+                gap: 8px; overflow: hidden;
+            }
+            .v01a-fixed-controls { flex: 0 0 auto; gap: 6px; }
+            .v01a-visualization-context {
+                flex: 1 1 0; min-height: 0; gap: 4px; overflow: hidden;
+            }
+            .v01a-visualization-context > .q-tabs { flex: 0 0 auto; }
+            .v01a-tab-panels {
+                width: 100%; flex: 1 1 0; min-height: 0;
+                overflow-y: auto; background: transparent;
+            }
+            @media (max-height: 650px) {
+                .lab-result-sidebar:has(.v01a-fixed-controls) { overflow-y: auto; }
+                .v01a-visualization-context { flex: 1 0 100px; }
+            }
             .v01a-layout { width: 100%; height: 100%; min-height: 0; }
             .v01a-viewport {
                 position: relative; width: 100%; min-width: 0; min-height: 520px;
@@ -104,11 +120,22 @@ def register_pages(*, standalone=False):
             }
         """)
 
+        with workspace.toolbar:
+            with ui.row().classes("items-center gap-x-3 gap-y-1 flex-wrap"):
+                toggles = {
+                    key: ui.checkbox(label, value=True).props("dense").classes("text-sm")
+                    for key, label in (
+                        ("walls", "Walls"), ("colors", "Room colors"),
+                        ("grid", "Grid"), ("edges", "Outlines"),
+                        ("foundation", "Foundation"), ("labels", "Room labels"),
+                    )
+                }
+
         with workspace.main("3D View").classes("v01a-layout"):
             with ui.element("div").classes("v01a-viewport") as viewport:
                 payload_status = ui.label("Starting viewer…").classes("v01a-status")
-        with workspace.controls:
-            ui.label("Saved P-03-A result").classes("text-base font-semibold")
+        with workspace.controls.classes("v01a-fixed-controls"):
+            ui.label("Saved P-03-A result").classes("text-sm font-semibold")
             run_picker = ui.select({}, label="Run").props(
                 "outlined dense clearable options-dense"
             ).classes("w-full")
@@ -116,34 +143,31 @@ def register_pages(*, standalone=False):
                 "outlined dense clearable options-dense"
             ).classes("w-full")
             ui.separator()
-            ui.label("Camera").classes("text-base font-semibold")
+            ui.label("Camera").classes("text-sm font-semibold")
             camera_picker = ui.radio(
                 {"orthographic": "Orthographic", "perspective": "Perspective"},
                 value="orthographic",
-            ).props("dense").classes("w-full")
-            view_picker = ui.select(
-                {key: key.title() for key in ("isometric", "top", "front", "rear", "left", "right")},
-                value="isometric", label="View preset",
-            ).props("outlined dense").classes("w-full")
-            reset_button = action_button("Reset camera", role="subtle").props(
-                "dense outline no-caps"
-            )
-            ui.separator()
-            ui.label("Appearance").classes("text-base font-semibold")
+            ).props("dense inline").classes("w-full")
+            with ui.row().classes("w-full items-center gap-2 no-wrap"):
+                view_picker = ui.select(
+                    {key: key.title() for key in ("isometric", "top", "front", "rear", "left", "right")},
+                    value="isometric", label="View preset",
+                ).props("outlined dense").classes("flex-1 min-w-0")
+                reset_button = action_button("Reset", role="subtle", icon="refresh").props(
+                    "dense no-caps"
+                ).tooltip("Reset camera")
             height_label = ui.label("Wall height: 1.0 m").classes("text-sm")
             height_slider = ui.slider(min=0, max=2.8, step=0.1, value=1.0).props("label").classes("w-full")
-            toggles = {
-                key: ui.checkbox(label, value=True).props("dense")
-                for key, label in (
-                    ("walls", "Show walls"), ("colors", "Room colors"),
-                    ("grid", "Show grid"), ("edges", "Edge outlines"),
-                    ("foundation", "Show foundation"), ("labels", "Room labels"),
-                )
-            }
-            ui.separator()
             result_status = ui.label("Loading saved runs…").classes(
-                "text-sm whitespace-pre-wrap lab-muted"
+                "text-xs whitespace-pre-wrap lab-muted"
             )
+
+        with workspace.context("3D View").classes("v01a-visualization-context"):
+            with ui.tabs().props("dense align=left no-caps").classes("w-full") as tabs:
+                evaluation_tab = ui.tab("Evaluation")
+            with ui.tab_panels(tabs, value=evaluation_tab).classes("v01a-tab-panels"):
+                with ui.tab_panel(evaluation_tab).classes("p-0"):
+                    ui.label("No evaluation overlays available yet.").classes("text-sm lab-muted")
 
         client = ui.context.client
         await client.connected()

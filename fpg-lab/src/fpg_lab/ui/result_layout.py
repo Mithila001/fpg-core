@@ -36,7 +36,7 @@ class ResultWorkspace:
             shell(None)
         ui.query(".nicegui-content").classes("lab-result-root")
         with ui.column().classes("lab-result-frame"):
-            with ui.row().classes("lab-result-toolbar"):
+            with ui.row().classes("lab-result-toolbar") as self.toolbar:
                 with ui.row().classes("items-center gap-3 min-w-0 flex-wrap"):
                     ui.link(back_label, back_link).classes("text-sm lab-muted no-underline")
                     ui.label(title).classes("text-lg font-semibold lab-text")
