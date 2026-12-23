@@ -147,7 +147,7 @@ async function createViewer(container, controlsUrl, projection) {
     container, scene, camera, renderer, controls, OrbitControls, projection, disposed: false,
     frame: 0, payload: null, resizeObserver: null, onPageHide: null,
     model, grid, modelRadius: 5, viewHeight: 12,
-    settings: { wallHeight: 1, walls: true, colors: true, grid: true, edges: true, foundation: true },
+    settings: { wallHeight: 1, walls: true, colors: true, grid: true, edges: true, foundation: true, labels: true },
   };
   state.resizeObserver = new ResizeObserver(() => resize(state));
   state.resizeObserver.observe(container);
@@ -164,6 +164,59 @@ async function createViewer(container, controlsUrl, projection) {
   resetCamera(state);
   draw();
   return true;
+}
+
+function roomLabelMesh(room, units) {
+  const layout = room.label_layout;
+  if (!layout?.regions.length) return null;
+  const canvas = document.createElement("canvas");
+  const ctx = canvas.getContext("2d");
+  const name = String(room.label).trim().toUpperCase();
+  const area = layout.area.toFixed(1) + " m²";
+  const words = name.split(/\s+/);
+  const variants = [[name]];
+  for (let i = 1; i < words.length; i++) {
+    variants.push([words.slice(0, i).join(" "), words.slice(i).join(" ")]);
+  }
+  let best = null;
+  for (const lines of variants) {
+    ctx.font = "600 100px system-ui, sans-serif";
+    const nameWidth = Math.max(...lines.map(line => ctx.measureText(line).width));
+    ctx.font = "400 75px system-ui, sans-serif";
+    const width = Math.max(nameWidth, ctx.measureText(area).width) + 16;
+    const height = lines.length * 120 + 105;
+    for (const [l, b, r, t] of layout.regions) {
+      for (const rotated of [false, true]) {
+        const availableWidth = (rotated ? t-b : r-l) / units;
+        const availableHeight = (rotated ? r-l : t-b) / units;
+        const scale = Math.min(0.0022, availableWidth / width, availableHeight / height);
+        // Prefer unrotated, unwrapped text when sizes are nearly equal.
+        const score = scale * (rotated ? 0.97 : 1) * (lines.length > 1 ? 0.98 : 1);
+        if (!best || score > best.score) {
+          best = {lines, width, height, scale, score, rotated, x:(l+r)/2/units, y:(b+t)/2/units};
+        }
+      }
+    }
+  }
+  if (!best || best.scale <= 0) return null;
+  canvas.width = Math.ceil(best.width);
+  canvas.height = Math.ceil(best.height);
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.font = "600 100px system-ui, sans-serif";
+  ctx.fillStyle = "#34434e";
+  best.lines.forEach((line, i) => ctx.fillText(line, canvas.width/2, 60+i*120));
+  ctx.font = "400 75px system-ui, sans-serif";
+  ctx.fillStyle = "#53616b";
+  ctx.fillText(area, canvas.width/2, best.lines.length*120+48);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  const material = new THREE.MeshBasicMaterial({map:texture, transparent:true, depthWrite:false});
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(canvas.width*best.scale, canvas.height*best.scale), material);
+  mesh.position.set(best.x, best.y, 0.004);
+  mesh.rotation.z = best.rotated ? Math.PI/2 : 0;
+  mesh.userData.kind = "label";
+  return mesh;
 }
 
 export function update(container, payload) {
@@ -199,6 +252,8 @@ export function update(container, payload) {
     mesh.userData.roomColor = color.clone();
     mesh.name = String(room.id);
     next.add(mesh);
+    const label = roomLabelMesh(room, units);
+    if (label) next.add(label);
   }
   // Joined footprints avoid duplicate faces and gaps at wall junctions.
   for (const footprint of payload?.wall_footprints ?? []) {
@@ -233,6 +288,7 @@ export function update(container, payload) {
   }
   for (const mesh of state.model.children) {
     mesh.geometry.dispose();
+    mesh.material.map?.dispose();
     mesh.material.dispose();
   }
   state.scene.remove(state.model);
@@ -303,6 +359,9 @@ function applySettings(state) {
         object.scale.z = visibleHeight / object.userData.height;
         object.visible = s.walls && visibleHeight > 0 &&
           (object.userData.kind !== "edge" || s.edges);
+        break;
+      case "label":
+        object.visible = s.labels;
         break;
       case "foundation":
         object.visible = s.foundation;

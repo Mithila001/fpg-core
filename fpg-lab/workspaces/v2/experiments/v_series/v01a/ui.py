@@ -14,6 +14,7 @@ from fpg_lab.ui.result_layout import ResultWorkspace
 
 
 from .walls import wall_payload
+from .labels import label_regions
 
 
 def _case_payload(record, case):
@@ -32,6 +33,10 @@ def _case_payload(record, case):
         document["floor_plan"], document, name, "Saved P-03-A floor plan",
     )
     payload.update(wall_payload(document["floor_plan"], document["project_units_per_meter"]))
+    room_types = {room["id"]: room["room_type"] for room in document["floor_plan"]["rooms"]}
+    for room in payload.get("rooms", []):
+        if room_types[room["id"]] not in ("hallway", "veranda"):
+            room["label_layout"] = label_regions(room["ring"], payload["units"])
     return payload
 
 
@@ -132,7 +137,7 @@ def register_pages(*, standalone=False):
                 for key, label in (
                     ("walls", "Show walls"), ("colors", "Room colors"),
                     ("grid", "Show grid"), ("edges", "Edge outlines"),
-                    ("foundation", "Show foundation"),
+                    ("foundation", "Show foundation"), ("labels", "Room labels"),
                 )
             }
             ui.separator()

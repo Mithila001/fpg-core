@@ -244,3 +244,15 @@ def test_cased_opening_arch_and_header():
     assert solid(11, 1.9)
     assert solid(20, 2.2)
     assert not solid(11, 0.5)
+
+
+def test_label_regions_stay_inside_concave_room():
+    from shapely.geometry import Polygon, box
+    from experiments.v_series.v01a.labels import label_regions
+
+    ring = [(0, 0), (40, 0), (40, 10), (15, 10), (15, 30), (0, 30)]
+    result = label_regions(ring, 10)
+    assert result["area"] == 7.0
+    assert result["regions"]
+    interior = Polygon(ring).buffer(-1.5, join_style=2)
+    assert all(interior.covers(box(*region)) for region in result["regions"])
