@@ -1,10 +1,11 @@
 """Trial-local settings and immutable input snapshots."""
-import json
 from dataclasses import dataclass
 from math import isfinite
 from pathlib import Path
 
-CONFIG_PATH = Path(__file__).with_name("configuration.json")
+from fpg_lab.foundation.configuration import experiment_settings, read_config as read_document
+
+CONFIG_PATH = Path(__file__).with_name("configuration.toml")
 
 
 @dataclass(frozen=True)
@@ -31,8 +32,7 @@ def with_seeding_defaults(config):
         raise ValueError("Trial configuration must be an object")
     if "seeding" in config:
         return config
-    with CONFIG_PATH.open(encoding="utf-8-sig") as stream:
-        return {**config, "seeding": json.load(stream)["seeding"]}
+    return {**config, "seeding": read_document(CONFIG_PATH)["seeding"]}
 
 
 def validate_seeding(settings):
@@ -61,9 +61,11 @@ def validate_seeding(settings):
             seen.add(key)
 
 
-def read_config(path=CONFIG_PATH):
-    with Path(path).open(encoding="utf-8-sig") as stream:
-        config = with_seeding_defaults(json.load(stream))
+def read_config(path=None):
+    config = with_seeding_defaults(
+        experiment_settings(CONFIG_PATH.parent, CONFIG_PATH.name)
+        if path is None or Path(path) == CONFIG_PATH else read_document(path)
+    )
     validate_config(config)
     return config
 

@@ -1,66 +1,73 @@
-"""Run-local JSON snapshots and append-only observations."""
+"""T01A run snapshots, replay observations and process recovery."""
 
-import json
 import os
-from contextlib import contextmanager
-from pathlib import Path
-from threading import Lock
-from time import sleep
-from uuid import uuid4
 
-from fpg_lab.foundation.serialization import to_jsonable
+from fpg_lab.foundation.execution import claim_file
+from fpg_lab.foundation.json_storage import read_json, write_json
+from fpg_lab.foundation.run_storage import (
+    list_runs, metadata, new_run, now, observation_path, run_root, write_metadata, write_snapshot,
+)
 
-from fpg_lab.foundation.settings import DATA_DIR
-
-ROOT = DATA_DIR / "t01a"
-_snapshot_lock = Lock()
+ROOT = run_root("t_series", "t01a")
+CONFIG_KEYS = ("request", "profile", "settings", "provenance", "versions", "effective_core")
 
 
 def create(root=None):
-    parent = Path(root or ROOT)
-    parent.mkdir(parents=True, exist_ok=True)
-    path = parent / uuid4().hex
-    path.mkdir(parents=True, exist_ok=False)
-    return path
+    return new_run(ROOT if root is None else root)
 
 
 def snapshot(path, data, *, name="manifest"):
-    target = path / f"{name}.json"
-    temporary = path / f"{name}.tmp"
-    temporary.write_text(json.dumps(to_jsonable(data), indent=2, allow_nan=False), encoding="utf-8")
-    # Windows readers outside this process can briefly block atomic replacement.
-    for attempt in range(10):
-        try:
-            with _snapshot_lock:
-                os.replace(temporary, target)
-            break
-        except PermissionError:
-            if attempt == 9:
-                raise
-            sleep(0.05)
+    if name != "manifest":
+        write_json(path / f"{name}.zlib", data, durable=False)
+        return
+    summary = {key: data[key] for key in ("run_id", "status", "process_id", "evaluated", "stop_reason") if key in data}
+    previous = metadata(path) if (path / "metadata.json").is_file() else {}
+    summary["created_at"] = previous.get("created_at", now())
+    config = {key: data[key] for key in CONFIG_KEYS if key in data}
+    # Publish resolved Core settings once they are available.
+    summary["configuration_keys"] = sorted(config)
+    if summary["configuration_keys"] == previous.get("configuration_keys"):
+        config = None
+    write_snapshot(path, config, {k: v for k, v in data.items() if k not in CONFIG_KEYS}, summary)
 
 
-def append(path, record, *, name="observations"):
-    with (path / f"{name}.jsonl").open("a", encoding="utf-8") as stream:
-        stream.write(json.dumps(to_jsonable(record), allow_nan=False) + "\n")
-        stream.flush()
+def append(path, record, *, name="observations", index=None):
+    if name == "history":
+        target = path / "history" / f"{index}.zlib"
+    else:
+        target = observation_path(path, record["evaluation_id"])
+    write_json(target, record, durable=False)
 
 
 def read(path, *, name="manifest"):
-    with _snapshot_lock:
-        return json.loads((Path(path) / f"{name}.json").read_text(encoding="utf-8"))
+    if name != "manifest":
+        return read_json(path / f"{name}.zlib")
+    result = read_json(path / "results.zlib")
+    summary = metadata(path)
+    result["status"] = summary["status"]
+    if "stop_reason" in summary:
+        result["stop_reason"] = summary["stop_reason"]
+    return {**read_json(path / "configuration.json"), **result}
+
+
+def has_observation(path, index):
+    return observation_path(path, index).is_file()
+
+
+def observation(path, index):
+    return read_json(observation_path(path, index))
 
 
 def observations(path):
-    file = Path(path) / "observations.jsonl"
-    if file.exists():
-        with file.open(encoding="utf-8") as stream:
-            yield from (json.loads(line) for line in stream if line.strip())
+    index = 1
+    while (target := observation_path(path, index)).is_file():
+        yield read_json(target)
+        index += 1
 
 
 def recover(path):
     """Mark a run interrupted when its recorded local process no longer exists."""
-    data = read(path)
+    data = metadata(path)
     pid = data.get("process_id")
     if data.get("status") not in ("running", "solving") or not isinstance(pid, int):
         return data
@@ -92,19 +99,13 @@ def recover(path):
     if not alive:
         data["status"] = "interrupted"
         data["stop_reason"] = "process_exit"
-        snapshot(path, data)
+        write_metadata(path, data)
     return data
 
 
 def runs(limit=None):
-    """Return run summaries, recovering interrupted runs before returning them."""
-    if not ROOT.exists():
-        return []
-    folders = sorted(ROOT.iterdir(), key=lambda path: path.stat().st_mtime, reverse=True)
     summaries = []
-    for folder in folders[:limit]:
-        if not (folder / "manifest.json").is_file():
-            continue
+    for folder, _ in list_runs(ROOT)[:limit]:
         try:
             summaries.append((folder, recover(folder)))
         except (OSError, ValueError, KeyError):
@@ -112,32 +113,5 @@ def runs(limit=None):
     return summaries
 
 
-@contextmanager
 def claim():
-    """Allow one trial operation across the UI and headless processes."""
-    ROOT.mkdir(parents=True, exist_ok=True)
-    with (ROOT / ".active.lock").open("a+b") as stream:
-        stream.seek(0, os.SEEK_END)
-        if stream.tell() == 0:
-            stream.write(b"0")
-            stream.flush()
-        stream.seek(0)
-        try:
-            if os.name == "nt":
-                import msvcrt
-
-                msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
-            else:
-                import fcntl
-
-                fcntl.flock(stream.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError as exc:
-            raise RuntimeError("Another T01A operation is active") from exc
-        try:
-            yield
-        finally:
-            if os.name == "nt":
-                stream.seek(0)
-                msvcrt.locking(stream.fileno(), msvcrt.LK_UNLCK, 1)
-            else:
-                fcntl.flock(stream.fileno(), fcntl.LOCK_UN)
+    return claim_file(ROOT / ".active.lock", "Another T01A operation is active")

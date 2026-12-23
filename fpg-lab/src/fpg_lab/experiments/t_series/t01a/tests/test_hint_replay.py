@@ -1,35 +1,25 @@
 """Focused checks for replay indexing and stored hint-map layers."""
 
-import json
+from fpg_lab.experiments.t_series.t01a import storage
 
 from fpg_lab.experiments.t_series.t01a.archive_canvas import hint_payload
 from fpg_lab.experiments.t_series.t01a.hint_replay import ObservationIndex
 
 
 def test_replay_index_incremental_commit_and_seek(tmp_path):
-    log = tmp_path / "observations.jsonl"
-    log.write_text(
-        json.dumps({"evaluation_id": 1, "score": 0}) + "\n"
-        + json.dumps({"evaluation_id": 2, "score": 90}) + "\n",
-        encoding="utf-8",
-    )
+    storage.append(tmp_path, {"evaluation_id": 1, "score": 0})
+    storage.append(tmp_path, {"evaluation_id": 2, "score": 90})
     index = ObservationIndex(tmp_path)
     index.sync(1)
-    assert len(index.offsets) == 1
     assert index.read(1)["score"] == 0
     assert index.read(2) is None
-    index.sync(2)
-    assert index.positions == {1: 1, 2: 2}
-    assert index.read(2)["score"] == 90
-    with log.open("a", encoding="utf-8") as stream:
-        stream.write('{"evaluation_id": 3')
     index.sync(3)
-    assert len(index.offsets) == 2
-    with log.open("a", encoding="utf-8") as stream:
-        stream.write(', "score": 72}\n')
+    assert index.count == 2
+    assert index.read(2)["score"] == 90
+    storage.append(tmp_path, {"evaluation_id": 3, "score": 72})
     index.sync(3)
     assert index.read(3)["score"] == 72
-    assert index.positions[3] == 3
+    assert index.contains(3)
 
 
 def test_hint_layers_are_independent_and_preserve_geometry():

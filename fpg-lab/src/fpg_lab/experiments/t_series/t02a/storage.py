@@ -1,31 +1,27 @@
-"""Trial-local manifests and independently compressed, seekable observations."""
-import json
-import os
-import struct
-import zlib
+"""T02A file-backed and temporary replay storage."""
+
 from dataclasses import dataclass, field
-from io import BytesIO
 from pathlib import Path
 from threading import Lock
-from time import sleep
 from uuid import uuid4
 
-from fpg_lab.foundation.serialization import to_jsonable
+from fpg_lab.foundation.json_storage import decode_json, encode_json, read_json, write_bytes
+from fpg_lab.foundation.run_storage import (
+    list_runs, metadata, new_run, observation_path, run_root, write_snapshot,
+)
 
-from fpg_lab.foundation.settings import DATA_DIR
-
-ROOT = DATA_DIR / "t02a"
-VERSION = 2
-OBSERVATIONS = "observations.bin"
+ROOT = run_root("t_series", "t02a")
+VERSION = 3
 MAX_TEMPORARY_BYTES = 128 * 1024 * 1024
-_LENGTH = struct.Struct(">I")
+CONFIG_KEYS = ("request", "configuration", "settings", "provenance", "effective_core")
 _lock = Lock()
 
 
 @dataclass
 class _TemporaryRun:
     path: Path
-    observations: BytesIO = field(default_factory=BytesIO)
+    observations: dict[int, bytes] = field(default_factory=dict)
+    observation_bytes: int = 0
     manifest: bytes | None = None
 
 
@@ -40,11 +36,8 @@ def create(root=None, *, save_results=True):
     """Create a saved run or replace the previous process-local temporary run."""
     global _temporary
     parent = Path(root) if root is not None else ROOT
-    path = parent / uuid4().hex
     with _lock:
-        if save_results:
-            parent.mkdir(parents=True, exist_ok=True)
-            path.mkdir()
+        path = new_run(parent) if save_results else parent / uuid4().hex
         _temporary = None if save_results else _TemporaryRun(path)
     return path
 
@@ -54,114 +47,70 @@ def is_temporary(path):
         return _memory(path) is not None
 
 
-def _json_bytes(data):
-    return json.dumps(to_jsonable(data), allow_nan=False, separators=(",", ":")).encode("utf-8")
-
-
 def snapshot(path, data):
-    payload = _json_bytes(data)
     with _lock:
         memory = _memory(path)
         if memory is not None:
-            memory.manifest = payload
+            memory.manifest = encode_json(data, compressed=True)
             return
-    target = path / "manifest.json"
-    temp = path / "manifest.tmp"
-    temp.write_bytes(payload)
-    for attempt in range(10):
-        try:
-            with _lock:
-                os.replace(temp, target)
-            return
-        except PermissionError:
-            if attempt == 9:
-                raise
-            sleep(.05)
+        summary = {key: data[key] for key in (
+            "run_id", "created_at", "status", "evaluated", "passing_cells", "best_score", "save_results",
+        ) if key in data}
+        configuration = {key: data[key] for key in CONFIG_KEYS if key in data}
+        previous = metadata(path) if (path / "metadata.json").is_file() else {}
+        summary["configuration_keys"] = sorted(configuration)
+        if summary["configuration_keys"] == previous.get("configuration_keys"):
+            configuration = None
+        result = {key: value for key, value in data.items() if key not in CONFIG_KEYS}
+        write_snapshot(path, configuration, result, summary)
 
 
 def read(path):
     with _lock:
         memory = _memory(path)
         if memory is not None:
-            payload = memory.manifest
-            if payload is None:
+            if memory.manifest is None:
                 raise FileNotFoundError("Temporary run has no manifest yet")
+            data = decode_json(memory.manifest, compressed=True)
         else:
-            payload = (path / "manifest.json").read_bytes()
-    data = json.loads(payload)
+            data = {**read_json(path / "configuration.json"), **read_json(path / "results.zlib")}
     if data.get("version") != VERSION:
         raise ValueError("Unsupported T02A result format; start a new run")
     return data
 
 
 def append(path, record):
-    # Each frame is independently decompressible. Its byte offset stays valid
-    # while more frames are appended, in both the file and memory backends.
-    payload = zlib.compress(_json_bytes(record), level=1)
-    frame = _LENGTH.pack(len(payload)) + payload
+    index = record["evaluation_id"]
+    target = observation_path(path, index)
+    payload = encode_json(record, compressed=True)
     with _lock:
         memory = _memory(path)
         if memory is not None:
-            stream = memory.observations
-            offset = stream.seek(0, os.SEEK_END)
-            if offset + len(frame) > MAX_TEMPORARY_BYTES:
+            old_size = len(memory.observations.get(index, b""))
+            size = memory.observation_bytes - old_size + len(payload)
+            if size > MAX_TEMPORARY_BYTES:
                 raise MemoryError("Temporary result limit (128 MiB) reached; enable Save results or reduce the evaluation budget")
-            stream.write(frame)
-            return offset
-        with (path / OBSERVATIONS).open("ab") as stream:
-            offset = stream.tell()
-            stream.write(frame)
-            return offset
+            memory.observations[index] = payload
+            memory.observation_bytes = size
+        else:
+            write_bytes(target, payload, durable=False)
+    return index
 
 
-def _read_frame(stream, offset):
-    stream.seek(offset)
-    header = stream.read(_LENGTH.size)
-    if len(header) != _LENGTH.size:
-        raise ValueError("Missing observation header")
-    size = _LENGTH.unpack(header)[0]
-    payload = stream.read(size)
-    if len(payload) != size:
-        raise ValueError("Incomplete observation record")
-    try:
-        return json.loads(zlib.decompress(payload))
-    except zlib.error as exc:
-        raise ValueError("Invalid compressed observation") from exc
-
-
-def observation(path, offset):
+def observation(path, index):
     with _lock:
         memory = _memory(path)
         if memory is not None:
-            return _read_frame(memory.observations, offset)
-        with (path / OBSERVATIONS).open("rb") as stream:
-            return _read_frame(stream, offset)
+            if index not in memory.observations:
+                raise FileNotFoundError(f"Observation {index} was not found")
+            return decode_json(memory.observations[index], compressed=True)
+        return read_json(observation_path(path, index))
 
 
 def runs():
+    records = list_runs(ROOT)
     with _lock:
-        temporary_path = _temporary.path if _temporary is not None else None
-    paths = list(ROOT.iterdir()) if ROOT.exists() else []
-    if temporary_path is not None and temporary_path not in paths:
-        paths.append(temporary_path)
-    records = []
-    for path in paths:
-        try:
-            if path == temporary_path or path.is_dir():
-                records.append((path, read(path)))
-        except (OSError, ValueError):
-            continue
+        memory = _temporary
+        if memory is not None and memory.manifest is not None:
+            records.append((memory.path, decode_json(memory.manifest, compressed=True)))
     return sorted(records, key=lambda item: item[1].get("created_at", ""), reverse=True)
-
-
-def passing_index(path, data, *, start=0):
-    """Read only committed observations if an index is absent."""
-    if "passing_candidates" in data:
-        return data["passing_candidates"][start:]
-    result = []
-    for offset in data.get("offsets", [])[start:]:
-        r = observation(path, offset)
-        if r["scores"]["passed"]:
-            result.append({"evaluation_id": r["evaluation_id"], "score": r["scores"]["score"],
-                           "passed": True, "cell": r["cell"], "offset": offset})
-    return result

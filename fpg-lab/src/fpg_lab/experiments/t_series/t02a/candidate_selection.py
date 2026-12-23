@@ -1,9 +1,9 @@
 """Score-ranked selection of retained and historical passing candidates."""
 
 
-def ranked_candidates(data, mode, legacy_passing=()):
+def ranked_candidates(data, mode):
     if mode=="passing_all":
-        rows=data.get("passing_candidates",legacy_passing)
+        rows=data.get("passing_candidates", [])
     else:
         rows=data.get("elites",[])
         if mode=="passing_archive":

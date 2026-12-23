@@ -21,13 +21,13 @@ python -m pytest src/fpg_lab/experiments/t_series/t01a/tests -q
 The trial pins pyribs 0.12.0 and declares NumPy locally; neither is a new normal
 Lab dependency. Restart Lab after installing. The setup page is
 `/experiments/t01a`; it reads saved request templates and the dedicated
-`system_configuration.experimental.json` beside this README on each run start.
+`system_configuration.experimental.toml` beside this README on each run start.
 The setup page remembers its request, selected template and search settings in
 the current browser tab's session, including when returning from a run. These
 drafts do not change saved templates or the trial profile.
 The CLI uses the same file by default. Use `--profile` or `--profile-id`
 explicitly for a comparison profile and `--request` or `--template-id` for input.
-Template and comparison-profile IDs come from `config/local/trial-catalog.json`.
+Template and comparison-profile IDs come from `config/local/trial-catalog.toml`.
 Use `--output` to select a custom result folder.
 A seed asset wrapper or the inner document is accepted.
 
@@ -134,18 +134,11 @@ If the budget expires without passing candidates, the run finishes as
 
 ## Recorded results and visualization
 
-Each run is saved under `data/t01a/<run_id>/` unless an
-alternate output parent is supplied. The version 3 manifest contains
-effective inputs, provenance, settings, archive axis metadata, progress, archive,
-batch summaries and lifecycle counts. Earlier manifests retain their original
-three-axis ranges and are still viewable. `observations.jsonl` records individual evaluations
-with source (random or mutation), batch ID, sampled parent evaluation ID
-and parent score/type, and actual committed outcome. Rejected fallback parents
-are identified by the critical score type. Both score categories and each
-clearance rule outcome are recorded in the scoring result and replay inspector.
-Valid elite sampling is observed at the public pyribs archive API.
-`history.jsonl` holds batch statistics; `current.json` is a bounded live
-snapshot, possibly ahead of the last committed archive.
+Runs default to `data/t_series/t01a/runs/<run_id>/`. The run directory contains
+effective configuration, metadata, the archive and current result snapshot,
+and independently compressed observations and history entries. Observations
+record mutation source, batch ID, sampled parent, and committed outcome.
+The bounded `current.zlib` view may be ahead of the last committed archive.
 
 Lifecycle counts distinguish generated proposals from started evaluations.
 Outcomes distinguish new cells, replacements, usable candidates that did

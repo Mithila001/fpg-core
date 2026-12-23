@@ -54,9 +54,12 @@ High coverage is not a proof of geometric feasibility.
 
 See the [generation and allocation rationale](../../../../../docs/experiments/ma1-generation.md).
 
+For a saved headless run, use
+`python -m fpg_lab.experiments.m_series.ma1 --preset Full --profile research-default`.
+
 ## Local data
 
-- `configuration.default.json`: independent preprocessing, solver, post-processing,
+- `configuration.default.toml`: independent preprocessing, solver, post-processing,
   opening policies, scoring and M-A-1 coverage settings. `ma1.room_sizing` contains regular rooms
   (minimum width, aspect ratio and three area ranges) and special rooms (garage,
   veranda and hallway). Dimensions are in project units and areas in square units.
@@ -83,9 +86,9 @@ See the [generation and allocation rationale](../../../../../docs/experiments/ma
   disable or `preferred_axis: y` to prefer the other orientation. Active local
   profiles receive the default preference if missing; explicit settings and
   historical run snapshots are preserved.
-- `requirements.default.json` and `requirements.average.json`: initial Full and
+- `requirements.default.toml` and `requirements.average.toml`: initial Full and
   Average presets.
-- `config/state.json`: named requirements presets, profiles and setup controls; old local profiles are
+- `config/state.toml`: named requirements presets, profiles and setup controls; old local profiles are
   upgraded on read. Legacy presets resolve their previous majority size once;
   old profiles adopt the new generation defaults while retaining unrelated
   settings. A valid legacy minimum hallway area is retained. A copy of the
@@ -93,9 +96,8 @@ See the [generation and allocation rationale](../../../../../docs/experiments/ma
   `config/local/ma1/state.pre-generation-v3.json`. Historical run snapshots
   retain their original configuration and remain retryable. Legacy hint-map
   data is preserved but not used.
-- `data/ma1/runs/<id>.zlib`: losslessly compressed JSON run snapshots and results.
-  Each run is compressed independently with zlib. Earlier plain JSON run files
-  are not read by this format.
+- `data/m_series/ma1/runs/<id>/` contains metadata, the resolved configuration,
+  and a compressed JSON result.
 
 Git tracks the bundled state. Lab writes local edits and migration backups to
 `config/local/ma1/`. The runtime uses atomic writes,

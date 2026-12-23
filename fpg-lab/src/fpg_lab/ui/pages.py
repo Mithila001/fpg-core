@@ -1,20 +1,25 @@
 """Lab catalogue of active experiment workspaces."""
 
+from importlib import import_module
+
 from nicegui import ui
 
-from fpg_lab.experiments.m_series import register_flagships
-from fpg_lab.experiments.t_series import register_trials
+from fpg_lab.foundation.discovery import discover
 
 from .components import action_button, format_experiment_code, shell
 
 
 def register_pages():
-    series = (register_flagships(), register_trials())
+    series = {}
+    for family, code, module_name in discover():
+        handler = getattr(import_module(module_name), "register_pages", None)
+        if handler is not None:
+            series.setdefault(family, {})[code] = handler()
 
     @ui.page("/")
     def home():
         shell("Experiments")
-        for experiments in series:
+        for experiments in series.values():
             if not experiments:
                 continue
             with ui.element("div").classes("w-full grid gap-3").style(

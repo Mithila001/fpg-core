@@ -27,7 +27,7 @@ def new_manifest(path, request, config, settings, provenance=None):
             "request":request,"configuration":config,"provenance":provenance or {},
             "configuration_hash":sha256(json.dumps(config,sort_keys=True,allow_nan=False).encode()).hexdigest(),
             "evaluated":0,"passed":0,"provisional":0,"elapsed":0.,"capacity":0,
-            "coverage":0.,"passing_cells":0,"best_score":None,"elites":[],"offsets":[],"passing_candidates":[],
+            "coverage":0.,"passing_cells":0,"best_score":None,"elites":[],"observation_ids":[],"passing_candidates":[],
             "history":[],"stage_timings":{},"lifecycle":{"random":0,"guided_random":0,"mutation":0,"new":0,
                 "replaced":0,"not_improved":0},"error":None}
 
@@ -46,6 +46,7 @@ def run(request, config, settings, *, path, cancel=None, provenance=None, manife
         validate_config(config)
         request = FloorPlanRequest.model_validate(request).model_dump(mode="json")
         core = CoreConfigCodec().validate_for_flow(config["preprocessing_profile"],"t02a")
+        data["effective_core"] = core.payload
         prepared = FpgCoreAdapter(core.config).preprocess(request,debug=False).result
         encoding = Encoding(prepared)
         search = config["search"]
@@ -116,18 +117,17 @@ def run(request, config, settings, *, path, cancel=None, provenance=None, manife
                       "rectangles":[asdict(r) for r in decoded],"scores":score,
                       "measures":raw,"archive_measures":archive_values,"cell":index,"outcome":outcome,
                       "hint_map":to_jsonable(hints),"snapping":snapping,"timings":times}
-            offset = storage.append(path,record)
-            data["offsets"].append(offset)
+            data["observation_ids"].append(storage.append(path, record))
             data["evaluated"] = number
             data["passed" if score["passed"] else "provisional"] += 1
             if score["passed"]:
                 data["passing_candidates"].append({"evaluation_id":number,"score":score["score"],
-                    "passed":True,"cell":index,"offset":offset})
+                    "passed":True,"cell":index})
             data["lifecycle"][outcome] += 1
             if outcome != "not_improved":
                 elites[index] = {"evaluation_id":number,"cell":index,"score":score["score"],
                                  "passed":score["passed"],"measures":raw,
-                                 "archive_measures":archive_values,"offset":offset}
+                                 "archive_measures":archive_values}
             if number % settings.batch_size == 0 or number == settings.evaluations:
                 _progress(data,elites,search_started)
                 storage.snapshot(path,data)

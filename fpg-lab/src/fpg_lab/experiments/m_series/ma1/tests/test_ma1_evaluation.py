@@ -1,6 +1,7 @@
 """Profile and visualization contracts for the MA1 evaluation workspace."""
 from copy import deepcopy
 
+from fpg_lab.foundation.configuration import read_config
 from fpg_lab.experiments.m_series.ma1.configuration import upgrade_profile
 from fpg_lab.experiments.m_series.ma1.evaluation_view import (
     EVALUATORS,
@@ -18,7 +19,7 @@ from fpg_lab.experiments.m_series.ma1.storage import ROOT, read_json
 
 
 def test_default_profile_and_upgrade(tmp_path):
-    default = read_json(ROOT / "configuration.default.json")
+    default = read_config(ROOT / "configuration.default.toml")
     previous = deepcopy(default)
     previous["ma1"].pop("evaluation_version")
     previous["floor_plan_scoring"] = {}
@@ -73,7 +74,7 @@ def test_independent_diagnostic_does_not_replace_official_validity():
 
 
 def test_privacy_upgrade_preserves_existing_traffic_thresholds():
-    default = read_json(ROOT / "configuration.default.json")
+    default = read_config(ROOT / "configuration.default.toml")
     previous = deepcopy(default)
     previous["ma1"]["evaluation_version"] = 1
     rules = previous["floor_plan_scoring"]["evaluators"]

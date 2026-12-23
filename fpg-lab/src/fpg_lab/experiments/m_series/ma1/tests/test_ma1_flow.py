@@ -6,6 +6,7 @@ import pytest
 
 from fpg_core.domain import FloorPlan, Point, Polygon, RoomType
 from fpg_core.floor_plan_solver import SeedSource
+from fpg_lab.foundation.configuration import read_config
 from fpg_lab.experiments.m_series.ma1 import flow
 from fpg_lab.experiments.m_series.ma1.export import export_stage
 from fpg_lab.experiments.m_series.ma1.preprocessing import hallway_selection
@@ -101,7 +102,7 @@ def test_refinement_failures_keep_latest_plan(tmp_path, monkeypatch, outcomes, c
         profile["floor_plan_solver"]["refinement_b"]["solver"]["max_time_seconds"] = 7
         profile["floor_plan_solver"]["refinement_b"]["seed"]["position_tolerance"] = 9
         runtime.save_profile("grid-test", profile)
-        run_id = flow.start(runtime, read_json(ROOT / "requirements.default.json"),
+        run_id = flow.start(runtime, read_config(ROOT / "requirements.default.toml"),
                             hallway_count=2, refinement_rounds=3, random_seed=19,
                             configuration_id="grid-test", refinement_choice=choice)
         record = wait(runtime, run_id)
@@ -135,7 +136,7 @@ def test_preparation_and_pipeline_retry(tmp_path, monkeypatch):
     monkeypatch.setattr(flow, "generate_floor_plan", solve)
     runtime = Runtime(tmp_path, adapter_factory=Adapter)
     try:
-        request = read_json(ROOT / "requirements.default.json")
+        request = read_config(ROOT / "requirements.default.toml")
         run_id = flow.start(runtime, request, hallway_count=2, refinement_rounds=1, random_seed=19)
         record = wait(runtime, run_id)
         assert record["status"] == "completed", record["error"]
@@ -202,7 +203,7 @@ def test_failed_run_analysis_uses_original_snapshot(tmp_path, monkeypatch):
     runtime = Runtime(tmp_path, adapter_factory=Adapter)
     try:
         run_id = flow.start(
-            runtime, read_json(ROOT / "requirements.average.json"),
+            runtime, read_config(ROOT / "requirements.average.toml"),
             hallway_count=2, random_seed=42, retry_until_feasible=True,
         )
         record = wait(runtime, run_id)
@@ -243,7 +244,7 @@ def test_unproven_or_invalid_run_is_not_diagnosable(status):
 def test_solver_range_and_count_independent_floor(tmp_path):
     runtime = Runtime(tmp_path)
     try:
-        request = read_json(ROOT / "requirements.average.json")
+        request = read_config(ROOT / "requirements.average.toml")
         fixed = flow.prepare(runtime, request, hallway_count=1, random_seed=7)
         optional = flow.prepare(runtime, request, hallway_mode="solver", hallway_min=1,
                                 hallway_max=3, random_seed=7)
@@ -281,7 +282,7 @@ def test_solver_range_and_count_independent_floor(tmp_path):
 def test_default_refinement_b_and_invalid_choice(tmp_path):
     from copy import deepcopy
 
-    document = read_json(ROOT / "configuration.default.json")
+    document = read_config(ROOT / "configuration.default.toml")
     stages = document["floor_plan_solver"]
     expected = deepcopy(stages["refinement_a"])
     expected["name"] = "refinement_b"
@@ -291,7 +292,7 @@ def test_default_refinement_b_and_invalid_choice(tmp_path):
     runtime = Runtime(tmp_path)
     try:
         with pytest.raises(ValueError, match="Refinement profile"):
-            flow.prepare(runtime, read_json(ROOT / "requirements.average.json"), refinement_choice="c")
+            flow.prepare(runtime, read_config(ROOT / "requirements.average.toml"), refinement_choice="c")
     finally:
         runtime.close()
 
@@ -305,7 +306,7 @@ def test_opening_failure_preserves_post_processed_geometry(tmp_path, monkeypatch
                         lambda *_args, **_kwargs: Execution(Result(floor_plan=empty_plan())))
     runtime = Runtime(tmp_path, adapter_factory=FailingOpenings)
     try:
-        record = wait(runtime, flow.start(runtime, read_json(ROOT / "requirements.default.json"),
+        record = wait(runtime, flow.start(runtime, read_config(ROOT / "requirements.default.toml"),
                                           hallway_count=2, random_seed=19))
         case = record["cases"][0]
         assert record["status"] == "completed"

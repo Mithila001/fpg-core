@@ -10,6 +10,8 @@ where applicable.
 Use the [Lab experiment skill](../.agents/skills/fpg-lab-experiments/SKILL.md)
 and the affected [Core contract](../docs/reference/README.md). Preserve
 experiment IDs and saved parameter values. Choose focused checks in scope.
+Before building a new visualization, inspect and reuse the
+[shared floor-plan canvas](src/fpg_lab/ui/visualization/README.md) where applicable.
 
 ## Implementation Continuity and Completion
 

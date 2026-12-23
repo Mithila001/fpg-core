@@ -28,13 +28,16 @@ and lets the solver choose active hallways. Refinement A or B can be applied for
 up to five rounds. Unsuccessful refinement rounds leave the latest successful
 plan available for subsequent stages. Retry uses the saved input snapshot.
 
+For a saved headless run, use
+`python -m fpg_lab.experiments.m_series.ma2 --preset Full --profile research-default`.
+
 ## Configuration and local data
 
-The bundled `configuration.default.json` contains the default configuration.
+The bundled `configuration.default.toml` contains the default configuration.
 The experiment-owned `ma2` section includes room sizing, coverage and opening
 policy. Project dimensions use project units, and areas use square project
-units. The bundled `requirements.default.json` and
-`requirements.average.json` seed the Full and Average presets. Named local
+units. The bundled `requirements.default.toml` and
+`requirements.average.toml` seed the Full and Average presets. Named local
 profiles and presets may differ from those bundled defaults.
 
 Each small, medium and large room sizing variant stores `min_width`,
@@ -46,8 +49,8 @@ Existing MA2 profiles with a shared width and area pairs still compile. To set
 independent widths, replace all three area pairs for that room type with
 explicit limits and remove its shared width or veranda depth field.
 
-Bundled state lives in `config/state.json`. Lab writes local edits to
-`config/local/ma2/state.json` and compressed runs to `data/ma2/runs/`.
+Bundled state lives in `config/state.toml`. Lab writes local edits to
+`config/local/ma2/state.toml` and compressed runs to `data/m_series/ma2/runs/`.
 The runtime owns the process lock and atomic state writes.
 
 ## Direct Python use
@@ -57,14 +60,14 @@ files to provide concrete inputs. The generation call itself does not read or
 write them, initialize storage or start a server.
 
 ```python
-import json
 from pathlib import Path
+from fpg_lab.foundation.configuration import read_config
 from fpg_lab.experiments.m_series.ma2 import generate
 import fpg_lab.experiments.m_series.ma2 as ma2
 
 root = Path(ma2.__file__).parent
-requirements = json.loads((root / "requirements.average.json").read_text(encoding="utf-8"))
-configuration = json.loads((root / "configuration.default.json").read_text(encoding="utf-8"))
+requirements = read_config(root / "requirements.average.toml")
+configuration = read_config(root / "configuration.default.toml")
 result = generate(
     requirements, configuration, hallway_mode="fixed", hallway_count=2,
     refinement_rounds=1, refinement_choice="a", random_seed=42,

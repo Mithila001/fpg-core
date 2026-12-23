@@ -318,7 +318,8 @@ async def result_page(run_id):
         return
     path = storage.ROOT / run_id
     try:
-        manifest = storage.recover(path)
+        storage.recover(path)
+        manifest = storage.read(path)
     except (OSError, ValueError):
         shell("T01A · Run not found", back_link="/experiments/t01a")
         return

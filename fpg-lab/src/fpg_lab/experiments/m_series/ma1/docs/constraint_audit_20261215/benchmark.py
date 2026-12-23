@@ -6,6 +6,8 @@ budget and seed as its control. Run one process at a time.
 """
 from __future__ import annotations
 
+from fpg_lab.foundation.configuration import read_config
+
 import argparse
 from collections import Counter
 from dataclasses import replace
@@ -60,7 +62,7 @@ def load_case(args):
         if args.snapshot:
             snapshot = json.loads(args.snapshot.read_text())
         else:
-            snapshot = flow.prepare(runtime, read_json(ROOT / f"requirements.{args.preset}.json"),
+            snapshot = flow.prepare(runtime, read_config(ROOT / f"requirements.{args.preset}.toml"),
                                     hallway_count=2, random_seed=args.seed)
         validated = runtime.validate_profile(snapshot["configuration"])
         initial, refinement = flow.effective_profiles(

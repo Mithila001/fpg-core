@@ -11,8 +11,9 @@
 Use a lowercase package directory for each identifier. Keep the experiment's
 algorithm, entry points, documentation and configuration in that directory.
 Put shared series values in its series directory when they are needed. Use
-TOML for new settings. Phase 1 retains existing JSON profiles and presets.
+TOML for editable settings and presets. See the [configuration guide](../../../config/README.md).
 
-M and T discover UI pages from packages that implement page registration.
+The catalogue discovers active packages across the series and registers only
+packages that expose UI pages.
 The active E, P and L directories are available for future work. Historical
 E and P experiments are in the [archive](../../../archive).

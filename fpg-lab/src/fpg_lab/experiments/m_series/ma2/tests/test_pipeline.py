@@ -1,15 +1,15 @@
-import json
 from pathlib import Path
 from types import SimpleNamespace
 from threading import Event
 
+from fpg_lab.foundation.configuration import read_config
 from fpg_lab.experiments.m_series.ma2 import pipeline
 
 ROOT = Path(__file__).resolve().parents[1]
 
 def test_headless_failure_reports_attempt_and_progress(monkeypatch):
-    config = json.loads((ROOT / "configuration.default.json").read_text())
-    request = json.loads((ROOT / "requirements.default.json").read_text())
+    config = read_config(ROOT / "configuration.default.toml")
+    request = read_config(ROOT / "requirements.default.toml")
     result = SimpleNamespace(status="infeasible", solved=False, message="no solution")
     execution = SimpleNamespace(result=result, details=None, metadata=None)
     monkeypatch.setattr(pipeline, "generate_floor_plan", lambda *a, **k: execution)
@@ -22,8 +22,8 @@ def test_headless_failure_reports_attempt_and_progress(monkeypatch):
     assert events
 
 def test_hints_reach_initial_solver(monkeypatch):
-    config = json.loads((ROOT / "configuration.default.json").read_text())
-    request = json.loads((ROOT / "requirements.default.json").read_text())
+    config = read_config(ROOT / "configuration.default.toml")
+    request = read_config(ROOT / "requirements.default.toml")
     snapshot = pipeline.prepare_generation(request, config, random_seed=42)
     spec = pipeline.SPEC.validate_python(snapshot["input"]["specification"])
     room_id = str(spec.rooms[0].id)
@@ -48,8 +48,8 @@ def test_cancel_before_preparation():
 
 
 def test_prepared_hints_are_validated_and_do_not_mutate_snapshot(monkeypatch):
-    config = json.loads((ROOT / "configuration.default.json").read_text())
-    request = json.loads((ROOT / "requirements.default.json").read_text())
+    config = read_config(ROOT / "configuration.default.toml")
+    request = read_config(ROOT / "requirements.default.toml")
     snapshot = pipeline.prepare_generation(request, config, random_seed=42)
     spec = pipeline.SPEC.validate_python(snapshot["input"]["specification"])
     room_id = str(spec.rooms[0].id)

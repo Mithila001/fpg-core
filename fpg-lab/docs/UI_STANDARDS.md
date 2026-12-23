@@ -6,7 +6,8 @@ Keep interaction states legible, including selection, focus, disabled controls,
 errors and progress. Distinguish room categories with consistent colors and
 readable labels or a legend. Give destructive actions a consistent danger style.
 Use the shared button roles for primary, secondary and destructive actions.
-Confirm a changed surface is usable with one deliberate UI self-review.
+Use the [shared floor-plan canvas](../src/fpg_lab/ui/visualization/README.md)
+for plan geometry and follow its interaction and orientation conventions.
 
 ## Starting points
 
@@ -25,7 +26,7 @@ such as 1440 and 1280 pixels. Review the primary action, selection and feedback,
 visible room distinctions where applicable, and whether text earns its space.
 
 Use `ResultWorkspace`, `shell`, and `action_button` before adding new page
-primitives. Room colors come from `visualization.figures.ROOM_COLORS` by room
+primitives. Room colors come from `fpg_lab.ui.figures.ROOM_COLORS` by room
 type; labels distinguish instances. Keep status and diagnostic colors independent.
 Visible selection rows are useful for repeated choices; bound long lists.
 Existing screens are examples to adapt, not mandatory layouts.

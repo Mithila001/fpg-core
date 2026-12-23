@@ -20,15 +20,15 @@ def test_seeded_trial_and_hint_contract(tmp_path, save_results, guided_percent):
     assert result["status"]=="completed",result["error"]
     assert result["evaluated"]==20
     assert result["save_results"]==save_results
-    assert storage.read(path)["offsets"]==result["offsets"]
+    assert storage.read(path)["observation_ids"]==result["observation_ids"]
     assert path.exists()==save_results
     assert result["passed"]+result["provisional"]==20
     assert result["lifecycle"]["mutation"]>0
     assert result["lifecycle"]["guided_random"] == (result["lifecycle"]["random"] if guided_percent else 0)
     assert storage.read(path)["configuration"]["seeding"]["guided_percent"] == guided_percent
     assert result["elites"]
-    for offset in result["offsets"]:
-        record=storage.observation(path,offset)
+    for observation_id in result["observation_ids"]:
+        record=storage.observation(path,observation_id)
         if record["parent_id"] is None:
             assert record["mutation"] == ("guided_random" if guided_percent else "random")
         s=record["scores"]

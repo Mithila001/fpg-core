@@ -5,14 +5,13 @@ from copy import deepcopy
 from time import perf_counter
 import plotly.graph_objects as go
 from typing import Any
-from uuid import uuid4
 
 from nicegui import app, run, ui
 
 from fpg_lab.foundation.serialization import to_jsonable
 from fpg_lab.ui.components import action_button, shell
 from fpg_lab.ui.result_layout import ResultWorkspace
-from fpg_lab.ui import figures
+from fpg_lab.ui.visualization.floor_plan import FloorPlanCanvas, floor_plan_payload, install as install_floor_plan
 
 from .comparison import JOBS, MODES, aggregate, execute_experiment, prepare_experiment
 from .settings import system_settings
@@ -20,10 +19,12 @@ from .settings import system_settings
 from .canvas import Canvas, install
 from .evaluation import evaluate
 from .geometry import eligible_hallway_lengths, footprints, initial_candidate, random_candidate
-from .preparation import generate_evaluated, prepare, templates
+from .preparation import prepare, specification_identity, templates
 from .result_visuals import evaluation_figure
 from .saved_setups import delete_setup, list_setups, save_setup
 from .settings import read_settings
+from .storage import ROOT, latest_comparison, load_evaluation, read_case, save_evaluation
+from fpg_lab.foundation.run_storage import list_runs
 
 
 async def start_page():
@@ -31,6 +32,10 @@ async def start_page():
     shell("T-03-A · Hint map evaluation", back_link="/")
     ui.label("Evaluate a candidate arrangement using approximate room footprints.")
     action_button("Start", role="main", on_click=lambda: ui.navigate.to("/experiments/t03a/configure"))
+    recent = [row for _, row in await run.io_bound(list_runs, ROOT) if row.get("kind") == "evaluation"]
+    for row in recent[:10]:
+        identifier = row["run_id"]
+        ui.link(row["created_at"], f"/experiments/t03a/results/{identifier}")
 
 
 async def configure_page():
@@ -111,7 +116,6 @@ async def configure_page():
             draft = list_setups()[setups.value]
             app.storage.tab["t03a_selected_setup"] = setups.value
             app.storage.tab["t03a_draft"] = deepcopy(draft)
-            app.storage.tab.pop("t03a_result", None)
             ui.navigate.to("/experiments/t03a/configure")
         except (KeyError, TypeError, OSError, ValueError) as exc:
             ui.notify(f"Cannot load setup: {exc}", type="negative")
@@ -155,7 +159,6 @@ async def configure_page():
             ui.notify(f"Cannot delete setup: {exc}", type="negative")
 
     def changed(_):
-        app.storage.tab.pop("t03a_result", None)
         state["revision"] += 1
         state["configuration_revision"] += 1
         state["stale"] = True
@@ -179,7 +182,6 @@ async def configure_page():
             return
         entry = next((r for r in state["candidate"] if r["room_id"] == event["room_id"]), None)
         if entry:
-            app.storage.tab.pop("t03a_result", None)
             entry.update(x=event["x"], y=event["y"])
             state["revision"] += 1
             if room_pick.value == entry["room_id"]:
@@ -239,7 +241,6 @@ async def configure_page():
     def room_changed(_):
         if state["loading_room"]:
             return
-        app.storage.tab.pop("t03a_result", None)
         state["revision"] += 1
         state["room_revision"] += 1
         revision = state["room_revision"]
@@ -254,7 +255,6 @@ async def configure_page():
             return
         state["stale"] = True
         evaluate_button.disable()
-        app.storage.tab.pop("t03a_result", None)
         try:
             request = deepcopy(choices[preset.value])
             request["size"] = size.value
@@ -305,7 +305,6 @@ async def configure_page():
 
     def randomize():
         if state["spec"] and not state["running"] and not state["stale"]:
-            app.storage.tab.pop("t03a_result", None)
             state["candidate"] = random_candidate(state["spec"], state["candidate"], None)
             state["revision"] += 1
             redraw()
@@ -331,18 +330,23 @@ async def configure_page():
             candidate = deepcopy(state["candidate"])
             started = perf_counter()
             envelope = {"specification_id": prepared.identity, "points": candidate}
-            result = await run.io_bound(evaluate, prepared, envelope, False, read_settings())
+            effective_settings, system = read_settings(), system_settings()
+            if prepared.identity != specification_identity(prepared.specification, prepared.size, effective_settings, system):
+                raise ValueError("Configuration changed. Prepare the arrangement again.")
+            result = await run.io_bound(evaluate, prepared, envelope, False, effective_settings)
             elapsed = perf_counter() - started
             if revision != state["revision"]:
                 ui.notify("Configuration changed during evaluation. Prepare and evaluate again.", type="warning")
                 return
-            identifier = uuid4().hex
             save()
-            app.storage.tab["t03a_result"] = {
-                "id": identifier, "result": result, "elapsed": elapsed, **envelope,
+            saved = await run.io_bound(save_evaluation, {
+                "request": deepcopy(state["request"]), "hallways": state["hallways"],
+                "settings": effective_settings, "system": system,
+            }, {
+                "result": result, "elapsed": elapsed, **envelope,
                 "specification": to_jsonable(prepared.specification), "size": prepared.size,
-            }
-            ui.navigate.to(f"/experiments/t03a/results/{identifier}")
+            })
+            ui.navigate.to(f'/experiments/t03a/results/{saved["id"]}')
         except Exception as exc:
             ui.notify(str(exc), type="negative")
         finally:
@@ -356,7 +360,6 @@ async def configure_page():
         state["spec"] = prepare(state["request"], state["hallways"], settings)
         if state["candidate"] is None or saved.get("specification_id") != state["spec"].identity:
             state["candidate"] = initial_candidate(state["spec"], settings)
-            app.storage.tab.pop("t03a_result", None)
         room_pick.options = [str(r.id) for r in state["spec"].rooms]
         room_pick.update()
         room_pick.set_value(str(state["spec"].rooms[0].id))
@@ -370,10 +373,10 @@ async def configure_page():
 async def result_page(evaluation_id):
     ui.dark_mode().enable()
     await ui.context.client.connected()
-    saved = app.storage.tab.get("t03a_result")
+    saved = await run.io_bound(load_evaluation, evaluation_id)
     if not saved or saved["id"] != evaluation_id or "specification" not in saved:
         shell("T-03-A results", back_link="/experiments/t03a/configure")
-        ui.label("This result is unavailable in this tab.")
+        ui.label("This saved evaluation is unavailable.")
         return
     result = saved["result"]
     ui.add_head_html("""<style>
@@ -510,12 +513,13 @@ async def result_page(evaluation_id):
 
 
 async def comparison_page(evaluation_id):
+    install_floor_plan()
     ui.dark_mode().enable()
     await ui.context.client.connected()
     shell("T-03-A ? Generation comparison", back_link=f"/experiments/t03a/results/{evaluation_id}")
-    saved = app.storage.tab.get("t03a_result")
+    saved = await run.io_bound(load_evaluation, evaluation_id)
     if not saved or saved["id"] != evaluation_id or "specification" not in saved:
-        ui.label("This result is unavailable in this tab.")
+        ui.label("This saved evaluation is unavailable.")
         return
     tab_storage = app.storage.tab
     tab_id = ui.context.client.tab_id
@@ -523,7 +527,7 @@ async def comparison_page(evaluation_id):
     .comparison-workspace {display:flex; flex-wrap:nowrap; height:calc(100vh - 150px); align-items:stretch}
     .comparison-plan {flex:1; min-width:0; height:100%; overflow:hidden; flex-wrap:nowrap}
     .comparison-content {flex:1; min-height:0; overflow-y:auto; width:100%}
-    .comparison-figure {width:100%; height:calc(100vh - 280px); min-height:480px}
+    .comparison-plan .ma1-canvas-shell {width:100%; height:calc(100vh - 280px); min-height:480px}
     .comparison-controls {width:460px; max-width:45%; height:100%; overflow-y:auto; overflow-x:hidden; padding:0 12px 20px}
     .comparison-mode {display:flex; flex-wrap:nowrap; align-items:center; width:100%}
     .comparison-mode .q-checkbox {flex:1; min-width:0}
@@ -643,15 +647,25 @@ async def comparison_page(evaluation_id):
                         ui.label("No runs available yet.").classes("lab-muted")
                     return
                 row = experiment["runs"][int(value)]
-                outcome = row["outcome"]
+                try:
+                    row = read_case(experiment["run_id"], int(value))
+                    outcome = row["outcome"]
+                except (OSError, ValueError, KeyError):
+                    with plan_view:
+                        ui.label("This run's details are unavailable.").classes("lab-muted")
+                    return
                 with plan_view:
                     if outcome.get("floor_plan"):
                         plan = outcome["floor_plan"]
-                        chart = figures.floor_plan(plan)
-                        chart.update_layout(showlegend=False, dragmode="pan",
-                                            margin=dict(l=40, r=20, t=35, b=40))
-                        chart.update_xaxes(constrain="range")
-                        ui.plotly(chart).props(':config="{scrollZoom: true, responsive: true}"').classes("comparison-figure")
+                        snapshot = row["configuration"]
+                        document = {
+                            "specification": snapshot["input"]["specification"],
+                            "project_units_per_meter": snapshot["configuration"]["project_units_per_meter"],
+                        }
+                        label = f'{row["mode"]} - Run {row["index"]}'
+                        canvas = FloorPlanCanvas()
+                        canvas.show_geometry(floor_plan_payload(plan, document, label, "No floor plan"))
+                        action_button("Fit view", on_click=lambda: canvas.camera("fit"))
                     else:
                         ui.label("No floor plan was generated for this run.").classes("lab-muted")
                 with details:
@@ -699,9 +713,6 @@ async def comparison_page(evaluation_id):
             def generate():
                 if tab_id in JOBS:
                     return
-                if (tab_storage.get("t03a_result") or {}).get("id") != evaluation_id:
-                    ui.notify("Evaluate the current arrangement again.", type="warning")
-                    return
                 try:
                     experiment = prepare_experiment(saved, read_settings(), options())
                 except (ValueError, TypeError, KeyError) as exc:
@@ -724,6 +735,10 @@ async def comparison_page(evaluation_id):
                 cancel_button = action_button("Cancel", role="general", on_click=cancel_comparison)
                 cancel_button.disable()
             previous = tab_storage.get("t03a_comparison")
+            if not previous or previous.get("evaluation", {}).get("id") != evaluation_id:
+                previous = await run.io_bound(latest_comparison, evaluation_id)
+                if previous:
+                    tab_storage["t03a_comparison"] = previous
             if previous and previous.get("evaluation", {}).get("id") == evaluation_id:
                 if previous.get("status") == "running" and tab_id not in JOBS:
                     previous = deepcopy(previous)

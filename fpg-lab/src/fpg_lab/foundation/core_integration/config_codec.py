@@ -10,6 +10,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
+from fpg_lab.foundation.configuration import read_config
 from fpg_lab.foundation.settings import DEFAULTS
 from fpg_lab.foundation.core_integration.config_models import (
     FloorPlanScoringDocument,
@@ -174,10 +175,10 @@ class CoreConfigCodec:
         if not path.exists():
             raise CoreConfigurationError(f"Configuration file was not found: {path}")
         try:
-            document = json.loads(path.read_text(encoding="utf-8"))
-        except json.JSONDecodeError as exc:
+            document = read_config(path)
+        except (OSError, ValueError) as exc:
             raise CoreConfigurationError(
-                f"Configuration file is not valid JSON: {path}: {exc.msg}"
+                f"Configuration file could not be read: {path}: {exc}"
             ) from exc
         payload = (
             document.get("configuration_data", document) if isinstance(document, dict) else document
@@ -187,7 +188,7 @@ class CoreConfigCodec:
         return self.validate_payload(payload)
 
     def default_configuration(self) -> ValidatedCoreConfiguration:
-        return self.validate_file(DEFAULTS / "system_configuration.default.json")
+        return self.validate_file(DEFAULTS / "system_configuration.default.toml")
 
     def configuration_schema(self) -> dict[str, Any]:
         return {

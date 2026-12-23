@@ -6,6 +6,8 @@ The model/rules come from MA1's actual compiled configuration and local registry
 """
 from __future__ import annotations
 
+from fpg_lab.foundation.configuration import read_config
+
 import argparse
 from dataclasses import replace
 import hashlib
@@ -71,7 +73,7 @@ def main():
     try:
         start = perf_counter()
         snapshot = flow.prepare(
-            runtime, read_json(ROOT / f'requirements.{args.preset}.json'),
+            runtime, read_config(ROOT / f'requirements.{args.preset}.toml'),
             hallway_count=args.hallways, hallway_mode=args.hallway_mode,
             hallway_min=1, hallway_max=args.hallways,
             random_seed=args.seed, refinement_rounds=args.refinements,

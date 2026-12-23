@@ -133,9 +133,6 @@ async def result_page(run_id):
     from .candidate_selection import ranked_candidates
     from .visuals import progress_figure
     from nicegui import run as nicegui_run
-    legacy_passing=[]
-    if "passing_candidates" not in data:
-        legacy_passing=await nicegui_run.io_bound(storage.passing_index,path,data)
     relations=None
     if data.get("floor"):
         try:
@@ -422,14 +419,14 @@ async def result_page(run_id):
 
     def inspect(number):
         d=state["data"]
-        if state["unavailable"] or not number or not 1<=number<=len(d["offsets"]):
+        if state["unavailable"] or not number or not 1<=number<=len(d["observation_ids"]):
             return
         if number==state["selected"]:
             return
         try:
-            r=storage.observation(path,d["offsets"][number-1])
+            r=storage.observation(path,d["observation_ids"][number-1])
             parent_id=r.get("parent_id")
-            parent=storage.observation(path,d["offsets"][parent_id-1]) if parent_id and 1<=parent_id<=len(d["offsets"]) else None
+            parent=storage.observation(path,d["observation_ids"][parent_id-1]) if parent_id and 1<=parent_id<=len(d["observation_ids"]) else None
         except FileNotFoundError:
             mark_unavailable()
             return
@@ -477,7 +474,7 @@ async def result_page(run_id):
         try:
             if not state["filter_explicit"]:
                 candidate_filter.set_value("passing_all" if d["passed"] else "archive")
-            rows=ranked_candidates(d,candidate_filter.value,legacy_passing)
+            rows=ranked_candidates(d,candidate_filter.value)
             retained={e["evaluation_id"] for e in d["elites"]}
             choices={r["evaluation_id"]:f'#{r["evaluation_id"]} · {r["score"]:.3f} · '+
                      ("pass" if r["passed"] else "provisional")+

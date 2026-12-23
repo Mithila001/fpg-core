@@ -1,4 +1,5 @@
 import json
+import os
 import subprocess
 import sys
 from copy import deepcopy
@@ -193,12 +194,15 @@ def test_bounded_hallway_witnesses_and_shared_hall_limit():
     assert detail["critical"][3][0] == 100
 
 
-def test_headless_success_and_invalid_input():
+def test_headless_success_and_invalid_input(tmp_path):
+    env = {**os.environ, "FPG_LAB_HOME": str(tmp_path)}
     command = [sys.executable, "-B", "-m", "fpg_lab.experiments.t_series.t03a"]
     success = subprocess.run([*command, "--template", "Average", "--seed", "42"],
-                             capture_output=True, text=True, check=True)
-    assert json.loads(success.stdout)["status"] == "completed"
+                             capture_output=True, text=True, env=env, check=True)
+    result = json.loads(success.stdout)
+    assert result["status"] == "completed"
+    assert (tmp_path / "data/t_series/t03a/runs" / result["run_id"] / "results.zlib").is_file()
     failure = subprocess.run([*command, "--hallways", "99", "--seed", "42"],
-                             capture_output=True, text=True, check=False)
+                             capture_output=True, text=True, env=env, check=False)
     assert failure.returncode != 0
     assert json.loads(failure.stderr)["status"] == "invalid_input"

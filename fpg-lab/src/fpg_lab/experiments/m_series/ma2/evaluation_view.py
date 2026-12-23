@@ -3,7 +3,7 @@ from nicegui import ui
 
 from fpg_lab.ui.components import action_button, json_panel
 
-from .canvas import ResultCanvas
+from fpg_lab.experiments.m_series.plan_view import ResultCanvas
 from .openings import OPENING_STAGE
 
 EVALUATORS = {

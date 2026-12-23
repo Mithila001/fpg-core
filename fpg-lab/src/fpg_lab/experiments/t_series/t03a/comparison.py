@@ -12,6 +12,7 @@ from fpg_lab.experiments.m_series.ma2.preprocessing import coverage_settings
 
 from .preparation import generation_profile, specification_identity
 from .settings import system_settings
+from .storage import append_case, begin_comparison, save_comparison
 
 MODES = {
     "Baseline": (False, False),
@@ -69,7 +70,8 @@ def run_one(experiment, mode, index, cancel_event=None):
     started = perf_counter()
     outcome = execute_generation(snapshot, hint_points=hints, collect_diagnostics=True, cancel_event=cancel_event)
     return {"mode": mode, "index": index + 1, "seed": options["seed"] + index,
-            "duration": perf_counter() - started, "outcome": to_jsonable(outcome)}
+            "duration": perf_counter() - started, "outcome": to_jsonable(outcome),
+            "configuration": to_jsonable(snapshot), "hints": hints}
 
 
 def aggregate(runs):
@@ -98,7 +100,7 @@ def aggregate(runs):
             "duration_median": median(durations) if durations else None}
 
 
-# Active jobs live in the Lab process; saved snapshots stay in the originating tab.
+# Live cancellation and progress stay in the Lab process.
 JOBS = {}
 
 
@@ -108,17 +110,19 @@ async def execute_experiment(tab_id, tab_storage, experiment):
     JOBS[tab_id] = job
     started = perf_counter()
     experiment["status"] = "running"
-    tab_storage["t03a_comparison"] = deepcopy(experiment)
+    path = None
     try:
+        path = await asyncio.to_thread(begin_comparison, experiment)
         for mode, count in experiment["options"]["counts"].items():
             for index in range(count):
                 if cancel.is_set():
                     break
                 job["current"] = f"{mode} - Run {index + 1}"
                 row = await asyncio.to_thread(run_one, experiment, mode, index, cancel)
-                experiment["runs"].append(row)
+                summary = await asyncio.to_thread(append_case, path, len(experiment["runs"]), row)
+                experiment["runs"].append(summary)
                 experiment["duration"] = perf_counter() - started
-                tab_storage["t03a_comparison"] = deepcopy(experiment)
+                await asyncio.to_thread(save_comparison, path, experiment)
             if cancel.is_set():
                 break
         experiment["status"] = "cancelled" if cancel.is_set() else "completed"
@@ -128,5 +132,12 @@ async def execute_experiment(tab_id, tab_storage, experiment):
     finally:
         experiment["duration"] = perf_counter() - started
         job["current"] = None
-        tab_storage["t03a_comparison"] = deepcopy(experiment)
-        JOBS.pop(tab_id, None)
+        try:
+            if path is not None:
+                await asyncio.to_thread(save_comparison, path, experiment)
+        finally:
+            tab_storage["t03a_comparison"] = {
+                key: value for key, value in experiment.items()
+                if key not in ("configuration", "settings", "system")
+            }
+            JOBS.pop(tab_id, None)

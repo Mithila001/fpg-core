@@ -17,7 +17,7 @@ an activated environment manually:
 
 Use `python -m pip install -e .. -e .` for headless use. Add the `trials` extra
 for T01A and T02A search. Use the [experiment catalogue](docs/EXPERIMENTS.md)
-for individual entry points.
+for individual entry points. Use `python -m fpg_lab runs <id>` to browse run metadata headlessly.
 
 ## Locations
 

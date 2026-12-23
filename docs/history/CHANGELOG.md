@@ -14,6 +14,11 @@
 
 ### Breaking changes
 
+- Lab stores editable experiment configuration as TOML and writes new results
+  below per-series run directories. The [Lab development guide](../../fpg-lab/docs/DEVELOPMENT.md)
+  describes the metadata, observation layout, and headless retrieval commands.
+  Older Lab result stores are outside the active readers.
+
 - Lab moved to a src layout and retired the E/P runtime and standalone training project. Reinstall Lab in its environment, use the new experiment module paths, and see the [Lab setup](../../fpg-lab/README.md) and [configuration guide](../../fpg-lab/config/README.md) for preserved M/T settings.
 
 - Breaking: post-processing no longer accepts a solver configuration or inherits CP-SAT constraints. Remove the `solver_config` argument from `PostProcessingRequest`, `PostProcessingContext` and Lab adapter calls. Supply the shared room specification and independent repair settings instead. MA1 no longer projects solver-specific garage, veranda or other constraints into post-processing. Existing wall-extension geometry and size policies remain in force.

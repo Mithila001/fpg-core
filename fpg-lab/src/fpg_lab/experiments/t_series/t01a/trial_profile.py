@@ -8,11 +8,14 @@ from pathlib import Path
 
 from fpg_core.domain import RoomType
 
-PROFILE_PATH = Path(__file__).with_name("system_configuration.experimental.json")
+from fpg_lab.foundation.configuration import experiment_settings, read_config
+
+PROFILE_PATH = Path(__file__).with_name("system_configuration.experimental.toml")
 
 
 def read_profile(path=PROFILE_PATH):
-    payload = json.loads(Path(path).read_text(encoding="utf-8-sig"))
+    payload = (experiment_settings(PROFILE_PATH.parent, PROFILE_PATH.name)
+               if Path(path) == PROFILE_PATH else read_config(path))
     return payload.get("configuration_data", payload)
 
 

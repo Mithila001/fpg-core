@@ -1,12 +1,12 @@
 from __future__ import annotations
 
 import argparse
-import json
 import sys
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from fpg_lab.foundation.configuration import read_config
 from fpg_lab.foundation.settings import DEFAULTS, SOURCE_ROOT
 from fpg_lab.foundation.core_integration.config_codec import (
     CoreConfigCodec,
@@ -30,10 +30,10 @@ def read_configuration_document(path: Path) -> tuple[dict[str, Any], str | None]
     if not path.exists():
         raise CoreConfigurationError(f"Configuration file was not found: {path}")
     try:
-        document = json.loads(path.read_text(encoding="utf-8"))
-    except json.JSONDecodeError as exc:
+        document = read_config(path)
+    except (OSError, ValueError) as exc:
         raise CoreConfigurationError(
-            f"Configuration file is not valid JSON: {path}: {exc.msg}"
+            f"Configuration file could not be read: {path}: {exc}"
         ) from exc
     if not isinstance(document, dict):
         raise CoreConfigurationError(f"{path} must contain a JSON object")
@@ -55,7 +55,7 @@ def main() -> None:
     parser.add_argument(
         "--system-config",
         type=Path,
-        default=DEFAULTS / "system_configuration.default.json",
+        default=DEFAULTS / "system_configuration.default.toml",
     )
     args = parser.parse_args()
 

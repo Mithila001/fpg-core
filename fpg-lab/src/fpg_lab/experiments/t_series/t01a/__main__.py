@@ -19,7 +19,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--request", type=Path)
     profiles = parser.add_mutually_exclusive_group()
-    profiles.add_argument("--profile", type=Path, help="Explicit comparison profile JSON")
+    profiles.add_argument("--profile", type=Path, help="Explicit comparison profile TOML or JSON")
     profiles.add_argument("--profile-id", type=int, help="Explicit comparison profile from the Lab catalogue")
     parser.add_argument("--template-id", type=int)
     for name, typ, default in (
@@ -50,7 +50,7 @@ def main():
             if profile is None:
                 record = next((row for row in catalog["profiles"] if row["id"] == args.profile_id), None)
                 if record is None:
-                    raise ValueError("Unknown comparison profile ID. See config/local/trial-catalog.json.")
+                    raise ValueError("Unknown comparison profile ID. See config/local/trial-catalog.toml.")
                 profile = deepcopy(record["configuration_data"])
                 provenance.update(profile_id=record["id"], profile_hash=record["config_hash"])
             if request is None:

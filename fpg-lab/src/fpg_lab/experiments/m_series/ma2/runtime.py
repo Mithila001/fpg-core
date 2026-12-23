@@ -1,9 +1,10 @@
 """Independent M-A-2 execution and profile ownership."""
-import sys
+from contextlib import ExitStack
 from dataclasses import replace
 from concurrent.futures import ThreadPoolExecutor
 from threading import RLock
 
+from fpg_lab.foundation.execution import claim_file
 from fpg_lab.foundation.serialization import to_jsonable
 from fpg_lab.foundation.core_integration.adapter import FpgCoreAdapter
 from fpg_lab.foundation.core_integration.config_codec import CoreConfigCodec
@@ -22,25 +23,13 @@ class Runtime:
         self.adapter_factory = adapter_factory
         self._closed = False
         self._lock = RLock()
-        self.store.root.mkdir(parents=True, exist_ok=True)
-        self._handle = (self.store.root / ".execution.lock").open("a+b")
-        try:
-            self._handle.seek(0)
-            if sys.platform == "win32":
-                import msvcrt
-                msvcrt.locking(self._handle.fileno(), msvcrt.LK_NBLCK, 1)
-            else:
-                import fcntl
-                fcntl.flock(self._handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError as exc:
-            self._handle.close()
-            raise RuntimeError("M-A-2 is already open in another process") from exc
-        try:
+        with ExitStack() as startup:
+            startup.enter_context(claim_file(
+                self.store.root / ".execution.lock", "M-A-2 is already open in another process",
+            ))
             self.store.recover()
             self.jobs = ThreadPoolExecutor(max_workers=1, thread_name_prefix="ma2")
-        except BaseException:
-            self._handle.close()
-            raise
+            self._execution = startup.pop_all()
 
     def validate_profile(self, payload):
         from .pipeline import validate_profile
@@ -76,4 +65,4 @@ class Runtime:
                 try:
                     self.jobs.shutdown(wait=True)
                 finally:
-                    self._handle.close()
+                    self._execution.close()

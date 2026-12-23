@@ -4,7 +4,7 @@ from collections import Counter
 from nicegui import ui
 
 from fpg_lab.ui.components import action_button
-from .canvas import (FLEXIBILITY_COLORS, ResultCanvas, flexibility_label,
+from fpg_lab.experiments.m_series.plan_view import (FLEXIBILITY_COLORS, ResultCanvas, flexibility_label,
                      flexibility_level, format_area)
 
 

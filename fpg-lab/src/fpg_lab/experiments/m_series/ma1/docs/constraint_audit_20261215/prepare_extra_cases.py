@@ -10,17 +10,18 @@ HERE=Path(__file__).resolve().parent
 if hasattr(os,'sched_getaffinity'):
     cpus=sorted(os.sched_getaffinity(0))
     os.sched_setaffinity(0,cpus[2:3] or cpus[:1])
+from fpg_lab.foundation.configuration import read_config
 from fpg_lab.experiments.m_series.ma1.runtime import Runtime
 from fpg_lab.experiments.m_series.ma1 import flow
 from fpg_lab.experiments.m_series.ma1.storage import ROOT,read_json
 
-source=json.loads((HERE/'inputs/103_snapshot.json').read_text())
+source=read_config(HERE/'inputs/103_snapshot.json')
 runtime=Runtime(HERE/'extra_input_runtime')
 try:
     payload=source['configuration']
     prior=runtime.store.profiles().get('audit-input-policy')
     runtime.store.save_profile('audit-input-policy',payload,expected=prior)
-    requests={'average':read_json(ROOT/'requirements.average.json'),
+    requests={'average':read_config(ROOT/'requirements.average.toml'),
               'no_veranda':copy.deepcopy(source['input']['request'])}
     requests['no_veranda']['rooms']=[r for r in requests['no_veranda']['rooms'] if r['room_type']!='veranda']
     for name,request in requests.items():

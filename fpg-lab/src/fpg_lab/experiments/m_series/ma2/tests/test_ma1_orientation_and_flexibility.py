@@ -1,6 +1,7 @@
 from copy import deepcopy
 
-from fpg_lab.experiments.m_series.ma2.canvas import flexibility_label, flexibility_level, format_area
+from fpg_lab.foundation.configuration import read_config
+from fpg_lab.experiments.m_series.plan_view import flexibility_label, flexibility_level, format_area
 from fpg_lab.experiments.m_series.ma2.configuration import upgrade_profile
 from fpg_lab.experiments.m_series.ma2.storage import ROOT, read_json
 
@@ -17,7 +18,7 @@ def test_flexibility_labels_distinguish_unavailable_from_low():
 
 
 def test_add_missing_preference_without_overwriting_custom_weights():
-    default = read_json(ROOT / "configuration.default.json")
+    default = read_config(ROOT / "configuration.default.toml")
     profile = deepcopy(default)
     for stage in profile["floor_plan_solver"].values():
         stage["soft_constraints"] = [

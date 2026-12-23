@@ -1,53 +1,37 @@
 """Dedicated hint-map playback workspace using existing run observations."""
 
 import json
-from pathlib import Path
 
 from nicegui import ui
 
 from fpg_lab.ui.components import action_button
 
+from . import storage
 from .archive_canvas import ArchiveCanvas, hint_payload
 from .config import descriptor_text
 
 
 class ObservationIndex:
-    """Index committed JSONL offsets once instead of rescanning for every replay step."""
+    """Track only the prefix published by the run manifest."""
 
     def __init__(self, path):
-        self.file = Path(path) / "observations.jsonl"
-        self.offsets = []
-        self.positions = {}
-        self.end = 0
+        self.path = path
+        self.count = 0
 
     def sync(self, limit):
-        if len(self.offsets) >= limit:
-            return
-        try:
-            with self.file.open("rb") as stream:
-                stream.seek(self.end)
-                while len(self.offsets) < limit:
-                    offset = stream.tell()
-                    line = stream.readline()
-                    if not line or not line.endswith(b"\n"):
-                        break
-                    if line.strip():
-                        record = json.loads(line)
-                        evaluation_id = record["evaluation_id"]
-                        self.offsets.append(offset)
-                        self.positions[evaluation_id] = len(self.offsets)
-                    self.end = stream.tell()
-        except (OSError, ValueError, KeyError):
-            # The previous committed prefix remains readable.
-            return
+        for index in range(self.count + 1, limit + 1):
+            if not storage.has_observation(self.path, index):
+                break
+            self.count = index
+
+    def contains(self, evaluation_id):
+        return type(evaluation_id) is int and 1 <= evaluation_id <= self.count
 
     def read(self, position):
-        if not 1 <= position <= len(self.offsets):
+        if not 1 <= position <= self.count:
             return None
         try:
-            with self.file.open("rb") as stream:
-                stream.seek(self.offsets[position - 1])
-                return json.loads(stream.readline())
+            return storage.observation(self.path, position)
         except (OSError, ValueError):
             return None
 
@@ -110,7 +94,7 @@ class HintReplay:
                     self.play = action_button("Play", icon="play_arrow", on_click=self.toggle_play).props("dense no-caps")
                     self.next = ui.button(icon="skip_next", on_click=lambda: self.seek(self.position + 1)).props("flat dense")
                     self.next.tooltip("Next evaluation")
-                    self.last = ui.button(icon="last_page", on_click=lambda: self.seek(len(self.index.offsets))).props("flat dense")
+                    self.last = ui.button(icon="last_page", on_click=lambda: self.seek(self.index.count)).props("flat dense")
                     self.last.tooltip("Latest committed evaluation")
                 with ui.row().classes("w-full items-center justify-between gap-2"):
                     self.follow = ui.checkbox("Follow latest", value=running).props("dense")
@@ -147,7 +131,7 @@ class HintReplay:
         self._controls()
 
     def _controls(self):
-        count = len(self.index.offsets)
+        count = self.index.count
         self.syncing = True
         try:
             self.slider.props(f"max={max(2, count)}")
@@ -162,7 +146,7 @@ class HintReplay:
             has_elites = bool(self.data.get("elites"))
             rejected_id = self.data.get("best_rejected_evaluation_id")
             self.best.set_text("Jump to best candidate" if has_elites else "Inspect best rejected candidate")
-            self.best.set_enabled(has_elites or rejected_id in self.index.positions)
+            self.best.set_enabled(has_elites or self.index.contains(rejected_id))
             self.export.set_enabled(bool(self.record and self.record.get("usable") and not self.preview))
             self.cancel.set_visibility(self.data.get("status") == "running")
         finally:
@@ -195,13 +179,13 @@ class HintReplay:
         if manual:
             self.pause()
             self._stop_follow()
-        count = len(self.index.offsets)
+        count = self.index.count
         self.position = max(1, min(int(position), count))
         self._show(self.index.read(self.position), preview=False)
         self._controls()
 
     def jump(self, evaluation_id):
-        position = self.index.positions.get(evaluation_id)
+        position = evaluation_id if self.index.contains(evaluation_id) else None
         if position is None:
             ui.notify("Evaluation is not in the committed replay yet", type="warning")
             return
@@ -218,10 +202,10 @@ class HintReplay:
         if self.playing:
             self.pause()
             return
-        if len(self.index.offsets) < 2:
+        if self.index.count < 2:
             return
         self._stop_follow()
-        if self.position >= len(self.index.offsets):
+        if self.position >= self.index.count:
             self.seek(1, manual=False)
         else:
             self.seek(self.position, manual=False)
@@ -234,7 +218,7 @@ class HintReplay:
         self.elapsed += seconds * self.speed.value
         if self.elapsed >= 1:
             self.elapsed -= 1
-            if self.position >= len(self.index.offsets):
+            if self.position >= self.index.count:
                 self.pause()
             else:
                 self.seek(self.position + 1, manual=False)
@@ -242,13 +226,13 @@ class HintReplay:
     def refresh(self, data, current=None):
         self.data, self.current = data, current
         self.index.sync(data.get("evaluated", 0))
-        count = len(self.index.offsets)
+        count = self.index.count
         if self.follow.value:
             previous_position = self.position
             self.position = max(1, count)
             # Only the newest uncommitted evaluation is available as a live preview.
             row = (current or {}).get("record")
-            if data.get("status") == "running" and row and row["evaluation_id"] not in self.index.positions:
+            if data.get("status") == "running" and row and not self.index.contains(row["evaluation_id"]):
                 self._show(row, preview=True)
             elif self.record is None or self.preview or previous_position != self.position:
                 self._show(self.index.read(self.position), preview=False)

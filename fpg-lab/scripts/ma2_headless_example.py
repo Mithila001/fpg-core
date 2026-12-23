@@ -1,9 +1,7 @@
-import json
 import logging
-from pathlib import Path
 
-import fpg_lab.experiments.m_series.ma2 as ma2
 from fpg_lab.experiments.m_series.ma2 import generate
+from fpg_lab.experiments.m_series.ma2.storage import Store
 
 def main():
     # Enable execution logging
@@ -13,13 +11,10 @@ def main():
         datefmt="%H:%M:%S",
     )
 
-    # Load existing MA2 profiles and presets
-    root = Path(ma2.__file__).parent
-
-    state = json.loads((root / "config" / "state.json").read_text(encoding="utf-8"))
-
-    configuration = state["profiles"]["research-default"]
-    requirements = state["presets"]["Full"]
+    # Read the same saved profiles and presets as the workspace.
+    store = Store()
+    configuration = store.profile("research-default")
+    requirements = store.presets()["Full"]
     requirements["size"] = "medium"
 
     print("\nStarting MA2 headless generation...", flush=True)

@@ -67,11 +67,16 @@ def test_modes_change_only_zoning_and_hints(monkeypatch):
         assert snapshot["maximum_attempts"] == 1
 
 
-def test_comparison_survives_page_context_and_retains_runs(monkeypatch):
+def test_comparison_survives_page_context_and_retains_runs(monkeypatch, tmp_path):
+    from fpg_lab.experiments.t_series.t03a import storage as run_store
+
+    monkeypatch.setattr(run_store, "ROOT", tmp_path)
     storage = {}
-    experiment = {"options": {"counts": {"Baseline": 2}}, "runs": []}
+    experiment = {"options": {"counts": {"Baseline": 2}}, "runs": [],
+                  "evaluation": {"id": "evaluation"}, "configuration": {}, "settings": {}, "system": {}}
     monkeypatch.setattr(comparison, "run_one", lambda experiment, mode, index, cancel:
-                        {"mode": mode, "index": index + 1})
+                        {"mode": mode, "index": index + 1, "seed": index, "duration": 0,
+                         "outcome": {"status": "completed", "floor_plan": {"rooms": []}}})
 
     async def execute():
         await comparison.execute_experiment("test-tab", storage, experiment)
@@ -79,4 +84,6 @@ def test_comparison_survives_page_context_and_retains_runs(monkeypatch):
     asyncio.run(execute())
     assert storage["t03a_comparison"]["status"] == "completed"
     assert [row["index"] for row in storage["t03a_comparison"]["runs"]] == [1, 2]
+    previous = run_store.latest_comparison("evaluation")
+    assert run_store.read_case(previous["run_id"], 1)["outcome"]["floor_plan"] == {"rooms": []}
     assert "test-tab" not in comparison.JOBS

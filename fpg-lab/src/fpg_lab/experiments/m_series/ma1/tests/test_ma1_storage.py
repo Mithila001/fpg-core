@@ -1,5 +1,6 @@
 import pytest
 
+from fpg_lab.foundation.configuration import read_config
 from fpg_lab.experiments.m_series.ma1.runtime import Runtime
 from fpg_lab.experiments.m_series.ma1.storage import Store
 
@@ -110,14 +111,14 @@ def test_migrate_old_preset_and_profile_without_losing_state(tmp_path):
     from fpg_lab.experiments.m_series.ma1.sizing import compile_profile
     from fpg_lab.experiments.m_series.ma1.storage import ROOT, read_json, write_json
 
-    profile = compile_profile(read_json(ROOT / "configuration.default.json"))
+    profile = compile_profile(read_config(ROOT / "configuration.default.toml"))
     profile["ma1"].pop("room_sizing")
     profile["ma1"].pop("minimum_coverage_ratio")
     profile["ma1"]["coverage_reduction_percentage_points"] = 20
     profile["ma1"]["average_hallway_area"] = 420
     profile["preprocessing"].pop("required_area_buffer")
     profile["preprocessing"]["hallway_area_buffer"] = 120.5
-    preset = read_json(ROOT / "requirements.average.json")
+    preset = read_config(ROOT / "requirements.average.toml")
     preset.pop("size")
     for room in preset["rooms"]:
         room["requested_size"] = "large"
@@ -188,7 +189,7 @@ def test_opening_policy_upgrade_preserves_old_snapshots(tmp_path):
     from fpg_lab.experiments.m_series.ma1.configuration import upgrade_profile
     from fpg_lab.experiments.m_series.ma1.storage import ROOT, read_json, write_json
 
-    default = read_json(ROOT / "configuration.default.json")
+    default = read_config(ROOT / "configuration.default.toml")
     old = deepcopy(default)
     old["ma1"].pop("opening_generation_version")
     openings = old["ma1"]["opening_generation"]
@@ -234,7 +235,7 @@ def test_garage_access_upgrade_preserves_other_settings():
     from fpg_lab.experiments.m_series.ma1.configuration import upgrade_profile
     from fpg_lab.experiments.m_series.ma1.storage import ROOT, read_json
 
-    default = read_json(ROOT / "configuration.default.json")
+    default = read_config(ROOT / "configuration.default.toml")
     old = deepcopy(default)
     old["ma1"]["opening_generation_version"] = 2
     access = old["ma1"]["opening_generation"]["policy"]["required_access_room_types"]
@@ -252,7 +253,7 @@ def test_opening_placement_preferences_upgrade_existing_profile(tmp_path):
     from fpg_lab.experiments.m_series.ma1.configuration import upgrade_profile
     from fpg_lab.experiments.m_series.ma1.storage import ROOT, read_json, write_json
 
-    default = read_json(ROOT / "configuration.default.json")
+    default = read_config(ROOT / "configuration.default.toml")
     old = deepcopy(default)
     keys = ("cased_opening_center_threshold", "secondary_entrance_prefer_rear_end")
     for key in keys:
@@ -282,7 +283,7 @@ def test_living_hallway_connectivity_upgrade_is_local(tmp_path):
     from fpg_lab.experiments.m_series.ma1.configuration import upgrade_profile
     from fpg_lab.experiments.m_series.ma1.storage import ROOT, read_json, write_json
 
-    default = read_json(ROOT / "configuration.default.json")
+    default = read_config(ROOT / "configuration.default.toml")
     historical = deepcopy(default)
     key = "require_living_hallway_connectivity"
     historical["ma1"]["opening_generation"]["policy"].pop(key)
@@ -302,7 +303,7 @@ def test_living_dining_preference_upgrade_is_local(tmp_path):
     from fpg_lab.experiments.m_series.ma1.configuration import upgrade_profile
     from fpg_lab.experiments.m_series.ma1.storage import ROOT, read_json, write_json
 
-    default = read_json(ROOT / "configuration.default.json")
+    default = read_config(ROOT / "configuration.default.toml")
     historical = deepcopy(default)
     key = "prefer_living_dining_cased_opening"
     historical["ma1"]["opening_generation"]["policy"].pop(key)
@@ -322,7 +323,7 @@ def test_living_hallway_per_wall_preference_upgrade(tmp_path):
     from fpg_lab.experiments.m_series.ma1.configuration import upgrade_profile
     from fpg_lab.experiments.m_series.ma1.storage import ROOT, read_json, write_json
 
-    default = read_json(ROOT / "configuration.default.json")
+    default = read_config(ROOT / "configuration.default.toml")
     historical = deepcopy(default)
     key = "prefer_living_hallway_cased_opening_per_wall"
     historical["ma1"]["opening_generation"]["policy"].pop(key)
@@ -384,7 +385,7 @@ def test_zoning_profile_upgrade_and_round_trip(tmp_path):
     from fpg_lab.experiments.m_series.ma1.runtime import Runtime
     from fpg_lab.experiments.m_series.ma1.storage import ROOT, read_json
 
-    default = read_json(ROOT / "configuration.default.json")
+    default = read_config(ROOT / "configuration.default.toml")
     old = deepcopy(default)
     initial = old["floor_plan_solver"]["initial"]["hard_constraints"]
     initial[:] = [item for item in initial if item["key"] != "room_zoning"]

@@ -1,23 +1,37 @@
 # Lab configuration
 
-[lab.toml](lab.toml) holds workspace defaults. Set overrides in
-`config/local/lab.toml` or use the `FPG_LAB_HOST` and `FPG_LAB_PORT` environment
-variables. Set `FPG_LAB_HOME` to choose a different Lab directory for configuration
-and generated data.
+[lab.toml](lab.toml) sets workspace defaults. Add machine-specific UI settings
+to `config/local/lab.toml`. `FPG_LAB_HOST` and `FPG_LAB_PORT` override the
+merged UI values. Set `FPG_LAB_HOME` to move local configuration and run data.
 
-Series-wide settings belong with the relevant [series](../src/fpg_lab/experiments/README.md)
-when a series needs them. Experiment files stay with their experiment. Use TOML
-for new settings. Existing JSON profiles, presets and portable inputs keep their
-original format in Phase 1.
+Experiments bundle named TOML documents. Where useful, layer a document in
+this order:
 
-M-A-1, M-A-2 and T03A ship their existing state or setups in the experiment
-`config/` directories. The app writes changes to `config/local/<id>/`.
-T01A and T02A read templates from `config/local/trial-catalog.json` when present
-and use bundled starter templates otherwise. A migrated catalogue can also include
-T01A comparison profiles. Shared templates and profiles from the older local
-database are preserved separately in `config/local/trial-catalog.legacy.json`.
-T01A and T02A keep unsaved setup drafts in the browser session. Use the same
-origin and browser tab to continue an existing draft.
+1. The named table under `experiment_defaults` in Lab settings.
+2. The same named table in the series' optional `series.toml`.
+3. The experiment's bundled TOML document and optional override in `config/local/<id>/`.
+4. Explicit overrides from a caller.
 
-Generated runs belong in `data/<id>/`. Both `config/local/` and generated
-data are excluded from Git.
+Use quoted filenames as table keys, for example
+`[experiment_defaults."configuration.toml"]` in Lab settings or
+`["configuration.toml"]` in a series file. Nested tables merge by key.
+Arrays and scalar values replace earlier values. An explicit CLI --config or
+--profile path supplies the full document.
+
+MA1 and MA2 keep named profiles, presets and workspace preferences in
+`config/local/<id>/state.toml`. When no local state exists, the store reads
+the experiment's bundled state. T03A saves named arrangements in
+`config/local/t03a/setups.toml`. A first read can import Phase 1 state,
+setups or catalogue JSON into equivalent local TOML alongside the original.
+T01A and T02A use templates and comparison profiles from
+`config/local/trial-catalog.toml` when present. The separate
+`trial-catalog.legacy.toml` preserves the earlier catalogue.
+
+TOML has no null type. In Lab documents, `{ __fpg_null__ = true }` preserves
+an explicit null, such as an unspecified random seed. Use normal TOML
+booleans, numbers, strings, arrays and tables for other settings. Portable
+request and candidate JSON and run snapshots remain JSON.
+
+Run metadata, effective configuration and generated results are stored separately
+under [Lab data](../docs/DEVELOPMENT.md). The local configuration and generated
+data directories are excluded from Git.

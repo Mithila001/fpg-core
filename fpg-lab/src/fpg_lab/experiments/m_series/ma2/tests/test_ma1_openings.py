@@ -11,10 +11,12 @@ from fpg_core.domain import (
 from fpg_core.floor_plan_openings import (
     OpeningGenerationRequest, OpeningGenerationStatus, generate_openings,
 )
+from fpg_lab.foundation.configuration import read_config
 from fpg_lab.foundation.serialization import to_jsonable
-from fpg_lab.experiments.m_series.ma2.canvas import result_payload
+from fpg_lab.experiments.m_series.plan_view import result_payload
 from fpg_lab.experiments.m_series.ma2.opening_view import reachable_rooms
-from fpg_lab.experiments.m_series.ma2.openings import decode_opening_config, opening_category
+from fpg_lab.experiments.m_series.ma2.openings import decode_opening_config
+from fpg_lab.ui.visualization.openings import opening_category
 from fpg_lab.experiments.m_series.ma2.storage import ROOT, read_json
 
 
@@ -23,7 +25,7 @@ def rectangle(x1, y1, x2, y2):
 
 
 def test_garage_connection_is_optional():
-    config = decode_opening_config(read_json(ROOT / "configuration.default.json")["ma2"]["opening_generation"])
+    config = decode_opening_config(read_config(ROOT / "configuration.default.toml")["ma2"]["opening_generation"])
     source = FloorPlan(rectangle(0, 0, 40, 40), [
         FloorPlanRoom(RoomId("living"), RoomType.LIVING_ROOM, "Living", rectangle(0, 10, 40, 40)),
         FloorPlanRoom(RoomId("veranda"), RoomType.VERANDA, "Veranda", rectangle(0, 0, 20, 10)),
@@ -38,7 +40,7 @@ def test_garage_connection_is_optional():
 
 
 def test_local_opening_policy():
-    payload = read_json(ROOT / "configuration.default.json")["ma2"]["opening_generation"]
+    payload = read_config(ROOT / "configuration.default.toml")["ma2"]["opening_generation"]
     config = decode_opening_config(payload)
     assert config.interior_doors.resolve((RoomType.BATHROOM, RoomType.HALLWAY)).preferred_clearance == 1
     for policy in (config.interior_doors.default, *(value for _, value in config.interior_doors.overrides),
@@ -64,7 +66,7 @@ def test_local_opening_policy():
 
 @pytest.mark.parametrize("hall_end", [79, 80])
 def test_openings_after_geometry(hall_end):
-    config = decode_opening_config(read_json(ROOT / "configuration.default.json")["ma2"]["opening_generation"])
+    config = decode_opening_config(read_config(ROOT / "configuration.default.toml")["ma2"]["opening_generation"])
     source = FloorPlan(rectangle(0, 0, 40, 100), [
         FloorPlanRoom(RoomId("veranda"), RoomType.VERANDA, "Veranda", rectangle(0, 0, 40, 10)),
         FloorPlanRoom(RoomId("living"), RoomType.LIVING_ROOM, "Living", rectangle(0, 10, 40, 30)),
@@ -121,7 +123,7 @@ def test_openings_after_geometry(hall_end):
     (RoomType.VERANDA, 14, True),
 ])
 def test_minimum_opening_contacts(room_type, contact, expected):
-    config = decode_opening_config(read_json(ROOT / "configuration.default.json")["ma2"]["opening_generation"])
+    config = decode_opening_config(read_config(ROOT / "configuration.default.toml")["ma2"]["opening_generation"])
     source = FloorPlan(rectangle(0, 0, 40, 40), [
         FloorPlanRoom(RoomId("living"), RoomType.LIVING_ROOM, "Living", rectangle(0, 10, 40, 40)),
         FloorPlanRoom(RoomId("other"), room_type, "Other", rectangle(0, 0, contact, 10)),
@@ -142,7 +144,7 @@ def test_minimum_opening_contacts(room_type, contact, expected):
     (16, 15, False), (16, None, False),
 ])
 def test_short_cased_passage_centering(span, threshold, centered):
-    config = decode_opening_config(read_json(ROOT / "configuration.default.json")["ma2"]["opening_generation"])
+    config = decode_opening_config(read_config(ROOT / "configuration.default.toml")["ma2"]["opening_generation"])
     assert config.cased_opening_policy is not None
     # Fix width and remove the soft clearance cost to isolate positioning.
     config = replace(
@@ -170,7 +172,7 @@ def test_short_cased_passage_centering(span, threshold, centered):
 @pytest.mark.parametrize("side", ["west", "east"])
 @pytest.mark.parametrize("prefer_rear", [False, True])
 def test_secondary_entrance_prefers_rear_end(side, prefer_rear):
-    config = decode_opening_config(read_json(ROOT / "configuration.default.json")["ma2"]["opening_generation"])
+    config = decode_opening_config(read_config(ROOT / "configuration.default.toml")["ma2"]["opening_generation"])
     config = replace(
         config, enabled_features=("interior_doors", "exterior_doors"),
         secondary_entrance_prefer_rear_end=prefer_rear,
@@ -208,7 +210,7 @@ def test_secondary_entrance_prefers_rear_end(side, prefer_rear):
     ((RoomType.LIVING_ROOM, RoomType.KITCHEN, RoomType.HALLWAY), False),
 ])
 def test_living_hallway_connectivity(room_types, expected):
-    config = decode_opening_config(read_json(ROOT / "configuration.default.json")["ma2"]["opening_generation"])
+    config = decode_opening_config(read_config(ROOT / "configuration.default.toml")["ma2"]["opening_generation"])
     config = replace(
         config,
         enabled_features=("interior_doors", "exterior_doors"),
@@ -248,7 +250,7 @@ def test_living_hallway_connectivity(room_types, expected):
 
 
 def test_direct_hallway_passage_when_other_room_route_exists():
-    config = decode_opening_config(read_json(ROOT / "configuration.default.json")["ma2"]["opening_generation"])
+    config = decode_opening_config(read_config(ROOT / "configuration.default.toml")["ma2"]["opening_generation"])
     config = replace(config, enabled_features=("interior_doors", "exterior_doors"))
     # Both direct and indirect (via dining) routes are geometrically possible.
     source = FloorPlan(rectangle(0, 0, 40, 40), [
@@ -268,7 +270,7 @@ def test_direct_hallway_passage_when_other_room_route_exists():
 
 @pytest.mark.parametrize("living_cap,expected_passage", [(12, True), (2, False)])
 def test_prefer_direct_living_dining_cased_opening(living_cap, expected_passage):
-    config = decode_opening_config(read_json(ROOT / "configuration.default.json")["ma2"]["opening_generation"])
+    config = decode_opening_config(read_config(ROOT / "configuration.default.toml")["ma2"]["opening_generation"])
     config = replace(
         config,
         enabled_features=("interior_doors", "exterior_doors"),
@@ -298,7 +300,7 @@ def test_prefer_direct_living_dining_cased_opening(living_cap, expected_passage)
 
 
 def test_no_living_dining_shared_wall_remains_feasible():
-    config = decode_opening_config(read_json(ROOT / "configuration.default.json")["ma2"]["opening_generation"])
+    config = decode_opening_config(read_config(ROOT / "configuration.default.toml")["ma2"]["opening_generation"])
     config = replace(config, enabled_features=("interior_doors", "exterior_doors"))
     source = FloorPlan(rectangle(0, 0, 20, 60), [
         FloorPlanRoom(RoomId("living"), RoomType.LIVING_ROOM, "Living", rectangle(0, 0, 20, 20)),
@@ -319,7 +321,7 @@ def test_no_living_dining_shared_wall_remains_feasible():
     (30, True, 2, 1),    # one main entrance and one passage use the living-room cap
 ])
 def test_living_hallway_cased_opening_per_wall(length, prefer_per_wall, living_cap, expected):
-    config = decode_opening_config(read_json(ROOT / "configuration.default.json")["ma2"]["opening_generation"])
+    config = decode_opening_config(read_config(ROOT / "configuration.default.toml")["ma2"]["opening_generation"])
     config = replace(
         config,
         enabled_features=("interior_doors", "exterior_doors"),
@@ -357,7 +359,7 @@ def test_living_hallway_cased_opening_per_wall(length, prefer_per_wall, living_c
 @pytest.mark.parametrize("room_type", [RoomType.BEDROOM, RoomType.KITCHEN, RoomType.BATHROOM])
 @pytest.mark.parametrize("hall_height", [8, 20])
 def test_hallway_access_preference_and_living_fallback(room_type, hall_height):
-    config = decode_opening_config(read_json(ROOT / "configuration.default.json")["ma2"]["opening_generation"])
+    config = decode_opening_config(read_config(ROOT / "configuration.default.toml")["ma2"]["opening_generation"])
     config = replace(config, enabled_features=("interior_doors", "exterior_doors"))
     source = FloorPlan(rectangle(0, 0, 40, 20 + hall_height), [
         FloorPlanRoom(RoomId("living"), RoomType.LIVING_ROOM, "Living", rectangle(0, 0, 20, 20)),
@@ -377,7 +379,7 @@ def test_hallway_access_preference_and_living_fallback(room_type, hall_height):
 
 
 def test_dining_hallway_multiple_walls_and_living_passage():
-    config = decode_opening_config(read_json(ROOT / "configuration.default.json")["ma2"]["opening_generation"])
+    config = decode_opening_config(read_config(ROOT / "configuration.default.toml")["ma2"]["opening_generation"])
     config = replace(config, enabled_features=("interior_doors", "exterior_doors"))
     source = FloorPlan(rectangle(0, 0, 40, 50), [
         FloorPlanRoom(RoomId("living"), RoomType.LIVING_ROOM, "Living", rectangle(0, 0, 30, 10)),

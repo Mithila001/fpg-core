@@ -8,6 +8,7 @@ from random import SystemRandom
 
 from fpg_core.domain import FloorPlanGenerationSpec
 
+from fpg_lab.foundation.configuration import experiment_settings
 from fpg_lab.foundation.serialization import to_jsonable
 from fpg_lab.experiments.m_series.ma2.pipeline import SEED_LIMIT, execute_generation, validate_profile
 from fpg_lab.experiments.m_series.ma2.preprocessing import coverage_settings, prepare_input
@@ -37,7 +38,7 @@ class Prepared:
 
 
 def templates():
-    return json.loads((ROOT / "templates.json").read_text(encoding="utf-8"))
+    return experiment_settings(ROOT, "templates.toml")
 
 
 def specification_identity(spec, size, settings, document=None):
@@ -47,13 +48,13 @@ def specification_identity(spec, size, settings, document=None):
                              allow_nan=False).encode()).hexdigest()
 
 
-def prepare(request, hallway_count, settings=None):
+def prepare(request, hallway_count, settings=None, *, document=None):
     settings = read_settings() if settings is None else settings
     validate_settings(settings)
     bounds = settings["hallway_count"]
     if type(hallway_count) is not int or not bounds["min"] <= hallway_count <= bounds["max"]:
         raise ValueError("Hallway count is outside the configured range")
-    document = system_settings()
+    document = system_settings() if document is None else document
     profile = generation_profile(document)
     requirements, spec, _, _ = prepare_input(
         profile.config, request, hallway_count, coverage_settings(profile.payload), debug=False,

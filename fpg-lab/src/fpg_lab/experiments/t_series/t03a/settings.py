@@ -1,22 +1,22 @@
 """Read the experiment's committed settings."""
 
-import json
 from math import isfinite
 from pathlib import Path
 
+from fpg_lab.foundation.configuration import experiment_settings
 from fpg_lab.experiments.m_series.ma2.preprocessing import hallway_selection
 
 ROOT = Path(__file__).resolve().parent
 
 
 def read_settings():
-    value = json.loads((ROOT / "configuration.json").read_text(encoding="utf-8"))
+    value = experiment_settings(ROOT)
     validate_settings(value)
     return value
 
 
 def system_settings():
-    return json.loads((ROOT / "system_configuration.json").read_text(encoding="utf-8"))
+    return experiment_settings(ROOT, "system_configuration.toml")
 
 
 def validate_settings(settings):

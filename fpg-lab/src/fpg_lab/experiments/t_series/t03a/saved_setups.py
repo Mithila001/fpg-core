@@ -2,17 +2,17 @@
 from pathlib import Path
 from threading import RLock
 
-from fpg_lab.foundation.json_storage import read_json, write_json
+from fpg_lab.foundation.configuration import local_document, write_config
 from fpg_lab.foundation.settings import LOCAL_CONFIG
 
-PATH = LOCAL_CONFIG / "t03a" / "setups.json"
-DEFAULT_SETUPS = Path(__file__).resolve().parent / "config" / "setups.json"
+PATH = LOCAL_CONFIG / "t03a" / "setups.toml"
+DEFAULT_SETUPS = Path(__file__).resolve().parent / "config" / "setups.toml"
 LOCK = RLock()
 
 
 def list_setups():
     with LOCK:
-        return read_json(PATH if PATH.exists() else DEFAULT_SETUPS)
+        return local_document(PATH, DEFAULT_SETUPS)
 
 
 def save_setup(name, draft):
@@ -22,7 +22,7 @@ def save_setup(name, draft):
     with LOCK:
         setups = list_setups()
         setups[name] = draft
-        write_json(PATH, setups)
+        write_config(PATH, setups)
 
 
 def delete_setup(name):
@@ -31,4 +31,4 @@ def delete_setup(name):
         if name not in setups:
             raise ValueError("Setup no longer exists")
         del setups[name]
-        write_json(PATH, setups)
+        write_config(PATH, setups)

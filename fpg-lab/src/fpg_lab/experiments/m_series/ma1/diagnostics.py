@@ -9,7 +9,7 @@ from fpg_lab.foundation.serialization import to_jsonable
 
 from .constraints import build_registry
 from .flow import SEED_LIMIT, SPEC, active_specification, effective_profiles
-from .storage import ACTIVE
+from ..storage import ACTIVE
 
 PLAN = TypeAdapter(FloorPlan)
 STATUSES = {status.value for status in SolverStatus}

@@ -1,4 +1,4 @@
-"""M-A-2-local result canvas (legacy runs remain viewable)."""
+"""Shared floor-plan canvas and adapters for serialized plan and hint geometry."""
 
 import json
 
@@ -103,7 +103,7 @@ def install():
     """)
 
 
-class HintCanvas:
+class FloorPlanCanvas:
     def __init__(self, on_change=None):
         label = (
             "Hint map editor. Select a room and use arrow keys to move it; "
@@ -148,9 +148,10 @@ class HintCanvas:
                     for point in candidate["points"]
                 ],
             )
-        self._receive(data)
+        self.show_geometry(data)
 
-    def _receive(self, data):
+    def show_geometry(self, data):
+        """Render geometry and optional overlays in project coordinates."""
         ui.run_javascript(
             f"window.ma1HintEditor.receive(getHtmlElement({self.canvas.id}),"
             f"getHtmlElement({self.hud.id}),{json.dumps(self.event_name)},"
@@ -159,6 +160,12 @@ class HintCanvas:
 
     def camera(self, action):
         self._call("camera", action)
+
+    def set_layer(self, name, visible):
+        self._call("setLayer", name, visible)
+
+    def select_opening(self, opening_id):
+        self._call("selectOpening", opening_id)
 
     def select_room(self, room):
         self._call("selectRoom", room)
@@ -170,8 +177,8 @@ class HintCanvas:
         self._call("lock", locked)
 
 
-def result_payload(plan, document, case_name, scoring_details, message):
-    """Keep actual polygon geometry, including post-processing recess diagnostics."""
+def floor_plan_payload(plan, document, case_name, message, *, overlays=()):
+    """Adapt serialized plan polygons, openings and optional layers to the canvas."""
     data = {"result": True, "case": case_name, "message": message, "points": []}
     if not plan:
         return data
@@ -198,44 +205,7 @@ def result_payload(plan, document, case_name, scoring_details, message):
             "color": ROOM_COLORS.get(room.get("room_type"), "#b0b0b0"),
             "ring": ring,
         })
-    overlays = []
-    payload = next(
-        (item.get("visualization_payload")
-         for item in scoring_details.get("evaluator_results", [])
-         if item.get("evaluator_key") == "inward_recess"),
-        None,
-    )
-    for i, recess in enumerate((payload or {}).get("recesses", []), start=1):
-        region = recess["region"]
-        overlays.append({
-            "ring": recess["entrance"],
-            "color": "#dcdcaa",
-            "dashed": True,
-            "label": f"Recess {i} entrance",
-            "detail": f"Width {region['width']:.3g} u",
-        })
-        for index, section in enumerate((region, *recess["sections"])):
-            codes = section["violation_codes"]
-            if index and not codes:
-                continue
-            detail = (
-                f"Depth {section['depth']:.3g} u · width {section['width']:.3g} u · "
-                f"ratio {section['depth_to_width_ratio']:.3g}"
-            )
-            if codes:
-                detail += " · " + ", ".join(
-                    code.removeprefix("INWARD_RECESS_").replace("_", " ").capitalize()
-                    for code in codes
-                )
-            for rings in section["polygons"]:
-                for ring in rings:
-                    overlays.append({
-                        "ring": ring,
-                        "color": "#f38ba8" if codes else "#dcdcaa",
-                        "dashed": False,
-                        "label": f"Recess {i}" + (f" · Section {index}" if index else ""),
-                        "detail": detail,
-                    })
+    overlays = list(overlays)
     boundary = boundary or [[0, 0], [width, 0], [width, length], [0, length]]
     all_points = boundary + [point for room in rooms for point in room["ring"]]
     all_points += [point for overlay in overlays for point in overlay["ring"]]
@@ -270,96 +240,6 @@ def result_payload(plan, document, case_name, scoring_details, message):
         ],
     )
     return data
-
-
-# Diagnostic colors are separate from the ordinary room-type palette.
-FLEXIBILITY_COLORS = {
-    "Low": "#c47a85",
-    "Moderate": "#c6a15c",
-    "High": "#65b389",
-    "Disabled": "#87909b",
-    "At limit": "#87909b",
-    "No data": "#687480",
-}
-
-
-def flexibility_level(info):
-    if info is None:
-        return "No data"
-    if not info.get("eligible"):
-        if info.get("reason") == "room type disabled":
-            return "Disabled"
-        if info.get("reason"):
-            return "No data"
-        return "At limit"
-    score = round(float(info.get("score", 0)) * 100)
-    return "Low" if score < 25 else "Moderate" if score < 60 else "High"
-
-
-def flexibility_label(info):
-    level = flexibility_level(info)
-    if level in ("Low", "Moderate", "High"):
-        return f"{level} · {info['score'] * 100:.0f}/100"
-    return level
-
-
-def format_area(area, units=10):
-    """Convert square project units to square metres."""
-    return f"{area / (units * units):.2f} m²"
-
-
-class ResultCanvas(HintCanvas):
-    def show_plan(self, plan, document, case_name, scoring_details, *, message):
-        self._receive(result_payload(plan, document, case_name, scoring_details, message))
-
-    def show_openings(self, plan, document, case_name, *, message):
-        payload = result_payload(plan, document, case_name, {}, message)
-        payload["opening_mode"] = True
-        self._receive(payload)
-
-    def show_evaluation(self, plan, document, case_name, *, overlays=(), heatmap=None,
-                        coverage=None, message=""):
-        payload = result_payload(plan, document, case_name, {}, message)
-        if plan:
-            payload["opening_mode"] = True
-            payload["overlays"] = list(overlays)
-            payload["heatmap"] = heatmap
-            for room in payload.get("rooms", []):
-                info = (coverage or {}).get(room["id"])
-                if info is not None:
-                    ratio = min(1.0, max(0.0, info["coverage_ratio"]))
-                    transit = info["private_transit_ratio"]
-                    room["color"] = "#e57385" if transit > 0 else (
-                        "#e8ad60" if ratio >= .5 else "#78a9b8" if ratio >= .2 else "#8793a2"
-                    )
-                    room["evaluation_detail"] = (
-                        f"Traffic coverage {ratio:.1%} · Private transit {transit:.1%}"
-                    )
-        self._receive(payload)
-
-    def select_opening(self, opening_id):
-        self._call("selectOpening", opening_id)
-
-    def show_repair(self, plan, document, case_name, overlays, flexibility, *,
-                    show_flexibility=False):
-        payload = result_payload(plan, document, case_name, {}, "No floor plan available")
-        if plan:
-            payload["overlays"] = overlays
-            if show_flexibility:
-                units = payload.get("units") or 10
-                for room in payload.get("rooms", []):
-                    info = flexibility.get(room["id"])
-                    room["color"] = FLEXIBILITY_COLORS[flexibility_level(info)]
-                    room["flexibility_label"] = flexibility_label(info)
-                    if info is not None and "area_headroom" in info:
-                        room["flexibility_detail"] = (
-                            "Remaining area allowance "
-                            + format_area(info["area_headroom"], units)
-                        )
-        self._receive(payload)
-
-    def set_layer(self, name, visible):
-        self._call("setLayer", name, visible)
 
 
 _SCRIPT = r"""

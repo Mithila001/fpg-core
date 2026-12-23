@@ -164,6 +164,7 @@ def _run(
         core_profile, extras = split_profile(profile)
         validated = CoreConfigCodec().validate_for_flow(core_profile, "t01a")
         manifest["profile_hash"] = profile_hash(profile)
+        manifest["effective_core"] = validated.payload
         adapter = TrialAdapter(validated.config, extras)
         prepared = adapter.preprocess(request, debug=settings.diagnostics).result
         encoding = Encoding(prepared)
@@ -424,7 +425,7 @@ def _run(
                     "qd_score",
                 )
             }
-            storage.append(path, history_entry, name="history")
+            storage.append(path, history_entry, name="history", index=manifest["batch_count"])
             manifest["history"].append(history_entry)
             if len(manifest["history"]) > 1000:
                 # ponytail: coalesce old graph points; full batch history stays in JSONL.

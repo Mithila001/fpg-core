@@ -2,7 +2,6 @@
 from dataclasses import asdict
 from types import SimpleNamespace
 
-from fpg_lab.experiments.t_series.t02a import storage
 from fpg_lab.experiments.t_series.t02a.candidate_selection import ranked_candidates
 from fpg_lab.experiments.t_series.t02a.config import read_config
 from fpg_lab.experiments.t_series.t02a.evaluation_inspection import METHODS, evaluate_view
@@ -61,18 +60,12 @@ def test_provisional_functional_view_is_skipped():
     assert result["items"]==[]
 
 
-def test_legacy_passing_index_and_ranked_filters(tmp_path):
-    path=storage.create(tmp_path)
-    offsets=[]
-    for i,score,passed,cell in [(1,49.,False,0),(2,70.,True,1),(3,82.,True,1),(4,77.,True,2)]:
-        offsets.append(storage.append(path,{"evaluation_id":i,"scores":{"score":score,"passed":passed},"cell":cell}))
-    legacy={"offsets":offsets,"elites":[{"evaluation_id":3,"score":82.,"passed":True,"cell":1},
-        {"evaluation_id":4,"score":77.,"passed":True,"cell":2},
-        {"evaluation_id":1,"score":49.,"passed":False,"cell":0}]}
-    passing=storage.passing_index(path,legacy)
-    assert [r["evaluation_id"] for r in passing]==[2,3,4]
-    assert [r["evaluation_id"] for r in ranked_candidates(legacy,"passing_all",passing)]==[3,4,2]
-    assert [r["evaluation_id"] for r in ranked_candidates(legacy,"passing_archive",passing)]==[3,4]
-    assert [r["evaluation_id"] for r in ranked_candidates(legacy,"archive",passing)]==[3,4,1]
-    modern={**legacy,"passing_candidates":passing}
-    assert storage.passing_index(path,modern)==passing
+def test_ranked_filters():
+    failed = {"evaluation_id": 1, "score": 49.0, "passed": False}
+    historical = {"evaluation_id": 2, "score": 70.0, "passed": True}
+    best = {"evaluation_id": 3, "score": 82.0, "passed": True}
+    second = {"evaluation_id": 4, "score": 77.0, "passed": True}
+    data = {"elites": [best, second, failed], "passing_candidates": [historical, best, second]}
+    assert ranked_candidates(data, "passing_all") == [best, second, historical]
+    assert ranked_candidates(data, "passing_archive") == [best, second]
+    assert ranked_candidates(data, "archive") == [best, second, failed]

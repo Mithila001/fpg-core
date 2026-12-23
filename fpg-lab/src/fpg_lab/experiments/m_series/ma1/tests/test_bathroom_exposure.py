@@ -8,6 +8,7 @@ from fpg_core.domain import RoomType
 from fpg_core.floor_plan_solver.constraints.exposure_rules import apply_rules
 from fpg_core.floor_plan_solver.preparation import CoordinateScale
 
+from fpg_lab.foundation.configuration import read_config
 from fpg_lab.experiments.m_series.ma1.configuration import upgrade_profile
 
 
@@ -22,7 +23,7 @@ def test_solver_and_evaluator_agree_on_recessed_front_exposure(kind, shield_widt
         ExteriorExposureComplianceSettings, RoomPlacementQualitySettings, FloorPlanScoringInput, create_default_config,
         score_floor_plan)
 
-    default = json.loads((Path(__file__).parents[1] / 'configuration.default.json').read_text(encoding='utf-8'))
+    default = read_config(Path(__file__).parents[1] / 'configuration.default.toml')
     stage = default['floor_plan_solver']['initial']
     rules = next(x for x in stage['hard_constraints'] if x['key'] == 'exterior_wall_exposure')['settings']['rules']
     rule = next(r for r in rules if r['id'] == 'bathroom_no_front_exposure')
@@ -67,7 +68,7 @@ def test_solver_and_evaluator_agree_on_recessed_front_exposure(kind, shield_widt
 
 @pytest.mark.parametrize('kind', ['bathroom', 'attached_bathroom', 'bedroom', 'kitchen'])
 def test_each_room_needs_a_fully_exposed_wall(kind):
-    default = json.loads((Path(__file__).parents[1] / 'configuration.default.json').read_text(encoding='utf-8'))
+    default = read_config(Path(__file__).parents[1] / 'configuration.default.toml')
     old = json.loads(json.dumps(default))
     for stage in old['floor_plan_solver'].values():
         use = next(x for x in stage['hard_constraints'] if x['key'] == 'exterior_wall_exposure')
@@ -103,7 +104,7 @@ def test_each_room_needs_a_fully_exposed_wall(kind):
 def test_exposure_policy_upgrades_active_profiles_without_touching_other_stages(previous_partial_policy):
     from copy import deepcopy
 
-    default = json.loads((Path(__file__).parents[1] / 'configuration.default.json').read_text(encoding='utf-8'))
+    default = read_config(Path(__file__).parents[1] / 'configuration.default.toml')
     old = deepcopy(default)
     hard_ids = {
         'bathroom_exterior', 'attached_bathroom_exterior',
