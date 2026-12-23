@@ -5,10 +5,19 @@ from fpg_core.floor_plan_openings import DEFAULT_OPENING_CONFIG
 from fpg_core.floor_plan_openings.analysis import analyze_floor_plan
 from fpg_core.floor_plan_openings.domain import WallKind, WallOrientation, WallSide
 from pydantic import TypeAdapter
-from shapely.geometry import LineString, Point
+from shapely.geometry import LineString, Point, Polygon
 from shapely.ops import unary_union
 
 _PLAN = TypeAdapter(FloorPlan)
+
+
+def _rings(shape):
+    polygons = [shape] if shape.geom_type == "Polygon" else list(shape.geoms)
+    return [
+        {"ring": list(poly.exterior.coords)[:-1],
+         "holes": [list(hole.coords)[:-1] for hole in poly.interiors]}
+        for poly in polygons if poly.geom_type == "Polygon" and not poly.is_empty
+    ]
 
 
 def wall_payload(plan, units):
@@ -35,9 +44,6 @@ def wall_payload(plan, units):
             "id": wall.id, "ring": ring, "kind": wall.kind.value,
             "room_ids": list(wall.room_ids), "thickness": thickness,
         })
-    if not walls:
-        return {"walls": walls, "wall_footprints": []}
-
     # Flat wall ends, with square junction patches only at connected endpoints.
     lines = [LineString(wall["ring"]) for wall in walls]
     footprints = [line.buffer(half, cap_style=2) for line in lines]
@@ -50,6 +56,11 @@ def wall_payload(plan, units):
                 junctions.add(endpoint)
     footprints.extend(Point(point).buffer(half, cap_style=3) for point in junctions)
     joined = unary_union(footprints)
+    # Use uncut walls so the slab continues beneath door and window openings.
+    foundation = unary_union([joined, *(
+        Polygon([(point.x, point.y) for point in room.boundary.points])
+        for room in source.rooms
+    )])
     # Flat caps preserve the saved opening width; the cutter spans wall thickness.
     doors, windows = [], []
     for opening in plan.get("openings", []):
@@ -70,11 +81,6 @@ def wall_payload(plan, units):
         layers.append((sills, 0.4))
     result = []
     for shape, height in layers:
-        polygons = [shape] if shape.geom_type == "Polygon" else list(shape.geoms)
-        result.extend(
-            {"ring": list(poly.exterior.coords)[:-1],
-             "holes": [list(hole.coords)[:-1] for hole in poly.interiors],
-             "height": height}
-            for poly in polygons if poly.geom_type == "Polygon" and not poly.is_empty
-        )
-    return {"walls": walls, "wall_footprints": result}
+        result.extend({**polygon, "height": height} for polygon in _rings(shape))
+    return {"walls": walls, "wall_footprints": result,
+            "foundation_footprints": _rings(foundation)}

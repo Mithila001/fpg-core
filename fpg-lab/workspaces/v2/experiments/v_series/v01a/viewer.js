@@ -167,21 +167,31 @@ export function update(container, payload) {
   const units = payload?.units ?? 10;
   if (!Number.isFinite(units) || units <= 0) throw new Error("Invalid project units");
   const next = new THREE.Group();
+  const points = ring => ring.map(([x, y]) => new THREE.Vector2(x / units, y / units));
+  for (const footprint of payload?.foundation_footprints ?? []) {
+    const shape = new THREE.Shape(points(footprint.ring));
+    shape.holes = footprint.holes.map(ring => new THREE.Path(points(ring)));
+    const geometry = new THREE.ExtrudeGeometry(shape, { depth: FLOOR_DEPTH, bevelEnabled: false });
+    const material = new THREE.MeshStandardMaterial({ color: "#92969d", roughness: 0.95 });
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.position.z = -FLOOR_DEPTH;
+    next.add(mesh);
+  }
   for (const room of payload?.rooms ?? []) {
     const ring = room.ring;
     if (!Array.isArray(ring) || ring.length < 3 ||
         !ring.every(p => Number.isFinite(p[0]) && Number.isFinite(p[1]))) continue;
     const shape = new THREE.Shape(ring.map(([x, y]) => new THREE.Vector2(x / units, y / units)));
-    const geometry = new THREE.ExtrudeGeometry(shape, { depth: FLOOR_DEPTH, bevelEnabled: false });
+    const geometry = new THREE.ShapeGeometry(shape);
     const color = new THREE.Color(room.color ?? "#b0b0b0").lerp(new THREE.Color("#a9adb3"), 0.28);
     const material = new THREE.MeshStandardMaterial({ color, roughness: 0.95 });
     const mesh = new THREE.Mesh(geometry, material);
-    mesh.position.z = -FLOOR_DEPTH;
+    // Lift the finish slightly above the slab to avoid coplanar flicker.
+    mesh.position.z = 0.001;
     mesh.name = String(room.id);
     next.add(mesh);
   }
   // Joined footprints avoid duplicate faces and gaps at wall junctions.
-  const points = ring => ring.map(([x, y]) => new THREE.Vector2(x / units, y / units));
   for (const footprint of payload?.wall_footprints ?? []) {
     const shape = new THREE.Shape(points(footprint.ring));
     shape.holes = footprint.holes.map(ring => new THREE.Path(points(ring)));

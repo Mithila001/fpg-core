@@ -202,3 +202,26 @@ def test_garage_wall_ends_are_flat_and_rear_corners_are_joined():
     assert shape.covers(Point(0, 0))
     assert shape.covers(Point(-0.7, 40.7))
     assert not shape.covers(Point(0, -0.1))
+
+
+def test_foundation_supports_walls_and_door_thresholds():
+    from shapely.geometry import Point, Polygon
+    from shapely.ops import unary_union
+    from experiments.v_series.v01a.walls import wall_payload
+
+    plan = _plan("living", [{
+        "opening_type": "door", "start": {"x": 10, "y": 0},
+        "end": {"x": 20, "y": 0},
+    }])
+    result = wall_payload(plan, 10)
+    slab = unary_union([Polygon(p["ring"], p["holes"])
+                        for p in result["foundation_footprints"]])
+    assert slab.bounds == (-0.75, -0.75, 50.75, 40.75)
+    assert slab.covers(Point(15, -0.7))
+    assert all(slab.covers(Polygon(p["ring"], p["holes"]))
+               for p in result["wall_footprints"])
+
+    plan["rooms"][0]["room_type"] = "veranda"
+    result = wall_payload(plan, 10)
+    slab = Polygon(result["foundation_footprints"][0]["ring"])
+    assert slab.bounds == (0, 0, 50, 40)
