@@ -14,6 +14,9 @@ from .preparation import PreparedProblem, PreparedRoom
 @dataclass(slots=True)
 class RoomVariables:
     room: PreparedRoom
+    optional: bool
+    min_width: int
+    min_length: int
     present: Any
     x: Any
     y: Any
@@ -170,6 +173,9 @@ def _create_room_variables(
 
     return RoomVariables(
         room=room,
+        optional=optional,
+        min_width=width_min,
+        min_length=length_min,
         present=present,
         x=x,
         y=y,

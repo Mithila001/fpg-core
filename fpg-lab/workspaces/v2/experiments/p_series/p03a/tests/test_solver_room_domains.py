@@ -4,7 +4,8 @@ from ortools.sat.python import cp_model
 
 from fpg_core.domain import RoomType, RoomWidthAxis
 from fpg_core.floor_plan_solver.config import FloorPlanSolverConfig, PreparationConfig, SeedPolicy, SeedSource
-from fpg_core.floor_plan_solver.model import _create_room_variables, apply_seed_policy, create_model_context
+from fpg_core.floor_plan_solver.model import ModelContext, _create_room_variables, apply_seed_policy, create_model_context
+from fpg_core.floor_plan_solver.constraints.geometry import adjacency_literal, exact_or_literal, frontmost_wall_y
 from fpg_core.floor_plan_solver.preparation import (
     CoordinateScale, PreparedFloor, PreparedProblem, PreparedRoom, PreparedRoomSeed, PreparedSeed,
 )
@@ -182,3 +183,100 @@ def test_position_and_endpoint_domains_use_area_minima():
                        variables.width, variables.length, variables.area, variables.x_end, variables.y_end))
         else:
             assert status == cp_model.INFEASIBLE
+
+
+def test_exact_or_literals():
+    config = FloorPlanSolverConfig("test", (), ())
+    model = cp_model.CpModel()
+    context = ModelContext(model, problem(room()), config, {})
+    a, b = model.NewBoolVar("a"), model.NewBoolVar("b")
+    false = exact_or_literal(context, (), "empty")
+    assert exact_or_literal(context, (a,), "single") is a
+    assert exact_or_literal(context, (a.Not(),), "negative").Not().Index() == a.Index()
+    either = exact_or_literal(context, (a, b), "or")
+    model.Add(a == 0)
+    model.Add(b == 1)
+    model.AddImplication(false.Not(), either)
+    model.Add(a == 0).OnlyEnforceIf(false.Not())
+    solver = cp_model.CpSolver()
+    assert solver.Solve(model) in (cp_model.OPTIMAL, cp_model.FEASIBLE)
+    assert solver.Value(false) == 0 and solver.Value(false.Not()) == 1
+    assert solver.Value(either) == 1
+    model.Add(b == 0).OnlyEnforceIf(a)
+    model.Add(either == 0)
+    assert cp_model.CpSolver().Solve(model) == cp_model.INFEASIBLE
+
+
+def test_frontmost_mandatory_and_optional():
+    item = room()
+    model = cp_model.CpModel()
+    mandatory = _create_room_variables(model, problem(item), item, coordinate_step=1)
+    other = replace(item, id="other", id_key="other", variable_name="other")
+    optional = _create_room_variables(model, problem(other), other, optional=True)
+    context = ModelContext(model, problem(item), FloorPlanSolverConfig("test", (), ()),
+                           {"r": mandatory, "other": optional})
+    front = frontmost_wall_y(context)
+    assert sum(v.name.startswith("front_candidate") for v in model.Proto().variables) == 1
+    model.Add(mandatory.y == 6)
+    model.Add(optional.present == 0)
+    solver = cp_model.CpSolver()
+    assert solver.Solve(model) in (cp_model.OPTIMAL, cp_model.FEASIBLE)
+    assert solver.Value(front) == 6
+    model = cp_model.CpModel()
+    mandatory = _create_room_variables(model, problem(item), item)
+    optional = _create_room_variables(model, problem(other), other, optional=True)
+    context = ModelContext(model, problem(item), FloorPlanSolverConfig("test", (), ()),
+                           {"r": mandatory, "other": optional})
+    front = frontmost_wall_y(context)
+    model.Add(mandatory.y == 6)
+    model.Add(optional.present == 1)
+    model.Add(optional.y == 2)
+    solver = cp_model.CpSolver()
+    assert solver.Solve(model) in (cp_model.OPTIMAL, cp_model.FEASIBLE)
+    assert solver.Value(front) == 2
+    model = cp_model.CpModel()
+    context = ModelContext(model, problem(item), FloorPlanSolverConfig("test", (), ()), {})
+    frontmost_wall_y(context)
+    baseline = cp_model.CpModel()
+    baseline.AddMinEquality(baseline.NewIntVar(0, 20, "front"), [])
+    assert bool(model.Validate()) == bool(baseline.Validate())
+
+
+def test_adjacency_uses_effective_present_minima():
+    first_room = room(min_width=2, min_length=8, max_length=10, max_short_side=20,
+                      min_area=60, max_area=100)
+    second_room = replace(first_room, id="other", id_key="other", variable_name="other",
+                          min_area=16, min_length=2, max_length=17, max_area=200)
+    for overlap, expected in ((6, 23), (2, 19), (9, 27)):
+        model = cp_model.CpModel()
+        first = _create_room_variables(model, problem(first_room), first_room, coordinate_step=2)
+        second = _create_room_variables(model, problem(second_room), second_room, optional=True, coordinate_step=2)
+        context = ModelContext(model, problem(first_room), FloorPlanSolverConfig("test", (), ()),
+                               {"r": first, "other": second})
+        assert (first.min_width, first.min_length) == (6, 8)
+        before = len(model.Proto().constraints)
+        adjacent = adjacency_literal(context, first, second, overlap)
+        assert len(model.Proto().constraints) - before == expected
+        assert adjacency_literal(context, second, first, overlap) is adjacent
+        model.Add(adjacent == 1)
+        model.Add(second.present == 0)
+        assert cp_model.CpSolver().Solve(model) == cp_model.INFEASIBLE
+
+    model = cp_model.CpModel()
+    first = _create_room_variables(model, problem(first_room), first_room, coordinate_step=2)
+    second = _create_room_variables(model, problem(second_room), second_room, optional=True, coordinate_step=2)
+    context = ModelContext(model, problem(first_room), FloorPlanSolverConfig("test", (), ()),
+                           {"r": first, "other": second})
+    adjacent = adjacency_literal(context, first, second, 6)
+    model.Add(adjacent == 1)
+    model.Add(first.x == 0)
+    model.Add(first.y == 0)
+    model.Add(first.width == 6)
+    model.Add(first.length == 10)
+    model.Add(second.x == 6)
+    model.Add(second.y == 0)
+    model.Add(second.width == 4)
+    model.Add(second.length == 10)
+    solver = cp_model.CpSolver()
+    assert solver.Solve(model) in (cp_model.OPTIMAL, cp_model.FEASIBLE)
+    assert solver.Value(second.present) == 1

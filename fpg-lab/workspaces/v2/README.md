@@ -31,6 +31,11 @@ retain the either-axis width rule.
 The solver also intersects each dimension with bounds implied by the prepared
 area range and the other dimension's effective limits. This keeps all existing
 room requirements and leaves the prepared room data unchanged.
+Shared geometry uses mandatory room positions directly for the frontmost wall,
+and skips adjacency dimension checks already guaranteed for present rooms by
+their effective minimum dimensions. Boolean OR uses a constant for no inputs
+and the input itself for one. The front-wall setback constraint already reuses
+one frontmost-wall calculation across its rules, so it needs no extra cache.
 Position domains end at the floor span minus the effective minimum room
 dimension, rounded down to the position grid. Endpoint domains start at that
 minimum dimension and end at the floor boundary; optional room endpoints also
