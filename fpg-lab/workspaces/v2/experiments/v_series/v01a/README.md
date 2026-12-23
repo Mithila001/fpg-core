@@ -74,6 +74,11 @@ coordinates, distances and scores remain unchanged. Flat, unlit mesh strokes pro
 joins and endpoints, and retain scene depth testing. The display centerline and
 existing clearance-aware separation are unchanged.
 
+The optional **Mute room colors** control reduces floor saturation only while
+walking paths are visible and room colors are enabled. **Highlight selected
+route** retains other routes at reduced opacity while emphasizing the selected
+route. Both options default to off; selecting All routes disables highlighting.
+
 ## Manual editing
 
 Keep UI controls, saved-result selection and Python/browser calls in `ui.py`.

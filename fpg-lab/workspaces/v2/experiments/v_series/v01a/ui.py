@@ -185,6 +185,8 @@ def register_pages(*, standalone=False):
                         {"route": "Individual route", "score": "Evaluation score"},
                         value="route", label="Color by",
                     ).props("outlined dense options-dense").classes("w-full")
+                    mute_rooms = ui.checkbox("Mute room colors", value=False).props("dense").classes("text-sm")
+                    highlight_route = ui.checkbox("Highlight selected route", value=False).props("dense").classes("text-sm")
                     route_detail = ui.label().classes("text-xs lab-muted whitespace-pre-wrap")
                     with ui.column().classes("w-full gap-0") as score_legend:
                         ui.element("div").classes("w-full rounded").style(
@@ -197,6 +199,8 @@ def register_pages(*, standalone=False):
                     show_paths.set_enabled(False)
                     route_picker.set_enabled(False)
                     color_picker.set_enabled(False)
+                    mute_rooms.set_enabled(False)
+                    highlight_route.set_enabled(False)
 
         client = ui.context.client
         await client.connected()
@@ -232,13 +236,19 @@ def register_pages(*, standalone=False):
             route_picker.update()
             show_paths.set_enabled(available)
             color_picker.set_enabled(available)
+            mute_rooms.set_enabled(available and show_paths.value)
+            highlight_route.set_enabled(False)
             route_detail.set_text("")
             score_legend.set_visibility(available and color_picker.value == "score")
 
         def update_route_detail():
             selected = route_picker.value
-            route = (current_traffic.get("routes", [])[int(selected)]
-                     if selected != "all" and selected is not None else None)
+            routes = current_traffic.get("routes", [])
+            route = (routes[int(selected)] if selected is not None and str(selected).isdigit()
+                     and int(selected) < len(routes) else None)
+            active = current_traffic.get("available", False) and show_paths.value
+            mute_rooms.set_enabled(active)
+            highlight_route.set_enabled(active and route is not None)
             if not route:
                 route_detail.set_text("")
             else:
@@ -260,6 +270,8 @@ def register_pages(*, standalone=False):
                 "visible": show_paths.value,
                 "route": route_picker.value,
                 "colorBy": color_picker.value,
+                "muteRooms": mute_rooms.value,
+                "highlight": highlight_route.value,
             })
 
         async def update_viewer(payload):
@@ -430,6 +442,8 @@ def register_pages(*, standalone=False):
         show_paths.on_value_change(change_traffic)
         route_picker.on_value_change(change_traffic)
         color_picker.on_value_change(change_traffic)
+        mute_rooms.on_value_change(change_traffic)
+        highlight_route.on_value_change(change_traffic)
 
         run_picker.on_value_change(change_run)
         case_picker.on_value_change(change_case)

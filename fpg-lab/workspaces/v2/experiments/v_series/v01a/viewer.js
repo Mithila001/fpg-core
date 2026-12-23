@@ -148,7 +148,7 @@ async function createViewer(container, controlsUrl, projection) {
     frame: 0, payload: null, resizeObserver: null, onPageHide: null,
     model, grid, modelRadius: 5, viewHeight: 12,
     settings: { wallHeight: 1, walls: true, colors: true, grid: true, edges: true, foundation: true, labels: true,
-      trafficVisible: false, trafficRoute: "all", trafficColorBy: "route" },
+      trafficVisible: false, trafficRoute: "all", trafficColorBy: "route", trafficMuteRooms: false, trafficHighlight: false },
   };
   state.resizeObserver = new ResizeObserver(() => resize(state));
   state.resizeObserver.observe(container);
@@ -334,8 +334,8 @@ function trafficColor(route, index, colorBy) {
 
 // A flat stroke with round joins and caps. Keep the display centerline intact:
 // rounding the centerline itself could cut across a wall or doorway.
-function trafficStroke(points, units) {
-  const radius = TRAFFIC_WIDTH / 2;
+function trafficStroke(points, units, width = TRAFFIC_WIDTH) {
+  const radius = width / 2;
   const vertices = [];
   const triangle = (a, b, c) => {
     for (const [x, y] of [a, b, c]) vertices.push(x, y, TRAFFIC_Z);
@@ -371,17 +371,21 @@ function addTraffic(model, traffic, units, settings) {
   if (!settings.trafficVisible || !traffic?.available) return;
   const selected = settings.trafficRoute === "all" ? null : Number(settings.trafficRoute);
   for (const [index, route] of (traffic.routes ?? []).entries()) {
-    if (selected !== null && selected !== index) continue;
+    const highlighting = settings.trafficHighlight && selected !== null;
+    const focused = highlighting && selected === index;
+    const subdued = highlighting && !focused;
+    if (!highlighting && selected !== null && selected !== index) continue;
     const points = route.display_points ?? route.points;
     if (!Array.isArray(points) || points.length < 2) continue;
-    const geometry = trafficStroke(points, units);
+    const geometry = trafficStroke(points, units, focused ? TRAFFIC_WIDTH * 1.25 : TRAFFIC_WIDTH);
     if (!geometry) continue;
     const material = new THREE.MeshBasicMaterial({
       color: trafficColor(route, index, settings.trafficColorBy),
       depthTest: true, depthWrite: false, toneMapped: false,
+      transparent: highlighting, opacity: subdued ? 0.22 : 1,
     });
     const line = new THREE.Mesh(geometry, material);
-    line.renderOrder = 1;
+    line.renderOrder = focused ? 2 : 1;
     line.userData.kind = "traffic";
     model.add(line);
   }
@@ -405,7 +409,10 @@ export function setTraffic(container, settings) {
   state.settings.trafficVisible = settings.visible;
   state.settings.trafficRoute = settings.route;
   state.settings.trafficColorBy = settings.colorBy;
+  state.settings.trafficMuteRooms = settings.muteRooms === true;
+  state.settings.trafficHighlight = settings.highlight === true;
   replaceTraffic(state);
+  applySettings(state);
   return true;
 }
 
@@ -461,6 +468,11 @@ function applySettings(state) {
         break;
       case "room":
         object.material.color.copy(s.colors ? object.userData.roomColor : new THREE.Color("#a9adb3"));
+        if (s.colors && s.trafficVisible && s.trafficMuteRooms && state.payload?.traffic?.available) {
+          const color = object.material.color;
+          const gray = 0.2126 * color.r + 0.7152 * color.g + 0.0722 * color.b;
+          color.lerp(new THREE.Color().setRGB(gray, gray, gray), 0.72);
+        }
         break;
     }
   }
