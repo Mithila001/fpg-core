@@ -2,6 +2,9 @@
 
 from math import hypot
 
+from shapely.geometry import LineString, Polygon
+from shapely.ops import unary_union
+
 from experiments.p_series.p03a.evaluation_view import evaluation_rows, route_rows
 
 
@@ -37,7 +40,35 @@ def _offset_route(points, offsets):
     return shifted
 
 
-def traffic_payload(case, rooms):
+def _round_display_path(points, units, walkable):
+    """Trim corners with local quadratic curves, only where the stroke fits."""
+    if walkable is None or walkable.is_empty or len(points) < 3:
+        return points
+    result = [points[0]]
+    for a, b, c in zip(points, points[1:], points[2:]):
+        incoming = hypot(a[0] - b[0], a[1] - b[1])
+        outgoing = hypot(c[0] - b[0], c[1] - b[1])
+        trim = min(0.35 * units, incoming * 0.4, outgoing * 0.4)
+        accepted = None
+        while trim >= 0.035 * units:
+            start = [b[i] + (a[i] - b[i]) * trim / incoming for i in range(2)]
+            end = [b[i] + (c[i] - b[i]) * trim / outgoing for i in range(2)]
+            curve = [
+                [(1 - f) ** 2 * start[i] + 2 * f * (1 - f) * b[i] + f ** 2 * end[i]
+                 for i in range(2)]
+                for f in (j / 12 for j in range(13))
+            ]
+            # Allow for the widest highlighted stroke (5 cm).
+            if walkable.covers(LineString(curve).buffer(0.025 * units)):
+                accepted = curve
+                break
+            trim *= 0.5
+        result.extend(accepted if accepted is not None else [b])
+    result.append(points[-1])
+    return result
+
+
+def traffic_payload(case, rooms, geometry=None):
     """Return display routes and a concise unavailable reason when absent."""
     row = evaluation_rows(case).get("architectural_floor_traffic_quality") or {}
     payload = row.get("visualization_payload") or {}
@@ -86,6 +117,16 @@ def traffic_payload(case, rooms):
             else:
                 route_offsets[route_index][-1] = (route_offsets[route_index][-1] + offset) / 2
             route_offsets[route_index].append(offset)
+    walkable = None
+    units = (geometry or {}).get("units", 10)
+    if geometry and geometry.get("foundation_footprints"):
+        def polygon(footprint):
+            return Polygon(footprint["ring"], footprint.get("holes", []))
+        floor = unary_union([polygon(f) for f in geometry["foundation_footprints"]])
+        walls = unary_union([polygon(f) for f in geometry.get("wall_footprints", [])
+                             if f["bottom"] <= 0.021 < f["bottom"] + f["height"]])
+        walkable = floor.difference(walls)
     for route, offsets in zip(valid, route_offsets):
-        route["display_points"] = _offset_route(route["points"], offsets)
+        shifted = _offset_route(route["points"], offsets)
+        route["display_points"] = _round_display_path(shifted, units, walkable)
     return {"available": True, "routes": valid}

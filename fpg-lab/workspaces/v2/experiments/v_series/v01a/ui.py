@@ -318,7 +318,7 @@ def register_pages(*, standalone=False):
                                               "routes": []})
                     await update_viewer(None)
                     return
-                traffic = traffic_payload(case, payload.get("rooms", []))
+                traffic = traffic_payload(case, payload.get("rooms", []), payload)
                 traffic["units"] = payload.get("units", 10)
                 payload["traffic"] = traffic
                 update_traffic_controls(traffic)

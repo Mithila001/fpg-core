@@ -132,3 +132,7 @@ may remain overlapped. Offsets are bounded and may still overlap in narrow space
 
 There is no stage selection, refinement animation, export control or advanced
 rendering configuration.
+
+Display paths use local quadratic corner transitions where the floor and wall
+footprints permit the full stroke width. Tight corners retain their original
+bend when no safe curve fits. Saved evaluation coordinates remain unchanged.
