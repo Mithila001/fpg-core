@@ -1,27 +1,33 @@
 # FPG Lab
 
-FPG Lab is a local NiceGUI workspace for floor-plan research using this
-checkout's FPG Core. Browse the [experiment catalogue](docs/EXPERIMENTS.md)
-for active experiments and [architecture](docs/ARCHITECTURE.md) for data
-ownership and configuration.
+FPG Lab is the research workspace for the official [FPG Core package](../README.md).
+It owns experiment orchestration, visualizations, configuration and local output.
+Its dependency on Core goes through [public APIs](../docs/API_GUIDE.md).
 
-## Setup
+## Set up and run
 
-From `fpg-lab/`, install Python 3.11 or newer and run one of these scripts.
+From **fpg-lab/**, use Python 3.11 or newer with a Lab virtual environment.
+The [Windows](scripts/setup_windows.ps1) and [Ubuntu](scripts/setup_ubuntu.sh)
+scripts create it and install the full development environment. To install into
+an activated environment manually:
 
-| Platform | Setup | Start |
-| --- | --- | --- |
-| Windows | `powershell -ExecutionPolicy Bypass -File scripts/setup_windows.ps1` | `.venv/Scripts/python.exe run_lab.py` |
-| Ubuntu | `bash scripts/setup_ubuntu.sh` | `.venv/bin/python run_lab.py` |
+    python -m pip install -e .. -e ".[ui,trials,dev]"
+    python -m scripts.verify_fpg_core
+    python -m fpg_lab
 
-Setup installs Core from the parent checkout, preserves an existing `.env`,
-verifies Core and explicitly migrates and seeds the configured SQLite database.
-Stop an existing Lab process first. The default address is
-`http://127.0.0.1:8080`. See [.env.example](.env.example) for settings.
+Use `python -m pip install -e .. -e .` for headless use. Add the `trials` extra
+for T01A and T02A search. Use the [experiment catalogue](docs/EXPERIMENTS.md)
+for individual entry points.
 
-Use the experiment index to open setup, including any installed optional
-[T-series trials](docs/experiments/t.md) and [M-series flagships](docs/experiments/m.md). M-A-1 and M-A-2 also run independently via `python -m fpg_lab.m_series.ma1` and `python -m fpg_lab.m_series.ma2`. [M-A-2](fpg_lab/m_series/ma2/README.md) also supports direct Python generation. Use **System configurations** to edit or
-activate a profile, and **Templates** to edit reusable floor-plan requests.
-From the Lab environment, `python -m scripts.run_experiment --help` lists
-the headless P01 and P02 workflow options. For database commands and checks, see
-[development](docs/DEVELOPMENT.md). See the [glossary](GLOSSARY.md) for Lab terms.
+## Locations
+
+- `src/fpg_lab/foundation/` holds shared UI-independent code and starter inputs.
+- `src/fpg_lab/experiments/` holds active and reserved [series](src/fpg_lab/experiments/README.md).
+- `src/fpg_lab/ui/` holds the catalogue and shared presentation code.
+- `src/fpg_lab/cli/` holds the Lab launcher. Experiment-specific commands live with their experiments.
+- [config](config/README.md) covers Lab settings, preserved profiles and local edits.
+- `data/` holds generated output. [packages](packages/README.md) holds optional experimental Core snapshots.
+- [archive](archive/README.md) holds retired E- and P-series work.
+
+See [architecture](docs/ARCHITECTURE.md) and [development](docs/DEVELOPMENT.md)
+for dependency boundaries and verification.

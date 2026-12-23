@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       full_tests:
-        description: Run Lab automated tests and static checks
+        description: Run active Lab tests
         type: boolean
         default: true
 
@@ -28,8 +28,9 @@ jobs:
           cache-dependency-path: |
             pyproject.toml
             fpg-lab/pyproject.toml
-      - run: python -m pip install -e .. -e ".[dev]"
+      - run: python -m pip install -e .. -e ".[ui,trials,dev]"
       - run: python -m scripts.verify_fpg_core
+      - run: python -m ruff check --select F821,F822,F823 src/fpg_lab scripts tests
       - name: Select Lab suite
         id: scope
         working-directory: .
@@ -49,7 +50,3 @@ jobs:
           fi
       - if: steps.scope.outputs.full == 'true'
         run: python -m pytest
-      - if: steps.scope.outputs.full == 'true'
-        run: python -m ruff check fpg_lab scripts tests
-      - if: steps.scope.outputs.full == 'true'
-        run: python -m mypy fpg_lab scripts

@@ -1,7 +1,0 @@
-{
-  "status": "passed",
-  "multi_target_nested_diagnostic_cases": 600,
-  "original_and_candidate_solves": 1800,
-  "nonunit_affine_counterexample_checks": 4,
-  "invalid_public_setting_cases": 5
-}

@@ -110,7 +110,7 @@ From the Lab environment in `fpg-lab/` run:
 
 ```sh
 python -m scripts.verify_fpg_core
-python -m pytest fpg_lab/m_series/ma1/tests/test_ma1_evaluation.py fpg_lab/m_series/ma1/tests/test_ma1_flow.py
+python -m pytest src/fpg_lab/experiments/m_series/ma1/tests/test_ma1_evaluation.py src/fpg_lab/experiments/m_series/ma1/tests/test_ma1_flow.py
 ```
 
 Manual review: run MA1, confirm opening success, inspect all ten selectors,

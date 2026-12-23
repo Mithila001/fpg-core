@@ -14,6 +14,8 @@
 
 ### Breaking changes
 
+- Lab moved to a src layout and retired the E/P runtime and standalone training project. Reinstall Lab in its environment, use the new experiment module paths, and see the [Lab setup](../../fpg-lab/README.md) and [configuration guide](../../fpg-lab/config/README.md) for preserved M/T settings.
+
 - Breaking: post-processing no longer accepts a solver configuration or inherits CP-SAT constraints. Remove the `solver_config` argument from `PostProcessingRequest`, `PostProcessingContext` and Lab adapter calls. Supply the shared room specification and independent repair settings instead. MA1 no longer projects solver-specific garage, veranda or other constraints into post-processing. Existing wall-extension geometry and size policies remain in force.
 
 - Breaking: exposure constraints require explicit `rules`. Replace old named exposure keys with `exterior_wall_exposure` and replace saved Lab profiles with current configuration; `living_room_front` remains conditional and requires explicit rules. Old snapshots are not migrated.

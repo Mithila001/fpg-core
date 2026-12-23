@@ -19,8 +19,8 @@ explanations, and put detailed guidance close to the decision it supports.
 
 ## Examples and review
 
-E02B uses a plan workspace with measurement context. E03A uses tables and a
-relationship matrix for analysis. Check edited pages at typical desktop widths
+Use elements appropriate to each workspace, such as the M-series plan views
+or the T-series analysis canvases. Check edited pages at typical desktop widths
 such as 1440 and 1280 pixels. Review the primary action, selection and feedback,
 visible room distinctions where applicable, and whether text earns its space.
 

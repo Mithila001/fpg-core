@@ -5,8 +5,8 @@ import json
 import sys
 from pathlib import Path
 
-from fpg_lab.core.settings import ROOT
-from fpg_lab.integrations.fpg_core.config_codec import (
+from fpg_lab.foundation.settings import DEFAULTS
+from fpg_lab.foundation.core_integration.config_codec import (
     CoreConfigCodec,
     CoreConfigurationError,
 )
@@ -22,7 +22,7 @@ def main() -> None:
     parser.add_argument(
         "--output",
         type=Path,
-        default=ROOT / "seed/system_configuration.default.json",
+        default=DEFAULTS / "system_configuration.default.json",
     )
     parser.add_argument("--name", default="research-default")
     parser.add_argument(

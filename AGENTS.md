@@ -14,6 +14,10 @@ install, test, and build without Lab, its dependencies, data, or environment.
   projects by default. Code and verified behavior take precedence over prose;
   correct stale guidance in the same change.
 
+Skip fpg-lab/archive/ and generated fpg-lab/data/ in routine searches.
+Consult the archive only on explicit request or for a specific historical
+reference. See the [archive policy](fpg-lab/archive/README.md).
+
 ## Boundaries and project conventions
 
 - Features expose supported operations through `__init__.py` / `api.py`.

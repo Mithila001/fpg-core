@@ -24,10 +24,9 @@ Use this checkout's Core through supported exports, consulting its public docs.
 Generation algorithms stay in Core for E/P; Lab owns experiment policy and
 orchestration. T trials may hold unproven algorithms locally until promotion.
 For T, follow the [isolation policy](../../../fpg-lab/docs/experiments/t.md):
-keep all trial-specific code, dependencies, settings, tests and results together;
+keep trial code, settings and tests together; write results to Lab data;
 reuse shared UI and public Core APIs without introducing reverse dependencies.
-Use optional trial registration instead of adding T to the E/P runtime,
-shared schema, or headless runner. Do not promote a trial without approval.
+Opt in to UI registration and keep headless entry points with the trial. Do not promote a trial without approval.
 Reuse applicable input validation, session ownership, queue, snapshot/provenance,
 error recording, serialization and visualization patterns. Keep workers independent
 of UI elements and configuration drafts separate from immutable saved run snapshots.
@@ -38,11 +37,10 @@ Update the family document for distinctive purpose, shared flow, boundaries,
 configuration, recording and verification; update the map for a new family. Shared
 Core contracts belong in Core docs. Leave a focused runnable check for nontrivial
 changes and choose bounded verification from the
-[policy](../../../docs/development/verification.md). Use isolated databases, inspect
+[policy](../../../docs/development/verification.md). Use isolated output paths, inspect
 nested branch failures, and reserve costly real experiments for relevant changes.
 Report the experiment behavior, documentation changes and actual verification.
 
-When a significant shared feature changes, synchronize its schema, seed assets and
-current DB profiles through maintenance, and remove superseded callers and docs.
+When a significant shared feature changes, synchronize its shared settings and bundled starter inputs, and remove superseded callers and docs.
 For T-only changes, maintain the trial's own settings and data instead.
 Use the catalogue patterns as adaptable examples, not mandatory lifecycles.

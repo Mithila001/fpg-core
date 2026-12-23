@@ -1,9 +1,3 @@
-[CmdletBinding()]
-param(
-    [ValidateSet("Yes", "No")]
-    [string]$Fresh = "No"
-)
-
 $ErrorActionPreference = "Stop"
 $RepositoryRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $VirtualEnvironment = Join-Path $RepositoryRoot ".venv"
@@ -46,24 +40,14 @@ try {
     }
 
     Invoke-Checked -Command $VirtualPython -Arguments @("-m", "pip", "install", "--upgrade", "pip")
-    Invoke-Checked -Command $VirtualPython -Arguments @("-m", "pip", "install", "-e", $ResolvedCorePath, "-e", ".[dev]")
-
-    if (-not (Test-Path -LiteralPath ".env")) {
-        Copy-Item -LiteralPath ".env.example" -Destination ".env"
-    }
+    Invoke-Checked -Command $VirtualPython -Arguments @("-m", "pip", "install", "-e", $ResolvedCorePath, "-e", ".[ui,trials,dev]")
 
     Invoke-Checked -Command $VirtualPython -Arguments @("-m", "scripts.verify_fpg_core")
-    if ($Fresh -eq "Yes") {
-        Invoke-Checked -Command $VirtualPython -Arguments @("-m", "scripts.lab_db", "reset", "--scope", "all", "--yes")
-    } else {
-        Invoke-Checked -Command $VirtualPython -Arguments @("-m", "scripts.lab_db", "migrate", "--json")
-        Invoke-Checked -Command $VirtualPython -Arguments @("-m", "scripts.lab_db", "seed", "--json")
-    }
 
     Write-Host ""
     Write-Host "FPG Lab initialization completed."
     Write-Host "Start the Lab with:"
-    Write-Host ".\.venv\Scripts\python.exe run_lab.py"
+    Write-Host ".\.venv\Scripts\python.exe -m fpg_lab"
 }
 finally {
     Pop-Location

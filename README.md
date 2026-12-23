@@ -147,9 +147,7 @@ the best eligible plan found, or reports that no acceptable plan was found.
 | Final scoring | Evaluate geometry, room quality, relationships and walking traffic; distinguish critical requirements from quality preferences. |
 
 See the [generation pipeline](docs/architecture/pipeline.md) for the data flow,
-feature hand-offs and consumer orchestration model, and the
-[P02A experiment guide](fpg-lab/docs/experiments/p02.md) for the specific
-search, attempt and stopping policies.
+feature hand-offs and consumer orchestration model.
 
 ### Library architecture and public APIs
 
@@ -290,98 +288,10 @@ For additional examples, see the [consumer guide](docs/API_GUIDE.md) and the
 
 ## FPG Lab
 
-FPG Lab is a separate local research and experimentation application built with
-NiceGUI. It provides a visual environment for testing Core's algorithms,
-adjusting configuration, comparing results and investigating generation
-failures without building a consumer application.
-
-| Experiment workspace | Configuration and templates |
-| :---: | :---: |
-| *Screenshot placeholder 1* | *Screenshot placeholder 2* |
-| **Candidate exploration** | **Floor-plan results and scoring** |
-| *Screenshot placeholder 3* | *Screenshot placeholder 4* |
-
-<!-- Replace the four placeholder cells with Lab screenshots, for example
-     docs/assets/lab-01.png through docs/assets/lab-04.png. -->
-
-### What Lab provides
-
-- Editable system configuration profiles and reusable floor-plan request templates.
-- Individual experiments for traffic analysis, solver testing, room size analysis,
-  opening generation and scoring inspection.
-- Integrated candidate search, iterative generation and full floor-plan generation
-  experiments.
-- Visual result inspection, stage-by-stage diagnostics, replay and saved
-  experiment records where supported by the experiment.
-- Headless experiment execution, portable plan exports and SQLite-backed
-  configuration and run management.
-
-| Experiment family | Focus |
-| --- | --- |
-| E01 | Walking routes and traffic analysis |
-| E02 | Solver results, opening generation and final scoring inspection |
-| E03 | Room size and proportionality analysis |
-| P01 | Candidate search and iterative floor-plan generation |
-| P02 | Complete floor-plan generation with bounded search, generation attempts and best-result selection |
-
-The [experiment catalogue](fpg-lab/docs/EXPERIMENTS.md) explains each active
-experiment. The [P02A guide](fpg-lab/docs/experiments/p02.md) describes the full
-generation experiment and its acceptance and fallback behavior.
-
-### Run FPG Lab
-
-Lab requires a repository checkout and Python 3.11 or newer. It uses a separate
-virtual environment and installs Core from the same checkout. The setup scripts
-create the environment, install dependencies, preserve an existing `.env`,
-verify Core and migrate and seed the configured SQLite database.
-
-**Windows (PowerShell)**
-
-```powershell
-cd fpg-lab
-powershell -ExecutionPolicy Bypass -File scripts/setup_windows.ps1
-.\.venv\Scripts\python.exe run_lab.py
-```
-
-**Ubuntu**
-
-```bash
-cd fpg-lab
-bash scripts/setup_ubuntu.sh
-.venv/bin/python run_lab.py
-```
-
-Open **http://127.0.0.1:8080** in your browser. Use the experiment index,
-**System configurations** and **Templates** to prepare and run experiments.
-
-### Database maintenance and headless execution
-
-Use the Lab environment from the `fpg-lab/` directory. For an existing
-database, stop Lab and headless runs, back up the database, and review the
-migration dry run before applying an upgrade.
-
-```bash
-python -m scripts.lab_db migrate --dry-run --json
-python -m scripts.lab_db migrate --json
-python -m scripts.lab_db profiles validate --all --json
-```
-
-To discover headless experiment options:
-
-```bash
-python -m scripts.run_experiment --help
-```
-
-Here, `python` refers to Lab's virtual-environment interpreter. Use isolated
-databases for experiments that should not affect saved profiles or run history.
-Keep configuration snapshots with experiment results so later profile changes do
-not alter the meaning of historical runs.
-
-See the [Lab setup guide](fpg-lab/README.md), [Lab development guide](fpg-lab/docs/DEVELOPMENT.md)
-and [Lab architecture](fpg-lab/docs/ARCHITECTURE.md) for database commands,
-migration details, configuration ownership and experiment workflows.
-
----
+[FPG Lab](fpg-lab/README.md) is a separate research application that uses
+Core's public APIs. It hosts the M- and T-series experiments and their
+visualizations and headless entry points. See the [experiment catalogue](fpg-lab/docs/EXPERIMENTS.md)
+and [setup guide](fpg-lab/README.md).
 
 ## Documentation and development
 

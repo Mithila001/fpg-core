@@ -7,8 +7,8 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from fpg_lab.core.settings import ROOT
-from fpg_lab.integrations.fpg_core.config_codec import (
+from fpg_lab.foundation.settings import DEFAULTS, SOURCE_ROOT
+from fpg_lab.foundation.core_integration.config_codec import (
     CoreConfigCodec,
     CoreConfigurationError,
 )
@@ -17,7 +17,7 @@ from fpg_lab.integrations.fpg_core.config_codec import (
 def verify_local_core() -> None:
     import fpg_core
 
-    expected = (ROOT.parent / "src/fpg_core/__init__.py").resolve()
+    expected = (SOURCE_ROOT.parent / "src/fpg_core/__init__.py").resolve()
     actual = Path(fpg_core.__file__).resolve()
     if actual != expected:
         raise CoreConfigurationError(
@@ -55,7 +55,7 @@ def main() -> None:
     parser.add_argument(
         "--system-config",
         type=Path,
-        default=ROOT / "seed/system_configuration.default.json",
+        default=DEFAULTS / "system_configuration.default.json",
     )
     args = parser.parse_args()
 
@@ -115,7 +115,7 @@ def main() -> None:
             generate_floor_plan,
         )
 
-        for flow in ("p01a", "p01b", "p01c", "p02a"):
+        for flow in ("ma1", "ma2", "t01a", "t02a"):
             CoreConfigCodec().decode_for_flow(validated.payload, flow)
     except (CoreConfigurationError, ImportError) as exc:
         print(f"FPG Core verification failed:\n{exc}", file=sys.stderr)
@@ -164,7 +164,7 @@ def main() -> None:
     print(f"Configuration schema: {configuration_version}")
     print(f"Configuration hash: {validated.config_hash}")
     print("Configuration mapping and validation: OK")
-    print("Required public P01A/P01B/P01C/P02A API imports and configuration mappings: OK")
+    print("Required public Core API imports and configuration mappings: OK")
 
 
 if __name__ == "__main__":

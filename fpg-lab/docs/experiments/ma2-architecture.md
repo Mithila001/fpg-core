@@ -16,7 +16,7 @@ server, worker, store or run record. An optional callback reports checkpoints
 and may interrupt execution.
 
 Direct consumers can import `prepare_generation` and `execute_generation` from
-`fpg_lab.m_series.ma2`. Prepare once, inspect `snapshot["input"]["specification"]`,
+`fpg_lab.experiments.m_series.ma2`. Prepare once, inspect `snapshot["input"]["specification"]`,
 then call `execute_generation(snapshot, hint_points={room_id: (x, y)})`. Coordinates
 are room centres in project units, bounded by the prepared floor. Invalid IDs,
 coordinates or incompatible seed policies produce a failed setup result. The

@@ -1,55 +1,30 @@
-"""The shared Lab catalogue must not require any T-series implementation."""
+"""The catalogue only uses active experiment packages that expose UI pages."""
 
 from types import SimpleNamespace
-from unittest.mock import Mock
 
-import pytest
-
-from fpg_lab.ui import pages
+from fpg_lab.experiments import m_series, t_series
 
 
-def test_missing_trial_package_is_optional(monkeypatch: pytest.MonkeyPatch) -> None:
-    runtime = Mock()
+def test_retained_experiments_discover_ui_routes(monkeypatch):
+    for series, register, identifiers in (
+        (m_series, m_series.register_flagships, ("ma1", "ma2")),
+        (t_series, t_series.register_trials, ("t01a", "t02a", "t03a")),
+    ):
+        imports = []
 
-    def missing(name: str):
-        raise ModuleNotFoundError(name, name=name)
+        def import_package(name):
+            ident = name.rsplit(".", 1)[-1]
+            imports.append(ident)
+            return SimpleNamespace(register_pages=lambda: (ident, "description"))
 
-    monkeypatch.setattr(pages, "import_module", missing)
-    assert pages._register_trial_pages(runtime) == {}
-
-
-def test_missing_transitive_dependency_is_not_hidden(monkeypatch: pytest.MonkeyPatch) -> None:
-    def broken(_name: str):
-        raise ModuleNotFoundError("missing dependency", name="unexpected_dependency")
-
-    monkeypatch.setattr(pages, "import_module", broken)
-    with pytest.raises(ModuleNotFoundError, match="missing dependency"):
-        pages._register_trial_pages(Mock())
+        monkeypatch.setattr(series, "import_module", import_package)
+        assert tuple(register()) == identifiers
+        assert tuple(imports) == identifiers
 
 
-def test_trial_routes_precede_existing_experiment_routes(monkeypatch: pytest.MonkeyPatch) -> None:
-    routes: list[str] = []
-    runtime = Mock()
-    baseline = dict(pages.EXPERIMENTS)
-
-    def page(path: str):
-        def register(handler):
-            routes.append(path)
-            return handler
-
-        return register
-
-    def register_trials(actual_runtime):
-        assert actual_runtime is runtime
-        page("/experiments/t99a")(lambda: None)
-        return {"t99a": ("Trial", "Optional placeholder")}
-
-    monkeypatch.setattr(pages.ui, "page", page)
-    monkeypatch.setattr(
-        pages, "import_module", lambda _name: SimpleNamespace(register_trials=register_trials)
-    )
-    pages.register_pages(runtime)
-
-    assert "/" in routes
-    assert routes.index("/experiments/t99a") < routes.index("/experiments/{flow}")
-    assert pages.EXPERIMENTS == baseline
+def test_headless_trial_is_omitted_from_catalogue(monkeypatch):
+    monkeypatch.setattr(t_series, "iter_modules", lambda _: [
+        SimpleNamespace(name="t99a", ispkg=True),
+    ])
+    monkeypatch.setattr(t_series, "import_module", lambda _: SimpleNamespace())
+    assert t_series.register_trials() == {}

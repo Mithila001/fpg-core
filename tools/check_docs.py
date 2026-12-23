@@ -32,8 +32,8 @@ def markdown_files() -> list[Path]:
     files: list[Path] = []
     for directory, children, names in os.walk(ROOT):
         children[:] = [name for name in children if name not in SKIP_DIRS]
-        if Path(directory) == ROOT / "fpg-training" and "runs" in children:
-            children.remove("runs")
+        if Path(directory) == ROOT / "fpg-lab":
+            children[:] = [name for name in children if name not in {"archive", "packages"}]
         files.extend(
             Path(directory) / name for name in names if name.lower().endswith(".md")
         )
@@ -78,6 +78,7 @@ def check() -> list[str]:
             or relative == Path("fpg-lab/GLOSSARY.md")
             or relative.parts[:2] == ("fpg-lab", "docs")
             or relative.parts[:2] == (".agents", "skills")
+            or (relative.parts[:3] == ("fpg-lab", "src", "fpg_lab") and "docs" in relative.parts)
         )
         if path.name not in {"README.md", "AGENTS.md"} and not allowed:
             issues.append(f"{relative}: non-README Markdown belongs under docs/")
