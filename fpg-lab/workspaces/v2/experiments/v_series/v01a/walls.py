@@ -33,20 +33,30 @@ def wall_payload(plan, units):
         footprints.append(LineString(ring).buffer(thickness / 2, cap_style=3))
     joined = unary_union(footprints)
     # Flat caps preserve the saved opening width; the cutter spans wall thickness.
-    cuts = []
+    doors, windows = [], []
     for opening in plan.get("openings", []):
         start, end = opening["start"], opening["end"]
         line = LineString([(start["x"], start["y"]), (end["x"], end["y"])])
         if line.length > 0:
+            cuts = windows if opening.get("opening_type") == "window" else doors
             cuts.append(line.buffer(0.2 * units, cap_style=2))
-    if cuts:
-        joined = joined.difference(unary_union(cuts))
-    polygons = [joined] if joined.geom_type == "Polygon" else list(joined.geoms)
-    return {
-        "walls": walls,
-        "wall_footprints": [
+    if doors:
+        joined = joined.difference(unary_union(doors))
+
+    # Render full-height wall portions and only the missing window sills.
+    # Disjoint footprints avoid coincident horizontal faces between layers.
+    upper = joined.difference(unary_union(windows)) if windows else joined
+    sills = joined.difference(upper) if windows else None
+    layers = [(upper, 1.0)]
+    if sills is not None:
+        layers.append((sills, 0.4))
+    result = []
+    for shape, height in layers:
+        polygons = [shape] if shape.geom_type == "Polygon" else list(shape.geoms)
+        result.extend(
             {"ring": list(poly.exterior.coords)[:-1],
-             "holes": [list(hole.coords)[:-1] for hole in poly.interiors]}
+             "holes": [list(hole.coords)[:-1] for hole in poly.interiors],
+             "height": height}
             for poly in polygons if poly.geom_type == "Polygon" and not poly.is_empty
-        ],
-    }
+        )
+    return {"walls": walls, "wall_footprints": result}

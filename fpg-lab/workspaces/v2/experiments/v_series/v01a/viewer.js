@@ -181,7 +181,7 @@ export function update(container, payload) {
   for (const footprint of payload?.wall_footprints ?? []) {
     const shape = new THREE.Shape(points(footprint.ring));
     shape.holes = footprint.holes.map(ring => new THREE.Path(points(ring)));
-    const geometry = new THREE.ExtrudeGeometry(shape, { depth: 1, bevelEnabled: false });
+    const geometry = new THREE.ExtrudeGeometry(shape, { depth: footprint.height, bevelEnabled: false });
     const material = new THREE.MeshStandardMaterial({ color: "#a8adb5", roughness: 0.9 });
     next.add(new THREE.Mesh(geometry, material));
   }
