@@ -6,22 +6,28 @@ from pathlib import Path
 from infrastructure.visualization.floor_plan import floor_plan_payload
 from nicegui import run, ui
 
+from experiments.p_series.p03a.export import export_stage
+from experiments.p_series.p03a.openings import OPENING_STAGE
 from experiments.p_series.p03a.storage import Store
 from fpg_lab.ui.components import action_button
 from fpg_lab.ui.result_layout import ResultWorkspace
 
 
 def _case_payload(record, case):
-    """Adapt a saved case's final plan using its matching input document."""
-    plan = case.get("floor_plan")
-    if not plan:
+    """Adapt the last persisted stage plan, retaining openings when present."""
+    stage = next((
+        stage for stage in reversed(case.get("stages") or [])
+        if ((stage.get("data") or {}).get("result") or {}).get("floor_plan")
+        and not (stage.get("name") == OPENING_STAGE
+                 and case.get("scoring_basis") == "geometry")
+    ), None)
+    if stage is None:
         return None
-    snapshot = record.get("snapshot") or {}
     name = str(case.get("name") or "Case")
-    document = snapshot.get("input") or (snapshot.get("maps") or {}).get(name)
-    if document and case.get("active_specification"):
-        document = {**document, "specification": case["active_specification"]}
-    return floor_plan_payload(plan, document, name, "Saved P-03-A floor plan")
+    document = export_stage(record, case, stage)
+    return floor_plan_payload(
+        document["floor_plan"], document, name, "Saved P-03-A floor plan",
+    )
 
 
 def _register_assets(app):
@@ -158,15 +164,14 @@ def register_pages(*, standalone=False):
                 return
             case = cases[index]
             name = str(case.get("name") or f"Case {index + 1}")
-            if not case.get("floor_plan"):
-                result_status.set_text(
-                    f"{name} has no final floor plan (status: {case.get('status', 'unknown')})."
-                )
-                await update_viewer(None)
-                return
-
             try:
                 payload = _case_payload(record, case)
+                if payload is None:
+                    result_status.set_text(
+                        f"{name} has no final floor plan (status: {case.get('status', 'unknown')})."
+                    )
+                    await update_viewer(None)
+                    return
                 sent = await update_viewer(payload)
             except (KeyError, TypeError, ValueError, AttributeError) as exc:
                 result_status.set_text(f"Saved floor-plan data is invalid: {exc}")

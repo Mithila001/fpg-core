@@ -37,11 +37,14 @@ this uses the committed lockfile and does not require a bundler.
 ## Saved results and browser communication
 
 The run selector reads `Store.history(limit=50)` and loads selections with
-`Store.read_run(run_id)`. The case selector uses the saved cases in the run,
-including unsuccessful cases so that missing final plans can be reported. For a
-case with a plan, V-01-A resolves `snapshot["input"]` or the mapped input at
-`snapshot["maps"][case_name]`, applies `active_specification` when present, and
-calls the shared `floor_plan_payload()` adapter.
+`Store.read_run(run_id)`. Persisted records contain a top-level `cases` list;
+each case stores ordered `stages`, and a stage plan is at
+`stage["data"]["result"]["floor_plan"]`. V-01-A selects the last stage with a
+plan, then reuses P-03-A's `export_stage()` to resolve the input document and
+active specification. That helper preserves openings for the Openings stage
+and strips them from earlier stages. The shared `floor_plan_payload()` then
+adapts the exported plan for the browser. Cases without any saved stage plan
+show an empty state.
 
 `ui.py` loads the locally served `viewer.js` after the NiceGUI client connects.
 The viewer exports `mount(container, controlsUrl, projection)`,

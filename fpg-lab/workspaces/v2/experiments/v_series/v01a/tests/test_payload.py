@@ -1,31 +1,34 @@
 from experiments.v_series.v01a.ui import _case_payload
 
 
-def test_mapped_case_uses_active_specification_for_final_payload():
-    plan = {
+def _plan(room_id, openings=()):
+    return {
         "boundary": {"points": [
             {"x": 0, "y": 0}, {"x": 100, "y": 0},
             {"x": 100, "y": 80}, {"x": 0, "y": 80},
         ]},
         "rooms": [{
-            "id": "living",
-            "name": "Living",
+            "id": room_id,
+            "name": room_id.title(),
             "room_type": "living_room",
             "boundary": {"points": [
                 {"x": 0, "y": 0}, {"x": 50, "y": 0},
                 {"x": 50, "y": 40}, {"x": 0, "y": 40},
             ]},
         }],
-        "openings": [{
-            "id": "window-1",
-            "opening_type": "window",
-            "start": {"x": 10, "y": 0},
-            "end": {"x": 20, "y": 0},
-            "connected_room_ids": ["living"],
-        }],
+        "openings": list(openings),
     }
-    record = {
+
+
+def _stage(name, plan):
+    return {"name": name, "data": {"result": {"floor_plan": plan}}}
+
+
+def _record():
+    return {
+        "id": 17,
         "snapshot": {
+            "core_version": "0.2.0",
             "maps": {
                 "case-b": {
                     "specification": {"floor": {"width": 90, "length": 70}},
@@ -34,13 +37,27 @@ def test_mapped_case_uses_active_specification_for_final_payload():
             },
         },
     }
+
+
+def test_uses_last_saved_stage_and_keeps_generated_openings():
+    window = {
+        "id": "window-1",
+        "opening_type": "window",
+        "start": {"x": 10, "y": 0},
+        "end": {"x": 20, "y": 0},
+        "connected_room_ids": ["living"],
+    }
     case = {
         "name": "case-b",
-        "floor_plan": plan,
         "active_specification": {"floor": {"width": 100, "length": 80}},
+        "stages": [
+            _stage("Initial", _plan("initial-room")),
+            _stage("Post-process", _plan("living")),
+            _stage("Openings", _plan("living", [window])),
+        ],
     }
 
-    payload = _case_payload(record, case)
+    payload = _case_payload(_record(), case)
 
     assert payload["floor"] == {"width": 100, "length": 80}
     assert [room["id"] for room in payload["rooms"]] == ["living"]
@@ -48,5 +65,49 @@ def test_mapped_case_uses_active_specification_for_final_payload():
     assert payload["units"] == 10
 
 
-def test_case_without_final_plan_has_no_payload():
-    assert _case_payload({"snapshot": {}}, {"name": "empty", "floor_plan": None}) is None
+def test_falls_back_to_post_process_when_openings_stage_has_no_plan():
+    case = {
+        "name": "case-b",
+        "active_specification": {"floor": {"width": 100, "length": 80}},
+        "stages": [
+            _stage("Post-process", _plan("living")),
+            _stage("Openings", None),
+        ],
+    }
+
+    payload = _case_payload(_record(), case)
+
+    assert [room["id"] for room in payload["rooms"]] == ["living"]
+    assert payload["openings"] == []
+
+
+def test_ignores_unaccepted_openings_plan_when_case_kept_geometry_basis():
+    unaccepted_openings = {
+        "id": "window-1",
+        "opening_type": "window",
+        "start": {"x": 10, "y": 0},
+        "end": {"x": 20, "y": 0},
+        "connected_room_ids": ["living"],
+    }
+    case = {
+        "name": "case-b",
+        "scoring_basis": "geometry",
+        "active_specification": {"floor": {"width": 100, "length": 80}},
+        "stages": [
+            _stage("Post-process", _plan("living")),
+            _stage("Openings", _plan("living", [unaccepted_openings])),
+        ],
+    }
+
+    payload = _case_payload(_record(), case)
+
+    assert payload["openings"] == []
+
+
+def test_case_without_any_saved_stage_plan_has_no_payload():
+    case = {
+        "name": "empty",
+        "stages": [_stage("Openings", None)],
+    }
+
+    assert _case_payload({"snapshot": {}}, case) is None
