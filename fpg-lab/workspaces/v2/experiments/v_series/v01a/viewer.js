@@ -2,6 +2,8 @@ import * as THREE from "three";
 
 const instances = new WeakMap();
 const mounting = new WeakMap();
+const FLOOR_DEPTH = 0.12;
+const GRID_Z = -FLOOR_DEPTH - 0.02;
 
 function makeCamera(mode, width, height, target) {
   let camera;
@@ -106,8 +108,8 @@ async function createViewer(container, controlsUrl, projection) {
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color("#1b1d22");
-  scene.add(new THREE.HemisphereLight(0xe6efff, 0x42444b, 2.2));
-  const keyLight = new THREE.DirectionalLight(0xffffff, 2.4);
+  scene.add(new THREE.HemisphereLight(0xe6efff, 0x77717a, 1.65));
+  const keyLight = new THREE.DirectionalLight(0xfff4e5, 2.1);
   keyLight.position.set(5, -7, 12);
   scene.add(keyLight);
 
@@ -133,7 +135,7 @@ async function createViewer(container, controlsUrl, projection) {
   scene.add(model);
   const grid = new THREE.GridHelper(14, 14, 0x59616d, 0x363b44);
   grid.rotation.x = Math.PI / 2;
-  grid.position.z = -0.02;
+  grid.position.z = GRID_Z;
   scene.add(grid);
 
   const state = {
@@ -170,9 +172,11 @@ export function update(container, payload) {
     if (!Array.isArray(ring) || ring.length < 3 ||
         !ring.every(p => Number.isFinite(p[0]) && Number.isFinite(p[1]))) continue;
     const shape = new THREE.Shape(ring.map(([x, y]) => new THREE.Vector2(x / units, y / units)));
-    const geometry = new THREE.ShapeGeometry(shape);
-    const material = new THREE.MeshBasicMaterial({ color: room.color ?? "#b0b0b0", side: THREE.DoubleSide });
+    const geometry = new THREE.ExtrudeGeometry(shape, { depth: FLOOR_DEPTH, bevelEnabled: false });
+    const color = new THREE.Color(room.color ?? "#b0b0b0").lerp(new THREE.Color("#a9adb3"), 0.28);
+    const material = new THREE.MeshStandardMaterial({ color, roughness: 0.95 });
     const mesh = new THREE.Mesh(geometry, material);
+    mesh.position.z = -FLOOR_DEPTH;
     mesh.name = String(room.id);
     next.add(mesh);
   }
@@ -184,6 +188,10 @@ export function update(container, payload) {
     const geometry = new THREE.ExtrudeGeometry(shape, { depth: footprint.height, bevelEnabled: false });
     const material = new THREE.MeshStandardMaterial({ color: "#a8adb5", roughness: 0.9 });
     next.add(new THREE.Mesh(geometry, material));
+    const edges = new THREE.EdgesGeometry(geometry, 35);
+    next.add(new THREE.LineSegments(edges, new THREE.LineBasicMaterial({
+      color: "#343b45", transparent: true, opacity: 0.32,
+    })));
   }
   const bounds = new THREE.Box3().setFromObject(next);
   const center = new THREE.Vector3();
@@ -207,7 +215,7 @@ export function update(container, payload) {
   state.grid.material.dispose();
   state.grid = new THREE.GridHelper(gridSize, gridSize, 0x59616d, 0x363b44);
   state.grid.rotation.x = Math.PI / 2;
-  state.grid.position.z = -0.02;
+  state.grid.position.z = GRID_Z;
   state.scene.add(state.grid);
   state.payload = payload;
   resetCamera(state);
