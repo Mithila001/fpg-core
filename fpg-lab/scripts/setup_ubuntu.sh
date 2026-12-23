@@ -21,12 +21,11 @@ if [[ ! -f "$resolved_core_path/pyproject.toml" ]]; then
     exit 1
 fi
 
-.venv/bin/python -m pip install --upgrade pip
 .venv/bin/python -m pip install -e "$resolved_core_path" -e ".[ui,trials,dev]"
 
 .venv/bin/python -m scripts.verify_fpg_core
 
 echo
-echo "FPG Lab initialization completed."
+echo "FPG Lab and workspace Core checks completed."
 echo "Start the Lab with:"
 echo ".venv/bin/python -m fpg_lab"

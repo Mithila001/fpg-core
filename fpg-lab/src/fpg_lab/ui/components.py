@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 from copy import deepcopy
 from typing import Any, Literal
@@ -96,11 +97,6 @@ def shell(
         .lab-result-divider { background: #3c3c3c; }
         .lab-result-pane { width: 100%; min-width: 0; min-height: 100%; gap: 10px; padding: 10px; }
         .lab-primary-plot { width: 100%; min-width: 0; height: 100%; min-height: 420px; flex: 1 1 auto; }
-        /* P01A's replay is nested one level deeper than the other canvas views.
-           Give both containers a definite height so Plotly can use the full pane. */
-        .lab-replay-pane { height: 100%; }
-        .lab-replay-canvas { width: 100%; height: 100%; min-width: 0; min-height: 0; flex: 1 1 auto; }
-        .lab-replay-canvas > .lab-primary-plot { height: 100% !important; }
         .lab-result-pane .q-table__container { max-width: 100%; }
         @media (max-width: 900px) {
             .q-page:has(.lab-result-root) { height: 0; }
@@ -145,8 +141,9 @@ def shell(
             --jse-delimiter-color: #b0b0b0;
         }
     """)
+    dashboard = os.environ.get("FPG_LAB_DASHBOARD", "/")
     with ui.header().classes("lab-header border-b shadow-none items-center gap-6"):
-        ui.link("FPG Lab", "/").classes("text-xl font-bold no-underline lab-accent")
+        ui.link("FPG Lab", dashboard).classes("text-xl font-bold no-underline lab-accent")
     ui.query("body").classes("lab-workspace")
     if title is not None:
         with ui.row().classes("w-full items-center justify-between"):
@@ -154,7 +151,7 @@ def shell(
                 "text-2xl font-semibold" if compact else "text-3xl font-semibold mt-5"
             )
             if back_link:
-                ui.link("Back to experiments", back_link).classes("text-sm")
+                ui.link("Back to experiments", dashboard if back_link == "/" else back_link).classes("text-sm")
     if subtitle:
         ui.label(subtitle).classes("lab-muted mb-4")
 

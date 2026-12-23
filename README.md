@@ -288,10 +288,10 @@ For additional examples, see the [consumer guide](docs/API_GUIDE.md) and the
 
 ## FPG Lab
 
-[FPG Lab](fpg-lab/README.md) is a separate research application that uses
-Core's public APIs. It hosts the M- and T-series experiments and their
-visualizations and headless entry points. See the [experiment catalogue](fpg-lab/docs/EXPERIMENTS.md)
-and [setup guide](fpg-lab/README.md).
+[FPG Lab](fpg-lab/README.md) is a separate research application whose workspaces
+each run experiments against their own Core snapshot. See the
+[experiment catalogue](fpg-lab/docs/EXPERIMENTS.md) for visualizations and headless
+entry points.
 
 ## Documentation and development
 

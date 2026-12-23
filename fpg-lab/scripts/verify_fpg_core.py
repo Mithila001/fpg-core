@@ -1,32 +1,22 @@
 from __future__ import annotations
 
 import argparse
+import os
+import subprocess
 import sys
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
 from fpg_lab.foundation.configuration import read_config
-from fpg_lab.foundation.settings import DEFAULTS, SOURCE_ROOT
-from fpg_lab.foundation.core_integration.config_codec import (
-    CoreConfigCodec,
-    CoreConfigurationError,
-)
-
-
-def verify_local_core() -> None:
-    import fpg_core
-
-    expected = (SOURCE_ROOT.parent / "src/fpg_core/__init__.py").resolve()
-    actual = Path(fpg_core.__file__).resolve()
-    if actual != expected:
-        raise CoreConfigurationError(
-            f"Lab requires this repository's Core at {expected}; imported {actual}. "
-            "Rerun the Lab setup script."
-        )
+from fpg_lab.foundation.settings import SOURCE_ROOT
+from fpg_lab.workspace_manager.discovery import discover
+from fpg_lab.workspace_manager.lifecycle import worker_command
 
 
 def read_configuration_document(path: Path) -> tuple[dict[str, Any], str | None]:
+    from infrastructure.core_integration.config_codec import CoreConfigurationError
+
     if not path.exists():
         raise CoreConfigurationError(f"Configuration file was not found: {path}")
     try:
@@ -47,6 +37,26 @@ def read_configuration_document(path: Path) -> tuple[dict[str, Any], str | None]
 
 
 def main() -> None:
+    workspaces = {workspace.id: workspace for workspace in discover()}
+    workspace_id = os.environ.get("FPG_LAB_WORKSPACE")
+    if workspace_id is None:
+        for workspace in workspaces.values():
+            args = sys.argv[1:] if workspace.core_check else []
+            result = subprocess.run(
+                worker_command(workspace, workspace.core_check or "core-path", *args),
+                cwd=SOURCE_ROOT,
+            )
+            if result.returncode:
+                raise SystemExit(f"Workspace {workspace.id} verification failed (code {result.returncode})")
+        return
+
+    from infrastructure.core_integration.config_codec import (
+        FLOW_REQUIRED_SECTIONS,
+        CoreConfigCodec,
+        CoreConfigurationError,
+    )
+    from infrastructure.settings import DEFAULTS
+
     parser = argparse.ArgumentParser(
         description=(
             "Verify the documented fpg-core public API and configuration mapping used by this Lab."
@@ -60,7 +70,6 @@ def main() -> None:
     args = parser.parse_args()
 
     try:
-        verify_local_core()
         payload, envelope_version = read_configuration_document(args.system_config)
         validated = CoreConfigCodec().validate_payload(payload)
         configuration_version = str(validated.payload["schema_version"])
@@ -115,7 +124,7 @@ def main() -> None:
             generate_floor_plan,
         )
 
-        for flow in ("ma1", "ma2", "t01a", "t02a"):
+        for flow in FLOW_REQUIRED_SECTIONS:
             CoreConfigCodec().decode_for_flow(validated.payload, flow)
     except (CoreConfigurationError, ImportError) as exc:
         print(f"FPG Core verification failed:\n{exc}", file=sys.stderr)
@@ -160,6 +169,9 @@ def main() -> None:
     )
     assert all(item is not None for item in checked)
 
+    from fpg_core import __file__ as core_source
+
+    print(f"Workspace: {workspace_id}\nCore source: {core_source}")
     print(f"FPG Core version: {validated.fpg_core_version}")
     print(f"Configuration schema: {configuration_version}")
     print(f"Configuration hash: {validated.config_hash}")

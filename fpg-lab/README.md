@@ -1,33 +1,42 @@
 # FPG Lab
 
-FPG Lab is the research workspace for the official [FPG Core package](../README.md).
-It owns experiment orchestration, visualizations, configuration and local output.
-Its dependency on Core goes through [public APIs](../docs/API_GUIDE.md).
+FPG Lab is a local research application for [FPG Core](../README.md). V1 runs
+MA1, MA2, T01A, T02A and T03A. V2 runs P03A, a baseline copy of MA2. Each
+workspace has its own Core source, integrations and experiments. The Lab
+dashboard opens them in the same browser using one workspace server at a time.
 
-## Set up and run
+## Start Lab
 
-From **fpg-lab/**, use Python 3.11 or newer with a Lab virtual environment.
-The [Windows](scripts/setup_windows.ps1) and [Ubuntu](scripts/setup_ubuntu.sh)
-scripts create it and install the full development environment. To install into
-an activated environment manually:
+In PowerShell, from the repository root:
 
-    python -m pip install -e .. -e ".[ui,trials,dev]"
-    python -m scripts.verify_fpg_core
-    python -m fpg_lab
+```powershell
+cd fpg-lab
+.\.venv\Scripts\python.exe -m fpg_lab
+```
 
-Use `python -m pip install -e .. -e .` for headless use. Add the `trials` extra
-for T01A and T02A search. Use the [experiment catalogue](docs/EXPERIMENTS.md)
-for individual entry points. Use `python -m fpg_lab runs <id>` to browse run metadata headlessly.
+On Linux, run `.venv/bin/python -m fpg_lab` from `fpg-lab/`. Open the URL
+printed in the terminal. The default is <http://127.0.0.1:8080/>. Open an
+experiment and use **FPG Lab** in its header
+to return to the dashboard. When a run is active, finish or cancel it before
+opening an experiment in another workspace.
 
-## Locations
+Use the existing Lab environment if it has the dependencies. For first-time
+setup, use [Windows](scripts/setup_windows.ps1) or [Ubuntu](scripts/setup_ubuntu.sh).
+The setup scripts provision one Lab environment with the official Core
+dependency, shared libraries and Lab. Both workspace snapshots load from
+source when their processes start.
 
-- `src/fpg_lab/foundation/` holds shared UI-independent code and starter inputs.
-- `src/fpg_lab/experiments/` holds active and reserved [series](src/fpg_lab/experiments/README.md).
-- `src/fpg_lab/ui/` holds the catalogue and shared presentation code.
-- `src/fpg_lab/cli/` holds the Lab launcher. Experiment-specific commands live with their experiments.
-- [config](config/README.md) covers Lab settings, preserved profiles and local edits.
-- `data/` holds generated output. [packages](packages/README.md) holds optional experimental Core snapshots.
-- [archive](archive/README.md) holds retired E- and P-series work.
+## Run from a terminal
 
-See [architecture](docs/ARCHITECTURE.md) and [development](docs/DEVELOPMENT.md)
-for dependency boundaries and verification.
+From `fpg-lab/` with its environment active:
+
+```text
+python -m fpg_lab list
+python -m fpg_lab run v2/p03a --help
+python -m fpg_lab runs v1/ma2
+python -m scripts.verify_fpg_core
+```
+
+See the [experiment guides](docs/EXPERIMENTS.md) for concrete commands,
+[configuration](config/README.md) for local state and legacy imports, and
+[development](docs/DEVELOPMENT.md) for architecture, testing and workspace creation.

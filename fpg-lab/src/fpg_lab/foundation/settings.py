@@ -11,4 +11,11 @@ ROOT = Path(os.environ.get(
 CONFIG_DIR = ROOT / "config"
 LOCAL_CONFIG = CONFIG_DIR / "local"
 DATA_DIR = ROOT / "data"
-DEFAULTS = Path(__file__).resolve().parent / "defaults"
+
+
+def workspace_local(workspace=None):
+    return LOCAL_CONFIG / (workspace or os.environ["FPG_LAB_WORKSPACE"])
+
+
+def workspace_data(workspace=None):
+    return DATA_DIR / (workspace or os.environ["FPG_LAB_WORKSPACE"])

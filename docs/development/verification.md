@@ -53,11 +53,12 @@ From `fpg-lab/`, with its interpreter:
 ```bash
 python -m scripts.verify_fpg_core
 python -m pytest
-python -m ruff check src/fpg_lab scripts tests
-python -m mypy src/fpg_lab scripts
+python -m fpg_lab workspace v1 test
+python -m fpg_lab workspace v2 test
+python -m ruff check --select F821,F822,F823 src/fpg_lab scripts tests workspaces --exclude core --exclude docs
 ```
 
-The verifier checks the local Core origin, public imports and M/T profile
+The verifier checks both workspace Core paths, public imports and relevant
 configuration mappings without executing an experiment. Use focused tests
 for behavior changes and the relevant [Lab guide](../../fpg-lab/docs/EXPERIMENTS.md)
 when a manual run is in scope. Keep manual outputs under Lab's data directory

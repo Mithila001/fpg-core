@@ -1,7 +1,7 @@
 import logging
 
-from fpg_lab.experiments.m_series.ma2 import generate
-from fpg_lab.experiments.m_series.ma2.storage import Store
+from experiments.m_series.ma2 import generate
+from experiments.m_series.ma2.storage import Store
 
 def main():
     # Enable execution logging

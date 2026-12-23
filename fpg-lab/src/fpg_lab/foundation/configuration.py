@@ -6,7 +6,7 @@ from pathlib import Path
 
 from .json_storage import write_bytes
 from .serialization import to_jsonable
-from .settings import CONFIG_DIR, LOCAL_CONFIG
+from .settings import CONFIG_DIR, LOCAL_CONFIG, workspace_local
 
 _NULL = {"__fpg_null__": True}
 
@@ -105,9 +105,11 @@ def experiment_settings(experiment_dir, filename="configuration.toml", *, overri
     series_dir = experiment_dir.parent
     shared = series_dir / "series.toml"
     default = read_config(experiment_dir / filename)
-    local = local_document(LOCAL_CONFIG / experiment_dir.name / filename) or {}
+    local_root = workspace_local()
+    defaults = local_document(local_root / "experiment-defaults.toml") or {}
+    local = local_document(local_root / experiment_dir.name / filename) or {}
     return merge_settings(
-        lab_settings().get("experiment_defaults", {}).get(filename, {}),
+        defaults.get(filename, {}),
         read_config(shared).get(filename, {}) if shared.is_file() else {},
         default, local, overrides or {},
     )

@@ -143,4 +143,4 @@ observations rather than fitting them to one screenshot.
 For exact current behavior and API settings, see the
 [Core post-processing contract](../../../docs/reference/floor_plan_post_processing.md).
 The experiment's version-controlled settings live in
-[configuration.default.toml](../../src/fpg_lab/experiments/m_series/ma1/configuration.default.toml).
+[configuration.default.toml](../../workspaces/v1/experiments/m_series/ma1/configuration.default.toml).

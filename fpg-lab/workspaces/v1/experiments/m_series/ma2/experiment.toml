@@ -1,0 +1,4 @@
+id = "ma2"
+title = "Flagship Solver Workspace"
+description = "Direct generation with room sizing, refinement, openings and evaluation"
+ui = true

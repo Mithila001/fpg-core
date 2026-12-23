@@ -6,7 +6,7 @@ from re import fullmatch
 from uuid import uuid4
 
 from .json_storage import read_json, write_json
-from .settings import DATA_DIR
+from .settings import workspace_data
 
 FORMAT_VERSION = 1
 
@@ -15,8 +15,8 @@ def now():
     return datetime.now(timezone.utc).isoformat()
 
 
-def run_root(series, experiment):
-    return DATA_DIR / series / experiment / "runs"
+def run_root(series, experiment, *, workspace=None):
+    return workspace_data(workspace) / series / experiment / "runs"
 
 
 def run_path(root, run_id):

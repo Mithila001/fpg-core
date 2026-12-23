@@ -6,8 +6,8 @@ from pathlib import Path
 
 from fpg_lab.foundation.configuration import write_config
 from fpg_lab.foundation.json_storage import write_json
-from fpg_lab.foundation.settings import DEFAULTS
-from fpg_lab.foundation.core_integration.config_codec import (
+from infrastructure.settings import DEFAULTS
+from infrastructure.core_integration.config_codec import (
     CoreConfigCodec,
     CoreConfigurationError,
 )

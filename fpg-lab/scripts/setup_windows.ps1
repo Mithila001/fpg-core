@@ -39,13 +39,12 @@ try {
         throw "fpg-core was not found at $ResolvedCorePath"
     }
 
-    Invoke-Checked -Command $VirtualPython -Arguments @("-m", "pip", "install", "--upgrade", "pip")
     Invoke-Checked -Command $VirtualPython -Arguments @("-m", "pip", "install", "-e", $ResolvedCorePath, "-e", ".[ui,trials,dev]")
 
     Invoke-Checked -Command $VirtualPython -Arguments @("-m", "scripts.verify_fpg_core")
 
     Write-Host ""
-    Write-Host "FPG Lab initialization completed."
+    Write-Host "FPG Lab and workspace Core checks completed."
     Write-Host "Start the Lab with:"
     Write-Host ".\.venv\Scripts\python.exe -m fpg_lab"
 }

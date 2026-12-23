@@ -1,6 +1,6 @@
 ---
 name: fpg-lab-experiments
-description: Create, extend, or reorganize FPG Lab experiments using the local Core public API, existing Lab lifecycle patterns, and family documentation.
+description: Create, extend, or reorganize FPG Lab experiments using a workspace's Core snapshot, lifecycle, and experiment guides.
 ---
 
 # Develop Lab experiments
@@ -13,16 +13,17 @@ in the [Lab catalogue](../../../fpg-lab/docs/EXPERIMENTS.md). Inspect the actual
 callers; do not load unrelated Core implementation or every family document.
 
 Use the [glossary](../../../fpg-lab/GLOSSARY.md) for terminology and the
-[architecture](../../../fpg-lab/docs/ARCHITECTURE.md) for ownership and decision records.
+[development guide](../../../fpg-lab/docs/DEVELOPMENT.md) for ownership.
 
 Identify the research question, inputs, stages and observations needed. Reuse an
 existing experiment for a profile variation. Extend its family when execution
 belongs there; introduce a new family and document only when behavior warrants it.
 Avoid a generic framework or new shared layer for hypothetical future experiments.
 
-Use this checkout's Core through supported exports, consulting its public docs.
-Generation algorithms stay in Core for E/P; Lab owns experiment policy and
-orchestration. T trials may hold unproven algorithms locally until promotion.
+Use the owning workspace's Core through supported exports. Use the workspace
+launcher for headless commands and tests, and register experiments through
+TOML. Keep Core-specific integration in the workspace. Lab owns experiment
+policy and orchestration. Trials may hold unproven algorithms until promotion.
 For T, follow the [isolation policy](../../../fpg-lab/docs/experiments/t.md):
 keep trial code, settings and tests together; write results to Lab data;
 reuse shared UI and public Core APIs without introducing reverse dependencies.
