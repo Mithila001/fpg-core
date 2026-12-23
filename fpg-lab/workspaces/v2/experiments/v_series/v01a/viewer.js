@@ -31,7 +31,7 @@ function resize(state) {
   if (state.camera.isPerspectiveCamera) {
     state.camera.aspect = width / height;
   } else {
-    const viewHeight = 12;
+    const viewHeight = state.viewHeight;
     state.camera.left = -(viewHeight * width / height) / 2;
     state.camera.right = (viewHeight * width / height) / 2;
     state.camera.top = viewHeight / 2;
@@ -41,10 +41,17 @@ function resize(state) {
 }
 
 function resetCamera(state) {
+  const aspect = Math.max(0.01, state.container.clientWidth / Math.max(1, state.container.clientHeight));
+  const radius = state.modelRadius;
+  state.viewHeight = 2.4 * radius / Math.min(1, aspect);
+  const halfFov = Math.atan(Math.tan(Math.PI / 8) * Math.min(1, aspect));
+  const distance = 1.2 * radius / Math.sin(halfFov);
   state.controls.target.set(0, 0, 0);
-  state.camera.position.set(8, -10, 8);
+  state.camera.position.copy(new THREE.Vector3(8, -10, 8).normalize().multiplyScalar(distance));
   state.camera.up.set(0, 0, 1);
+  state.camera.zoom = 1;
   state.camera.lookAt(state.controls.target);
+  resize(state);
   state.controls.update();
 }
 
@@ -122,18 +129,8 @@ async function createViewer(container, controlsUrl, projection) {
   controls.dampingFactor = 0.08;
   controls.update();
 
-  const ground = new THREE.Mesh(
-    new THREE.BoxGeometry(5, 4, 0.25),
-    new THREE.MeshStandardMaterial({ color: 0x587a91, roughness: 0.72 }),
-  );
-  ground.position.z = 0.125;
-  scene.add(ground);
-  const marker = new THREE.Mesh(
-    new THREE.SphereGeometry(0.42, 20, 14),
-    new THREE.MeshStandardMaterial({ color: 0x9fc9e8, roughness: 0.45 }),
-  );
-  marker.position.set(0, 0, 0.65);
-  scene.add(marker);
+  const model = new THREE.Group();
+  scene.add(model);
   const grid = new THREE.GridHelper(14, 14, 0x59616d, 0x363b44);
   grid.rotation.x = Math.PI / 2;
   grid.position.z = -0.02;
@@ -142,6 +139,7 @@ async function createViewer(container, controlsUrl, projection) {
   const state = {
     container, scene, camera, renderer, controls, OrbitControls, projection, disposed: false,
     frame: 0, payload: null, resizeObserver: null, onPageHide: null,
+    model, grid, modelRadius: 5, viewHeight: 12,
   };
   state.resizeObserver = new ResizeObserver(() => resize(state));
   state.resizeObserver.observe(container);
@@ -155,7 +153,7 @@ async function createViewer(container, controlsUrl, projection) {
     state.renderer.render(state.scene, state.camera);
     state.frame = requestAnimationFrame(draw);
   };
-  resize(state);
+  resetCamera(state);
   draw();
   return true;
 }
@@ -163,7 +161,47 @@ async function createViewer(container, controlsUrl, projection) {
 export function update(container, payload) {
   const state = instances.get(container);
   if (!state || state.disposed) throw new Error("The 3D viewer is not initialized");
+  // Build in the existing XY plane; Z remains the vertical axis.
+  const units = payload?.units ?? 10;
+  if (!Number.isFinite(units) || units <= 0) throw new Error("Invalid project units");
+  const next = new THREE.Group();
+  for (const room of payload?.rooms ?? []) {
+    const ring = room.ring;
+    if (!Array.isArray(ring) || ring.length < 3 ||
+        !ring.every(p => Number.isFinite(p[0]) && Number.isFinite(p[1]))) continue;
+    const shape = new THREE.Shape(ring.map(([x, y]) => new THREE.Vector2(x / units, y / units)));
+    const geometry = new THREE.ShapeGeometry(shape);
+    const material = new THREE.MeshBasicMaterial({ color: room.color ?? "#b0b0b0", side: THREE.DoubleSide });
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.name = String(room.id);
+    next.add(mesh);
+  }
+  const bounds = new THREE.Box3().setFromObject(next);
+  const center = new THREE.Vector3();
+  const size = new THREE.Vector3();
+  if (!bounds.isEmpty()) {
+    bounds.getCenter(center);
+    bounds.getSize(size);
+    next.position.copy(center.negate());
+  }
+  for (const mesh of state.model.children) {
+    mesh.geometry.dispose();
+    mesh.material.dispose();
+  }
+  state.scene.remove(state.model);
+  state.model = next;
+  state.scene.add(next);
+  state.modelRadius = Math.max(0.5, size.length() / 2 || 5);
+  const gridSize = Math.max(14, 2 * Math.ceil(state.modelRadius + 1));
+  state.scene.remove(state.grid);
+  state.grid.geometry.dispose();
+  state.grid.material.dispose();
+  state.grid = new THREE.GridHelper(gridSize, gridSize, 0x59616d, 0x363b44);
+  state.grid.rotation.x = Math.PI / 2;
+  state.grid.position.z = -0.02;
+  state.scene.add(state.grid);
   state.payload = payload;
+  resetCamera(state);
   const result = {
     case: payload?.case ?? null,
     rooms: payload?.rooms?.length ?? 0,
