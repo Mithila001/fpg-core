@@ -21,6 +21,26 @@ Use `prepare_refinement_request(spec, plan, config)` to seed refinement with
 the solved plan and make its room inventory fixed. It removes unselected
 hallways and their relationship references while retaining other room IDs.
 
+In the V2 solver, mandatory room width, length and area variables use the
+prepared minimum and maximum bounds. Optional hallway dimensions and area use
+zero or the corresponding positive range; an absent hallway has zero position,
+dimensions, area and end coordinates. Hallway count and optional interval
+constraints still govern selection and overlap. For a fixed width axis, that
+axis's maximum also includes the prepared maximum width; flexible-axis rooms
+retain the either-axis width rule.
+
+Each initial, refinement A and refinement B configuration independently sets
+`preparation.coordinate_step` in integer solver units. Room positions and
+dimensions use that grid: dimensional minima round up and maxima round down,
+including the fixed-axis limit. A mandatory room with no grid value is
+infeasible; an optional room with no such value can only be absent. Area keeps
+its prepared bounds and remains the product of dimensions, without direct grid
+rounding. Seed position and dimension hints use the receiving stage's grid and
+variable domains, choosing the nearest valid value and the lower value on a tie.
+Hints remain advisory and configured seed tolerances retain their original
+bounds. The coordinate step applies to solver variables, not post-processing,
+opening generation, evaluation or canonical domain types.
+
 
 The authoritative generation defaults live in
 [`generation_defaults.toml`](core/fpg_core/generation_defaults.toml). Core
