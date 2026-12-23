@@ -53,24 +53,32 @@ def adjacency_literal(
     model.Add(first.x_end == second.x).OnlyEnforceIf(first_right)
     model.Add(first.y + minimum_overlap <= second.y_end).OnlyEnforceIf(first_right)
     model.Add(second.y + minimum_overlap <= first.y_end).OnlyEnforceIf(first_right)
+    model.Add(first.length >= minimum_overlap).OnlyEnforceIf(first_right)
+    model.Add(second.length >= minimum_overlap).OnlyEnforceIf(first_right)
     side_literals.append(first_right)
 
     first_left = model.NewBoolVar(context.new_name("touch_left", *pair))
     model.Add(first.x == second.x_end).OnlyEnforceIf(first_left)
     model.Add(first.y + minimum_overlap <= second.y_end).OnlyEnforceIf(first_left)
     model.Add(second.y + minimum_overlap <= first.y_end).OnlyEnforceIf(first_left)
+    model.Add(first.length >= minimum_overlap).OnlyEnforceIf(first_left)
+    model.Add(second.length >= minimum_overlap).OnlyEnforceIf(first_left)
     side_literals.append(first_left)
 
     first_back = model.NewBoolVar(context.new_name("touch_back", *pair))
     model.Add(first.y_end == second.y).OnlyEnforceIf(first_back)
     model.Add(first.x + minimum_overlap <= second.x_end).OnlyEnforceIf(first_back)
     model.Add(second.x + minimum_overlap <= first.x_end).OnlyEnforceIf(first_back)
+    model.Add(first.width >= minimum_overlap).OnlyEnforceIf(first_back)
+    model.Add(second.width >= minimum_overlap).OnlyEnforceIf(first_back)
     side_literals.append(first_back)
 
     first_front = model.NewBoolVar(context.new_name("touch_front", *pair))
     model.Add(first.y == second.y_end).OnlyEnforceIf(first_front)
     model.Add(first.x + minimum_overlap <= second.x_end).OnlyEnforceIf(first_front)
     model.Add(second.x + minimum_overlap <= first.x_end).OnlyEnforceIf(first_front)
+    model.Add(first.width >= minimum_overlap).OnlyEnforceIf(first_front)
+    model.Add(second.width >= minimum_overlap).OnlyEnforceIf(first_front)
     side_literals.append(first_front)
 
     for side in side_literals:

@@ -13,7 +13,8 @@ ACTIVE = ("queued", "running", "termination_requested")
 
 
 class FlagshipStore:
-    def __init__(self, source, name, upgrade_profile, upgrade_preset, validate_preset, root):
+    def __init__(self, source, name, upgrade_profile, upgrade_preset, validate_preset, root, default_profile):
+        self.default_profile = default_profile
         self.source = source
         self.experiment = source.name
         self.name = name
@@ -30,12 +31,12 @@ class FlagshipStore:
 
     def _state(self):
         path = self.state_path
-        default = experiment_settings(self.source, "configuration.default.toml")
+        default = self.default_profile(layered=True)
         original = local_document(path, self.default_state)
         if original is not None:
             state = deepcopy(original)
             state["profiles"] = {name: self.upgrade_profile(profile, default)
-                                 for name, profile in state["profiles"].items()}
+                                 for name, profile in state.get("profiles", {"research-default": default}).items()}
             if "presets" in state:
                 state["presets"] = {name: self.upgrade_preset(preset) for name, preset in state["presets"].items()}
             draft = state["setup"].get(self.draft_key)
@@ -43,14 +44,14 @@ class FlagshipStore:
                 for key in ("request", "expected"):
                     if key in draft:
                         draft[key] = self.upgrade_preset(draft[key])
-            if state != original:
+            if state != original and path.is_file():
                 backup = path.parent / "state.pre-room-sizing.json"
                 if not backup.exists():
                     write_json(backup, original)
                 if any(
                     profile.get("ma2", {}).get("room_sizing_version") != 3
                     or "room_sizing" not in profile.get("ma2", {})
-                    for profile in original["profiles"].values()
+                    for profile in original.get("profiles", {}).values()
                 ):
                     generation_backup = path.parent / "state.pre-generation-v3.json"
                     if not generation_backup.exists():

@@ -1,10 +1,24 @@
 """P-03-A local profile upgrades; never modify shared SQLite configuration."""
 from copy import deepcopy
+from pathlib import Path
+
+from fpg_core.generation_defaults import default_generation_document
+from fpg_lab.foundation.configuration import experiment_settings, merge_settings, read_config
 
 from .sizing import SIZING_VERSION, without_derived_fields
 
 OPENING_GENERATION_VERSION = 3
 EVALUATION_VERSION = 3
+
+
+def default_profile(*, layered=False):
+    """Resolve the V2 computational defaults and P-03-A configuration overrides."""
+    document = default_generation_document()
+    document["ma2"] = document.pop("generation_policy")
+    root = Path(__file__).resolve().parent
+    name = "configuration.default.toml"
+    overrides = experiment_settings(root, name) if layered else read_config(root / name)
+    return merge_settings(document, overrides)
 
 
 def upgrade_opening_policy(local, default):

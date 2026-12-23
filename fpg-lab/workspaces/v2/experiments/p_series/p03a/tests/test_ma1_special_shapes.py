@@ -6,8 +6,19 @@ from fpg_core.floor_plan_solver import (
     FloorPlanSolveRequest, FloorPlanSolverConfig, HardConstraintUse, PreparationConfig,
     RoomPlacementHint, SeedPolicy, SeedSource, SolverConfig, generate_floor_plan,
 )
-from experiments.p_series.p03a.constraints import build_registry
 from experiments.p_series.p03a.sizing import SPECIAL_DIMENSIONS
+
+
+@pytest.mark.parametrize("special", [
+    {"garage_minimum_length": 0, "veranda_ratio": {"min_ratio": 1.2, "max_ratio": 3.5}},
+    {"garage_minimum_length": 48, "veranda_ratio": {"min_ratio": 0.5, "max_ratio": 3.5}},
+    {"garage_minimum_length": 48, "veranda_ratio": {"min_ratio": 1.2, "max_ratio": 3.5}, "side_exposure": 1},
+])
+def test_invalid_special_dimensions_rejected(special):
+    from fpg_core.floor_plan_solver.exceptions import InvalidProfileError
+
+    with pytest.raises(InvalidProfileError):
+        HardConstraintUse("aspect_ratio", {SPECIAL_DIMENSIONS: special})
 
 
 @pytest.mark.parametrize("kind,width,length,expected", [
@@ -38,7 +49,7 @@ def test_special_room_dimensions(kind, width, length, expected):
                         apply_hints=False, position_tolerance=0, size_tolerance=0),
     )
     hint = RoomPlacementHint(room.id, 0, 0, width, length)
-    result = generate_floor_plan(FloorPlanSolveRequest(spec, profile, (hint,)), registry=build_registry()).result
+    result = generate_floor_plan(FloorPlanSolveRequest(spec, profile, (hint,))).result
     assert result.solved is expected
 
 
@@ -66,7 +77,7 @@ def test_veranda_side_exposure(width, length, blocked, expected):
              RoomPlacementHint(left.id, 10, 0, 20, length))
     if blocked:
         hints += (RoomPlacementHint(right.id, 30 + width, 0, 20, length),)
-    result = generate_floor_plan(FloorPlanSolveRequest(spec, profile, hints), registry=build_registry()).result
+    result = generate_floor_plan(FloorPlanSolveRequest(spec, profile, hints)).result
     assert result.solved is expected
 
 
@@ -80,11 +91,12 @@ def test_veranda_living_minimum_contact(contact, minimum, expected):
     living = RoomSpec(RoomId("living"), RoomType.LIVING_ROOM, "Living", size)
     relation = RoomRelationSpec(veranda.id, (living.id,), MatchPolicy.OR, ConstraintStrength.HARD)
     spec = FloorPlanGenerationSpec(FloorSpec(80, 80), (veranda, living), (relation,))
-    settings = {"minimum_overlap": 10}
+    settings = {}
     if minimum is not None:
         settings["veranda_living_minimum_overlap"] = minimum
     profile = FloorPlanSolverConfig(
-        name="veranda-contact", hard_constraints=(HardConstraintUse("room_relations", settings),),
+        name="veranda-contact", hard_constraints=(HardConstraintUse("room_relations", {"minimum_overlap": 10}),
+                          HardConstraintUse("circulation_relationships", settings)),
         soft_constraints=(), solver=SolverConfig(max_time_seconds=2, num_search_workers=1),
         preparation=PreparationConfig(coordinate_scale=1),
         seed=SeedPolicy(source=SeedSource.CANDIDATE_HINTS, require_source=True,
@@ -92,5 +104,25 @@ def test_veranda_living_minimum_contact(contact, minimum, expected):
     )
     hints = (RoomPlacementHint(veranda.id, 0, 0, 20, 10),
              RoomPlacementHint(living.id, 20 - contact, 10, 30, 20))
-    result = generate_floor_plan(FloorPlanSolveRequest(spec, profile, hints), registry=build_registry()).result
+    result = generate_floor_plan(FloorPlanSolveRequest(spec, profile, hints)).result
     assert result.solved is expected
+
+
+@pytest.mark.parametrize("dining_x,expected", [(50, True), (51, False)])
+def test_circulation_relationship_limits_hallway_travel(dining_x, expected):
+    size = RoomSizeSpec(10, 100, 100, 1000, RoomWidthAxis.ANY)
+    kinds = (RoomType.LIVING_ROOM, RoomType.HALLWAY, RoomType.KITCHEN, RoomType.DINING_ROOM)
+    rooms = tuple(RoomSpec(RoomId(kind.value), kind, kind.value, size) for kind in kinds)
+    geometry = ((0, 0, 10, 10), (0, 10, 80, 10), (0, 20, 10, 10), (dining_x, 20, 10, 10))
+    hints = tuple(RoomPlacementHint(room.id, *bounds) for room, bounds in zip(rooms, geometry))
+    spec = FloorPlanGenerationSpec(FloorSpec(100, 40), rooms, ())
+    profile = FloorPlanSolverConfig(
+        name="circulation-distance",
+        hard_constraints=(HardConstraintUse("circulation_relationships"),),
+        soft_constraints=(),
+        solver=SolverConfig(max_time_seconds=2, num_search_workers=1),
+        preparation=PreparationConfig(coordinate_scale=1),
+        seed=SeedPolicy(source=SeedSource.CANDIDATE_HINTS, require_source=True,
+                        apply_hints=False, position_tolerance=0, size_tolerance=0),
+    )
+    assert generate_floor_plan(FloorPlanSolveRequest(spec, profile, hints)).result.solved is expected

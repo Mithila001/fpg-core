@@ -1,5 +1,7 @@
 from dataclasses import replace
 
+from fpg_core.floor_plan_solver import active_specification, prepare_refinement_request, with_minimum_coverage
+
 from fpg_lab.foundation.serialization import to_jsonable
 from infrastructure.core_integration.config_codec import CoreConfigCodec, CoreConfigurationError
 
@@ -12,9 +14,7 @@ from .sizing import compile_profile, without_derived_fields
 def validate_profile(payload, codec=None):
     codec = codec or CoreConfigCodec()
     local_sizing = "room_sizing" in payload.get("ma2", {})
-    # Legacy profiles embedded in historical run snapshots still decode
-    # exactly as before; only active profiles use the new source document.
-    compiled = compile_profile(payload) if local_sizing else payload
+    compiled = compile_profile(payload)
     settings = coverage_settings(payload)
     validated = codec.validate_for_flow(compiled, "p03a")
     profiles = validated.config.floor_plan_solver
@@ -63,8 +63,13 @@ def validate_profile(payload, codec=None):
             for name in ("initial", "refinement_a", "refinement_b"):
                 profile = getattr(catalog, name)
                 stages[name] = replace(profile, hard_constraints=tuple(
-                    replace(use, settings={**use.settings, "veranda_living_minimum_overlap": overlap})
-                    if use.key == "room_relations" else use
+                    replace(use, settings={
+                        **use.settings,
+                        "veranda_living_minimum_overlap": max(
+                            overlap, use.settings.get("veranda_living_minimum_overlap", 0)
+                        ),
+                    })
+                    if use.key == "circulation_relationships" else use
                     for use in profile.hard_constraints
                 ))
             resolved = replace(resolved, floor_plan_solver=replace(catalog, **stages))
@@ -90,8 +95,7 @@ from infrastructure.results import error_payload, result_document
 from fpg_lab.foundation.serialization import to_jsonable
 from infrastructure.core_integration.solver import refinement_profile
 
-from .constraints import build_registry
-from .preprocessing import coverage_settings, hallway_selection, prepare_input, with_coverage, with_hallway_length
+from .preprocessing import coverage_settings, hallway_selection, prepare_input
 from .openings import OPENING_STAGE
 from .presets import validate_preset
 
@@ -138,32 +142,13 @@ def effective_profiles(config, coverage, initial_time_limit=None, random_seed=No
     selected = getattr(config.floor_plan_solver, f"refinement_{refinement_choice}")
     refine = refinement_profile(replace(config, floor_plan_solver=replace(
         config.floor_plan_solver, refinement_a=selected)))
+    refine = replace(refine, hallway_count_range=None)
     if random_seed is not None:
         refine = replace(refine, solver=replace(refine.solver, random_seed=random_seed))
     if selection is not None:
         bounds = (selection["minimum"], selection["maximum"]) if selection["mode"] == "solver" else None
         initial = replace(initial, hallway_count_range=bounds)
-        # Only older snapshots carry the enforced maximum_length field.
-        # New selections carry reference_length instead, never a solver limit.
-        initial = with_hallway_length(initial, selection.get("maximum_length"))
-        refine = with_hallway_length(refine, selection.get("maximum_length"))
-    return with_coverage(initial, coverage), with_coverage(refine, coverage)
-
-
-def active_specification(spec, plan):
-    """Remove inactive hallway candidates and references, retaining all other room IDs."""
-    active_ids = {str(room.id) for room in plan.rooms}
-    rooms = tuple(room for room in spec.rooms
-                  if room.room_type is not RoomType.HALLWAY or str(room.id) in active_ids)
-    retained = {str(room.id) for room in rooms}
-    relations = []
-    for relation in spec.room_relations:
-        if str(relation.source_room_id) not in retained:
-            continue
-        targets = tuple(target for target in relation.target_room_ids if str(target) in retained)
-        if targets:
-            relations.append(replace(relation, target_room_ids=targets))
-    return replace(spec, rooms=rooms, room_relations=tuple(relations))
+    return with_minimum_coverage(initial, coverage), with_minimum_coverage(refine, coverage)
 
 
 def _validate_hints(hint_points, spec, policy):
@@ -283,7 +268,6 @@ def execute_generation(snapshot, *, hint_points=None, progress=None, collect_dia
             config.floor_plan_solver, initial=initial, refinement_a=refine
         ))
         adapter = adapter_factory(config)
-        registry = build_registry()
         spec = SPEC.validate_python(snapshot["input"]["specification"])
         case = {"name": "Generation", "status": "running", "stages": [], "scoring": None,
                 "error": None, "attempts": []}
@@ -312,7 +296,7 @@ def execute_generation(snapshot, *, hint_points=None, progress=None, collect_dia
                 begin = perf_counter()
                 execution = generate_floor_plan(
                     FloorPlanSolveRequest(specification=spec, config=attempt_config, candidate_hints=hints),
-                    registry=registry, mode=adapter.execution_mode(debug=collect_diagnostics),
+                    mode=adapter.execution_mode(debug=collect_diagnostics),
                 )
                 elapsed = int((perf_counter() - begin) * 1000)
                 status = getattr(execution.result.status, "value", execution.result.status)
@@ -347,11 +331,8 @@ def execute_generation(snapshot, *, hint_points=None, progress=None, collect_dia
                 try:
                     execution = record(
                         f"Refinement {index + 1}", generate_floor_plan,
-                        FloorPlanSolveRequest(
-                            specification=candidate_spec if refine.hallway_count_range is not None else spec,
-                            config=refine, existing_floor_plan=plan,
-                        ),
-                        registry=registry, mode=adapter.execution_mode(debug=collect_diagnostics),
+                        prepare_refinement_request(spec, plan, refine),
+                        mode=adapter.execution_mode(debug=collect_diagnostics),
                     )
                 except GenerationCancelled:
                     raise
@@ -363,8 +344,6 @@ def execute_generation(snapshot, *, hint_points=None, progress=None, collect_dia
                     continue
                 if execution.result.solved:
                     plan = execution.result.floor_plan
-                    if refine.hallway_count_range is not None:
-                        spec = active_specification(candidate_spec, plan)
                     case["selected_hallway_count"] = sum(r.room_type is RoomType.HALLWAY for r in plan.rooms)
                     case["active_specification"] = to_jsonable(spec)
                     save(cases)

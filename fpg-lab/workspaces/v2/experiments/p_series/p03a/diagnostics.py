@@ -7,8 +7,8 @@ from pydantic import TypeAdapter
 
 from fpg_lab.foundation.serialization import to_jsonable
 
-from .constraints import build_registry
-from .flow import SEED_LIMIT, SPEC, active_specification, effective_profiles
+from .flow import SEED_LIMIT, SPEC, effective_profiles
+from fpg_core.floor_plan_solver import prepare_refinement_request
 from ..storage import ACTIVE
 
 PLAN = TypeAdapter(FloorPlan)
@@ -94,12 +94,10 @@ def analyze_run(runtime, run_id, max_time_seconds):
         if previous.get("status") not in ("feasible", "optimal") or not previous.get("floor_plan"):
             raise ValueError("The failed refinement's seed floor plan is unavailable")
         plan = PLAN.validate_python(previous["floor_plan"])
-        if initial.hallway_count_range is not None and refinement.hallway_count_range is None:
-            spec = active_specification(spec, plan)
-        request = FloorPlanSolveRequest(specification=spec, config=refinement, existing_floor_plan=plan)
+        request = prepare_refinement_request(spec, plan, refinement)
 
     result = analyze_infeasibility(
-        request, registry=build_registry(), max_time_seconds=max_time_seconds,
+        request, max_time_seconds=max_time_seconds,
     )
     document = {"stage": target["stage"], "attempt": target["attempt"],
                 "max_time_seconds": max_time_seconds, "result": to_jsonable(result)}

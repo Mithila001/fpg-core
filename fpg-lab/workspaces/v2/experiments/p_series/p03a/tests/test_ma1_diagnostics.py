@@ -8,10 +8,9 @@ from fpg_core.floor_plan_solver import (
     RoomPlacementHint, SeedPolicy, SeedSource, SolverConfig, SolverStatus,
     analyze_infeasibility, generate_floor_plan,
 )
-from experiments.p_series.p03a.constraints import build_registry
 
 
-@pytest.mark.parametrize("key", ["room_relations", "hallway_connectivity"])
+@pytest.mark.parametrize("key", ["circulation_relationships", "hallway_connectivity"])
 def test_ma1_custom_groups_are_assumption_enabled(key):
     kinds = (RoomType.LIVING_ROOM, RoomType.KITCHEN, RoomType.HALLWAY)
     rooms = tuple(
@@ -29,13 +28,11 @@ def test_ma1_custom_groups_are_assumption_enabled(key):
                         apply_hints=False, position_tolerance=0, size_tolerance=0),
     )
     request = FloorPlanSolveRequest(spec, profile, hints)
-    registry = build_registry()
-    assert generate_floor_plan(request, registry=registry).result.status is SolverStatus.INFEASIBLE
-    diagnostic = analyze_infeasibility(request, registry=registry)
+    assert generate_floor_plan(request).result.status is SolverStatus.INFEASIBLE
+    diagnostic = analyze_infeasibility(request)
     assert diagnostic.status is SolverStatus.INFEASIBLE
     assert diagnostic.conflicting_constraints == (key,)
     assert not diagnostic.always_enforced_constraints
     assert generate_floor_plan(
         replace(request, config=replace(profile, hard_constraints=())),
-        registry=registry,
     ).result.solved

@@ -13,7 +13,7 @@ from infrastructure.core_integration.config_codec import CoreConfigCodec
 from .configuration import EVALUATION_VERSION, OPENING_GENERATION_VERSION
 from .openings import decode_opening_config
 from .preprocessing import coverage_settings, hallway_widths
-from .sizing import SIZING_VERSION, compile_profile, without_derived_fields
+from .sizing import SIZING_VERSION
 from .storage import Store
 
 

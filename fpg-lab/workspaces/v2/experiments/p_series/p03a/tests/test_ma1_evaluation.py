@@ -1,3 +1,4 @@
+from experiments.p_series.p03a.configuration import default_profile
 """Profile and visualization contracts for the P03A evaluation workspace."""
 from copy import deepcopy
 
@@ -19,7 +20,7 @@ from experiments.p_series.p03a.storage import ROOT, read_json
 
 
 def test_default_profile_and_upgrade(tmp_path):
-    default = read_config(ROOT / "configuration.default.toml")
+    default = default_profile()
     previous = deepcopy(default)
     previous["ma2"].pop("evaluation_version")
     previous["floor_plan_scoring"] = {}
@@ -74,7 +75,7 @@ def test_independent_diagnostic_does_not_replace_official_validity():
 
 
 def test_privacy_upgrade_preserves_existing_traffic_thresholds():
-    default = read_config(ROOT / "configuration.default.toml")
+    default = default_profile()
     previous = deepcopy(default)
     previous["ma2"]["evaluation_version"] = 1
     rules = previous["floor_plan_scoring"]["evaluators"]

@@ -1,8 +1,11 @@
+from .coverage import calculate_coverage
 from .api import prepare_generation_input
 from .config import (
     AspectRatioRule,
     ExcessAttachedBathroomPolicy,
     PreprocessingConfig,
+    default_preprocessing_config,
+    decode_preprocessing_config,
     PreprocessingPolicy,
     RoomCountRule,
     RoomRelationReference,
@@ -42,6 +45,7 @@ from .exceptions import (
 )
 
 __all__ = [
+    "calculate_coverage",
     "AspectRatioRule",
     "BusinessRuleError",
     "CandidateGridSelection",
@@ -57,6 +61,8 @@ __all__ = [
     "NormalizationRecord",
     "OutputValidationError",
     "PreprocessingConfig",
+    "default_preprocessing_config",
+    "decode_preprocessing_config",
     "PreprocessingErrorCode",
     "PreprocessingExecution",
     "PreprocessingInput",

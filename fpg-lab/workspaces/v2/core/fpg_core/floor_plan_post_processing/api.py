@@ -39,7 +39,7 @@ from .exceptions import (
     ValidationError,
 )
 from .pipeline import run_pipeline
-from .profiles import INITIAL_GENERATION_PROFILE, create_default_registry
+from .profiles import INITIAL_GENERATION_PROFILE, create_default_registry, decode_post_processing_profile
 from .registry import ProcessorRegistry
 
 __all__ = [
@@ -75,6 +75,7 @@ __all__ = [
     "WallExtensionConfig",
     "WallExtensionRule",
     "create_default_registry",
+    "decode_post_processing_profile",
     "post_process_floor_plan",
 ]
 

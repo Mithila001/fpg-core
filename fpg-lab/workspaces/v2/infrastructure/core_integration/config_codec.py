@@ -95,19 +95,9 @@ class CoreConfigCodec:
             document = SystemConfigurationDocument.model_validate(document_data)
             resolved = self._build_resolved_config(document)
             if flow == "p03a" and resolved.floor_plan_scoring is not None:
-                scoring = resolved.floor_plan_scoring
-                resolved = replace(
-                    resolved,
-                    floor_plan_scoring=replace(
-                        scoring,
-                        evaluators=tuple(
-                            replace(rule, enabled=False)
-                            if rule.key in {"floor_traffic_quality", "architectural_floor_traffic_quality", "private_zone_quality"}
-                            else rule
-                            for rule in scoring.evaluators
-                        ),
-                    ),
-                )
+                from fpg_core.floor_plan_scoring.defaults import official_generation_scoring
+
+                resolved = replace(resolved, floor_plan_scoring=official_generation_scoring(resolved.floor_plan_scoring))
             if full:
                 self._validate_resolved_config(resolved)
             if not full and resolved.candidate_scoring is not None:
@@ -246,71 +236,9 @@ class CoreConfigCodec:
     def _build_preprocessing(source: Any | None) -> Any | None:
         if source is None:
             return None
-        from fpg_core.domain import ConstraintStrength, MatchPolicy, RoomType
-        from fpg_core.floor_plan_preprocessing import (
-            AspectRatioRule,
-            ExcessAttachedBathroomPolicy,
-            PreprocessingConfig,
-            RoomCountRule,
-            RoomRelationReference,
-            RoomSizeReference,
-            RoomSizeSelectionStrategy,
-        )
+        from fpg_core.floor_plan_preprocessing import decode_preprocessing_config
 
-        return PreprocessingConfig(
-            room_count_rules=tuple(
-                RoomCountRule(
-                    room_type=RoomType(x.room_type),
-                    minimum=x.minimum,
-                    maximum=x.maximum,
-                    client_selectable=x.client_selectable,
-                )
-                for x in source.room_count_rules
-            ),
-            supported_aspect_ratios=tuple(
-                AspectRatioRule(label=x.label, canonical_value=x.canonical_value)
-                for x in source.supported_aspect_ratios
-            ),
-            room_sizes=tuple(
-                RoomSizeReference(
-                    room_type=RoomType(x.room_type),
-                    size=x.size,
-                    min_width=x.min_width,
-                    max_width=x.max_width,
-                    min_area=x.min_area,
-                    max_area=x.max_area,
-                )
-                for x in source.room_sizes
-            ),
-            room_relations=tuple(
-                RoomRelationReference(
-                    source_room_type=RoomType(x.source_room_type),
-                    target_room_types=tuple(RoomType(v) for v in x.target_room_types),
-                    match_policy=MatchPolicy(x.match_policy),
-                    strength=ConstraintStrength(x.strength),
-                    required=x.required,
-                )
-                for x in source.room_relations
-            ),
-            mandatory_room_types=tuple(RoomType(v) for v in source.mandatory_room_types),
-            floor_area_buffer=source.floor_area_buffer,
-            required_area_buffer=source.required_area_buffer,
-            hallway_area_buffer=source.hallway_area_buffer,
-            max_hallway_room_count=source.max_hallway_room_count,
-            hallway_min_width=source.hallway_min_width,
-            candidate_search_grid_spacing=source.candidate_search_grid_spacing,
-            default_room_size=source.default_room_size,
-            max_aspect_residual_units=source.max_aspect_residual_units,
-            min_aspect_ratio=source.min_aspect_ratio,
-            max_aspect_ratio=source.max_aspect_ratio,
-            room_size_strategy=RoomSizeSelectionStrategy(source.room_size_strategy),
-            size_normalization_exclusions=tuple(
-                RoomType(v) for v in source.size_normalization_exclusions
-            ),
-            excess_attached_bathrooms=ExcessAttachedBathroomPolicy(
-                source.excess_attached_bathrooms
-            ),
-        )
+        return decode_preprocessing_config(source.model_dump())
 
     @staticmethod
     def _build_candidate_search(source: Any | None) -> Any | None:
@@ -431,135 +359,21 @@ class CoreConfigCodec:
     def _build_solver(source: Any | None) -> Any | None:
         if source is None:
             return None
-        from fpg_core.domain import RoomType
-        from fpg_core.floor_plan_solver import (
-            FloorPlanSolver,
-            FloorPlanSolverConfig,
-            HardConstraintUse,
-            PreparationConfig,
-            ProfileCatalog,
-            SeedPolicy,
-            SeedSource,
-            SoftConstraintUse,
-            SolverConfig,
-        )
+        from fpg_core.floor_plan_solver import FloorPlanSolver, decode_solver_profiles
 
-        def room_type(value: Any, path: str) -> RoomType:
-            try:
-                return RoomType(value)
-            except ValueError as exc:
-                raise CoreConfigurationError(f"{path} has an invalid room type: {value!r}") from exc
-
-        def settings(value: Any, path: str, key: str | None = None) -> Any:
-            if key is not None and (key == "room_types" or key.endswith("_room_types")):
-                if not isinstance(value, (list, tuple)):
-                    raise CoreConfigurationError(f"{path} must be a room-type list")
-                return tuple(
-                    room_type(item, f"{path}[{index}]") for index, item in enumerate(value)
-                )
-            if key in {"room_type", "compared_type", "reference_type"}:
-                return room_type(value, path)
-            if key == "overrides":
-                return {
-                    room_type(item_key, path): settings(item_value, f"{path}.{item_key}")
-                    for item_key, item_value in value.items()
-                }
-            if isinstance(value, dict):
-                return {
-                    item_key: settings(item_value, f"{path}.{item_key}", item_key)
-                    for item_key, item_value in value.items()
-                }
-            if isinstance(value, list):
-                return tuple(settings(item, f"{path}[{index}]") for index, item in enumerate(value))
-            return value
-
+        profiles = decode_solver_profiles(source.model_dump())
         registry = FloorPlanSolver().registry
-
-        def stage(item: Any) -> Any:
-            config = FloorPlanSolverConfig(
-                name=item.name,
-                hard_constraints=tuple(
-                    HardConstraintUse(x.key, settings(x.settings, x.key))
-                    for x in item.hard_constraints
-                ),
-                soft_constraints=tuple(
-                    SoftConstraintUse(x.key, x.weight, settings(x.settings, x.key))
-                    for x in item.soft_constraints
-                ),
-                solver=SolverConfig(**item.solver.model_dump()),
-                preparation=PreparationConfig(**item.preparation.model_dump()),
-                hallway_count_range=item.hallway_count_range,
-                seed=SeedPolicy(
-                    source=SeedSource(item.seed.source),
-                    require_source=item.seed.require_source,
-                    apply_hints=item.seed.apply_hints,
-                    position_tolerance=item.seed.position_tolerance,
-                    size_tolerance=item.seed.size_tolerance,
-                ),
-            )
-            registry.validate_config(config)
-            return config
-
-        return ProfileCatalog(
-            initial=stage(source.initial),
-            refinement_a=stage(source.refinement_a),
-            refinement_b=stage(source.refinement_b),
-        )
+        for profile in (profiles.initial, profiles.refinement_a, profiles.refinement_b):
+            registry.validate_config(profile)
+        return profiles
 
     @staticmethod
     def _build_post_processing(source: Any | None) -> Any | None:
         if source is None:
             return None
-        from fpg_core.domain import RoomType
-        from fpg_core.floor_plan_post_processing import (
-            ExteriorStepPolicy,
-            FloorPlanPostProcessingConfig,
-            GridSnapConfig,
-            HallwayMergeConfig,
-            NumericPolicy,
-            PlaceholderRemovalConfig,
-            ProcessorUse,
-            RectilinearSimplificationConfig,
-            VerandaExpansionConfig,
-            WallExtensionConfig,
-            WallExtensionRule,
-        )
+        from fpg_core.floor_plan_post_processing.api import decode_post_processing_profile
 
-        constructors = {
-            "veranda_expansion": lambda c: VerandaExpansionConfig(**c.model_dump()),
-            "wall_extension": lambda c: WallExtensionConfig(
-                rules=tuple(
-                    WallExtensionRule(
-                        room_type=RoomType(x.room_type),
-                        max_distance=x.max_distance,
-                        flexibility=x.flexibility,
-                    )
-                    for x in c.rules
-                ),
-                exterior_steps=tuple(
-                    ExteriorStepPolicy(**x.model_dump()) for x in c.exterior_steps
-                ),
-                **c.model_dump(exclude={"rules", "exterior_steps"}),
-            ),
-            "remove_placeholder_rooms": lambda c: PlaceholderRemovalConfig(),
-            "hallway_merge": lambda c: HallwayMergeConfig(**c.model_dump()),
-            "grid_snap": lambda c: GridSnapConfig(**c.model_dump()),
-            "rectilinear_simplification": lambda c: RectilinearSimplificationConfig(),
-        }
-        return FloorPlanPostProcessingConfig(
-            name=source.name,
-            processors=tuple(
-                ProcessorUse(
-                    x.processor_id,
-                    constructors[x.processor_id](x.config),
-                    required=x.required,
-                    validate_after=x.validate_after,
-                )
-                for x in source.processors
-            ),
-            numeric=NumericPolicy(**source.numeric.model_dump()),
-            reject_existing_openings=source.reject_existing_openings,
-        )
+        return decode_post_processing_profile(source.model_dump())
 
     @staticmethod
     def _build_openings(source: Any | None) -> Any | None:
@@ -627,63 +441,9 @@ class CoreConfigCodec:
     def build_floor_scoring(source: Any | None) -> Any | None:
         if source is None:
             return None
-        from fpg_core.floor_plan_scoring import (
-            BedroomQualitySettings,
-            EnclosedVoidsSettings,
-            EvaluatorKey,
-            EvaluatorRule,
-            FloorPlanScoringConfig,
-            GeometryIntegritySettings,
-            GroupKey,
-            InwardRecessSettings,
-            LivingRoomBalanceSettings,
-            ScoringGroupRule,
-        )
+        from fpg_core.floor_plan_scoring.defaults import decode_scoring_config
 
-        setting_types = {
-            "geometry_integrity": GeometryIntegritySettings,
-            "enclosed_voids": EnclosedVoidsSettings,
-            "inward_recess": InwardRecessSettings,
-            "living_room_balance": LivingRoomBalanceSettings,
-            "bedroom_quality": BedroomQualitySettings,
-        }
-        config = FloorPlanScoringConfig(
-            critical_gates_only=source.critical_gates_only,
-            groups=tuple(
-                ScoringGroupRule(
-                    key=GroupKey(x.key), enabled=x.enabled, order=x.order, weight=x.weight
-                )
-                for x in source.groups
-            ),
-            evaluators=tuple(
-                EvaluatorRule(
-                    key=EvaluatorKey(x.key),
-                    group_key=GroupKey(x.group_key),
-                    settings=x.settings
-                    if x.key
-                    in {
-                        "room_size_consistency",
-                        "room_relationship_quality",
-                        "floor_traffic_quality",
-                        "exterior_shape_quality",
-                        "room_size_quality",
-                        "architectural_room_relationship_quality",
-                        "architectural_floor_traffic_quality",
-                        "private_zone_quality",
-                        "exterior_exposure_compliance",
-                        "room_placement_quality",
-                        "living_space_quality",
-                    }
-                    else setting_types[x.key](**x.settings.model_dump()),
-                    enabled=x.enabled,
-                    order=x.order,
-                    weight=x.weight,
-                    minimum_score=x.minimum_score,
-                )
-                for x in source.evaluators
-            ),
-        )
-        return config
+        return decode_scoring_config(source.model_dump())
 
     @staticmethod
     def _validate_resolved_config(config: ResolvedSystemConfiguration) -> None:

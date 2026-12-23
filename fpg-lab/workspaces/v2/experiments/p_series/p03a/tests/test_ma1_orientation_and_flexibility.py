@@ -1,3 +1,4 @@
+from experiments.p_series.p03a.configuration import default_profile
 from copy import deepcopy
 
 from fpg_lab.foundation.configuration import read_config
@@ -18,7 +19,7 @@ def test_flexibility_labels_distinguish_unavailable_from_low():
 
 
 def test_add_missing_preference_without_overwriting_custom_weights():
-    default = read_config(ROOT / "configuration.default.toml")
+    default = default_profile()
     profile = deepcopy(default)
     for stage in profile["floor_plan_solver"].values():
         stage["soft_constraints"] = [

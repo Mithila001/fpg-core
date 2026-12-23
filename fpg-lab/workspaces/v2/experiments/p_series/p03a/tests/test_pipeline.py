@@ -1,3 +1,4 @@
+from experiments.p_series.p03a.configuration import default_profile
 from pathlib import Path
 from types import SimpleNamespace
 from threading import Event
@@ -8,7 +9,7 @@ from experiments.p_series.p03a import pipeline
 ROOT = Path(__file__).resolve().parents[1]
 
 def test_headless_failure_reports_attempt_and_progress(monkeypatch):
-    config = read_config(ROOT / "configuration.default.toml")
+    config = default_profile()
     request = read_config(ROOT / "requirements.default.toml")
     result = SimpleNamespace(status="infeasible", solved=False, message="no solution")
     execution = SimpleNamespace(result=result, details=None, metadata=None)
@@ -22,7 +23,7 @@ def test_headless_failure_reports_attempt_and_progress(monkeypatch):
     assert events
 
 def test_hints_reach_initial_solver(monkeypatch):
-    config = read_config(ROOT / "configuration.default.toml")
+    config = default_profile()
     request = read_config(ROOT / "requirements.default.toml")
     snapshot = pipeline.prepare_generation(request, config, random_seed=42)
     spec = pipeline.SPEC.validate_python(snapshot["input"]["specification"])
@@ -48,7 +49,7 @@ def test_cancel_before_preparation():
 
 
 def test_prepared_hints_are_validated_and_do_not_mutate_snapshot(monkeypatch):
-    config = read_config(ROOT / "configuration.default.toml")
+    config = default_profile()
     request = read_config(ROOT / "requirements.default.toml")
     snapshot = pipeline.prepare_generation(request, config, random_seed=42)
     spec = pipeline.SPEC.validate_python(snapshot["input"]["specification"])

@@ -1,3 +1,4 @@
+from experiments.p_series.p03a.configuration import default_profile
 """Local sizing configuration, category translation and legacy migration."""
 from copy import deepcopy
 
@@ -11,7 +12,7 @@ from experiments.p_series.p03a.storage import ROOT, read_json
 
 
 def test_default_sizing_compiles_without_mutating_source():
-    profile = read_config(ROOT / "configuration.default.toml")
+    profile = default_profile()
     before = deepcopy(profile)
     compiled = compile_profile(profile)
     rows = {(row["room_type"], row["size"]): row for row in compiled["preprocessing"]["room_sizes"]}
@@ -36,14 +37,14 @@ def test_default_sizing_compiles_without_mutating_source():
 
 
 def test_invalid_sizing():
-    sizing = read_config(ROOT / "configuration.default.toml")["ma2"]["room_sizing"]
+    sizing = default_profile()["ma2"]["room_sizing"]
     sizing["regular_rooms"]["bedroom"]["sizes"]["medium"]["min_area"] = 1000
     with pytest.raises(ValueError, match="overlap"):
         compile_sizing(sizing)
 
 
 def test_explicit_variant_limits_survive_profile_compilation():
-    profile = read_config(ROOT / "configuration.default.toml")
+    profile = default_profile()
     variants = profile["ma2"]["room_sizing"]["regular_rooms"]["bedroom"]["sizes"]
     variants["medium"] = {"min_width": 28, "max_width": 37, "min_area": 1120, "max_area": 1490}
     rows = compile_profile(profile)["preprocessing"]["room_sizes"]
@@ -95,13 +96,3 @@ def test_actual_preprocessing_uses_preset_size(tmp_path, size, area):
         assert veranda["size"]["width_axis"] == "any"
     finally:
         runtime.close()
-
-
-def test_phase_two_snapshot_keeps_legacy_directional_aspect():
-    profile = read_config(ROOT / "configuration.default.toml")
-    profile["ma2"].pop("room_sizing_version")
-    compiled = compile_profile(profile)
-    aspect = next(item["settings"] for item in compiled["floor_plan_solver"]["initial"]["hard_constraints"]
-                  if item["key"] == "aspect_ratio")
-    assert SPECIAL_DIMENSIONS not in aspect
-    assert aspect["overrides"]["veranda"] == {"min_ratio": 1.2, "max_ratio": 3.5}

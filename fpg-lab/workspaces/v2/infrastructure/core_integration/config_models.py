@@ -144,6 +144,8 @@ class PreprocessingDocument(StrictModel):
     hallway_area_buffer: float = Field(gt=0, allow_inf_nan=False)
     max_hallway_room_count: int = Field(ge=1)
     hallway_min_width: float = Field(ge=10, allow_inf_nan=False)
+    hallway_max_width: float | None = Field(default=None, ge=10, allow_inf_nan=False)
+    garage_minimum_length: float | None = Field(default=None, gt=0, allow_inf_nan=False)
     candidate_search_grid_spacing: int = Field(ge=1)
     default_room_size: str = Field(min_length=1, max_length=64)
     max_aspect_residual_units: float = Field(default=20.0, ge=0, allow_inf_nan=False)

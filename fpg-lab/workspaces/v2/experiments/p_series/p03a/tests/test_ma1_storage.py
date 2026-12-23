@@ -1,3 +1,4 @@
+from experiments.p_series.p03a.configuration import default_profile
 import pytest
 
 from fpg_lab.foundation.configuration import read_config
@@ -111,7 +112,7 @@ def test_migrate_old_preset_and_profile_without_losing_state(tmp_path):
     from experiments.p_series.p03a.sizing import compile_profile
     from experiments.p_series.p03a.storage import ROOT, read_json, write_json
 
-    profile = compile_profile(read_config(ROOT / "configuration.default.toml"))
+    profile = compile_profile(default_profile())
     profile["ma2"].pop("room_sizing")
     profile["ma2"].pop("minimum_coverage_ratio")
     profile["ma2"]["coverage_reduction_percentage_points"] = 20
@@ -135,7 +136,6 @@ def test_migrate_old_preset_and_profile_without_losing_state(tmp_path):
     assert store.profile("old")["ma2"]["minimum_coverage_ratio"] == .8
     assert read_json(tmp_path / "state.pre-room-sizing.json") == original
     with RuntimeContext(tmp_path) as runtime:
-        assert runtime.validate_profile(profile).payload["ma2"]["average_hallway_area"] == 420
         migrated = runtime.validate_profile(runtime.store.profile("old"))
         assert migrated.payload["ma2"]["room_sizing"]["special_rooms"]["hallway"]["minimum_area"] == 120.5
 
@@ -189,7 +189,7 @@ def test_opening_policy_upgrade_preserves_old_snapshots(tmp_path):
     from experiments.p_series.p03a.configuration import upgrade_profile
     from experiments.p_series.p03a.storage import ROOT, read_json, write_json
 
-    default = read_config(ROOT / "configuration.default.toml")
+    default = default_profile()
     old = deepcopy(default)
     old["ma2"].pop("opening_generation_version")
     openings = old["ma2"]["opening_generation"]
@@ -221,9 +221,9 @@ def test_opening_policy_upgrade_preserves_old_snapshots(tmp_path):
         assert "opening_generation_version" not in previous.payload["ma2"]
         for name in ("initial", "refinement_a", "refinement_b"):
             old_use = next(u for u in getattr(previous.config.floor_plan_solver, name).hard_constraints
-                           if u.key == "room_relations")
+                           if u.key == "circulation_relationships")
             new_use = next(u for u in getattr(current.config.floor_plan_solver, name).hard_constraints
-                           if u.key == "room_relations")
+                           if u.key == "circulation_relationships")
             assert "veranda_living_minimum_overlap" not in old_use.settings
             assert new_use.settings["veranda_living_minimum_overlap"] == 14
             assert new_use.settings["minimum_overlap"] == old_use.settings["minimum_overlap"]
@@ -235,7 +235,7 @@ def test_garage_access_upgrade_preserves_other_settings():
     from experiments.p_series.p03a.configuration import upgrade_profile
     from experiments.p_series.p03a.storage import ROOT, read_json
 
-    default = read_config(ROOT / "configuration.default.toml")
+    default = default_profile()
     old = deepcopy(default)
     old["ma2"]["opening_generation_version"] = 2
     access = old["ma2"]["opening_generation"]["policy"]["required_access_room_types"]
@@ -253,7 +253,7 @@ def test_opening_placement_preferences_upgrade_existing_profile(tmp_path):
     from experiments.p_series.p03a.configuration import upgrade_profile
     from experiments.p_series.p03a.storage import ROOT, read_json, write_json
 
-    default = read_config(ROOT / "configuration.default.toml")
+    default = default_profile()
     old = deepcopy(default)
     keys = ("cased_opening_center_threshold", "secondary_entrance_prefer_rear_end")
     for key in keys:
@@ -283,7 +283,7 @@ def test_living_hallway_connectivity_upgrade_is_local(tmp_path):
     from experiments.p_series.p03a.configuration import upgrade_profile
     from experiments.p_series.p03a.storage import ROOT, read_json, write_json
 
-    default = read_config(ROOT / "configuration.default.toml")
+    default = default_profile()
     historical = deepcopy(default)
     key = "require_living_hallway_connectivity"
     historical["ma2"]["opening_generation"]["policy"].pop(key)
@@ -303,7 +303,7 @@ def test_living_dining_preference_upgrade_is_local(tmp_path):
     from experiments.p_series.p03a.configuration import upgrade_profile
     from experiments.p_series.p03a.storage import ROOT, read_json, write_json
 
-    default = read_config(ROOT / "configuration.default.toml")
+    default = default_profile()
     historical = deepcopy(default)
     key = "prefer_living_dining_cased_opening"
     historical["ma2"]["opening_generation"]["policy"].pop(key)
@@ -323,7 +323,7 @@ def test_living_hallway_per_wall_preference_upgrade(tmp_path):
     from experiments.p_series.p03a.configuration import upgrade_profile
     from experiments.p_series.p03a.storage import ROOT, read_json, write_json
 
-    default = read_config(ROOT / "configuration.default.toml")
+    default = default_profile()
     historical = deepcopy(default)
     key = "prefer_living_hallway_cased_opening_per_wall"
     historical["ma2"]["opening_generation"]["policy"].pop(key)
@@ -385,7 +385,7 @@ def test_zoning_profile_upgrade_and_round_trip(tmp_path):
     from experiments.p_series.p03a.runtime import Runtime
     from experiments.p_series.p03a.storage import ROOT, read_json
 
-    default = read_config(ROOT / "configuration.default.toml")
+    default = default_profile()
     old = deepcopy(default)
     initial = old["floor_plan_solver"]["initial"]["hard_constraints"]
     initial[:] = [item for item in initial if item["key"] != "room_zoning"]

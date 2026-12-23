@@ -36,9 +36,10 @@ For a saved headless run, use
 
 ## Configuration and local data
 
-The bundled `configuration.default.toml` contains the default configuration.
-The experiment-owned `ma2` section includes room sizing, coverage and opening
-policy. Project dimensions use project units, and areas use square project
+V2 Core supplies the computational defaults. P-03-A resolves them through
+`default_profile()` and stores complete effective profiles under its existing
+configuration keys. The bundled `configuration.default.toml` contains profile
+schema versions. Project dimensions use project units, and areas use square project
 units. The bundled `requirements.default.toml` and
 `requirements.average.toml` seed the Full and Average presets. Named local
 profiles and presets may differ from those bundled defaults.
@@ -68,11 +69,12 @@ write them, initialize storage or start a server.
 from pathlib import Path
 from fpg_lab.foundation.configuration import read_config
 from experiments.p_series.p03a import generate
+from experiments.p_series.p03a.configuration import default_profile
 import experiments.p_series.p03a as p03a
 
 root = Path(p03a.__file__).parent
 requirements = read_config(root / "requirements.average.toml")
-configuration = read_config(root / "configuration.default.toml")
+configuration = default_profile()
 result = generate(
     requirements, configuration, hallway_mode="fixed", hallway_count=2,
     refinement_rounds=1, refinement_choice="a", random_seed=42,
@@ -138,3 +140,23 @@ P03A inherits the design described in MA1's [generation rationale](../../../../.
 [evaluation policy](../../../../../docs/experiments/ma1-evaluation.md). These are
 inherited design references. P03A's own configuration and implementation govern
 its current behavior.
+
+## Manual verification in Test Mode
+
+From the Lab checkout, run `python -m fpg_lab workspace v2 core-path` and
+confirm that the path points to `workspaces/v2/core/fpg_core`. Start P-03-A
+with `python -m fpg_lab run v2/p03a` and open the local URL printed by the CLI.
+
+1. Select the **Average** preset and the **research-default** profile. Select
+   solver hallway mode with a range of 1 to 3, refinement A for one round,
+   and a fixed seed. Run generation and inspect the attempt status.
+2. For a feasible initial stage, confirm refinement uses only the room IDs
+   selected by the initial solve. Inspect post-processing, openings, and
+   evaluation. The main entrance should fit on the veranda?living boundary.
+3. Check that critical gates appear in the official evaluation and that
+   supplementary diagnostics are reported separately. Try refinement B
+   to inspect its tighter position tolerance.
+4. Save a profile with a changed setting, reopen it, and verify the change
+   survives while the rest of the effective configuration is available.
+   If a stage is infeasible, run its diagnostics and check that the
+   reported groups use the Core constraint names.

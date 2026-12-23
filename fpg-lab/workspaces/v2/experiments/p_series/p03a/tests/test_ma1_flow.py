@@ -1,3 +1,4 @@
+from experiments.p_series.p03a.configuration import default_profile
 from fpg_lab.foundation.configuration import read_config
 from experiments.p_series.p03a import pipeline
 """Exercise the direct workflow, including real preprocessing and immutable retries."""
@@ -170,7 +171,7 @@ def test_preparation_and_pipeline_retry(tmp_path, monkeypatch):
         assert snapshot["coverage"]["floor_area_buffer"] == 1000
         assert snapshot["coverage"]["minimum_ratio"] == .8
         for stage in snapshot["effective_solver"].values():
-            rule = next(use for use in stage["hard_constraints"] if use["key"] == "room_relations")
+            rule = next(use for use in stage["hard_constraints"] if use["key"] == "circulation_relationships")
             assert rule["settings"]["veranda_living_minimum_overlap"] == 14
         assert export_stage(record, case, case["stages"][-1])["source"]["experiment"] == "ma2"
         retry_id = flow.retry(runtime, run_id)
@@ -269,13 +270,6 @@ def test_solver_range_and_count_independent_floor(tmp_path):
             assert "maximum_length" not in dimensions
             assert dimensions["horizontal_span_ratio"] == dimensions["vertical_span_ratio"] == .5
 
-        # Historical retries retain the previously recorded category limit.
-        config = runtime.validate_profile(optional["configuration"]).config
-        legacy_selection = {**selection, "maximum_length": 30}
-        for profile in flow.effective_profiles(config, .8, selection=legacy_selection):
-            dimensions = next(use.settings for use in profile.hard_constraints
-                              if use.key == "hallway_dimensions")
-            assert dimensions["maximum_length"] == 30
     finally:
         runtime.close()
 
@@ -283,7 +277,7 @@ def test_solver_range_and_count_independent_floor(tmp_path):
 def test_default_refinement_b_and_invalid_choice(tmp_path):
     from copy import deepcopy
 
-    document = read_config(ROOT / "configuration.default.toml")
+    document = default_profile()
     stages = document["floor_plan_solver"]
     expected = deepcopy(stages["refinement_a"])
     expected["name"] = "refinement_b"

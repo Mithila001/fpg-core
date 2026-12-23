@@ -6,6 +6,7 @@ from ...domain import RoomType
 from ..exceptions import InvalidProfileError
 from ..model import ModelContext
 from .base import ConstraintSettings, require_room_type_keys, require_room_types
+from .exposure import exposure_literal
 
 
 class AspectRatioConstraint:
@@ -37,7 +38,10 @@ class AspectRatioConstraint:
                 "aspect_ratio.excluded_room_types",
             )
         )
+        special = settings.get("special_dimensions")
         excluded_room_types = excluded | hallway_types
+        if special is not None:
+            excluded_room_types.add(RoomType.VERANDA)
 
         raw_overrides = settings.get("overrides", {})
         overrides = raw_overrides if isinstance(raw_overrides, Mapping) else {}
@@ -68,3 +72,29 @@ class AspectRatioConstraint:
             context.require(
                 context.model.Add(variables.width * precision <= variables.length * max_scaled)
             ).OnlyEnforceIf(variables.present)
+
+        if special is None:
+            return
+        minimum_length = context.problem.scale.minimum_length(special["garage_minimum_length"])
+        ratio = special["veranda_ratio"]
+        low = round(ratio["min_ratio"] * precision)
+        high = round(ratio["max_ratio"] * precision)
+        for room in context.room_variables.values():
+            if room.room.room_type is RoomType.GARAGE:
+                context.require(context.model.Add(room.length >= minimum_length)).OnlyEnforceIf(room.present)
+            if room.room.room_type is not RoomType.VERANDA:
+                continue
+            horizontal = context.model.NewBoolVar(context.new_name("veranda_horizontal"))
+            if special.get("side_exposure"):
+                context.require(context.model.AddBoolOr([
+                    exposure_literal(context, room, "left"),
+                    exposure_literal(context, room, "right"),
+                ])).OnlyEnforceIf([room.present, horizontal.Not()])
+            for long_side, short_side, orientation in (
+                (room.width, room.length, horizontal),
+                (room.length, room.width, horizontal.Not()),
+            ):
+                context.require(context.model.Add(long_side * precision >= short_side * low)).OnlyEnforceIf(
+                    [room.present, orientation])
+                context.require(context.model.Add(long_side * precision <= short_side * high)).OnlyEnforceIf(
+                    [room.present, orientation])

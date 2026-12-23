@@ -9,7 +9,7 @@ from .diagnostics import analyze_run, diagnostic_target, solver_outcomes
 from .flow import prepare, retry, start
 from .sizing import SIZE_CATEGORIES
 from .export import export_stage
-from fpg_lab.foundation.configuration import experiment_settings
+from .configuration import default_profile
 from fpg_lab.ui.components import (
     action_button, editor_value, json_panel, notify_error, set_editor, shell,
 )
@@ -264,8 +264,7 @@ async def main_page(runtime, *, standalone=False):
         render_zoning()
 
     def restore_zoning():
-        from .storage import ROOT
-        default = experiment_settings(ROOT, "configuration.default.toml")
+        default = default_profile(layered=True)
         use = next(item for item in default["floor_plan_solver"]["initial"]["hard_constraints"] if item["key"] == "room_zoning")
         zoning_draft["rules"] = deepcopy(use["settings"]["rules"])
         zoning_error.set_text("")

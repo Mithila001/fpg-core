@@ -4,6 +4,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from decimal import ROUND_CEILING, Decimal
 from enum import Enum
+from math import isfinite
 from types import MappingProxyType
 from typing import Any
 
@@ -37,6 +38,27 @@ class HardConstraintUse:
     def __post_init__(self) -> None:
         if not self.key.strip():
             raise InvalidProfileError("Hard constraint key cannot be empty")
+        if self.key == "hallway_connectivity":
+            overlap = self.settings.get("minimum_overlap", 10)
+            if type(overlap) not in (int, float) or not isfinite(overlap) or overlap <= 0:
+                raise InvalidProfileError("hallway_connectivity.minimum_overlap must be positive and finite")
+        if self.key == "circulation_relationships":
+            for name, value in self.settings.items():
+                if (name not in {"minimum_overlap", "maximum_travel", "veranda_living_minimum_overlap"}
+                        or type(value) not in (int, float) or not isfinite(value) or value <= 0):
+                    raise InvalidProfileError(f"Invalid circulation_relationships setting: {name}")
+        if self.key == "aspect_ratio" and "special_dimensions" in self.settings:
+            special = self.settings["special_dimensions"]
+            if not isinstance(special, Mapping) or set(special) - {"garage_minimum_length", "veranda_ratio", "side_exposure"}:
+                raise InvalidProfileError("Invalid special room dimensions")
+            length = special.get("garage_minimum_length")
+            ratio = special.get("veranda_ratio")
+            if (type(length) not in (int, float) or not isfinite(length) or length <= 0
+                    or not isinstance(ratio, Mapping) or set(ratio) != {"min_ratio", "max_ratio"}
+                    or any(type(ratio[k]) not in (int, float) or not isfinite(ratio[k]) for k in ratio)
+                    or not 1 <= ratio["min_ratio"] <= ratio["max_ratio"]
+                    or type(special.get("side_exposure", False)) is not bool):
+                raise InvalidProfileError("Invalid special room dimensions")
         if self.key == "room_zoning":
             from ..domain import RoomType
             from .zoning import ALL_ZONES

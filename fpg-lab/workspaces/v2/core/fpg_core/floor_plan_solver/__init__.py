@@ -71,6 +71,10 @@ _EXPORTS: dict[str, tuple[str, str]] = {
     "DefaultProfileSettings": (".profiles", "DefaultProfileSettings"),
     "GenerationProfile": (".profiles", "GenerationProfile"),
     "ProfileCatalog": (".profiles", "ProfileCatalog"),
+    "decode_solver_profiles": (".profiles", "decode_solver_profiles"),
+    "with_minimum_coverage": (".inventory", "with_minimum_coverage"),
+    "prepare_refinement_request": (".inventory", "prepare_refinement_request"),
+    "active_specification": (".inventory", "active_specification"),
     "build_default_profiles": (".profiles", "build_default_profiles"),
     "FloorPlanSolverError": (".exceptions", "FloorPlanSolverError"),
 }
@@ -102,6 +106,10 @@ __all__ = [
     "SolverStatus",
     "InfeasibilityAnalysis",
     "analyze_infeasibility",
+    "prepare_refinement_request",
+    "with_minimum_coverage",
+    "active_specification",
+    "decode_solver_profiles",
     "build_default_profiles",
     "generate_floor_plan",
 ]
