@@ -160,7 +160,7 @@ def _surface_for_face(geometry, face, bottom: float, top: float) -> WallFaceMeas
         if openings
         else 0.0
     )
-    length = sum(end - start for start, end in intervals) / PROJECT_UNITS_PER_METRE
+    length = face.geometry.length / PROJECT_UNITS_PER_METRE
     gross = length * (top - bottom)
     return WallFaceMeasurement(
         face_id=face.id,

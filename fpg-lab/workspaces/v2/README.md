@@ -105,6 +105,12 @@ result = calculate_quantities(
 )
 ```
 
+`FloorPlanQuantitiesConfig` keeps separate `general_floor_tile_wastage`,
+`bathroom_floor_tile_wastage` and `bathroom_wall_tile_wastage` values (each
+defaulting to 0.10 and limited to 0.0–0.25), plus independent
+`skirting_wastage`. Standard and bathroom window sill heights must be at least
+0.3 m and 0.6 m respectively so window openings do not create floor passages.
+
 The result contains physical geometry, architectural measurements and fixed
 material groups. Floor tile quantities aggregate each room group before
 rounding tile counts and apply area-based wastage. Bathroom wall tiles use

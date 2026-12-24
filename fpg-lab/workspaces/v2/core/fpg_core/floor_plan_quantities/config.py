@@ -30,7 +30,9 @@ class FloorPlanQuantitiesConfig:
     bathroom_floor_tiles: TileDimensions = field(default_factory=lambda: TileDimensions(3.0, 3.0))
     bathroom_wall_tiles: TileDimensions = field(default_factory=lambda: TileDimensions(3.0, 6.0))
     bathroom_tiling_height: float = 2.1
-    tile_wastage: float = 0.10
+    general_floor_tile_wastage: float = 0.10
+    bathroom_floor_tile_wastage: float = 0.10
+    bathroom_wall_tile_wastage: float = 0.10
     skirting_wastage: float = 0.10
 
     def __post_init__(self) -> None:
@@ -50,10 +52,13 @@ class FloorPlanQuantitiesConfig:
             ("window_sill_height", self.window_sill_height),
             ("bathroom_window_sill_height", self.bathroom_window_sill_height),
         ):
-            if not isfinite(value) or value < 0:
-                raise ValueError(f"{name} must be finite and nonnegative")
+            minimum = 0.3 if name == "window_sill_height" else 0.6
+            if not isfinite(value) or value < minimum:
+                raise ValueError(f"{name} must be finite and at least {minimum}")
         for name, value in (
-            ("tile_wastage", self.tile_wastage),
+            ("general_floor_tile_wastage", self.general_floor_tile_wastage),
+            ("bathroom_floor_tile_wastage", self.bathroom_floor_tile_wastage),
+            ("bathroom_wall_tile_wastage", self.bathroom_wall_tile_wastage),
             ("skirting_wastage", self.skirting_wastage),
         ):
             if not isfinite(value) or not 0 <= value <= 0.25:

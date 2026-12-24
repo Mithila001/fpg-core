@@ -14,6 +14,7 @@ from fpg_core.domain import (
 )
 from fpg_core.floor_plan_quantities import (
     DEFAULT_QUANTITIES_CONFIG,
+    FloorPlanQuantitiesConfig,
     FloorPlanQuantityRequest,
     calculate_quantities,
     derive_physical_geometry,
@@ -77,6 +78,7 @@ def test_centered_exterior_walls_and_net_room_geometry():
     }
     measurements = measure_architecture(plan, result, DEFAULT_QUANTITIES_CONFIG)
     assert measurements.floor_areas.original_occupied_area_m2 == 24
+    assert measurements.exterior_walls.gross_area_m2 > 28.0
     assert measurements.interior_walls.opening_deduction_m2 == 4.2
     partial = measure_interior_wall_surfaces(result, top_height_m=1)
     assert partial.opening_deduction_m2 == 2
@@ -103,3 +105,66 @@ def test_centered_exterior_walls_and_net_room_geometry():
         calculated.measurements.interior_walls.net_area_m2
         - materials.bathroom_wall_tiles.net_coverage_area_m2
     )
+    configured = calculate_quantities(
+        FloorPlanQuantityRequest(
+            plan,
+            FloorPlanQuantitiesConfig(
+                general_floor_tile_wastage=0.0,
+                bathroom_floor_tile_wastage=0.15,
+                bathroom_wall_tile_wastage=0.25,
+            ),
+        )
+    ).materials
+    assert configured.general_floor_tiles.wastage_fraction == 0.0
+    assert configured.bathroom_floor_tiles.wastage_fraction == 0.15
+    assert configured.bathroom_wall_tiles.wastage_fraction == 0.25
+
+
+def test_exterior_faces_include_corner_extensions_once():
+    room = FloorPlanRoom(
+        RoomId("room"),
+        RoomType.LIVING_ROOM,
+        "Room",
+        Polygon((Point(0, 0), Point(60, 0), Point(60, 40), Point(0, 40))),
+    )
+    plan = FloorPlan(boundary=room.boundary, rooms=[room], openings=[])
+
+    geometry = derive_physical_geometry(plan)
+    exterior = measure_architecture(plan, geometry, DEFAULT_QUANTITIES_CONFIG).exterior_walls
+
+    assert sum(face.length_m for face in exterior.faces) == 20.6
+    assert exterior.gross_area_m2 == 20.6 * DEFAULT_QUANTITIES_CONFIG.wall_height
+
+
+def test_zero_sill_window_configuration_is_rejected():
+    for name in ("window_sill_height", "bathroom_window_sill_height"):
+        try:
+            FloorPlanQuantitiesConfig(**{name: 0.0})
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(f"{name}=0 should be rejected")
+
+
+def test_window_owned_by_room_matches_eligible_exterior_wall():
+    room = FloorPlanRoom(
+        RoomId("room"),
+        RoomType.LIVING_ROOM,
+        "Room",
+        Polygon((Point(0, 0), Point(60, 0), Point(60, 40), Point(0, 40))),
+    )
+    window = FloorPlanOpening(
+        OpeningId("window"),
+        OpeningType.WINDOW,
+        OpeningPurpose.DAYLIGHT,
+        Point(20, 0),
+        Point(40, 0),
+        (room.id,),
+    )
+    plan = FloorPlan(boundary=room.boundary, rooms=[room], openings=[window])
+
+    geometry = derive_physical_geometry(plan)
+
+    assert len(geometry.openings) == 1
+    assert geometry.openings[0].wall_id
+    assert len(geometry.openings[0].face_ids) == 2

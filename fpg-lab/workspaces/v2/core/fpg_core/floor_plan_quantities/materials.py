@@ -78,7 +78,7 @@ def calculate_material_quantities(
     bathroom_tile_area = (
         bathroom_dimensions.width * bathroom_dimensions.length / PROJECT_UNITS_PER_METRE**2
     )
-    bathroom_required = bathroom_net * (1 + config.tile_wastage)
+    bathroom_required = bathroom_net * (1 + config.bathroom_wall_tile_wastage)
 
     lengths = measure_interior_wall_lengths(geometry)
     general_faces = tuple(
@@ -92,10 +92,10 @@ def calculate_material_quantities(
 
     return MaterialQuantities(
         general_floor_tiles=_tile_quantity(
-            general_area, config.general_floor_tiles, config.tile_wastage
+            general_area, config.general_floor_tiles, config.general_floor_tile_wastage
         ),
         bathroom_floor_tiles=_tile_quantity(
-            bathroom_area, config.bathroom_floor_tiles, config.tile_wastage
+            bathroom_area, config.bathroom_floor_tiles, config.bathroom_floor_tile_wastage
         ),
         bathroom_wall_tiles=BathroomWallTileQuantity(
             gross_coverage_area_m2=bathroom_gross,
@@ -105,7 +105,7 @@ def calculate_material_quantities(
             required_coverage_area_m2=bathroom_required,
             minimum_tile_count=ceil(bathroom_net / bathroom_tile_area),
             purchase_tile_count=ceil(bathroom_required / bathroom_tile_area),
-            wastage_fraction=config.tile_wastage,
+            wastage_fraction=config.bathroom_wall_tile_wastage,
             faces=bathroom_faces,
         ),
         skirting=SkirtingQuantity(
