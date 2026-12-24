@@ -67,6 +67,7 @@ class ProcessorExecution:
     rolled_back: bool = False
     outcome: ProcessorOutcome | None = None
     failure: ProcessingFailure | None = None
+    floor_plan_snapshot: FloorPlan | None = None
 
 
 @dataclass(frozen=True)

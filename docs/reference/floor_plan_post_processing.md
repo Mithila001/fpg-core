@@ -153,7 +153,10 @@ extension-specific; do not alter ordering without satisfying declared prerequisi
 `SUCCESS`/`FAILED`, the current/restored `floor_plan`, and optional
 `ProcessingFailure(code, message, processor_id)`. DEBUG details contain ordered
 `ProcessorExecution`s with status, duration milliseconds, rollback flag, outcome,
-affected IDs, redirects, metrics, or failure.
+affected IDs, redirects, metrics, or failure. A successful `CHANGED` execution
+also carries an independent `floor_plan_snapshot` captured after applicable
+validation. Unchanged, skipped, failed, and rolled-back executions do not carry a
+snapshot. This field is optional and is absent from production-mode details.
 
 ## Errors / failure conditions
 

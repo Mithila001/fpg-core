@@ -18,27 +18,96 @@ from .labels import label_regions
 from .traffic import traffic_payload
 
 
-def _case_payload(record, case):
-    """Adapt the last persisted stage plan, retaining openings when present."""
-    stage = next((
-        stage for stage in reversed(case.get("stages") or [])
-        if ((stage.get("data") or {}).get("result") or {}).get("floor_plan")
-        and not (stage.get("name") == OPENING_STAGE
-                 and case.get("scoring_basis") == "geometry")
-    ), None)
-    if stage is None:
-        return None
+def _stage_payload(record, case, stage):
+    """Adapt one saved stage plan with the normal V-01-A geometry helpers."""
     name = str(case.get("name") or "Case")
     document = export_stage(record, case, stage)
     payload = floor_plan_payload(
         document["floor_plan"], document, name, "Saved P-03-A floor plan",
     )
     payload.update(wall_payload(document["floor_plan"], document["project_units_per_meter"]))
+    payload["identity_redirects"] = document["floor_plan"].get("identity_redirects", {})
     room_types = {room["id"]: room["room_type"] for room in document["floor_plan"]["rooms"]}
     for room in payload.get("rooms", []):
         if room_types[room["id"]] != "hallway":
             room["label_layout"] = label_regions(room["ring"], payload["units"])
     return payload
+
+
+def _replay_frames(record, case):
+    """Prepare successful saved stage frames in their recorded order."""
+    success_statuses = {"feasible", "optimal", "success"}
+    frames = []
+    for stage in case.get("stages") or []:
+        result = ((stage.get("data") or {}).get("result") or {})
+        plan = result.get("floor_plan")
+        status = result.get("status")
+        if (not isinstance(plan, dict) or not plan
+                or (status and status not in success_statuses)
+                or (stage.get("name") == OPENING_STAGE
+                    and case.get("scoring_basis") == "geometry")):
+            continue
+
+        if stage.get("name") == "Post-process":
+            details = (stage.get("data") or {}).get("details") or {}
+            for execution in details.get("executions") or []:
+                snapshot = execution.get("floor_plan_snapshot")
+                if execution.get("status") != "changed" or not isinstance(snapshot, dict):
+                    continue
+                processor_id = str(execution.get("processor_id") or "Processor")
+                processor_name = processor_id.replace("_", " ").title()
+                processor_stage = {
+                    "name": "Post-process",
+                    "data": {"result": {"status": "success", "floor_plan": snapshot}},
+                }
+                try:
+                    payload = _stage_payload(record, case, processor_stage)
+                except (KeyError, TypeError, ValueError, AttributeError):
+                    continue
+                frames.append({
+                    "kind": "processor", "name": processor_name,
+                    "payload": payload, "traffic_eligible": False,
+                })
+        try:
+            payload = _stage_payload(record, case, stage)
+        except (KeyError, TypeError, ValueError, AttributeError):
+            continue
+        frames.append({
+            "kind": "stage", "name": str(stage.get("name") or "Stage"),
+            "payload": payload, "traffic_eligible": False,
+        })
+
+    unique = []
+    for frame in frames:
+        payload = frame["payload"]
+        geometry = json.dumps(
+            {
+                "boundary": payload.get("boundary"),
+                "rooms": sorted(
+                    (room.get("ring") for room in payload.get("rooms", [])),
+                    key=lambda ring: json.dumps(ring, sort_keys=True),
+                ),
+                "openings": sorted(
+                    (opening.get("ring") for opening in payload.get("openings", [])),
+                    key=lambda ring: json.dumps(ring, sort_keys=True),
+                ),
+            },
+            sort_keys=True, separators=(",", ":"),
+        )
+        if unique and unique[-1]["_geometry"] == geometry:
+            if frame["kind"] == "stage":
+                unique[-1] = {**frame, "_geometry": geometry}
+            continue
+        unique.append({**frame, "_geometry": geometry})
+    for frame in unique:
+        frame.pop("_geometry")
+    return unique
+
+
+def _case_payload(record, case):
+    """Adapt the last successful saved stage, retaining openings when present."""
+    frames = _replay_frames(record, case)
+    return frames[-1]["payload"] if frames else None
 
 
 def _register_assets(app):
@@ -172,6 +241,7 @@ def register_pages(*, standalone=False):
             with ui.tabs().props("dense align=left no-caps").classes("w-full") as tabs:
                 evaluation_tab = ui.tab("Evaluation")
                 traffic_tab = ui.tab("Traffic")
+                replay_tab = ui.tab("Replay")
             with ui.tab_panels(tabs, value=evaluation_tab).classes("v01a-tab-panels"):
                 with ui.tab_panel(evaluation_tab).classes("p-0"):
                     ui.label("No evaluation overlays available yet.").classes("text-sm lab-muted")
@@ -218,6 +288,48 @@ def register_pages(*, standalone=False):
                     color_picker.set_enabled(False)
                     mute_rooms.set_enabled(False)
                     highlight_route.set_enabled(False)
+                with ui.tab_panel(replay_tab).classes("p-0"):
+                    replay_stage_name = ui.label("Select a saved case.").classes(
+                        "text-sm font-semibold"
+                    )
+                    replay_stage_position = ui.label("No usable stages").classes("text-xs lab-muted")
+                    animate_replay = ui.checkbox(
+                        "Animate transitions", value=True,
+                    ).props("dense").classes("text-sm")
+                    replay_timeline = ui.slider(
+                        min=0, max=1, step=1, value=0,
+                    ).props("label").classes("w-full")
+                    replay_timeline.set_enabled(False)
+                    with ui.row().classes("w-full items-center justify-center gap-1 flex-wrap"):
+                        replay_first = action_button("First", role="subtle", icon="first_page").props(
+                            "dense no-caps"
+                        ).tooltip("First stage")
+                        replay_previous = action_button("Previous", role="subtle", icon="skip_previous").props(
+                            "dense no-caps"
+                        ).tooltip("Previous stage")
+                        replay_play = action_button("Play", role="subtle", icon="play_arrow").props(
+                            "dense no-caps"
+                        )
+                        replay_pause = action_button("Pause", role="subtle", icon="pause").props(
+                            "dense no-caps"
+                        )
+                        replay_next = action_button("Next", role="subtle", icon="skip_next").props(
+                            "dense no-caps"
+                        ).tooltip("Next stage")
+                        replay_last = action_button("Last", role="subtle", icon="last_page").props(
+                            "dense no-caps"
+                        ).tooltip("Last stage")
+                    replay_interval_label = ui.label("Playback interval: 1.5 s").classes("text-xs")
+                    replay_interval = ui.slider(
+                        min=0.5, max=5, step=0.5, value=1.5,
+                    ).props("label").classes("w-full")
+                    replay_interval.set_enabled(False)
+                    replay_play.set_enabled(False)
+                    replay_pause.set_enabled(False)
+                    replay_first.set_enabled(False)
+                    replay_previous.set_enabled(False)
+                    replay_next.set_enabled(False)
+                    replay_last.set_enabled(False)
 
         client = ui.context.client
         await client.connected()
@@ -236,46 +348,179 @@ def register_pages(*, standalone=False):
         record = None
         load_generation = 0
         current_traffic = {"available": False, "routes": []}
+        replay_frames = []
+        replay_index = 0
+        replay_traffic_allowed = False
+        replay_selection_generation = 0
+        replay_transition_pending = False
+        replay_timer = None
+
+        def update_replay_controls():
+            count = len(replay_frames)
+            replay_timeline.props.update({"min": 0, "max": max(0, count - 1), "step": 1})
+            replay_timeline.value = min(replay_index, max(0, count - 1))
+            replay_timeline.set_enabled(count > 1)
+            if count:
+                replay_stage_name.set_text(replay_frames[replay_index]["name"])
+                replay_stage_position.set_text(f"Stage {replay_index + 1} of {count}")
+            else:
+                replay_stage_name.set_text("No successful stages with usable floor plans.")
+                replay_stage_position.set_text("No usable stages")
+            playing = bool(replay_timer and replay_timer.active)
+            replay_first.set_enabled(count > 1 and replay_index > 0)
+            replay_previous.set_enabled(count > 1 and replay_index > 0)
+            replay_next.set_enabled(count > 1 and replay_index < count - 1)
+            replay_last.set_enabled(count > 1 and replay_index < count - 1)
+            replay_play.set_enabled(count > 1 and not playing)
+            replay_pause.set_enabled(playing)
+            replay_interval.set_enabled(count > 1)
+            animate_replay.set_enabled(count > 1)
+            replay_timeline.update()
+            replay_stage_name.update()
+            replay_stage_position.update()
+
+        async def pause_replay():
+            if replay_timer:
+                replay_timer.active = False
+            update_replay_controls()
+
+        def update_traffic_availability():
+            available = current_traffic.get("available", False)
+            enabled = available and replay_traffic_allowed
+            if not available:
+                traffic_message.set_text(current_traffic.get("message", ""))
+            elif not replay_traffic_allowed:
+                traffic_message.set_text("Traffic overlays apply only to the evaluated floor-plan stage.")
+            traffic_message.set_visibility(not available or not replay_traffic_allowed)
+            show_paths.set_enabled(enabled)
+            show_heatmap.set_enabled(enabled)
+            heatmap_controls.set_visibility(enabled and show_heatmap.value)
+            heatmap_opacity.set_enabled(enabled and show_heatmap.value)
+            heatmap_spread.set_enabled(enabled and show_heatmap.value)
+            route_picker.set_enabled(enabled)
+            color_picker.set_enabled(enabled)
+            mute_rooms.set_enabled(enabled and (show_paths.value or show_heatmap.value))
+            highlight_route.set_enabled(
+                enabled and show_paths.value and route_picker.value != "all"
+            )
+            score_legend.set_visibility(enabled and color_picker.value == "score")
+
+        async def select_replay_frame(index):
+            nonlocal replay_index, replay_traffic_allowed, replay_selection_generation
+            nonlocal replay_transition_pending
+            if not replay_frames:
+                return
+            next_index = max(0, min(int(index), len(replay_frames) - 1))
+            animated = animate_replay.value and next_index != replay_index
+            replay_index = next_index
+            replay_selection_generation += 1
+            selection = replay_selection_generation
+            frame = replay_frames[replay_index]
+            traffic_allowed = frame["traffic_eligible"]
+            replay_traffic_allowed = False if animated else traffic_allowed
+            replay_transition_pending = animated
+            update_replay_controls()
+            update_traffic_availability()
+            sent = False
+            if animated:
+                try:
+                    result = await ui.run_javascript(
+                        f"import({json.dumps(viewer_url)}).then(module => "
+                        f"module.transitionTo(getHtmlElement({viewport.id}),"
+                        f"{json.dumps(frame['payload'], allow_nan=False)},500))",
+                        timeout=5.0,
+                    )
+                    if selection != replay_selection_generation:
+                        return
+                    sent = result is not False
+                    if not sent:
+                        sent = await update_viewer(frame["payload"], preserve_camera=True)
+                    elif isinstance(result, dict):
+                        payload_status.set_text(
+                            f"Payload received | {result.get('rooms', 0)} rooms | "
+                            f"{result.get('walls', 0)} walls | {result.get('openings', 0)} openings"
+                        )
+                except (TypeError, ValueError, RuntimeError, TimeoutError) as exc:
+                    if selection != replay_selection_generation:
+                        return
+                    result_status.set_text(f"Could not animate replay frame: {exc}")
+                    sent = await update_viewer(frame["payload"], preserve_camera=True)
+            else:
+                sent = await update_viewer(frame["payload"], preserve_camera=True)
+            if selection != replay_selection_generation:
+                return
+            replay_transition_pending = False
+            if sent:
+                replay_traffic_allowed = traffic_allowed
+                update_traffic_availability()
+                await change_traffic()
+
+        async def advance_replay():
+            if replay_transition_pending:
+                return
+            if replay_index >= len(replay_frames) - 1:
+                await pause_replay()
+                return
+            await select_replay_frame(replay_index + 1)
+            if replay_index >= len(replay_frames) - 1:
+                await pause_replay()
+
+        async def play_replay():
+            if len(replay_frames) < 2 or replay_timer is None:
+                return
+            if replay_index >= len(replay_frames) - 1:
+                await select_replay_frame(0)
+            replay_timer.interval = replay_interval.value
+            replay_timer.active = True
+            update_replay_controls()
+
+        def change_replay_interval(event):
+            replay_interval_label.set_text(f"Playback interval: {event.value:.1f} s")
+            if replay_timer:
+                replay_timer.interval = event.value
+
+        def clear_replay():
+            nonlocal replay_frames, replay_index, replay_traffic_allowed, replay_selection_generation
+            nonlocal replay_transition_pending
+            replay_selection_generation += 1
+            replay_frames = []
+            replay_index = 0
+            replay_traffic_allowed = False
+            replay_transition_pending = False
+            update_replay_controls()
+            update_traffic_availability()
+
+        replay_timer = ui.timer(1.5, advance_replay, active=False)
 
         def update_traffic_controls(data):
             nonlocal current_traffic
             current_traffic = data
             available = data.get("available", False)
-            traffic_message.set_text(data.get("message", ""))
-            traffic_message.set_visibility(not available)
             if not available:
                 show_paths.value = False
+                show_heatmap.value = False
             options = {"all": "All routes"}
             options.update({str(i): route["name"] for i, route in enumerate(data.get("routes", []))})
             route_picker.options = options
             route_picker.value = "all"
-            route_picker.set_enabled(available)
             route_picker.update()
-            show_paths.set_enabled(available)
-            show_heatmap.set_enabled(available)
-            if not available:
-                show_heatmap.value = False
-            heatmap_controls.set_visibility(available and show_heatmap.value)
-            heatmap_opacity.set_enabled(available and show_heatmap.value)
-            heatmap_spread.set_enabled(available and show_heatmap.value)
-            color_picker.set_enabled(available)
-            mute_rooms.set_enabled(available and (show_paths.value or show_heatmap.value))
-            highlight_route.set_enabled(False)
             route_detail.set_text("")
             score_legend.set_visibility(available and color_picker.value == "score")
+            update_traffic_availability()
 
         def update_route_detail():
             selected = route_picker.value
             routes = current_traffic.get("routes", [])
             route = (routes[int(selected)] if selected is not None and str(selected).isdigit()
                      and int(selected) < len(routes) else None)
-            active = current_traffic.get("available", False) and (show_paths.value or show_heatmap.value)
-            mute_rooms.set_enabled(active)
+            active = (current_traffic.get("available", False) and replay_traffic_allowed
+                      and (show_paths.value or show_heatmap.value))
+            update_traffic_availability()
             heatmap_controls.set_visibility(current_traffic.get("available", False) and show_heatmap.value)
             heatmap_opacity.set_enabled(current_traffic.get("available", False) and show_heatmap.value)
             heatmap_spread.set_enabled(current_traffic.get("available", False) and show_heatmap.value)
-            highlight_route.set_enabled(active and route is not None)
-            if not route:
+            highlight_route.set_enabled(active and show_paths.value and route is not None)
+            if not route or not replay_traffic_allowed:
                 route_detail.set_text("")
             else:
                 distance = route.get("distance")
@@ -288,27 +533,31 @@ def register_pages(*, standalone=False):
                 if isinstance(score, (int, float)):
                     detail.append(f"Evaluation score: {score:.1f} / 100")
                 route_detail.set_text(" · ".join(detail) or "No distance or score was saved.")
-            score_legend.set_visibility(color_picker.value == "score" and current_traffic.get("available", False))
+            score_legend.set_visibility(
+                replay_traffic_allowed and color_picker.value == "score"
+                and current_traffic.get("available", False)
+            )
 
         async def change_traffic(_event=None):
             update_route_detail()
             await viewer_control("setTraffic", {
-                "visible": show_paths.value,
-                "heatmap": show_heatmap.value,
+                "visible": replay_traffic_allowed and show_paths.value,
+                "heatmap": replay_traffic_allowed and show_heatmap.value,
                 "opacity": heatmap_opacity.value / 100,
                 "spread": heatmap_spread.value,
                 "route": route_picker.value,
                 "colorBy": color_picker.value,
                 "muteRooms": mute_rooms.value,
-                "highlight": highlight_route.value,
+                "highlight": replay_traffic_allowed and highlight_route.value,
             })
 
-        async def update_viewer(payload):
+        async def update_viewer(payload, *, preserve_camera=False):
             try:
+                options = '{"preserveCamera":true}' if preserve_camera else "{}"
                 result = await ui.run_javascript(
                     f"import({json.dumps(viewer_url)}).then(module => "
                     f"module.update(getHtmlElement({viewport.id}),"
-                    f"{json.dumps(payload, allow_nan=False)}))"
+                    f"{json.dumps(payload, allow_nan=False)},{options}))"
                 )
             except (TypeError, ValueError, RuntimeError) as exc:
                 result_status.set_text(f"Could not send the floor-plan payload: {exc}")
@@ -321,8 +570,13 @@ def register_pages(*, standalone=False):
             return True
 
         async def render_case():
+            nonlocal replay_frames, replay_index, replay_traffic_allowed, replay_selection_generation
+            nonlocal replay_transition_pending
+            replay_selection_generation += 1
+            replay_transition_pending = False
             if record is None or case_picker.value is None:
                 result_status.set_text("Select a saved run and case.")
+                clear_replay()
                 update_traffic_controls({"available": False, "message": "Select a saved case.", "routes": []})
                 await update_viewer(None)
                 return
@@ -331,29 +585,49 @@ def register_pages(*, standalone=False):
             index = case_picker.value
             if not isinstance(index, int) or not 0 <= index < len(cases):
                 result_status.set_text("The selected case is unavailable.")
+                clear_replay()
                 update_traffic_controls({"available": False, "message": "Selected case is unavailable.", "routes": []})
                 await update_viewer(None)
                 return
             case = cases[index]
             name = str(case.get("name") or f"Case {index + 1}")
             try:
-                payload = _case_payload(record, case)
-                if payload is None:
+                frames = _replay_frames(record, case)
+                if not frames:
                     result_status.set_text(
-                        f"{name} has no final floor plan (status: {case.get('status', 'unknown')})."
+                        f"{name} has no successful stage with a usable floor plan."
                     )
+                    clear_replay()
                     update_traffic_controls({"available": False,
-                                              "message": "No floor plan is available for this case.",
+                                              "message": "No usable stage floor plans are available.",
                                               "routes": []})
                     await update_viewer(None)
                     return
+                replay_frames = frames
+                replay_index = len(frames) - 1
+                evaluated_stage = (OPENING_STAGE if case.get("scoring_basis") == "openings"
+                                   else "Post-process")
+                payload = frames[-1]["payload"]
                 traffic = traffic_payload(case, payload.get("rooms", []), payload)
                 traffic["units"] = payload.get("units", 10)
-                payload["traffic"] = traffic
+                for frame in frames:
+                    frame["traffic_eligible"] = (
+                        frame["name"] == evaluated_stage and traffic.get("available", False)
+                    )
+                    frame["payload"]["traffic"] = (
+                        traffic if frame["traffic_eligible"] else {
+                            "available": False,
+                            "message": "Traffic overlays apply only to the evaluated floor-plan stage.",
+                            "routes": [], "units": traffic["units"],
+                        }
+                    )
+                replay_traffic_allowed = frames[-1]["traffic_eligible"]
+                update_replay_controls()
                 update_traffic_controls(traffic)
                 sent = await update_viewer(payload)
             except (KeyError, TypeError, ValueError, AttributeError) as exc:
                 result_status.set_text(f"Saved floor-plan data is invalid: {exc}")
+                clear_replay()
                 update_traffic_controls({"available": False,
                                          "message": "Saved case data is invalid.", "routes": []})
                 await update_viewer(None)
@@ -367,6 +641,8 @@ def register_pages(*, standalone=False):
 
         async def load_run(run_id):
             nonlocal record, load_generation
+            await pause_replay()
+            clear_replay()
             load_generation += 1
             generation = load_generation
             if run_id is None:
@@ -375,6 +651,9 @@ def register_pages(*, standalone=False):
                 case_picker.value = None
                 case_picker.update()
                 result_status.set_text("Select a saved run and case.")
+                update_traffic_controls({
+                    "available": False, "message": "Select a saved case.", "routes": [],
+                })
                 await update_viewer(None)
                 return
             try:
@@ -423,7 +702,23 @@ def register_pages(*, standalone=False):
             await load_run(event.value)
 
         async def change_case(_event):
+            await pause_replay()
             await render_case()
+
+        async def select_replay_timeline(event):
+            await select_replay_frame(event.value)
+
+        async def replay_first_stage():
+            await select_replay_frame(0)
+
+        async def replay_previous_stage():
+            await select_replay_frame(replay_index - 1)
+
+        async def replay_next_stage():
+            await select_replay_frame(replay_index + 1)
+
+        async def replay_last_stage():
+            await select_replay_frame(len(replay_frames) - 1)
 
         async def change_camera(event):
             try:
@@ -476,6 +771,15 @@ def register_pages(*, standalone=False):
         color_picker.on_value_change(change_traffic)
         mute_rooms.on_value_change(change_traffic)
         highlight_route.on_value_change(change_traffic)
+
+        replay_timeline.on_value_change(select_replay_timeline)
+        replay_first.on_click(replay_first_stage)
+        replay_previous.on_click(replay_previous_stage)
+        replay_play.on_click(play_replay)
+        replay_pause.on_click(pause_replay)
+        replay_next.on_click(replay_next_stage)
+        replay_last.on_click(replay_last_stage)
+        replay_interval.on_value_change(change_replay_interval)
 
         run_picker.on_value_change(change_run)
         case_picker.on_value_change(change_case)

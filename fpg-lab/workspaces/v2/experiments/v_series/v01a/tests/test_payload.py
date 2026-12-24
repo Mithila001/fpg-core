@@ -1,4 +1,4 @@
-from experiments.v_series.v01a.ui import _case_payload
+from experiments.v_series.v01a.ui import _case_payload, _replay_frames
 
 
 def _plan(room_id, openings=()):
@@ -128,6 +128,66 @@ def test_case_without_any_saved_stage_plan_has_no_payload():
     }
 
     assert _case_payload({"snapshot": {}}, case) is None
+
+
+def test_replay_frames_keep_successful_usable_stages_in_saved_order():
+    case = {
+        "name": "case-b",
+        "stages": [
+            {**_stage("Initial", _plan("living")),
+             "data": {"result": {"status": "feasible", "floor_plan": _plan("living")}}},
+            {**_stage("Refinement 1", _plan("living")),
+             "data": {"result": {"status": "infeasible", "floor_plan": None}}},
+            {**_stage("Post-process", _plan("living")),
+             "data": {"result": {"status": "success", "floor_plan": _plan("living")}}},
+        ],
+    }
+
+    frames = _replay_frames(_record(), case)
+
+    assert [(frame["kind"], frame["name"]) for frame in frames] == [
+        ("stage", "Post-process"),
+    ]
+    assert all(frame["traffic_eligible"] is False for frame in frames)
+    assert all(frame["payload"]["rooms"][0]["id"] == "living" for frame in frames)
+
+
+def test_replay_includes_changed_processor_snapshots_and_keeps_final_stage():
+    initial = _plan("before")
+    processed = _plan("after")
+    intermediate = _plan("middle")
+    initial["rooms"][0]["boundary"]["points"][1]["x"] = 40
+    initial["rooms"][0]["boundary"]["points"][2]["x"] = 40
+    intermediate["rooms"][0]["boundary"]["points"][1]["x"] = 45
+    intermediate["rooms"][0]["boundary"]["points"][2]["x"] = 45
+    case = {
+        "name": "case-b",
+        "stages": [
+            {**_stage("Initial", initial),
+             "data": {"result": {"status": "feasible", "floor_plan": initial}}},
+            {**_stage("Post-process", processed),
+             "data": {
+                 "result": {"status": "success", "floor_plan": processed},
+                 "details": {"executions": [
+                     {"processor_id": "grid_snap", "status": "changed",
+                      "floor_plan_snapshot": intermediate},
+                     {"processor_id": "veranda_expansion", "status": "no_change",
+                      "floor_plan_snapshot": processed},
+                     {"processor_id": "wall_extension", "status": "changed",
+                      "floor_plan_snapshot": processed},
+                 ]},
+             }},
+        ],
+    }
+
+    frames = _replay_frames(_record(), case)
+
+    assert [(frame["kind"], frame["name"]) for frame in frames] == [
+        ("stage", "Initial"), ("processor", "Grid Snap"), ("stage", "Post-process"),
+    ]
+    assert [frame["payload"]["rooms"][0]["id"] for frame in frames] == [
+        "before", "middle", "after",
+    ]
 
 
 def _traffic_route(source, destination, points, score=75):

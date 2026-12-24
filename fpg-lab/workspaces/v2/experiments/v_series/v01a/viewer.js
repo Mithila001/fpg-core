@@ -64,6 +64,7 @@ function resetCamera(state, view = "isometric") {
 
 function dispose(state) {
   if (!state || state.disposed) return;
+  if (state.transition) cancelTransition(state, false);
   state.disposed = true;
   cancelAnimationFrame(state.frame);
   state.resizeObserver.disconnect();
@@ -146,7 +147,8 @@ async function createViewer(container, controlsUrl, projection) {
   const state = {
     container, scene, camera, renderer, controls, OrbitControls, projection, disposed: false,
     frame: 0, payload: null, resizeObserver: null, onPageHide: null,
-    model, grid, modelRadius: 5, viewHeight: 12,
+    model, grid, modelRadius: 5, viewHeight: 12, spatialOrigin: null,
+    transition: null,
     settings: { wallHeight: 1, walls: true, colors: true, grid: true, edges: true, foundation: true, labels: true,
       trafficVisible: false, trafficHeatmap: false, heatmapOpacity: 0.85, heatSpread: 0.3,
       trafficRoute: "all", trafficColorBy: "route", trafficMuteRooms: true, trafficHighlight: false },
@@ -159,6 +161,7 @@ async function createViewer(container, controlsUrl, projection) {
 
   const draw = () => {
     if (state.disposed) return;
+    if (state.transition) drawTransition(state);
     state.controls.update();
     state.renderer.render(state.scene, state.camera);
     state.frame = requestAnimationFrame(draw);
@@ -221,14 +224,507 @@ function roomLabelMesh(room, units) {
   return mesh;
 }
 
-export function update(container, payload) {
+function disposeObject(object) {
+  object.geometry?.dispose();
+  const materials = Array.isArray(object.material) ? object.material : [object.material];
+  for (const material of materials) {
+    if (!material) continue;
+    for (const value of Object.values(material)) {
+      if (value?.isTexture) value.dispose();
+    }
+    material.dispose();
+  }
+}
+
+function disposeGroupContents(group) {
+  for (const child of [...group.children]) {
+    group.remove(child);
+    child.traverse(disposeObject);
+  }
+}
+
+function rectangle(room) {
+  const ring = room?.ring;
+  if (!Array.isArray(ring)) return null;
+  const closed = ring.length > 1 && Array.isArray(ring[0]) && Array.isArray(ring.at(-1)) &&
+    ring[0][0] === ring.at(-1)[0] && ring[0][1] === ring.at(-1)[1];
+  const points = closed
+    ? ring.slice(0, -1) : ring;
+  if (points.length !== 4 || !points.every(point => Array.isArray(point) &&
+      Number.isFinite(point[0]) && Number.isFinite(point[1]))) return null;
+  const xs = [...new Set(points.map(point => point[0]))].sort((a, b) => a - b);
+  const ys = [...new Set(points.map(point => point[1]))].sort((a, b) => a - b);
+  if (xs.length !== 2 || ys.length !== 2 || xs[0] >= xs[1] || ys[0] >= ys[1]) return null;
+  if (new Set(points.map(point => `${point[0]},${point[1]}`)).size !== 4) return null;
+  if (!points.every(([x, y]) => (x === xs[0] || x === xs[1]) && (y === ys[0] || y === ys[1]))) return null;
+  return { x0: xs[0], x1: xs[1], y0: ys[0], y1: ys[1] };
+}
+
+function roomRelation(first, second) {
+  if (first.x1 <= second.x0) return "left";
+  if (second.x1 <= first.x0) return "right";
+  if (first.y1 <= second.y0) return "below";
+  if (second.y1 <= first.y0) return "above";
+  return null;
+}
+
+function footprintTopology(footprints = []) {
+  return JSON.stringify(footprints.map(footprint => [
+    footprint.ring?.length ?? 0,
+    (footprint.holes ?? []).map(ring => ring.length).sort((a, b) => a - b),
+    footprint.outline !== false,
+  ]).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))));
+}
+
+function canTransition(from, to) {
+  if (!from || !to || from.units !== to.units ||
+      JSON.stringify(from.boundary) !== JSON.stringify(to.boundary) ||
+      footprintTopology(from.wall_footprints) !== footprintTopology(to.wall_footprints) ||
+      footprintTopology(from.foundation_footprints) !== footprintTopology(to.foundation_footprints) ||
+      JSON.stringify(from.openings ?? []) !== JSON.stringify(to.openings ?? [])) return null;
+  const previous = new Map();
+  const next = new Map();
+  for (const room of from.rooms ?? []) {
+    const id = String(room.id);
+    if (previous.has(id)) return null;
+    const bounds = rectangle(room);
+    if (!bounds) return null;
+    previous.set(id, { room, bounds });
+  }
+  for (const room of to.rooms ?? []) {
+    const id = String(room.id);
+    if (next.has(id)) return null;
+    const bounds = rectangle(room);
+    if (!bounds) return null;
+    next.set(id, { room, bounds });
+  }
+  if (previous.size === 0 || previous.size !== next.size ||
+      [...previous.keys()].some(id => !next.has(id))) return null;
+  const ids = [...previous.keys()];
+  for (let i = 0; i < ids.length; i++) {
+    for (let j = i + 1; j < ids.length; j++) {
+      const before = roomRelation(previous.get(ids[i]).bounds, previous.get(ids[j]).bounds);
+      const after = roomRelation(next.get(ids[i]).bounds, next.get(ids[j]).bounds);
+      if (!before || before !== after) return null;
+    }
+  }
+  return { previous, next, ids };
+}
+
+function setRectangle(mesh, bounds, units) {
+  const positions = mesh.geometry.attributes.position;
+  const coordinates = [
+    [bounds.x0, bounds.y0], [bounds.x1, bounds.y0],
+    [bounds.x1, bounds.y1], [bounds.x0, bounds.y1],
+  ];
+  coordinates.forEach(([x, y], index) => positions.setXY(index, x / units, y / units));
+  positions.needsUpdate = true;
+}
+
+function transitionRoomMesh(room, bounds, units, state) {
+  const positions = new Float32Array(12);
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+  geometry.setIndex([0, 1, 2, 0, 2, 3]);
+  const color = state.settings.colors
+    ? new THREE.Color(room.color ?? "#b0b0b0").lerp(new THREE.Color("#a9adb3"), 0.28)
+    : new THREE.Color("#a9adb3");
+  const material = new THREE.MeshStandardMaterial({
+    color, roughness: 0.95, side: THREE.DoubleSide,
+  });
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.frustumCulled = false;
+  mesh.position.z = 0.001;
+  mesh.userData.kind = "transition-room";
+  mesh.userData.roomColor = color.clone();
+  setRectangle(mesh, bounds, units);
+  geometry.computeVertexNormals();
+  return mesh;
+}
+
+function cloneTransitionLabel(label, bounds, units) {
+  if (!label) return null;
+  const mesh = label.clone();
+  mesh.geometry = label.geometry.clone();
+  mesh.material = label.material.clone();
+  if (label.material.map) mesh.material.map = label.material.map.clone();
+  mesh.visible = true;
+  mesh.userData.kind = "transition-label";
+  const width = Math.max(1e-6, bounds.x1 - bounds.x0) / units;
+  const height = Math.max(1e-6, bounds.y1 - bounds.y0) / units;
+  mesh.userData.baseScale = mesh.scale.clone();
+  mesh.userData.roomSize = { width, height };
+  return mesh;
+}
+
+function captureMaterials(model, filter = () => true) {
+  const entries = [];
+  model.traverse(object => {
+    if (!filter(object)) return;
+    const materials = Array.isArray(object.material) ? object.material : [object.material];
+    for (const material of materials) {
+      if (material) entries.push({
+        material,
+        opacity: material.opacity,
+        transparent: material.transparent,
+        depthWrite: material.depthWrite,
+      });
+    }
+  });
+  return entries;
+}
+
+function setMaterialsOpacity(entries, factor) {
+  for (const entry of entries) {
+    if (!entry.material.transparent) entry.material.needsUpdate = true;
+    entry.material.transparent = true;
+    entry.material.depthWrite = factor >= 1 ? entry.depthWrite : false;
+    entry.material.opacity = entry.opacity * factor;
+  }
+}
+
+function restoreMaterials(entries) {
+  for (const entry of entries) {
+    entry.material.opacity = entry.opacity;
+    entry.material.transparent = entry.transparent;
+    entry.material.depthWrite = entry.depthWrite;
+    entry.material.needsUpdate = true;
+  }
+}
+
+function sameRoomLayout(from, to) {
+  const layout = payload => (payload.rooms ?? []).map(room => [String(room.id), room.ring])
+    .sort((a, b) => a[0].localeCompare(b[0]));
+  return from.units === to.units &&
+    JSON.stringify(from.boundary) === JSON.stringify(to.boundary) &&
+    JSON.stringify(layout(from)) === JSON.stringify(layout(to)) &&
+    JSON.stringify(from.foundation_footprints ?? []) === JSON.stringify(to.foundation_footprints ?? []);
+}
+
+function hasOpeningChange(from, to) {
+  const previous = from.openings ?? [];
+  const next = to.openings ?? [];
+  return (previous.length || next.length) && JSON.stringify(previous) !== JSON.stringify(next);
+}
+
+function roomGeometry(room) {
+  return JSON.stringify(room?.ring ?? []);
+}
+
+function resolveRedirect(id, redirects, destinationIds) {
+  let current = String(id);
+  const visited = new Set();
+  while (Object.hasOwn(redirects, current) && !visited.has(current)) {
+    visited.add(current);
+    current = String(redirects[current]);
+  }
+  return destinationIds.has(current) ? current : null;
+}
+
+function roomFadeMesh(room, units, state) {
+  const shape = new THREE.Shape(room.ring.map(([x, y]) => new THREE.Vector2(x / units, y / units)));
+  const geometry = new THREE.ShapeGeometry(shape);
+  const color = state.settings.colors
+    ? new THREE.Color(room.color ?? "#b0b0b0").lerp(new THREE.Color("#a9adb3"), 0.28)
+    : new THREE.Color("#a9adb3");
+  const material = new THREE.MeshStandardMaterial({ color, roughness: 0.95, side: THREE.DoubleSide });
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.position.z = 0.001;
+  mesh.userData.kind = "transition-room";
+  mesh.userData.roomColor = color.clone();
+  const label = roomLabelMesh(room, units);
+  if (label) {
+    label.userData.kind = "transition-label";
+    label.userData.roomId = String(room.id);
+  }
+  return { mesh, label };
+}
+
+function startTopologyTransition(state, payload, duration) {
+  if (state.payload.units !== payload.units ||
+      JSON.stringify(state.payload.boundary) !== JSON.stringify(payload.boundary)) return null;
+  const previous = new Map((state.payload.rooms ?? []).map(room => [String(room.id), room]));
+  const next = new Map((payload.rooms ?? []).map(room => [String(room.id), room]));
+  if (!previous.size || !next.size) return null;
+  const changed = [...previous.keys()].some(id =>
+    !next.has(id) || roomGeometry(previous.get(id)) !== roomGeometry(next.get(id))) ||
+    [...next.keys()].some(id => !previous.has(id));
+  if (!changed) return null;
+
+  const sourceRooms = new Map();
+  const sourceLabels = new Map();
+  for (const object of state.model.children) {
+    if (object.userData.kind === "room") sourceRooms.set(object.name, object);
+    if (object.userData.kind === "label") sourceLabels.set(object.userData.roomId, object);
+  }
+  const outObjects = [];
+  const inGroup = new THREE.Group();
+  inGroup.userData.kind = "transition";
+  const destinationIds = new Set(next.keys());
+  const mergedSources = new Map();
+  const redirects = payload.identity_redirects ?? {};
+  for (const id of previous.keys()) {
+    if (next.has(id)) continue;
+    const destination = resolveRedirect(id, redirects, destinationIds);
+    if (destination) {
+      if (!mergedSources.has(destination)) mergedSources.set(destination, []);
+      mergedSources.get(destination).push(id);
+    }
+  }
+  for (const id of previous.keys()) {
+    const before = previous.get(id);
+    const after = next.get(id);
+    if (after && roomGeometry(before) === roomGeometry(after)) continue;
+    const roomMesh = sourceRooms.get(id);
+    const labelMesh = sourceLabels.get(id);
+    if (roomMesh) outObjects.push(roomMesh);
+    if (labelMesh) outObjects.push(labelMesh);
+  }
+  for (const [id, room] of next) {
+    if (previous.has(id) && roomGeometry(previous.get(id)) === roomGeometry(room)) continue;
+    if (!room.ring?.length || !room.ring.every(point =>
+      Array.isArray(point) && Number.isFinite(point[0]) && Number.isFinite(point[1]))) {
+      disposeGroupContents(inGroup);
+      return null;
+    }
+    const created = roomFadeMesh(room, payload.units ?? 10, state);
+    created.mesh.userData.mergedFrom = mergedSources.get(id) ?? [];
+    inGroup.add(created.mesh);
+    if (created.label) inGroup.add(created.label);
+  }
+  if (!outObjects.length && !inGroup.children.length) return null;
+
+  const outMaterials = outObjects.flatMap(object => captureMaterials(object));
+  state.model.add(inGroup);
+  const inMaterials = captureMaterials(inGroup);
+  setMaterialsOpacity(inMaterials, 0);
+  suspendTraffic(state);
+  state.transition = {
+    kind: "topology", payload, duration, started: performance.now(), inGroup,
+    outMaterials, inMaterials,
+  };
+  return new Promise(resolve => { state.transition.resolve = resolve; });
+}
+
+function clearTransitionObjects(state, transition, restore) {
+  state.model.remove(transition.group);
+  disposeGroupContents(transition.group);
+  for (const object of transition.hidden) object.visible = restore;
+  if (restore) applySettings(state);
+}
+
+function cancelTransition(state, finish) {
+  const transition = state.transition;
+  if (!transition) return;
+  state.transition = null;
+  if (transition.kind === "rooms") {
+    clearTransitionObjects(state, transition, true);
+  } else if (transition.kind === "topology") {
+    restoreMaterials(transition.outMaterials);
+    restoreMaterials(transition.inMaterials);
+    state.model.remove(transition.inGroup);
+    disposeGroupContents(transition.inGroup);
+    applySettings(state);
+  } else {
+    restoreMaterials(transition.materials ?? []);
+    applySettings(state);
+  }
+  let result = false;
+  if (finish) {
+    result = update(state.container, transition.payload, {
+      preserveCamera: true, transitionCommit: true,
+    });
+  }
+  transition.resolve?.(result);
+}
+
+function drawTransition(state) {
+  const transition = state.transition;
+  if (transition.kind === "topology") {
+    const raw = Math.min(1, (performance.now() - transition.started) / transition.duration);
+    const eased = raw * raw * (3 - 2 * raw);
+    setMaterialsOpacity(transition.outMaterials, 1 - eased);
+    setMaterialsOpacity(transition.inMaterials, eased);
+    if (raw < 1) return;
+    state.transition = null;
+    restoreMaterials(transition.outMaterials);
+    restoreMaterials(transition.inMaterials);
+    state.model.remove(transition.inGroup);
+    disposeGroupContents(transition.inGroup);
+    const result = update(state.container, transition.payload, {
+      preserveCamera: true, transitionCommit: true,
+    });
+    transition.resolve?.(result);
+    return;
+  }
+  if (transition.kind === "opening-reveal") {
+    const raw = Math.min(1, (performance.now() - transition.started) / transition.duration);
+    const eased = raw * raw * (3 - 2 * raw);
+    setMaterialsOpacity(transition.materials, eased);
+    if (raw < 1) return;
+    state.transition = null;
+    restoreMaterials(transition.materials);
+    applySettings(state);
+    transition.resolve?.(transition.result);
+    return;
+  }
+  if (transition.kind === "crossfade") {
+    const half = transition.duration / 2;
+    const raw = Math.min(1, (performance.now() - transition.started) / half);
+    const eased = raw * raw * (3 - 2 * raw);
+    if (transition.phase === "out") {
+      setMaterialsOpacity(transition.materials, 1 - eased);
+      if (raw < 1) return;
+      transition.result = update(state.container, transition.payload, {
+        preserveCamera: true, transitionCommit: true,
+      });
+      transition.model = state.model;
+      transition.materials = captureMaterials(transition.model);
+      setMaterialsOpacity(transition.materials, 0);
+      transition.phase = "in";
+      transition.started = performance.now();
+      return;
+    }
+    setMaterialsOpacity(transition.materials, eased);
+    if (raw < 1) return;
+    state.transition = null;
+    restoreMaterials(transition.materials);
+    applySettings(state);
+    transition.resolve?.(transition.result);
+    return;
+  }
+  const raw = Math.min(1, (performance.now() - transition.started) / transition.duration);
+  const eased = raw * raw * (3 - 2 * raw);
+  for (const item of transition.rooms) {
+    const bounds = {};
+    for (const key of ["x0", "x1", "y0", "y1"]) {
+      bounds[key] = item.from[key] + (item.to[key] - item.from[key]) * eased;
+    }
+    setRectangle(item.mesh, bounds, transition.units);
+    if (item.label) {
+      item.label.position.x = item.labelFrom.x + (item.labelTo.x - item.labelFrom.x) * eased;
+      item.label.position.y = item.labelFrom.y + (item.labelTo.y - item.labelFrom.y) * eased;
+      const width = (bounds.x1 - bounds.x0) / transition.units;
+      const height = (bounds.y1 - bounds.y0) / transition.units;
+      item.label.scale.x = item.label.userData.baseScale.x * width / item.label.userData.roomSize.width;
+      item.label.scale.y = item.label.userData.baseScale.y * height / item.label.userData.roomSize.height;
+    }
+  }
+  if (raw < 1) return;
+  state.transition = null;
+  clearTransitionObjects(state, transition, true);
+  const result = update(state.container, transition.payload, {
+    preserveCamera: true, transitionCommit: true,
+  });
+  transition.resolve?.(result);
+}
+
+function suspendTraffic(state) {
+  state.settings.trafficVisible = false;
+  state.settings.trafficHeatmap = false;
+  for (const object of [...state.model.children]) {
+    if (object.userData.kind !== "traffic" && object.userData.kind !== "heatmap") continue;
+    state.model.remove(object);
+    object.traverse(disposeObject);
+  }
+  applySettings(state);
+}
+
+function startRoomTransition(state, payload, duration, compatible) {
+  const units = payload.units ?? 10;
+  const labelMeshes = new Map();
+  const hidden = [];
+  for (const object of state.model.children) {
+    if (object.userData.kind === "label") labelMeshes.set(object.userData.roomId, object);
+    if (object.userData.kind === "room" || object.userData.kind === "label") {
+      object.visible = false;
+      hidden.push(object);
+    }
+  }
+  const group = new THREE.Group();
+  group.userData.kind = "transition";
+  state.model.add(group);
+  const rooms = [];
+  for (const id of compatible.ids) {
+    const before = compatible.previous.get(id);
+    const after = compatible.next.get(id);
+    const mesh = transitionRoomMesh(after.room, before.bounds, units, state);
+    group.add(mesh);
+    const sourceLabel = labelMeshes.get(id);
+    const label = cloneTransitionLabel(sourceLabel, before.bounds, units);
+    let labelFrom = null;
+    let labelTo = null;
+    if (label) {
+      labelFrom = sourceLabel.position.clone();
+      labelTo = labelFrom.clone().add(new THREE.Vector3(
+        ((after.bounds.x0 + after.bounds.x1) - (before.bounds.x0 + before.bounds.x1)) / (2 * units),
+        ((after.bounds.y0 + after.bounds.y1) - (before.bounds.y0 + before.bounds.y1)) / (2 * units),
+        0,
+      ));
+      group.add(label);
+    }
+    rooms.push({ mesh, label, labelFrom, labelTo, from: before.bounds, to: after.bounds });
+  }
+  suspendTraffic(state);
+  state.transition = {
+    kind: "rooms", group, hidden, rooms, units, payload, duration,
+    started: performance.now(),
+  };
+  return new Promise(resolve => { state.transition.resolve = resolve; });
+}
+
+function startOpeningReveal(state, payload, duration) {
+  suspendTraffic(state);
+  const transition = {
+    kind: "opening-reveal", payload, duration, started: performance.now(),
+  };
+  state.transition = transition;
+  transition.result = update(state.container, payload, {
+    preserveCamera: true, transitionCommit: true,
+  });
+  transition.model = state.model;
+  transition.materials = captureMaterials(transition.model, object =>
+    object.userData.kind === "wall" || object.userData.kind === "edge");
+  setMaterialsOpacity(transition.materials, 0);
+  return new Promise(resolve => { transition.resolve = resolve; });
+}
+
+function startCrossfade(state, payload, duration) {
+  suspendTraffic(state);
+  const transition = {
+    kind: "crossfade", phase: "out", payload, duration,
+    started: performance.now(), model: state.model,
+  };
+  transition.materials = captureMaterials(transition.model);
+  state.transition = transition;
+  return new Promise(resolve => { transition.resolve = resolve; });
+}
+
+export function transitionTo(container, payload, duration = 500) {
   const state = instances.get(container);
   if (!state || state.disposed) throw new Error("The 3D viewer is not initialized");
+  if (state.transition) cancelTransition(state, true);
+  if (!Number.isFinite(duration) || duration < 100 || duration > 2000) return false;
+  if (state.payload && sameRoomLayout(state.payload, payload) && hasOpeningChange(state.payload, payload)) {
+    return startOpeningReveal(state, payload, duration);
+  }
+  const compatible = canTransition(state.payload, payload);
+  if (compatible) return startRoomTransition(state, payload, duration, compatible);
+  const topology = state.payload ? startTopologyTransition(state, payload, duration) : null;
+  if (topology) return topology;
+  return startCrossfade(state, payload, duration);
+}
+
+export function update(container, payload, options = {}) {
+  const state = instances.get(container);
+  if (!state || state.disposed) throw new Error("The 3D viewer is not initialized");
+  if (state.transition && options?.transitionCommit !== true) cancelTransition(state, false);
   // Build in the existing XY plane; Z remains the vertical axis.
   const units = payload?.units ?? 10;
   if (!Number.isFinite(units) || units <= 0) throw new Error("Invalid project units");
   const next = new THREE.Group();
-  state.settings.trafficRoute = "all";
+  const preserveCamera = options?.preserveCamera === true;
+  if (!preserveCamera) state.settings.trafficRoute = "all";
   const points = ring => ring.map(([x, y]) => new THREE.Vector2(x / units, y / units));
   for (const footprint of payload?.foundation_footprints ?? []) {
     const shape = new THREE.Shape(points(footprint.ring));
@@ -256,7 +752,10 @@ export function update(container, payload) {
     mesh.name = String(room.id);
     next.add(mesh);
     const label = roomLabelMesh(room, units);
-    if (label) next.add(label);
+    if (label) {
+      label.userData.roomId = String(room.id);
+      next.add(label);
+    }
   }
   // Joined footprints avoid duplicate faces and gaps at wall junctions.
   for (const footprint of payload?.wall_footprints ?? []) {
@@ -289,8 +788,11 @@ export function update(container, payload) {
   if (!bounds.isEmpty()) {
     bounds.getCenter(center);
     bounds.getSize(size);
-    next.position.set(-center.x, -center.y, 0);
   }
+  if (!preserveCamera || !state.spatialOrigin) {
+    state.spatialOrigin = new THREE.Vector2(center.x, center.y);
+  }
+  next.position.set(-state.spatialOrigin.x, -state.spatialOrigin.y, 0);
   for (const mesh of state.model.children) {
     mesh.geometry.dispose();
     mesh.material.map?.dispose();
@@ -310,7 +812,7 @@ export function update(container, payload) {
   state.scene.add(state.grid);
   state.payload = payload;
   applySettings(state);
-  resetCamera(state);
+  if (!preserveCamera) resetCamera(state);
   const result = {
     case: payload?.case ?? null,
     rooms: payload?.rooms?.length ?? 0,
@@ -512,8 +1014,9 @@ function replaceTraffic(state) {
 
 export function setTraffic(container, settings) {
   const state = instances.get(container);
+  const routeOptions = ["all", ...((state?.payload?.traffic?.routes ?? []).map((_, i) => String(i)))];
   if (!state || state.disposed || !settings || typeof settings.visible !== "boolean" ||
-      !["all", ...((state.payload?.traffic?.routes ?? []).map((_, i) => String(i)))].includes(settings.route) ||
+      (!routeOptions.includes(settings.route) && (settings.visible || settings.heatmap)) ||
       !["route", "score"].includes(settings.colorBy) ||
       typeof settings.heatmap !== "boolean" || !Number.isFinite(settings.opacity) ||
       settings.opacity < 0.1 || settings.opacity > 1 || !Number.isFinite(settings.spread) ||
@@ -580,7 +1083,9 @@ export function disposeViewer(container) {
 function applySettings(state) {
   const s = state.settings;
   state.grid.visible = s.grid;
-  for (const object of state.model.children) {
+  const objects = state.model.children.flatMap(object =>
+    object.userData.kind === "transition" ? object.children : [object]);
+  for (const object of objects) {
     switch (object.userData.kind) {
       case "wall":
       case "edge":
@@ -591,12 +1096,14 @@ function applySettings(state) {
           (object.userData.kind !== "edge" || s.edges);
         break;
       case "label":
+      case "transition-label":
         object.visible = s.labels;
         break;
       case "foundation":
         object.visible = s.foundation;
         break;
       case "room":
+      case "transition-room":
         object.material.color.copy(s.colors ? object.userData.roomColor : new THREE.Color("#a9adb3"));
         if (s.colors && (s.trafficVisible || s.trafficHeatmap) && s.trafficMuteRooms && state.payload?.traffic?.available) {
           const color = object.material.color;

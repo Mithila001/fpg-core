@@ -49,11 +49,12 @@ show an empty state.
 
 `ui.py` loads the locally served `viewer.js` after the NiceGUI client connects.
 The viewer exports `mount(container, controlsUrl, projection)`,
-`update(container, payload)`, `setProjection(container, projection)`,
-`reset(container)` and `disposeViewer(container)`. Python sends JSON-safe payloads
-through `ui.run_javascript`; `update()` returns the case, room count and opening
-count as confirmation. Room names and areas appear on rooms with usable label
-space, including verandas; hallways remain unlabeled.
+`update(container, payload)`, `transitionTo(container, payload, duration)`,
+`setProjection(container, projection)`, `reset(container)` and
+`disposeViewer(container)`. Python sends JSON-safe payloads through
+`ui.run_javascript`; `update()` returns the case, room count and opening count
+as confirmation. Room names and areas appear on rooms with usable label space,
+including verandas; hallways remain unlabeled.
 
 ## Viewer controls
 
@@ -73,6 +74,17 @@ opacity defaults to 85% and its world-space heat spread defaults to 0.3 m
 and amber to high red; the field describes relative route reuse, not measured
 occupant traffic. Opacity changes reuse the rendered density texture; changing
 spread or saved cases rebuilds it.
+
+The **Replay** tab steps through successful saved stages with first/last,
+previous/next, play/pause and a selectable timeline. Playback defaults to 1.5 s
+per stage. Selecting a case still opens its final usable plan; replay replaces
+geometry while retaining the camera and a consistent case origin. **Animate
+transitions** is enabled by default. Compatible rectangular rooms interpolate
+over about 500 ms; added and removed rooms fade, while merged or incompatible
+room polygons crossfade. The transition from post-processing to opening
+generation fades the wall geometry to reveal the saved doors and windows.
+Traffic overlays are available only on the exact stage used for the saved
+evaluation, not during an animated transition.
 
 The overlay uses the saved `architectural_floor_traffic_quality` visualization
 payload. P-03-A's existing evaluation-row and route extraction helpers also allow
@@ -124,6 +136,11 @@ without changing shared visualization infrastructure.
    camera projection.
 9. Navigate away and reopen V-01-A; expect one responsive viewer with no stale
    canvas or duplicate controls.
+10. Open **Replay** for a saved case. Step or play through successful stages and,
+    when saved debug diagnostics include them, changed post-processing results.
+    Toggle **Animate transitions**; compatible rectangular rooms should move and
+    resize smoothly, while incompatible stages replace immediately. Historical
+    runs without processor snapshots continue to show their saved stages.
 
 If the viewer reports an initialization error, confirm the Lab environment has
 NiceGUI installed and that the ignored Three.js installation exists at
@@ -139,8 +156,16 @@ matches route segments with the same endpoints (allowing small coordinate
 rounding differences); partial collinear overlaps with different segmentation
 may remain overlapped. Offsets are bounded and may still overlap in narrow spaces.
 
-There is no stage selection, refinement animation, export control or advanced
-rendering configuration.
+Replay does not morph arbitrary polygon vertices or infer undocumented room
+relationships. Room additions, removals and processor redirects use saved room
+IDs and identity redirects when available; ambiguous or larger scene changes
+use a whole-scene fade. Room floors may transition while surrounding walls stay
+at the source state; the complete architectural model snaps to the exact saved
+destination when each transition completes. Interpolated geometry is
+illustrative, not a generated intermediate solution. Opening transitions reveal
+the completed wall/opening geometry without replaying individual placement order.
+Processor snapshots are optional debug diagnostics, so historical saved runs
+without them replay their available saved stages only.
 
 Display paths use local quadratic corner transitions where the floor and wall
 footprints permit the full stroke width. Tight corners retain their original

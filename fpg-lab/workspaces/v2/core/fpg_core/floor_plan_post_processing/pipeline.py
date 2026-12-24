@@ -263,7 +263,15 @@ def run_pipeline(
                 duration = (perf_counter() - started) * 1000
                 executions.append(
                     ProcessorExecution(
-                        use.processor_id, outcome.status, duration, outcome=outcome
+                        use.processor_id,
+                        outcome.status,
+                        duration,
+                        outcome=outcome,
+                        floor_plan_snapshot=(
+                            copy.deepcopy(plan)
+                            if outcome.status is ProcessorStatus.CHANGED
+                            else None
+                        ),
                     )
                 )
         except Exception as exc:  # noqa: BLE001
