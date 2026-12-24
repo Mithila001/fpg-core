@@ -105,6 +105,8 @@ class VentilationConfig:
     scenario: VentilationScenario = VentilationScenario.NORMAL_USE
 
     def __post_init__(self) -> None:
+        if not isinstance(self.scenario, VentilationScenario):
+            raise ValueError("scenario must be a VentilationScenario")
         dimensions = (
             self.ceiling_height_m, self.standard_door_height_m,
             self.cased_opening_height_m, self.general_window_height_m,
@@ -134,7 +136,12 @@ class VentilationConfig:
         )):
             raise ValueError("pressure coefficients must be finite")
         weights = dict(self.wind_direction_weights)
-        if set(weights) != set(WindDirection) or any(not isfinite(v) or v < 0 for v in weights.values()):
+        if (
+            len(self.wind_direction_weights) != len(WindDirection)
+            or len(weights) != len(WindDirection)
+            or set(weights) != set(WindDirection)
+            or any(not isfinite(v) or v < 0 for v in weights.values())
+        ):
             raise ValueError("wind weights must define all eight directions with non-negative values")
         if abs(sum(weights.values()) - 1.0) > 1e-9:
             raise ValueError("wind direction weights must sum to one")
@@ -212,3 +219,17 @@ class PressureSolverConfig:
             raise ValueError("pressure regularization must be finite and positive")
         if not isfinite(self.minimum_damping) or not 0 < self.minimum_damping <= 1:
             raise ValueError("minimum_damping must be in (0, 1]")
+
+
+@dataclass(frozen=True, slots=True)
+class PhysicalMetricsConfig:
+    stagnant_airflow_tolerance_m3_s: float = 1e-10
+    conservation_residual_tolerance_m3_s: float = 1e-4
+
+    def __post_init__(self) -> None:
+        for name, value in (
+            ("stagnant_airflow_tolerance_m3_s", self.stagnant_airflow_tolerance_m3_s),
+            ("conservation_residual_tolerance_m3_s", self.conservation_residual_tolerance_m3_s),
+        ):
+            if not isfinite(value) or value < 0:
+                raise ValueError(f"{name} must be finite and non-negative")

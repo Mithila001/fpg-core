@@ -5,8 +5,9 @@
 Prepares a reusable airflow network from a finalized `FloorPlan`. This phase
 establishes pressure nodes, exterior boundaries, physical opening connections,
 hallway passages, dimensions, and scenario availability. The single-direction
-solver calculates wind pressure and steady airflow. ACH, air age, and scoring
-remain out of scope.
+solver calculates wind pressure and steady airflow; the metrics operation derives
+air renewal, mean air age, and upstream source attribution. Scoring remains out of
+scope.
 
 ## Public API
 
@@ -17,10 +18,12 @@ from fpg_core.floor_plan_ventilation import (
     WindDirection,
     prepare_airflow_network,
     solve_airflow_network,
+    calculate_physical_metrics,
 )
 
 network = prepare_airflow_network(floor_plan, VentilationConfig())
 solution = solve_airflow_network(network, WindDirection.FRONT, VentilationConfig())
+metrics = calculate_physical_metrics(network, solution)
 ```
 
 `prepare_airflow_network` returns `PreparedAirflowNetwork` and raises
@@ -62,6 +65,9 @@ tolerance `1e-5 m³/s`, relative tolerance `1e-4`, and pressure regularization
 `1e-4 Pa`. At each enclosed node the convergence test is
 `|residual| <= absolute_tolerance + relative_tolerance * sum(abs(incident flows))`.
 `minimum_damping` defaults to `1/1024` and bounds backtracking.
+
+`PhysicalMetricsConfig` defaults to a stagnant-flow threshold of `1e-10 m³/s`
+and a pressure conservation residual threshold of `1e-4 m³/s`.
 
 ## Network interpretation
 
@@ -144,3 +150,140 @@ zero flow. A numerical failure returns `ScenarioStatus.FAILED`; unconverged
 internal pressures and active connection flows are `None`, with diagnostics
 identifying affected nodes and connections. This remains distinct from valid
 zero-flow results.
+
+## Physical airflow metrics
+
+`calculate_physical_metrics(network, pressure_solution, config=None)` consumes a
+matching prepared network and one completed directional pressure solution. It
+does not rerun preparation or pressure solving. The result retains the pressure
+solution and its numerical diagnostics. Positive `DirectedAirflow` values follow
+the pressure connection's signed start-to-end convention; zero, closed, and
+effectively stagnant connections are omitted. An active connection with an
+unavailable flow makes its active component unavailable rather than being treated
+as zero.
+
+For each enclosed room or hallway section, incoming and outgoing flow are sums of
+the retained directed relationships. Outdoor inflow includes exterior and
+veranda boundary nodes; enclosed-room inflow is reported separately. The metrics
+are:
+
+```text
+total_ach = 3600 * total_incoming_m3_s / volume_m3
+direct_outdoor_ach = 3600 * direct_outdoor_incoming_m3_s / volume_m3
+age_based_ach = 3600 / mean_air_age_s
+```
+
+Total ACH includes air from other rooms. Direct outdoor ACH includes only air
+entering directly from an exterior or veranda boundary. Neither is an
+architectural score.
+
+### Mean air age and stagnant nodes
+
+The operation finds nodes reachable by positive directed flow from an outdoor
+boundary, then solves each connected renewed component with NumPy using
+`Qout(i) * age(i) - sum(Q(j -> i) * age(j)) = volume(i)`. Exterior inflow has
+age zero. This keeps upstream room volumes in the downstream age. The
+`stagnant_airflow_tolerance_m3_s` default is `1e-10`; flows at or below it do not
+form directed relationships.
+
+Nodes without a sustained outdoor path are valid stagnant results: mean age is
+`None`, age-based ACH is zero, and status is `MetricAvailability.STAGNANT`.
+Numerical failures use `MetricAvailability.FAILED` and leave unavailable metrics
+as `None`. A conservation residual above the configured tolerance invalidates
+the affected active component. No NaN or infinity is returned as a valid metric.
+
+### Upstream source attribution
+
+The independent source categories are kitchen, bathroom, attached bathroom, and
+garage. For each category, a dense linear mixing system calculates the fraction
+of air arriving from enclosed nodes that previously passed through that category.
+Outdoor inflow starts at zero. Outgoing air from a node in that category is
+marked as one for that category, while that source node's own incoming fraction
+remains the upstream mixture. Category fractions are independent and each is
+bounded to `[0, 1]`; they need not sum to one. These fractions describe transfer
+paths, not pollutant concentrations.
+
+### Hallway room aggregation
+
+`nodes` retains metrics for each hallway section. `rooms` also returns one metric
+record per canonical room identity. Hallway room-level incoming and outgoing
+flows exclude virtual passages between sections of that same hallway, while
+direct outdoor inflow is summed across sections. Aggregate ACH uses aggregate
+boundary inflow and summed volume. Mean age is volume weighted; if any positive
+volume section is stagnant, aggregate age remains unbounded (`None`) and
+age-based ACH is zero. Source fractions are airflow weighted across the hallway
+boundary. `section_node_ids` preserves the section identities.
+
+`PhysicalMetricDiagnostic` reports stagnant renewal, undefined age, significant
+conservation discrepancies, single-opening exchange limitations, and numerical
+metric failures. The model does not add an empirical correction for
+turbulence-driven bidirectional exchange through one opening.
+
+## Multi-direction analysis
+
+`analyze_natural_ventilation(floor_plan, config=None, solver_config=None)` is the
+high-level entry point. It prepares the finalized plan once, then runs pressure
+solving and physical metrics sequentially for all eight values of
+`WindDirection`. The returned `NaturalVentilationAnalysis` retains the prepared
+network, effective configurations, selected operating scenario, configured
+directional weights, every directional pressure and physical result, room
+aggregates, diagnostics, and preparation/directional/total durations.
+
+```python
+from fpg_core.floor_plan_ventilation import (
+    VentilationConfig,
+    VentilationScenario,
+    analyze_natural_ventilation,
+)
+
+analysis = analyze_natural_ventilation(
+    floor_plan,
+    VentilationConfig(scenario=VentilationScenario.OPEN_HOUSE),
+)
+if analysis.status.value == "complete":
+    room_metrics = analysis.rooms
+```
+
+Use `analyze_prepared_airflow_network(network, config=None, solver_config=None)`
+to rerun the eight directions without repeating geometry extraction, hallway
+segmentation, or opening analysis. Solver configuration must retain the prepared
+network's geometry-changing settings; compatible scenario, environmental,
+availability, discharge, and passage-resistance settings can vary under the
+single-direction solver's existing configuration rules. Each request selects
+one scenario, so normal use and open house each run eight directions when
+requested separately. Zero-weight directions are still solved and retained.
+
+The default directional weights are equal (`0.125` each). A custom configuration
+must define each `WindDirection` once, with finite non-negative weights summing
+to one. Weighted means use those values without changing pressure calculations.
+Aggregate records retain directional room metrics and provide weighted means,
+finite minima and maxima, the directions of extrema, and the represented weight.
+The order of directional results follows the `WindDirection` enum; equal extrema
+select the first direction in that order.
+
+Mean air age is represented without infinity: `weighted_mean_unbounded` is true
+when any positive-weight direction is stagnant, and `maximum_unbounded` is true
+when any direction is stagnant (including a zero-weight direction). Finite
+minimum age remains available from renewed directions. Age-based ACH is
+aggregated directly and is not derived from aggregated mean age. Stagnant
+directions remain successful results with zero age-based ACH.
+
+Source attribution summaries retain category-specific fractions, the conditional
+weighted mean over directions where a fraction is defined, its maximum and
+direction, and `coverage_weight`. A partial or unavailable summary does not mean
+zero exposure. Directional results preserve the underlying room fractions.
+
+`AnalysisStatus.COMPLETE` means all eight directions returned valid pressure and
+physical results, including valid zero-flow and stagnant outcomes. A failed
+direction remains in `directions` with its identity, pressure solution, and
+diagnostics; remaining directions still run. Any failed direction makes the
+analysis `INCOMPLETE` when at least one direction succeeded, or `FAILED` when
+none did, even when its configured weight is zero. Aggregates retain finite
+extrema and coverage, and do not renormalize a weighted mean across a failed
+positive-weight direction. Preparation errors continue to raise
+`VentilationPreparationError`.
+
+Hallway room aggregates retain section node IDs and their geometry associations.
+`hallway_sections` provides eight-direction metrics and geometry for each section.
+Verandas remain exterior boundaries and do not receive room aggregates.
+These physical summaries do not set ventilation targets or architectural scores.
