@@ -146,7 +146,7 @@ def test_replay_frames_keep_successful_usable_stages_in_saved_order():
     frames = _replay_frames(_record(), case)
 
     assert [(frame["kind"], frame["name"]) for frame in frames] == [
-        ("stage", "Post-process"),
+        ("stage", "Initial"), ("stage", "Post-process"),
     ]
     assert all(frame["traffic_eligible"] is False for frame in frames)
     assert all(frame["payload"]["rooms"][0]["id"] == "living" for frame in frames)
@@ -183,8 +183,10 @@ def test_replay_includes_changed_processor_snapshots_and_keeps_final_stage():
     frames = _replay_frames(_record(), case)
 
     assert [(frame["kind"], frame["name"]) for frame in frames] == [
-        ("stage", "Initial"), ("processor", "Grid Snap"), ("stage", "Post-process"),
+        ("stage", "Initial"), ("processor", "Grid Snap"),
+        ("stage", "Wall Extension · Post-process complete"),
     ]
+    assert frames[-1]["stage_name"] == "Post-process"
     assert [frame["payload"]["rooms"][0]["id"] for frame in frames] == [
         "before", "middle", "after",
     ]
@@ -398,3 +400,14 @@ def test_label_regions_stay_inside_concave_room():
     assert result["regions"]
     interior = Polygon(ring).buffer(-1.5, join_style=2)
     assert all(interior.covers(box(*region)) for region in result["regions"])
+
+
+def test_replay_preserves_identical_successful_stages():
+    plan = _plan("living")
+    case = {"name": "case-b", "stages": [
+        _stage("Initial", plan), _stage("Refinement 1", plan),
+        _stage("Refinement 2", plan), _stage("Post-process", plan),
+    ]}
+    assert [frame["name"] for frame in _replay_frames(_record(), case)] == [
+        "Initial", "Refinement 1", "Refinement 2", "Post-process",
+    ]

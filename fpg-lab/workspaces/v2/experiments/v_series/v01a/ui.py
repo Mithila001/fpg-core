@@ -80,25 +80,24 @@ def _replay_frames(record, case):
     unique = []
     for frame in frames:
         payload = frame["payload"]
-        geometry = json.dumps(
-            {
-                "boundary": payload.get("boundary"),
-                "rooms": sorted(
-                    (room.get("ring") for room in payload.get("rooms", [])),
-                    key=lambda ring: json.dumps(ring, sort_keys=True),
-                ),
-                "openings": sorted(
-                    (opening.get("ring") for opening in payload.get("openings", [])),
-                    key=lambda ring: json.dumps(ring, sort_keys=True),
-                ),
-            },
-            sort_keys=True, separators=(",", ":"),
-        )
-        if unique and unique[-1]["_geometry"] == geometry:
-            if frame["kind"] == "stage":
-                unique[-1] = {**frame, "_geometry": geometry}
+        geometry = {
+            "boundary": payload.get("boundary"),
+            "rooms": sorted(payload.get("rooms", []), key=lambda room: str(room["id"])),
+            "openings": sorted(payload.get("openings", []), key=lambda opening: str(opening["id"])),
+            "identity_redirects": payload.get("identity_redirects", {}),
+            "wall_footprints": payload.get("wall_footprints"),
+        }
+        same = bool(unique and unique[-1]["_geometry"] == geometry)
+        if same and frame["kind"] == "processor":
             continue
-        unique.append({**frame, "_geometry": geometry})
+        if (same and frame["name"] == "Post-process"
+                and unique[-1]["kind"] == "processor"):
+            # Keep the processor label while retaining the authoritative final payload.
+            frame = {**frame, "name": unique[-1]["name"] + " · Post-process complete",
+                     "stage_name": "Post-process"}
+            unique[-1] = {**frame, "_geometry": geometry}
+        else:
+            unique.append({**frame, "_geometry": geometry})
     for frame in unique:
         frame.pop("_geometry")
     return unique
@@ -612,7 +611,8 @@ def register_pages(*, standalone=False):
                 traffic["units"] = payload.get("units", 10)
                 for frame in frames:
                     frame["traffic_eligible"] = (
-                        frame["name"] == evaluated_stage and traffic.get("available", False)
+                        frame.get("stage_name", frame["name"]) == evaluated_stage
+                        and traffic.get("available", False)
                     )
                     frame["payload"]["traffic"] = (
                         traffic if frame["traffic_eligible"] else {

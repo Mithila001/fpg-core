@@ -170,3 +170,7 @@ without them replay their available saved stages only.
 Display paths use local quadratic corner transitions where the floor and wall
 footprints permit the full stroke width. Tight corners retain their original
 bend when no safe curve fits. Saved evaluation coordinates remain unchanged.
+
+Replay retains successful generation stages even when their geometry is unchanged.
+When the final processor snapshot matches the completed post-processing plan,
+the combined frame retains the processor name and marks post-processing complete.
