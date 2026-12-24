@@ -33,6 +33,7 @@ mandatory end-to-end pipeline, server, CLI, storage layer, or configuration load
 |---|---:|---|
 | `optuna` | `>=3.6` | candidate-search optimization and seeded trials |
 | `ortools` | `>=9.10` | CP-SAT floor-plan and opening solvers |
+| `numpy` | `>=2.0` | numerical array support for airflow features |
 | `shapely` | `>=2.0` | geometry validation, transformation, and scoring |
 
 The package version fallback in an uninstalled source checkout is `0.2.0`; installed
@@ -99,6 +100,7 @@ which mechanism it uses.
 | Floor Plan Solver | [floor_plan_solver.md](reference/floor_plan_solver.md) | `generate_floor_plan`, `analyze_infeasibility` |
 | Floor Plan Post-Processing | [floor_plan_post_processing.md](reference/floor_plan_post_processing.md) | `post_process_floor_plan` |
 | Floor Plan Openings | [floor_plan_openings.md](reference/floor_plan_openings.md) | `generate_openings` |
+| Floor Plan Ventilation | [floor_plan_ventilation.md](reference/floor_plan_ventilation.md) | `prepare_airflow_network` |
 | Geometry Analysis | [geometry_analysis.md](reference/geometry_analysis.md) | `detect_recesses`, `detect_voids`, `WalkingNavigation` |
 | Floor Plan Scoring | [floor_plan_scoring.md](reference/floor_plan_scoring.md) | `score_floor_plan` |
 ## Reusable Example Fixtures

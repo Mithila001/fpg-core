@@ -11,6 +11,7 @@
     "fpg_core.floor_plan_preprocessing",
     "fpg_core.floor_plan_scoring",
     "fpg_core.floor_plan_solver",
+    "fpg_core.floor_plan_ventilation",
     "fpg_core.geometry_analysis",
     "fpg_core.usable_land"
   ],
@@ -467,6 +468,34 @@
         "analyze_infeasibility",
         "build_default_profiles",
         "generate_floor_plan"
+      ]
+    },
+    "fpg_core.floor_plan_ventilation": {
+      "source": "src/fpg_core/floor_plan_ventilation/__init__.py",
+      "export_count": 22,
+      "exports": [
+        "AirflowConnection",
+        "AirflowNode",
+        "HallwaySection",
+        "NodeKind",
+        "ConnectionFlowResult",
+        "NodePressureResult",
+        "NumericalDiagnostic",
+        "OpeningCategory",
+        "PassageResistanceConfig",
+        "PressureNetworkSolution",
+        "PressureReferenceStatus",
+        "PressureSolverConfig",
+        "PreparationDiagnostic",
+        "PreparedAirflowNetwork",
+        "ScenarioStatus",
+        "VentilationConfig",
+        "VentilationPreparationError",
+        "VentilationScenario",
+        "WindDirection",
+        "exterior_boundary_pressures",
+        "prepare_airflow_network",
+        "solve_airflow_network"
       ]
     },
     "fpg_core.geometry_analysis": {
