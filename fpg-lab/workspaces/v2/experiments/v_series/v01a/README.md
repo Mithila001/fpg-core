@@ -11,6 +11,10 @@ geometry, plus adaptive room-name and area labels where they fit.
   shared floor-plan payload and send it to the browser.
 - `traffic.py` reuses P-03-A evaluation extraction and prepares display-only
   walking routes, including modest offsets for shared route segments.
+- `quantities.py` adapts the saved P-03-A opening-generation result to the
+  workspace Core quantity API; configuration and results remain session-only.
+- `quantity_payload.py` serializes Core physical geometry for the existing
+  viewer while Quantities is active.
 - `__main__.py` supports independent launch.
 - `viewer.js` owns the Three.js scene, cameras, controls, resize handling and
   disposal. It renders the floor-plan payload and reports room/opening counts.
@@ -60,11 +64,27 @@ including verandas; hallways remain unlabeled.
 
 The header contains global appearance checkboxes. The fixed sidebar contains
 saved-result selection, camera controls and wall height. The independently
-scrollable visualization tabs include Evaluation and Traffic. Traffic has a
+scrollable visualization tabs include Evaluation, Traffic, Replay and Quantities.
+Quantities reads the saved opening-generation stage through P-03-A's existing
+`export_stage()` adapter and recalculates when a case or session-only quantity
+configuration changes. Configuration dialogs group building geometry, openings,
+each tile category and skirting; physical values use millimetres and wastage uses
+percent. Results include floor areas, wall surfaces, opening schedules, tile
+counts and skirting lengths. The existing viewer uses the same Core wall,
+opening and net room geometry while Quantities is active, and restores its saved
+visualization when leaving the tab. Cases without completed generated openings
+show an unavailable status. Traffic has a
 **Show walking paths** checkbox (off by default), an all-routes or individual
 source-to-destination selector, and route or evaluation-score coloring. Selecting
 one route shows its saved walking distance and score when available. Score colors
 run from red (0) through amber (50) to green (100).
+
+The Quantities tab also provides optional coverage overlays for general and
+bathroom floor tiles, bathroom wall tiles, interior and exterior paintable
+surfaces, and skirting. The floor tile grid is clipped to Core's net room
+geometry, including holes, and is illustrative; quantities remain calculated by
+Core. Changing the overlay mode or grid visibility reuses the saved quantity
+result and preserves the viewer camera.
 
 The independent **Show traffic heatmap** overlay is off by default. It uses the
 original evaluated routes to accumulate relative route density in a smooth,
@@ -141,6 +161,12 @@ without changing shared visualization infrastructure.
     Toggle **Animate transitions**; compatible rectangular rooms should move and
     resize smoothly, while incompatible stages replace immediately. Historical
     runs without processor snapshots continue to show their saved stages.
+11. Open **Quantities** for a case with successful opening generation. Check the
+    grouped measurements and opening counts, edit a setting in each dialog,
+    cancel one edit, apply another and reset settings. Check centered walls,
+    open veranda/garage boundaries, floor thresholds, and the wall cutaway range.
+    Switch cases while the tab stays active; replay should pause, traffic overlays
+    should be disabled, and the viewer camera should remain in place.
 
 If the viewer reports an initialization error, confirm the Lab environment has
 NiceGUI installed and that the ignored Three.js installation exists at

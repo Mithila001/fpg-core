@@ -5,8 +5,8 @@ from itertools import combinations
 from shapely.geometry import Polygon, box
 
 
-def label_regions(ring, units):
-    polygon = Polygon(ring)
+def label_regions(ring, units, *, holes=()):
+    polygon = Polygon(ring, holes)
     # Leave clearance beyond the wall's half thickness.
     interior = polygon.buffer(-0.15 * units, join_style=2)
     regions = []

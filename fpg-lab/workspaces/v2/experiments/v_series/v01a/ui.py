@@ -1,6 +1,7 @@
 """Saved-result selection and browser viewer integration for V-01-A."""
 
 import json
+from dataclasses import replace
 from pathlib import Path
 
 from infrastructure.visualization.floor_plan import floor_plan_payload
@@ -9,6 +10,7 @@ from nicegui import run, ui
 from experiments.p_series.p03a.export import export_stage
 from experiments.p_series.p03a.openings import OPENING_STAGE
 from experiments.p_series.p03a.storage import Store
+from fpg_core.floor_plan_quantities import DEFAULT_QUANTITIES_CONFIG
 from fpg_lab.ui.components import action_button
 from fpg_lab.ui.result_layout import ResultWorkspace
 
@@ -16,6 +18,8 @@ from fpg_lab.ui.result_layout import ResultWorkspace
 from .walls import wall_payload
 from .labels import label_regions
 from .traffic import traffic_payload
+from .quantities import calculate_case_quantities
+from .quantity_payload import quantity_overlay_payload, quantity_payload
 
 
 def _stage_payload(record, case, stage):
@@ -230,7 +234,7 @@ def register_pages(*, standalone=False):
                 reset_button = action_button("Reset", role="subtle", icon="refresh").props(
                     "dense no-caps"
                 ).tooltip("Reset camera")
-            height_label = ui.label("Wall height: 1.0 m").classes("text-sm")
+            height_label = ui.label("Wall cutaway: 1.0 m").classes("text-sm")
             height_slider = ui.slider(min=0, max=2.8, step=0.1, value=1.0).props("label").classes("w-full")
             result_status = ui.label("Loading saved runs…").classes(
                 "text-xs whitespace-pre-wrap lab-muted"
@@ -241,6 +245,7 @@ def register_pages(*, standalone=False):
                 evaluation_tab = ui.tab("Evaluation")
                 traffic_tab = ui.tab("Traffic")
                 replay_tab = ui.tab("Replay")
+                quantities_tab = ui.tab("Quantities")
             with ui.tab_panels(tabs, value=evaluation_tab).classes("v01a-tab-panels"):
                 with ui.tab_panel(evaluation_tab).classes("p-0"):
                     ui.label("No evaluation overlays available yet.").classes("text-sm lab-muted")
@@ -329,6 +334,276 @@ def register_pages(*, standalone=False):
                     replay_previous.set_enabled(False)
                     replay_next.set_enabled(False)
                     replay_last.set_enabled(False)
+                with ui.tab_panel(quantities_tab).classes("p-0"):
+                    with ui.row().classes("w-full items-center justify-between gap-2"):
+                        ui.label("Architectural quantities").classes("text-sm font-semibold")
+                        with ui.button("Configure").props("flat dense no-caps icon=tune"):
+                            with ui.menu() as quantity_menu:
+                                quantity_group_buttons = {
+                                    key: ui.menu_item(
+                                        label,
+                                        on_click=lambda *_, key=key: open_quantity_dialog(key),
+                                    )
+                                    for key, label in (
+                                        ("geometry", "Building geometry"),
+                                        ("openings", "Openings"),
+                                        ("general_floor", "General floor tiles"),
+                                        ("bathroom_floor", "Bathroom floor tiles"),
+                                        ("bathroom_wall", "Bathroom wall tiles"),
+                                        ("skirting", "Skirting"),
+                                    )
+                                }
+                    quantity_status = ui.label("Select a completed saved case.").classes(
+                        "text-xs whitespace-pre-wrap lab-muted"
+                    )
+                    with ui.row().classes("w-full items-center gap-2 flex-wrap"):
+                        quantity_visual_mode = ui.select(
+                            {
+                                "none": "None",
+                                "floor_tiles": "Floor tile coverage",
+                                "bathroom_wall_tiles": "Bathroom wall tiles",
+                                "interior_paintable": "Interior paintable surfaces",
+                                "exterior_paintable": "Exterior paintable surfaces",
+                                "skirting": "Skirting",
+                            },
+                            value="none", label="Visualization",
+                        ).props("outlined dense options-dense").classes("flex-1 min-w-0")
+                        quantity_show_grid = ui.checkbox("Show tile grid", value=False).props(
+                            "dense"
+                        )
+                    with ui.row().classes("items-center gap-3 flex-wrap") as quantity_legend:
+                        quantity_legend_general = ui.label("■ General floor").style("color: #31aaa6")
+                        quantity_legend_bathroom = ui.label("■ Bathroom floor").style("color: #aa7acb")
+                        quantity_legend_wall = ui.label("■ Bathroom wall tiles").style("color: #e7ae50")
+                        quantity_legend_interior = ui.label("■ Interior paintable").style("color: #5c9bd0")
+                        quantity_legend_exterior = ui.label("■ Exterior paintable").style("color: #e27e55")
+                        quantity_legend_skirting = ui.label("■ Skirting").style("color: #a9be59")
+                    quantity_overlay_note = ui.label(
+                        "Tile grid is illustrative; tile counts come from Core."
+                    ).classes("text-[11px] lab-muted")
+                    quantity_show_grid.set_visibility(False)
+                    quantity_legend.set_visibility(False)
+                    quantity_overlay_note.set_visibility(False)
+
+                    quantity_values = {}
+                    quantity_tables = {}
+                    quantity_rows = {}
+
+                    def quantity_row(parent, key, label):
+                        with ui.row().classes("w-full items-baseline justify-between gap-4") as row:
+                            ui.label(label).classes("text-xs lab-muted")
+                            value = ui.label("—").classes(
+                                "text-xs font-medium text-right tabular-nums"
+                            )
+                        quantity_values[key] = value
+                        quantity_rows[key] = row
+
+                    def quantity_table(parent, key, columns):
+                        table = ui.table(columns=columns, rows=[], row_key="id").props(
+                            "dense flat bordered hide-pagination"
+                        ).classes("w-full text-xs")
+                        quantity_tables[key] = table
+
+                    with ui.expansion("Floor areas", icon="square_foot").classes("w-full") as area_group:
+                        with ui.column().classes("w-full gap-1"):
+                            for key, label in (
+                                ("original_area", "Original occupied"),
+                                ("gross_footprint", "Gross physical footprint"),
+                                ("wall_footprint", "Floor-level wall footprint"),
+                                ("net_area", "Net usable floor area"),
+                            ):
+                                quantity_row(area_group, key, label)
+                            quantity_table(area_group, "room_areas", [
+                                {"name": "room", "label": "Room", "field": "room", "align": "left"},
+                                {"name": "area", "label": "Net m²", "field": "area", "align": "right"},
+                            ])
+
+                    for key, title in (
+                        ("general_floor", "General floor tiles"),
+                        ("bathroom_floor", "Bathroom floor tiles"),
+                        ("bathroom_wall", "Bathroom wall tiles"),
+                    ):
+                        with ui.expansion(title, icon="grid_on").classes("w-full") as group:
+                            with ui.column().classes("w-full gap-1"):
+                                for field, label in (
+                                    ("net", "Net coverage"),
+                                    ("required_area", "Coverage incl. wastage"),
+                                    ("gross", "Gross coverage"),
+                                    ("deduction", "Opening deductions"),
+                                    ("dimensions", "Tile dimensions"),
+                                    ("height", "Tiling height"),
+                                    ("minimum", "Minimum tile count"),
+                                    ("purchase", "Purchase quantity"),
+                                    ("wastage", "Wastage"),
+                                ):
+                                    quantity_row(group, f"{key}_{field}", label)
+
+                    with ui.expansion("Wall surfaces", icon="wallpaper").classes("w-full") as wall_group:
+                        with ui.column().classes("w-full gap-1"):
+                            for key, label in (
+                                ("interior_gross", "Interior gross"),
+                                ("interior_deduction", "Interior opening deductions"),
+                                ("interior_net", "Interior net"),
+                                ("exterior_gross", "Exterior gross"),
+                                ("exterior_deduction", "Exterior opening deductions"),
+                                ("exterior_net", "Exterior net"),
+                                ("paintable_interior", "Paintable interior"),
+                                ("paintable_exterior", "Paintable exterior"),
+                            ):
+                                quantity_row(wall_group, key, label)
+
+                    with ui.expansion("Doors and windows", icon="door_front").classes("w-full") as opening_group:
+                        with ui.column().classes("w-full gap-1"):
+                            quantity_table(opening_group, "openings", [
+                                {"name": "category", "label": "Category", "field": "category", "align": "left"},
+                                {"name": "size", "label": "W × H m", "field": "size", "align": "right"},
+                                {"name": "sill", "label": "Sill m", "field": "sill", "align": "right"},
+                                {"name": "count", "label": "Count", "field": "count", "align": "right"},
+                            ])
+
+                    with ui.expansion("Skirting", icon="straighten").classes("w-full") as skirting_group:
+                        with ui.column().classes("w-full gap-1"):
+                            for key, label in (
+                                ("skirting_gross", "Gross eligible"),
+                                ("skirting_deduction", "Opening deductions"),
+                                ("skirting_net", "Net required"),
+                                ("skirting_purchase", "Including wastage"),
+                                ("skirting_net_ft", "Net linear feet"),
+                                ("skirting_purchase_ft", "Purchase linear feet"),
+                            ):
+                                quantity_row(skirting_group, key, label)
+
+
+        quantity_fields = {
+            "geometry": (
+                (("wall_thickness",), "Uniform wall thickness", "project_mm"),
+                (("wall_height",), "Physical wall height", "metre_mm"),
+            ),
+            "openings": (
+                (("door_height",), "Door height", "metre_mm"),
+                (("cased_opening_height",), "Cased opening height", "metre_mm"),
+                (("window_height",), "General window height", "metre_mm"),
+                (("window_sill_height",), "General window sill", "metre_mm"),
+                (("bathroom_window_height",), "Bathroom window height", "metre_mm"),
+                (("bathroom_window_sill_height",), "Bathroom window sill", "metre_mm"),
+            ),
+            "general_floor": (
+                (("general_floor_tiles", "width"), "Tile width", "project_mm"),
+                (("general_floor_tiles", "length"), "Tile length", "project_mm"),
+                (("general_floor_tile_wastage",), "Wastage", "percent"),
+            ),
+            "bathroom_floor": (
+                (("bathroom_floor_tiles", "width"), "Tile width", "project_mm"),
+                (("bathroom_floor_tiles", "length"), "Tile length", "project_mm"),
+                (("bathroom_floor_tile_wastage",), "Wastage", "percent"),
+            ),
+            "bathroom_wall": (
+                (("bathroom_wall_tiles", "width"), "Tile width", "project_mm"),
+                (("bathroom_wall_tiles", "length"), "Tile length", "project_mm"),
+                (("bathroom_tiling_height",), "Tiling height", "metre_mm"),
+                (("bathroom_wall_tile_wastage",), "Wastage", "percent"),
+            ),
+            "skirting": ((("skirting_wastage",), "Wastage", "percent"),),
+        }
+
+        def config_value(config, path):
+            value = config
+            for part in path:
+                value = getattr(value, part)
+            return value
+
+        def display_value(value, unit):
+            factor = {"project_mm": 100, "metre_mm": 1000, "percent": 100}[unit]
+            return value * factor
+
+        def config_value_from_display(value, unit):
+            factor = {"project_mm": 100, "metre_mm": 1000, "percent": 100}[unit]
+            return value / factor
+
+        quantity_config = {"value": DEFAULT_QUANTITIES_CONFIG}
+        quantity_dialogs = {}
+        quantity_dialog_bases = {}
+        quantity_dialog_fields = {}
+
+        group_labels = {
+            "geometry": "Building geometry",
+            "openings": "Openings",
+            "general_floor": "General floor tiles",
+            "bathroom_floor": "Bathroom floor tiles",
+            "bathroom_wall": "Bathroom wall tiles",
+            "skirting": "Skirting",
+        }
+        for group_key, fields in quantity_fields.items():
+            with ui.dialog().props("persistent") as dialog, ui.card().classes("w-[26rem] max-w-full"):
+                ui.label(group_labels[group_key]).classes("text-base font-semibold")
+                error = ui.label().classes("text-xs text-rose-300 whitespace-pre-wrap")
+                controls = []
+                for path, label, unit in fields:
+                    suffix = "%" if unit == "percent" else "mm"
+                    control = ui.number(label).props(
+                        f'outlined dense suffix="{suffix}"'
+                    ).classes("w-full")
+                    controls.append((path, unit, control))
+                with ui.row().classes("w-full justify-between flex-wrap"):
+                    action_button("Reset group", role="subtle").props("dense no-caps").on_click(
+                        lambda *_, key=group_key: reset_quantity_group(key)
+                    )
+                    action_button("Reset all", role="subtle").props("dense no-caps").on_click(
+                        lambda *_, key=group_key: reset_all_quantity_settings(key)
+                    )
+                with ui.row().classes("w-full justify-end"):
+                    action_button("Cancel", role="subtle", on_click=dialog.close).props(
+                        "dense no-caps"
+                    )
+                    action_button("Apply", role="main").props("dense no-caps").on_click(
+                        lambda *_, key=group_key: apply_quantity_settings(key)
+                    )
+            quantity_dialogs[group_key] = (dialog, error)
+            quantity_dialog_fields[group_key] = controls
+
+        def fill_quantity_dialog(key, config):
+            for path, unit, control in quantity_dialog_fields[key]:
+                control.value = display_value(config_value(config, path), unit)
+                control.update()
+
+        def open_quantity_dialog(key):
+            quantity_dialog_bases[key] = quantity_config["value"]
+            quantity_dialogs[key][1].set_text("")
+            fill_quantity_dialog(key, quantity_config["value"])
+            quantity_dialogs[key][0].open()
+
+        def reset_quantity_group(key):
+            for path, unit, control in quantity_dialog_fields[key]:
+                control.value = display_value(config_value(DEFAULT_QUANTITIES_CONFIG, path), unit)
+                control.update()
+
+        def reset_all_quantity_settings(key):
+            quantity_dialog_bases[key] = DEFAULT_QUANTITIES_CONFIG
+            fill_quantity_dialog(key, DEFAULT_QUANTITIES_CONFIG)
+
+        async def apply_quantity_settings(key):
+            candidate = quantity_dialog_bases[key]
+            try:
+                updates = {}
+                nested_updates = {}
+                for path, unit, control in quantity_dialog_fields[key]:
+                    if control.value is None:
+                        raise ValueError(f"{group_labels[key]} values are required")
+                    value = config_value_from_display(float(control.value), unit)
+                    if len(path) == 1:
+                        updates[path[0]] = value
+                    else:
+                        nested_updates.setdefault(path[0], {})[path[1]] = value
+                for parent, values in nested_updates.items():
+                    updates[parent] = replace(getattr(candidate, parent), **values)
+                candidate = replace(candidate, **updates)
+            except (TypeError, ValueError) as exc:
+                quantity_dialogs[key][1].set_text(str(exc))
+                return
+            quantity_config["value"] = candidate
+            quantity_dialogs[key][0].close()
+            if active_context_tab.get("value") == "Quantities":
+                await refresh_quantities()
 
         client = ui.context.client
         await client.connected()
@@ -353,6 +628,292 @@ def register_pages(*, standalone=False):
         replay_selection_generation = 0
         replay_transition_pending = False
         replay_timer = None
+        active_context_tab = {"value": "Evaluation"}
+        viewer_payload_version = 0
+        quantity_overlay_version = 0
+        quantity_cache = {
+            "key": None, "result": None, "pending_key": None,
+            "geometry_key": None, "overlay_key": None, "generation": 0,
+        }
+
+        def area_text(value):
+            return f"{value:.2f} m²"
+
+        def length_text(value):
+            return f"{value:.2f} m"
+
+        def show_quantity(key, value):
+            quantity_values[key].set_text(value)
+
+        def render_quantities(result, config):
+            areas = result.measurements.floor_areas
+            for key, value in (
+                ("original_area", areas.original_occupied_area_m2),
+                ("gross_footprint", areas.gross_building_footprint_m2),
+                ("wall_footprint", areas.floor_level_wall_footprint_m2),
+                ("net_area", areas.total_net_usable_area_m2),
+            ):
+                show_quantity(key, area_text(value))
+            quantity_tables["room_areas"].rows = [
+                {
+                    "id": str(item.room_id),
+                    "room": f"{item.room_id} ({item.room_type.value.replace('_', ' ')})",
+                    "area": f"{item.net_area_m2:.2f}",
+                }
+                for item in areas.rooms
+            ]
+            quantity_tables["room_areas"].update()
+
+            tile_groups = (
+                ("general_floor", result.materials.general_floor_tiles, config.general_floor_tiles),
+                ("bathroom_floor", result.materials.bathroom_floor_tiles, config.bathroom_floor_tiles),
+                ("bathroom_wall", result.materials.bathroom_wall_tiles, config.bathroom_wall_tiles),
+            )
+            for key, tile, dimensions in tile_groups:
+                show_quantity(f"{key}_net", area_text(tile.net_coverage_area_m2))
+                show_quantity(f"{key}_required_area", area_text(tile.required_coverage_area_m2))
+                show_quantity(
+                    f"{key}_dimensions",
+                    f"{dimensions.width * 100:.0f} × {dimensions.length * 100:.0f} mm",
+                )
+                show_quantity(f"{key}_minimum", f"{tile.minimum_tile_count:,} tiles")
+                show_quantity(f"{key}_purchase", f"{tile.purchase_tile_count:,} tiles")
+                show_quantity(f"{key}_wastage", f"{tile.wastage_fraction:.0%}")
+            bathroom_wall = result.materials.bathroom_wall_tiles
+            show_quantity("bathroom_wall_gross", area_text(bathroom_wall.gross_coverage_area_m2))
+            show_quantity("bathroom_wall_deduction", area_text(bathroom_wall.opening_deduction_area_m2))
+            show_quantity("bathroom_wall_height", f"{config.bathroom_tiling_height * 1000:.0f} mm")
+
+            for key, measurement in (
+                ("interior", result.measurements.interior_walls),
+                ("exterior", result.measurements.exterior_walls),
+            ):
+                show_quantity(f"{key}_gross", area_text(measurement.gross_area_m2))
+                show_quantity(f"{key}_deduction", area_text(measurement.opening_deduction_m2))
+                show_quantity(f"{key}_net", area_text(measurement.net_area_m2))
+            show_quantity("paintable_interior", area_text(result.measurements.paintable_walls.interior_net_area_m2))
+            show_quantity("paintable_exterior", area_text(result.measurements.paintable_walls.exterior_net_area_m2))
+
+            quantity_tables["openings"].rows = [
+                {
+                    "id": str(index),
+                    "category": group.category.value.replace("_", " ").title(),
+                    "size": f"{group.width_m:.2f} × {group.height_m:.2f}",
+                    "sill": "—" if group.sill_height_m is None else f"{group.sill_height_m:.2f}",
+                    "count": str(group.count),
+                }
+                for index, group in enumerate(result.measurements.opening_counts)
+            ]
+            quantity_tables["openings"].update()
+
+            skirting = result.materials.skirting
+            for key, value in (
+                ("skirting_gross", length_text(skirting.gross_eligible_length_m)),
+                ("skirting_deduction", length_text(skirting.opening_deduction_m)),
+                ("skirting_net", length_text(skirting.net_required_length_m)),
+                ("skirting_purchase", length_text(skirting.purchase_length_m)),
+                ("skirting_net_ft", f"{skirting.net_required_length_ft:.2f} ft"),
+                ("skirting_purchase_ft", f"{skirting.purchase_length_ft:.2f} ft"),
+            ):
+                show_quantity(key, value)
+
+            hidden_rows = {
+                "general_floor": ("gross", "deduction", "height"),
+                "bathroom_floor": ("gross", "deduction", "height"),
+                "bathroom_wall": (),
+            }
+            for group, fields in hidden_rows.items():
+                for field in fields:
+                    quantity_rows[f"{group}_{field}"].set_visibility(False)
+            quantity_status.set_text("Quantities calculated from the completed opening-generation floor plan.")
+
+        def quantity_geometry_key(run_id, case_index, config):
+            dimensions = (
+                config.wall_thickness,
+                config.wall_height,
+                config.door_height,
+                config.cased_opening_height,
+                config.window_height,
+                config.window_sill_height,
+                config.bathroom_window_height,
+                config.bathroom_window_sill_height,
+            )
+            return run_id, case_index, dimensions
+
+        async def set_wall_cutaway_limit(maximum):
+            height_slider.props.update({"max": maximum})
+            height_slider.value = min(float(height_slider.value or 0), maximum)
+            height_slider.update()
+            height_label.set_text(f"Wall cutaway: {height_slider.value:.1f} m")
+            await viewer_control("setSetting", "wallHeightMax", maximum)
+            await viewer_control("setSetting", "wallHeight", height_slider.value)
+
+        async def synchronize_quantity_viewer(result, config, generation):
+            if (
+                active_context_tab["value"] != "Quantities"
+                or generation != quantity_cache["generation"]
+                or record is None
+                or not isinstance(case_picker.value, int)
+            ):
+                return
+            run_id = run_picker.value
+            case_index = case_picker.value
+            geometry_key = quantity_geometry_key(run_id, case_index, config)
+            if quantity_cache["geometry_key"] == geometry_key:
+                return
+            cases = record.get("cases") or []
+            if not 0 <= case_index < len(cases):
+                return
+            saved_record, saved_case = record, cases[case_index]
+            try:
+                payload = await run.io_bound(
+                    quantity_payload, saved_record, saved_case, result
+                )
+            except Exception as exc:
+                if generation == quantity_cache["generation"]:
+                    quantity_status.set_text(f"Physical geometry unavailable: {exc}")
+                    quantity_cache["geometry_key"] = None
+                    await update_viewer(None, preserve_camera=True)
+                return
+            if (
+                generation != quantity_cache["generation"]
+                or active_context_tab["value"] != "Quantities"
+            ):
+                return
+            try:
+                await set_wall_cutaway_limit(config.wall_height)
+                sent = await update_viewer(payload, preserve_camera=True)
+            except (RuntimeError, TypeError, ValueError) as exc:
+                quantity_status.set_text(f"Physical geometry could not be displayed: {exc}")
+                return
+            if sent and generation == quantity_cache["generation"]:
+                quantity_cache["geometry_key"] = geometry_key
+                quantity_cache["overlay_key"] = None
+            elif not sent and generation == quantity_cache["generation"]:
+                quantity_status.set_text("Physical geometry could not be displayed.")
+
+        def update_quantity_legend(mode, show_grid):
+            floor_mode = mode == "floor_tiles"
+            quantity_show_grid.set_visibility(floor_mode)
+            quantity_overlay_note.set_visibility(floor_mode and show_grid)
+            quantity_legend.set_visibility(mode != "none")
+            quantity_legend_general.set_visibility(floor_mode)
+            quantity_legend_bathroom.set_visibility(floor_mode)
+            quantity_legend_wall.set_visibility(mode == "bathroom_wall_tiles")
+            quantity_legend_interior.set_visibility(mode == "interior_paintable")
+            quantity_legend_exterior.set_visibility(mode == "exterior_paintable")
+            quantity_legend_skirting.set_visibility(mode == "skirting")
+
+        def quantity_overlay_key(run_id, case_index, config, mode, show_grid):
+            return (
+                run_id,
+                case_index,
+                mode,
+                bool(show_grid and mode == "floor_tiles"),
+                config.wall_thickness,
+                config.wall_height,
+                config.door_height,
+                config.cased_opening_height,
+                config.window_height,
+                config.window_sill_height,
+                config.bathroom_window_height,
+                config.bathroom_window_sill_height,
+                config.general_floor_tiles,
+                config.bathroom_floor_tiles,
+                config.bathroom_wall_tiles,
+                config.bathroom_tiling_height,
+            )
+
+        async def refresh_quantity_overlay(result, config, generation):
+            nonlocal quantity_overlay_version
+            mode = quantity_visual_mode.value or "none"
+            show_grid = bool(quantity_show_grid.value and mode == "floor_tiles")
+            update_quantity_legend(mode, show_grid)
+            if (
+                active_context_tab["value"] != "Quantities"
+                or generation != quantity_cache["generation"]
+            ):
+                return
+            key = quantity_overlay_key(run_picker.value, case_picker.value, config, mode, show_grid)
+            if quantity_cache["overlay_key"] == key:
+                return
+            try:
+                payload = await run.io_bound(
+                    quantity_overlay_payload, result, config, mode, show_grid=show_grid
+                )
+            except Exception as exc:
+                if generation == quantity_cache["generation"]:
+                    quantity_status.set_text(f"Quantity overlay unavailable: {exc}")
+                return
+            if (
+                generation != quantity_cache["generation"]
+                or active_context_tab["value"] != "Quantities"
+            ):
+                return
+            quantity_overlay_version += 1
+            try:
+                sent = await viewer_control(
+                    "setQuantityOverlay", payload, quantity_overlay_version
+                )
+            except (RuntimeError, TypeError, ValueError) as exc:
+                quantity_status.set_text(f"Quantity overlay could not be displayed: {exc}")
+                return
+            if sent is not False and generation == quantity_cache["generation"]:
+                quantity_cache["overlay_key"] = key
+
+        async def refresh_quantities():
+            if record is None or not isinstance(case_picker.value, int):
+                quantity_status.set_text("Select a completed saved case with generated openings.")
+                quantity_cache["geometry_key"] = None
+                if active_context_tab["value"] == "Quantities":
+                    await update_viewer(None, preserve_camera=True)
+                return
+            cases = record.get("cases") or []
+            index = case_picker.value
+            if not 0 <= index < len(cases):
+                quantity_status.set_text("The selected case is unavailable.")
+                quantity_cache["geometry_key"] = None
+                await update_viewer(None, preserve_camera=True)
+                return
+            config = quantity_config["value"]
+            key = (run_picker.value, index, config)
+            if quantity_cache["key"] == key and quantity_cache["result"] is not None:
+                render_quantities(quantity_cache["result"], config)
+                await synchronize_quantity_viewer(
+                    quantity_cache["result"], config, quantity_cache["generation"]
+                )
+                await refresh_quantity_overlay(
+                    quantity_cache["result"], config, quantity_cache["generation"]
+                )
+                return
+            if quantity_cache["pending_key"] == key:
+                return
+            quantity_cache["generation"] += 1
+            generation = quantity_cache["generation"]
+            quantity_cache["pending_key"] = key
+            quantity_status.set_text("Calculating quantities…")
+            try:
+                result = await run.io_bound(
+                    calculate_case_quantities, record, cases[index], config
+                )
+            except Exception as exc:
+                if generation == quantity_cache["generation"]:
+                    quantity_cache["pending_key"] = None
+                    quantity_cache["key"] = None
+                    quantity_cache["result"] = None
+                    quantity_cache["geometry_key"] = None
+                    quantity_status.set_text(f"Quantities unavailable: {exc}")
+                    if active_context_tab["value"] == "Quantities":
+                        await update_viewer(None, preserve_camera=True)
+                return
+            if generation != quantity_cache["generation"]:
+                return
+            quantity_cache["pending_key"] = None
+            quantity_cache["key"] = key
+            quantity_cache["result"] = result
+            render_quantities(result, config)
+            await synchronize_quantity_viewer(result, config, generation)
+            await refresh_quantity_overlay(result, config, generation)
 
         def update_replay_controls():
             count = len(replay_frames)
@@ -385,7 +946,11 @@ def register_pages(*, standalone=False):
 
         def update_traffic_availability():
             available = current_traffic.get("available", False)
-            enabled = available and replay_traffic_allowed
+            enabled = (
+                available
+                and replay_traffic_allowed
+                and active_context_tab["value"] != "Quantities"
+            )
             if not available:
                 traffic_message.set_text(current_traffic.get("message", ""))
             elif not replay_traffic_allowed:
@@ -513,11 +1078,12 @@ def register_pages(*, standalone=False):
             route = (routes[int(selected)] if selected is not None and str(selected).isdigit()
                      and int(selected) < len(routes) else None)
             active = (current_traffic.get("available", False) and replay_traffic_allowed
+                      and active_context_tab["value"] != "Quantities"
                       and (show_paths.value or show_heatmap.value))
             update_traffic_availability()
-            heatmap_controls.set_visibility(current_traffic.get("available", False) and show_heatmap.value)
-            heatmap_opacity.set_enabled(current_traffic.get("available", False) and show_heatmap.value)
-            heatmap_spread.set_enabled(current_traffic.get("available", False) and show_heatmap.value)
+            heatmap_controls.set_visibility(active and show_heatmap.value)
+            heatmap_opacity.set_enabled(active and show_heatmap.value)
+            heatmap_spread.set_enabled(active and show_heatmap.value)
             highlight_route.set_enabled(active and show_paths.value and route is not None)
             if not route or not replay_traffic_allowed:
                 route_detail.set_text("")
@@ -535,24 +1101,33 @@ def register_pages(*, standalone=False):
             score_legend.set_visibility(
                 replay_traffic_allowed and color_picker.value == "score"
                 and current_traffic.get("available", False)
+                and active_context_tab["value"] != "Quantities"
             )
 
         async def change_traffic(_event=None):
             update_route_detail()
+            traffic_visible = (
+                replay_traffic_allowed and active_context_tab["value"] != "Quantities"
+            )
             await viewer_control("setTraffic", {
-                "visible": replay_traffic_allowed and show_paths.value,
-                "heatmap": replay_traffic_allowed and show_heatmap.value,
+                "visible": traffic_visible and show_paths.value,
+                "heatmap": traffic_visible and show_heatmap.value,
                 "opacity": heatmap_opacity.value / 100,
                 "spread": heatmap_spread.value,
                 "route": route_picker.value,
                 "colorBy": color_picker.value,
                 "muteRooms": mute_rooms.value,
-                "highlight": replay_traffic_allowed and highlight_route.value,
+                "highlight": traffic_visible and highlight_route.value,
             })
 
         async def update_viewer(payload, *, preserve_camera=False):
+            nonlocal viewer_payload_version
+            viewer_payload_version += 1
             try:
-                options = '{"preserveCamera":true}' if preserve_camera else "{}"
+                options = json.dumps({
+                    "preserveCamera": preserve_camera,
+                    "payloadVersion": viewer_payload_version,
+                })
                 result = await ui.run_javascript(
                     f"import({json.dumps(viewer_url)}).then(module => "
                     f"module.update(getHtmlElement({viewport.id}),"
@@ -560,6 +1135,8 @@ def register_pages(*, standalone=False):
                 )
             except (TypeError, ValueError, RuntimeError) as exc:
                 result_status.set_text(f"Could not send the floor-plan payload: {exc}")
+                return False
+            if result is False:
                 return False
             if isinstance(result, dict):
                 payload_status.set_text(
@@ -571,13 +1148,23 @@ def register_pages(*, standalone=False):
         async def render_case():
             nonlocal replay_frames, replay_index, replay_traffic_allowed, replay_selection_generation
             nonlocal replay_transition_pending
+            quantity_cache["generation"] += 1
+            quantity_cache["pending_key"] = None
+            if active_context_tab["value"] == "Quantities":
+                quantity_cache["geometry_key"] = None
+                quantity_status.set_text("Loading physical geometry for the selected case…")
+                await update_viewer(None, preserve_camera=True)
             replay_selection_generation += 1
             replay_transition_pending = False
             if record is None or case_picker.value is None:
                 result_status.set_text("Select a saved run and case.")
                 clear_replay()
                 update_traffic_controls({"available": False, "message": "Select a saved case.", "routes": []})
-                await update_viewer(None)
+                await update_viewer(
+                    None, preserve_camera=active_context_tab["value"] == "Quantities"
+                )
+                if active_context_tab["value"] == "Quantities":
+                    await refresh_quantities()
                 return
 
             cases = record.get("cases") or []
@@ -586,7 +1173,11 @@ def register_pages(*, standalone=False):
                 result_status.set_text("The selected case is unavailable.")
                 clear_replay()
                 update_traffic_controls({"available": False, "message": "Selected case is unavailable.", "routes": []})
-                await update_viewer(None)
+                await update_viewer(
+                    None, preserve_camera=active_context_tab["value"] == "Quantities"
+                )
+                if active_context_tab["value"] == "Quantities":
+                    await refresh_quantities()
                 return
             case = cases[index]
             name = str(case.get("name") or f"Case {index + 1}")
@@ -600,7 +1191,11 @@ def register_pages(*, standalone=False):
                     update_traffic_controls({"available": False,
                                               "message": "No usable stage floor plans are available.",
                                               "routes": []})
-                    await update_viewer(None)
+                    await update_viewer(
+                        None, preserve_camera=active_context_tab["value"] == "Quantities"
+                    )
+                    if active_context_tab["value"] == "Quantities":
+                        await refresh_quantities()
                     return
                 replay_frames = frames
                 replay_index = len(frames) - 1
@@ -624,13 +1219,21 @@ def register_pages(*, standalone=False):
                 replay_traffic_allowed = frames[-1]["traffic_eligible"]
                 update_replay_controls()
                 update_traffic_controls(traffic)
-                sent = await update_viewer(payload)
+                sent = (
+                    True
+                    if active_context_tab["value"] == "Quantities"
+                    else await update_viewer(payload)
+                )
             except (KeyError, TypeError, ValueError, AttributeError) as exc:
                 result_status.set_text(f"Saved floor-plan data is invalid: {exc}")
                 clear_replay()
                 update_traffic_controls({"available": False,
                                          "message": "Saved case data is invalid.", "routes": []})
-                await update_viewer(None)
+                await update_viewer(
+                    None, preserve_camera=active_context_tab["value"] == "Quantities"
+                )
+                if active_context_tab["value"] == "Quantities":
+                    await refresh_quantities()
                 return
             if not sent:
                 return
@@ -638,13 +1241,48 @@ def register_pages(*, standalone=False):
             result_status.set_text(
                 f"Run #{run_picker.value} · {name} · {case.get('status', 'unknown')}"
             )
+            if active_context_tab["value"] == "Quantities":
+                await refresh_quantities()
+
+        async def change_context_tab(event):
+            nonlocal replay_traffic_allowed
+            selected = str(event.value)
+            was_quantities = active_context_tab["value"] == "Quantities"
+            active_context_tab["value"] = selected
+            if selected == "Quantities":
+                await pause_replay()
+                await set_wall_cutaway_limit(quantity_config["value"].wall_height)
+                replay_traffic_allowed = False
+                update_traffic_availability()
+                await change_traffic()
+                await refresh_quantities()
+            elif was_quantities:
+                quantity_cache["generation"] += 1
+                quantity_cache["pending_key"] = None
+                quantity_cache["geometry_key"] = None
+                await set_wall_cutaway_limit(2.8)
+                normal_payload = (
+                    replay_frames[replay_index]["payload"] if replay_frames else None
+                )
+                await update_viewer(normal_payload, preserve_camera=True)
+                replay_traffic_allowed = bool(
+                    replay_frames and replay_frames[replay_index]["traffic_eligible"]
+                )
+                update_traffic_availability()
+                await change_traffic()
 
         async def load_run(run_id):
             nonlocal record, load_generation
             await pause_replay()
             clear_replay()
             load_generation += 1
+            quantity_cache["generation"] += 1
+            quantity_cache["pending_key"] = None
+            quantity_cache["geometry_key"] = None
             generation = load_generation
+            if active_context_tab["value"] == "Quantities":
+                quantity_status.set_text("Loading the selected saved run…")
+                await update_viewer(None, preserve_camera=True)
             if run_id is None:
                 record = None
                 case_picker.options = {}
@@ -654,7 +1292,10 @@ def register_pages(*, standalone=False):
                 update_traffic_controls({
                     "available": False, "message": "Select a saved case.", "routes": [],
                 })
-                await update_viewer(None)
+                quantity_status.set_text("Select a completed saved case with generated openings.")
+                await update_viewer(
+                    None, preserve_camera=active_context_tab["value"] == "Quantities"
+                )
                 return
             try:
                 loaded = await run.io_bound(store.read_run, int(run_id))
@@ -665,8 +1306,11 @@ def register_pages(*, standalone=False):
                     case_picker.value = None
                     case_picker.update()
                     result_status.set_text(f"Could not load run #{run_id}: {exc}")
+                    quantity_status.set_text("Quantities unavailable: the saved run could not be loaded.")
                     update_traffic_controls({"available": False, "message": "Run could not be loaded.", "routes": []})
-                    await update_viewer(None)
+                    await update_viewer(
+                        None, preserve_camera=active_context_tab["value"] == "Quantities"
+                    )
                 return
             if generation != load_generation:
                 return
@@ -679,8 +1323,11 @@ def register_pages(*, standalone=False):
                 case_picker.value = None
                 case_picker.update()
                 result_status.set_text(f"Run #{run_id} contains invalid saved case data.")
+                quantity_status.set_text("Quantities unavailable: saved case data is invalid.")
                 update_traffic_controls({"available": False, "message": "Saved case data is invalid.", "routes": []})
-                await update_viewer(None)
+                await update_viewer(
+                    None, preserve_camera=active_context_tab["value"] == "Quantities"
+                )
                 return
             loaded["cases"] = cases
             record = loaded
@@ -693,8 +1340,11 @@ def register_pages(*, standalone=False):
             case_picker.update()
             if not cases:
                 result_status.set_text("This run has no saved cases.")
+                quantity_status.set_text("This run has no saved cases.")
                 update_traffic_controls({"available": False, "message": "This run has no saved cases.", "routes": []})
-                await update_viewer(None)
+                await update_viewer(
+                    None, preserve_camera=active_context_tab["value"] == "Quantities"
+                )
             else:
                 await render_case()
 
@@ -741,13 +1391,39 @@ def register_pages(*, standalone=False):
 
         async def viewer_control(method, *args):
             arguments = ",".join(json.dumps(arg) for arg in args)
-            await ui.run_javascript(
+            return await ui.run_javascript(
                 f"import({json.dumps(viewer_url)}).then(module => "
                 f"module.{method}(getHtmlElement({viewport.id}),{arguments}))"
             )
 
+        async def refresh_selected_quantity_overlay():
+            mode = quantity_visual_mode.value or "none"
+            show_grid = bool(quantity_show_grid.value and mode == "floor_tiles")
+            update_quantity_legend(mode, show_grid)
+            if (
+                active_context_tab["value"] == "Quantities"
+                and quantity_cache["result"] is not None
+            ):
+                await refresh_quantity_overlay(
+                    quantity_cache["result"], quantity_config["value"],
+                    quantity_cache["generation"],
+                )
+            else:
+                nonlocal quantity_overlay_version
+                quantity_overlay_version += 1
+                await viewer_control(
+                    "setQuantityOverlay", {"mode": "none"}, quantity_overlay_version
+                )
+            await viewer_control("setSetting", "quantityGrid", show_grid)
+
+        async def change_quantity_visual(_event):
+            await refresh_selected_quantity_overlay()
+
+        async def change_quantity_grid(_event):
+            await refresh_selected_quantity_overlay()
+
         async def change_height(event):
-            height_label.set_text(f"Wall height: {event.value:.1f} m")
+            height_label.set_text(f"Wall cutaway: {event.value:.1f} m")
             await viewer_control("setSetting", "wallHeight", event.value)
 
         async def change_view(event):
@@ -783,6 +1459,9 @@ def register_pages(*, standalone=False):
 
         run_picker.on_value_change(change_run)
         case_picker.on_value_change(change_case)
+        tabs.on_value_change(change_context_tab)
+        quantity_visual_mode.on_value_change(change_quantity_visual)
+        quantity_show_grid.on_value_change(change_quantity_grid)
         camera_picker.on_value_change(change_camera)
         reset_button.on_click(reset_camera)
 

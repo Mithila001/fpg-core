@@ -139,6 +139,8 @@ async function createViewer(container, controlsUrl, projection) {
 
   const model = new THREE.Group();
   scene.add(model);
+  const quantityOverlay = new THREE.Group();
+  model.add(quantityOverlay);
   const grid = new THREE.GridHelper(14, 14, 0x59616d, 0x363b44);
   grid.rotation.x = Math.PI / 2;
   grid.position.z = GRID_Z;
@@ -146,12 +148,14 @@ async function createViewer(container, controlsUrl, projection) {
 
   const state = {
     container, scene, camera, renderer, controls, OrbitControls, projection, disposed: false,
-    frame: 0, payload: null, resizeObserver: null, onPageHide: null,
+    frame: 0, payload: null, payloadVersion: 0, quantityOverlay, quantityOverlayVersion: 0,
+    resizeObserver: null, onPageHide: null,
     model, grid, modelRadius: 5, viewHeight: 12, spatialOrigin: null,
     transition: null,
-    settings: { wallHeight: 1, walls: true, colors: true, grid: true, edges: true, foundation: true, labels: true,
+    settings: { wallHeight: 1, wallHeightMax: 2.8, walls: true, colors: true, grid: true, edges: true, foundation: true, labels: true,
       trafficVisible: false, trafficHeatmap: false, heatmapOpacity: 0.85, heatSpread: 0.3,
-      trafficRoute: "all", trafficColorBy: "route", trafficMuteRooms: true, trafficHighlight: false },
+      trafficRoute: "all", trafficColorBy: "route", trafficMuteRooms: true, trafficHighlight: false,
+      quantityGrid: false },
   };
   state.resizeObserver = new ResizeObserver(() => resize(state));
   state.resizeObserver.observe(container);
@@ -718,6 +722,10 @@ export function transitionTo(container, payload, duration = 500) {
 export function update(container, payload, options = {}) {
   const state = instances.get(container);
   if (!state || state.disposed) throw new Error("The 3D viewer is not initialized");
+  if (Number.isSafeInteger(options?.payloadVersion)) {
+    if (options.payloadVersion < state.payloadVersion) return false;
+    state.payloadVersion = options.payloadVersion;
+  }
   if (state.transition && options?.transitionCommit !== true) cancelTransition(state, false);
   // Build in the existing XY plane; Z remains the vertical axis.
   const units = payload?.units ?? 10;
@@ -741,6 +749,8 @@ export function update(container, payload, options = {}) {
     if (!Array.isArray(ring) || ring.length < 3 ||
         !ring.every(p => Number.isFinite(p[0]) && Number.isFinite(p[1]))) continue;
     const shape = new THREE.Shape(ring.map(([x, y]) => new THREE.Vector2(x / units, y / units)));
+    shape.holes = (room.holes ?? []).map(hole =>
+      new THREE.Path(hole.map(([x, y]) => new THREE.Vector2(x / units, y / units))));
     const geometry = new THREE.ShapeGeometry(shape);
     const color = new THREE.Color(room.color ?? "#b0b0b0").lerp(new THREE.Color("#a9adb3"), 0.28);
     const material = new THREE.MeshStandardMaterial({ color, roughness: 0.95 });
@@ -793,13 +803,11 @@ export function update(container, payload, options = {}) {
     state.spatialOrigin = new THREE.Vector2(center.x, center.y);
   }
   next.position.set(-state.spatialOrigin.x, -state.spatialOrigin.y, 0);
-  for (const mesh of state.model.children) {
-    mesh.geometry.dispose();
-    mesh.material.map?.dispose();
-    mesh.material.dispose();
-  }
+  disposeGroupContents(state.model);
   state.scene.remove(state.model);
   state.model = next;
+  state.quantityOverlay = new THREE.Group();
+  next.add(state.quantityOverlay);
   state.scene.add(next);
   state.modelRadius = Math.max(0.5, size.length() / 2 || 5);
   const gridSize = Math.max(14, 2 * Math.ceil(state.modelRadius + 1));
@@ -1049,6 +1057,95 @@ export function setTraffic(container, settings) {
   return true;
 }
 
+export function setQuantityOverlay(container, payload, version = 0) {
+  const state = instances.get(container);
+  if (!state || state.disposed || !state.quantityOverlay || !payload ||
+      !Number.isSafeInteger(version)) return false;
+  if (version < state.quantityOverlayVersion) return false;
+  state.quantityOverlayVersion = version;
+  disposeGroupContents(state.quantityOverlay);
+  const units = state.payload?.units ?? 10;
+  if (!Number.isFinite(units) || units <= 0) return false;
+  const floorColors = { general: "#31aaa6", bathroom: "#aa7acb" };
+  for (const group of payload.floor_groups ?? []) {
+    const color = floorColors[group.group];
+    if (!color) continue;
+    for (const polygon of group.polygons ?? []) {
+      if (!polygon.ring?.length) continue;
+      const shape = new THREE.Shape(polygon.ring.map(([x, y]) =>
+        new THREE.Vector2(x / units, y / units)));
+      shape.holes = (polygon.holes ?? []).map(hole =>
+        new THREE.Path(hole.map(([x, y]) => new THREE.Vector2(x / units, y / units))));
+      const material = new THREE.MeshBasicMaterial({
+        color, transparent: true, opacity: 0.42, depthWrite: false,
+        side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1,
+      });
+      const mesh = new THREE.Mesh(new THREE.ShapeGeometry(shape), material);
+      mesh.position.z = 0.005;
+      mesh.userData.kind = "quantity-floor";
+      state.quantityOverlay.add(mesh);
+    }
+  }
+
+  const bands = new Map();
+  for (const surface of payload.wall_surfaces ?? []) {
+    const height = surface.top - surface.bottom;
+    if (height <= 0 || surface.points?.length !== 2) continue;
+    const key = `${surface.bottom}:${surface.top}`;
+    if (!bands.has(key)) bands.set(key, {bottom: surface.bottom, height, positions: [], indices: []});
+    const band = bands.get(key);
+    const base = band.positions.length / 3;
+    const [[x1, y1], [x2, y2]] = surface.points;
+    band.positions.push(
+      x1 / units, y1 / units, 0,
+      x2 / units, y2 / units, 0,
+      x2 / units, y2 / units, height,
+      x1 / units, y1 / units, height,
+    );
+    band.indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  }
+  const surfaceColor = {
+    bathroom_wall_tiles: "#e7ae50",
+    interior_paintable: "#5c9bd0",
+    exterior_paintable: "#e27e55",
+    skirting: "#a9be59",
+  }[payload.mode] ?? "#8fb8d5";
+  for (const band of bands.values()) {
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute("position", new THREE.Float32BufferAttribute(band.positions, 3));
+    geometry.setIndex(band.indices);
+    geometry.computeVertexNormals();
+    const material = new THREE.MeshBasicMaterial({
+      color: surfaceColor, transparent: true, opacity: payload.mode === "skirting" ? 0.9 : 0.58,
+      depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1,
+    });
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.position.z = band.bottom;
+    mesh.userData.kind = "quantity-wall";
+    mesh.userData.bottom = band.bottom;
+    mesh.userData.height = band.height;
+    state.quantityOverlay.add(mesh);
+  }
+
+  const gridPositions = [];
+  for (const segment of payload.grid_segments ?? []) {
+    if (segment.length !== 2) continue;
+    for (const point of segment) gridPositions.push(point[0] / units, point[1] / units, 0.009);
+  }
+  if (gridPositions.length) {
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute("position", new THREE.Float32BufferAttribute(gridPositions, 3));
+    const material = new THREE.LineBasicMaterial({
+      color: "#e1e8eb", transparent: true, opacity: 0.48, depthWrite: false,
+    });
+    const lines = new THREE.LineSegments(geometry, material);
+    lines.userData.kind = "quantity-grid";
+    state.quantityOverlay.add(lines);
+  }
+  applySettings(state);
+  return true;
+}
+
 export function setProjection(container, projection) {
   const state = instances.get(container);
   if (!state || state.disposed) throw new Error("The 3D viewer is not initialized");
@@ -1089,11 +1186,15 @@ function applySettings(state) {
     switch (object.userData.kind) {
       case "wall":
       case "edge":
+      case "quantity-wall":
         const visibleHeight = Math.max(0, Math.min(object.userData.height,
           s.wallHeight - object.userData.bottom));
         object.scale.z = visibleHeight / object.userData.height;
         object.visible = s.walls && visibleHeight > 0 &&
           (object.userData.kind !== "edge" || s.edges);
+        break;
+      case "quantity-grid":
+        object.visible = s.quantityGrid;
         break;
       case "label":
       case "transition-label":
@@ -1118,8 +1219,15 @@ function applySettings(state) {
 export function setSetting(container, key, value) {
   const state = instances.get(container);
   if (!state || state.disposed || !Object.hasOwn(state.settings, key)) return false;
+  if (key === "wallHeightMax") {
+    if (!Number.isFinite(value) || value <= 0) return false;
+    state.settings.wallHeightMax = value;
+    state.settings.wallHeight = Math.min(state.settings.wallHeight, value);
+    applySettings(state);
+    return true;
+  }
   if (key === "wallHeight") {
-    if (!Number.isFinite(value) || value < 0 || value > 2.8) return false;
+    if (!Number.isFinite(value) || value < 0 || value > state.settings.wallHeightMax) return false;
   } else if (typeof value !== "boolean") return false;
   state.settings[key] = value;
   applySettings(state);
