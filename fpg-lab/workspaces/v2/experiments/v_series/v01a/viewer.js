@@ -1180,8 +1180,10 @@ export function disposeViewer(container) {
 function applySettings(state) {
   const s = state.settings;
   state.grid.visible = s.grid;
-  const objects = state.model.children.flatMap(object =>
-    object.userData.kind === "transition" ? object.children : [object]);
+  const objects = state.model.children.flatMap(object => {
+    if (object === state.quantityOverlay) return object.children;
+    return object.userData.kind === "transition" ? object.children : [object];
+  });
   for (const object of objects) {
     switch (object.userData.kind) {
       case "wall":

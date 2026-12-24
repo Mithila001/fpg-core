@@ -417,6 +417,7 @@ def register_pages(*, standalone=False):
                                 {"name": "room", "label": "Room", "field": "room", "align": "left"},
                                 {"name": "area", "label": "Net m²", "field": "area", "align": "right"},
                             ])
+                    quantity_result_groups = {"area": area_group}
 
                     for key, title in (
                         ("general_floor", "General floor tiles"),
@@ -437,6 +438,7 @@ def register_pages(*, standalone=False):
                                     ("wastage", "Wastage"),
                                 ):
                                     quantity_row(group, f"{key}_{field}", label)
+                        quantity_result_groups[key] = group
 
                     with ui.expansion("Wall surfaces", icon="wallpaper").classes("w-full") as wall_group:
                         with ui.column().classes("w-full gap-1"):
@@ -451,6 +453,7 @@ def register_pages(*, standalone=False):
                                 ("paintable_exterior", "Paintable exterior"),
                             ):
                                 quantity_row(wall_group, key, label)
+                    quantity_result_groups["walls"] = wall_group
 
                     with ui.expansion("Doors and windows", icon="door_front").classes("w-full") as opening_group:
                         with ui.column().classes("w-full gap-1"):
@@ -460,6 +463,7 @@ def register_pages(*, standalone=False):
                                 {"name": "sill", "label": "Sill m", "field": "sill", "align": "right"},
                                 {"name": "count", "label": "Count", "field": "count", "align": "right"},
                             ])
+                    quantity_result_groups["openings"] = opening_group
 
                     with ui.expansion("Skirting", icon="straighten").classes("w-full") as skirting_group:
                         with ui.column().classes("w-full gap-1"):
@@ -472,6 +476,7 @@ def register_pages(*, standalone=False):
                                 ("skirting_purchase_ft", "Purchase linear feet"),
                             ):
                                 quantity_row(skirting_group, key, label)
+                    quantity_result_groups["skirting"] = skirting_group
 
 
         quantity_fields = {
@@ -645,7 +650,22 @@ def register_pages(*, standalone=False):
         def show_quantity(key, value):
             quantity_values[key].set_text(value)
 
+        def clear_quantity_results(message=None):
+            for value in quantity_values.values():
+                value.set_text("—")
+            for table in quantity_tables.values():
+                table.rows = []
+                table.update()
+            for group in quantity_result_groups.values():
+                group.set_visibility(False)
+            if message is not None:
+                quantity_status.set_text(message)
+
         def render_quantities(result, config):
+            for group in quantity_result_groups.values():
+                group.set_visibility(True)
+            for row in quantity_rows.values():
+                row.set_visibility(True)
             areas = result.measurements.floor_areas
             for key, value in (
                 ("original_area", areas.original_occupied_area_m2),
@@ -834,7 +854,18 @@ def register_pages(*, standalone=False):
                 or generation != quantity_cache["generation"]
             ):
                 return
-            key = quantity_overlay_key(run_picker.value, case_picker.value, config, mode, show_grid)
+            run_id, case_index = run_picker.value, case_picker.value
+            result_key = (run_id, case_index, config)
+            geometry_key = quantity_geometry_key(run_id, case_index, config)
+            if (
+                quantity_cache["key"] != result_key
+                or quantity_cache["result"] is not result
+                or quantity_cache["geometry_key"] != geometry_key
+            ):
+                return
+            quantity_overlay_version += 1
+            request_version = quantity_overlay_version
+            key = quantity_overlay_key(run_id, case_index, config, mode, show_grid)
             if quantity_cache["overlay_key"] == key:
                 return
             try:
@@ -847,23 +878,27 @@ def register_pages(*, standalone=False):
                 return
             if (
                 generation != quantity_cache["generation"]
+                or request_version != quantity_overlay_version
                 or active_context_tab["value"] != "Quantities"
             ):
                 return
-            quantity_overlay_version += 1
             try:
                 sent = await viewer_control(
-                    "setQuantityOverlay", payload, quantity_overlay_version
+                    "setQuantityOverlay", payload, request_version
                 )
             except (RuntimeError, TypeError, ValueError) as exc:
                 quantity_status.set_text(f"Quantity overlay could not be displayed: {exc}")
                 return
-            if sent is not False and generation == quantity_cache["generation"]:
+            if (
+                sent is not False
+                and generation == quantity_cache["generation"]
+                and request_version == quantity_overlay_version
+            ):
                 quantity_cache["overlay_key"] = key
 
         async def refresh_quantities():
             if record is None or not isinstance(case_picker.value, int):
-                quantity_status.set_text("Select a completed saved case with generated openings.")
+                clear_quantity_results("Select a completed saved case with generated openings.")
                 quantity_cache["geometry_key"] = None
                 if active_context_tab["value"] == "Quantities":
                     await update_viewer(None, preserve_camera=True)
@@ -871,7 +906,7 @@ def register_pages(*, standalone=False):
             cases = record.get("cases") or []
             index = case_picker.value
             if not 0 <= index < len(cases):
-                quantity_status.set_text("The selected case is unavailable.")
+                clear_quantity_results("The selected case is unavailable.")
                 quantity_cache["geometry_key"] = None
                 await update_viewer(None, preserve_camera=True)
                 return
@@ -891,7 +926,14 @@ def register_pages(*, standalone=False):
             quantity_cache["generation"] += 1
             generation = quantity_cache["generation"]
             quantity_cache["pending_key"] = key
-            quantity_status.set_text("Calculating quantities…")
+            clear_quantity_results("Calculating quantities…")
+            quantity_cache["overlay_key"] = None
+            await invalidate_quantity_overlay(clear=True)
+            if quantity_cache["geometry_key"] != quantity_geometry_key(
+                run_picker.value, index, config
+            ):
+                quantity_cache["geometry_key"] = None
+                await update_viewer(None, preserve_camera=True)
             try:
                 result = await run.io_bound(
                     calculate_case_quantities, record, cases[index], config
@@ -902,7 +944,7 @@ def register_pages(*, standalone=False):
                     quantity_cache["key"] = None
                     quantity_cache["result"] = None
                     quantity_cache["geometry_key"] = None
-                    quantity_status.set_text(f"Quantities unavailable: {exc}")
+                    clear_quantity_results(f"Quantities unavailable: {exc}")
                     if active_context_tab["value"] == "Quantities":
                         await update_viewer(None, preserve_camera=True)
                 return
@@ -1150,6 +1192,8 @@ def register_pages(*, standalone=False):
             nonlocal replay_transition_pending
             quantity_cache["generation"] += 1
             quantity_cache["pending_key"] = None
+            clear_quantity_results("Loading quantities for the selected case…")
+            await invalidate_quantity_overlay(clear=True)
             if active_context_tab["value"] == "Quantities":
                 quantity_cache["geometry_key"] = None
                 quantity_status.set_text("Loading physical geometry for the selected case…")
@@ -1249,6 +1293,8 @@ def register_pages(*, standalone=False):
             selected = str(event.value)
             was_quantities = active_context_tab["value"] == "Quantities"
             active_context_tab["value"] = selected
+            if was_quantities and selected != "Quantities":
+                await invalidate_quantity_overlay(clear=True)
             if selected == "Quantities":
                 await pause_replay()
                 await set_wall_cutaway_limit(quantity_config["value"].wall_height)
@@ -1279,6 +1325,8 @@ def register_pages(*, standalone=False):
             quantity_cache["generation"] += 1
             quantity_cache["pending_key"] = None
             quantity_cache["geometry_key"] = None
+            clear_quantity_results("Loading the selected saved run…")
+            await invalidate_quantity_overlay(clear=True)
             generation = load_generation
             if active_context_tab["value"] == "Quantities":
                 quantity_status.set_text("Loading the selected saved run…")
@@ -1396,24 +1444,41 @@ def register_pages(*, standalone=False):
                 f"module.{method}(getHtmlElement({viewport.id}),{arguments}))"
             )
 
+        async def invalidate_quantity_overlay(*, clear=False):
+            nonlocal quantity_overlay_version
+            quantity_overlay_version += 1
+            quantity_cache["overlay_key"] = None
+            if clear:
+                await viewer_control(
+                    "setQuantityOverlay", {"mode": "none"}, quantity_overlay_version
+                )
+
         async def refresh_selected_quantity_overlay():
             mode = quantity_visual_mode.value or "none"
             show_grid = bool(quantity_show_grid.value and mode == "floor_tiles")
             update_quantity_legend(mode, show_grid)
+            config = quantity_config["value"]
+            current_key = (run_picker.value, case_picker.value, config)
+            geometry_key = quantity_geometry_key(run_picker.value, case_picker.value, config)
+            valid_result = (
+                quantity_cache["key"] == current_key
+                and quantity_cache["result"] is not None
+                and quantity_cache["geometry_key"] == geometry_key
+            )
+            if mode == "none" or not valid_result:
+                await invalidate_quantity_overlay(clear=True)
+                await viewer_control("setSetting", "quantityGrid", False)
+                return
             if (
                 active_context_tab["value"] == "Quantities"
-                and quantity_cache["result"] is not None
+                and valid_result
             ):
                 await refresh_quantity_overlay(
-                    quantity_cache["result"], quantity_config["value"],
+                    quantity_cache["result"], config,
                     quantity_cache["generation"],
                 )
             else:
-                nonlocal quantity_overlay_version
-                quantity_overlay_version += 1
-                await viewer_control(
-                    "setQuantityOverlay", {"mode": "none"}, quantity_overlay_version
-                )
+                await invalidate_quantity_overlay(clear=True)
             await viewer_control("setSetting", "quantityGrid", show_grid)
 
         async def change_quantity_visual(_event):

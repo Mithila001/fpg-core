@@ -27,20 +27,30 @@ from experiments.p_series.p03a.openings import OPENING_STAGE
 _SUCCESS = {"feasible", "optimal", "success"}
 
 
+def completed_opening_stage(case: dict) -> dict:
+    """Return the latest usable successful opening-generation stage."""
+    for candidate in reversed(case.get("stages") or []):
+        if not isinstance(candidate, dict) or candidate.get("name") != OPENING_STAGE:
+            continue
+        data = candidate.get("data")
+        result = data.get("result") if isinstance(data, dict) else None
+        result = result if isinstance(result, dict) else {}
+        status = result.get("status")
+        plan = result.get("floor_plan")
+        if (
+            isinstance(plan, dict) and plan
+            and isinstance(plan.get("boundary"), dict)
+            and isinstance(plan.get("rooms"), list)
+            and isinstance(plan.get("openings"), list)
+            and (not status or (isinstance(status, str) and status in _SUCCESS))
+        ):
+            return candidate
+    raise ValueError("No completed floor plan with generated openings is available.")
+
+
 def completed_floor_plan(record: dict, case: dict) -> FloorPlan:
     """Deserialize the saved opening-generation result used by the viewer export."""
-    stage = None
-    for candidate in reversed(case.get("stages") or []):
-        if candidate.get("name") != OPENING_STAGE:
-            continue
-        result = ((candidate.get("data") or {}).get("result") or {})
-        status = result.get("status")
-        if isinstance(result.get("floor_plan"), dict) and (not status or status in _SUCCESS):
-            stage = candidate
-            break
-    if stage is None:
-        raise ValueError("No completed floor plan with generated openings is available.")
-
+    stage = completed_opening_stage(case)
     serialized = export_stage(record, case, stage)["floor_plan"]
     if not isinstance(serialized.get("openings"), list):
         raise ValueError("The completed floor plan has no generated opening data.")

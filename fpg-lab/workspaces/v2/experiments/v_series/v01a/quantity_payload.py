@@ -8,10 +8,10 @@ from shapely.ops import unary_union
 
 from fpg_core.domain import OpeningPurpose, OpeningType, RoomType
 from experiments.p_series.p03a.export import export_stage
-from experiments.p_series.p03a.openings import OPENING_STAGE
 from infrastructure.visualization.floor_plan import floor_plan_payload
 
 from .labels import label_regions
+from .quantities import completed_opening_stage
 
 
 _GENERAL_FLOOR_TYPES = frozenset({
@@ -70,10 +70,7 @@ def _opening_cut(wall, opening):
 
 def quantity_payload(record, case, result):
     """Build viewer data from a completed quantity result, preserving identities."""
-    stage = next(
-        stage for stage in reversed(case.get("stages") or [])
-        if stage.get("name") == OPENING_STAGE
-    )
+    stage = completed_opening_stage(case)
     document = export_stage(record, case, stage)
     plan = document["floor_plan"]
     units = float(document["project_units_per_meter"])
