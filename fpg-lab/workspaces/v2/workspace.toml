@@ -8,4 +8,5 @@ modifications = [
     "V2 generation, preprocessing and evaluation defaults",
     "Standard hallway, circulation and room-shape constraint policies",
     "Solved inventory and refinement preparation",
+    "Physical floor-plan quantity geometry and configuration",
 ]

@@ -77,3 +77,37 @@ owns the preprocessing, solver, post-processing, opening and evaluation
 profiles. P-03-A owns requirement presets, profile editing and persistence,
 hallway selection modes, retries, refinement rounds, and result inspection.
 See the [P-03-A manual verification procedure](experiments/p_series/p03a/README.md#manual-verification-in-test-mode).
+
+The V2 snapshot also exposes `fpg_core.floor_plan_quantities.derive_physical_geometry`
+for deriving centered wall footprints, room-facing wall faces, opening extents,
+net room floor geometry and the occupied building footprint from a completed
+`FloorPlan`. Horizontal dimensions use project units at 10 units per metre;
+vertical dimensions use metres. Configuration defaults and constraints are
+defined by `FloorPlanQuantitiesConfig`. The call does not modify the input and
+raises `FloorPlanQuantityError` when an opening cannot be matched uniquely to a
+wall. `measure_architecture(floor_plan, geometry, config)` returns floor-area
+summaries, interior and exterior wall surfaces, and one opening-schedule entry
+per physical opening. Areas and opening dimensions are in square metres and
+metres. `measure_wall_surfaces` accepts a vertical interval in metres and
+deducts only the intersecting portions of associated openings;
+`measure_interior_wall_lengths` reports interior-facing floor-level lengths
+with door and cased-opening deductions. The final stateless entry point is:
+
+```python
+from fpg_core.floor_plan_quantities import (
+    DEFAULT_QUANTITIES_CONFIG,
+    FloorPlanQuantityRequest,
+    calculate_quantities,
+)
+
+result = calculate_quantities(
+    FloorPlanQuantityRequest(completed_floor_plan, DEFAULT_QUANTITIES_CONFIG)
+)
+```
+
+The result contains physical geometry, architectural measurements and fixed
+material groups. Floor tile quantities aggregate each room group before
+rounding tile counts and apply area-based wastage. Bathroom wall tiles use
+interior bathroom faces through the configured tiling height. Skirting uses
+general-room interior face lengths after floor-level opening deductions; its
+metre values also expose feet conversions.
