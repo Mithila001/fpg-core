@@ -68,6 +68,8 @@ def test_prepared_network_keeps_openings_and_segments_complex_hallway():
     assert veranda_node.exposure_directions
     garage_connection = next(c for c in network.connections if c.is_synthetic)
     assert garage_connection.category is OpeningCategory.OPEN_GARAGE_ENTRANCE
+    assert isclose(garage_connection.width_m, 2.0)
+    assert isclose(garage_connection.physical_area_m2, 4.8)
     assert garage_connection.effective_area_m2 == garage_connection.physical_area_m2
     assert next(c for c in network.connections if c.opening_id == "window").width_m == 1.0
 
@@ -238,3 +240,17 @@ def test_straight_hallway_resistance_is_distributed_across_sections():
         for count in (2, 4)
     ]
     assert isclose(flows[0], flows[1], rel_tol=1e-6, abs_tol=1e-10)
+
+
+def test_prepared_configuration_is_reused_and_geometry_changes_rejected():
+    import pytest
+
+    hall = FloorPlanRoom(RoomId("hall"), RoomType.HALLWAY, "Hall", rectangle(0, 0, 40, 10))
+    config = VentilationConfig(reference_wind_speed_mps=0, ceiling_height_m=3.0)
+    network = prepare_airflow_network(FloorPlan(hall.boundary, [hall]), config)
+    assert solve_airflow_network(network, WindDirection.FRONT).status is ScenarioStatus.ZERO_WIND
+    with pytest.raises(ValueError, match="geometry configuration"):
+        solve_airflow_network(network, WindDirection.FRONT, replace(config, ceiling_height_m=3.1))
+    result = solve_airflow_network(network, WindDirection.FRONT,
+                                   replace(config, scenario=VentilationScenario.OPEN_HOUSE))
+    assert result.scenario is VentilationScenario.OPEN_HOUSE

@@ -55,7 +55,7 @@ physical width times configured height times its availability factor. Virtual
 hallway passages have separate passage and bend resistance settings and no door
 discharge coefficient. The solver reevaluates physical opening availability from
 the scenario in its `VentilationConfig`, so prepared geometry can be reused across
-normal-use and open-house solves.
+normal-use and open-house solves. The solver defaults to the configuration used to prepare the network. Geometry-changing overrides require preparing the network again; scenario, environmental and resistance settings may be changed at solve time.
 
 `PressureSolverConfig` defaults to 100 Newton iterations, absolute residual
 tolerance `1e-5 m³/s`, relative tolerance `1e-4`, and pressure regularization
@@ -77,7 +77,7 @@ partitioned deterministically at their existing boundary coordinates into
 non-overlapping rectangular sections. Adjacent sections receive virtual passage
 connections. Section geometry and passage lengths are retained for resistance
 calculations; the original `RoomId` is retained on every section. Physical
-openings are assigned by their actual line geometry.
+openings are assigned to the section with greatest line overlap, with section index breaking ties.
 
 `PreparedAirflowNetwork.nodes`, `.connections`, and `.diagnostics` are immutable
 tuples. Exterior node volume and area are `None`; enclosed node dimensions are
@@ -86,7 +86,8 @@ inspection and is intended to be omitted from a later active solver graph.
 
 Long straight hallways remain single nodes by default. Set
 `max_straight_hallway_section_length_m` to a positive value to opt into equal
-segments along an unusually long rectangular passage; the setting defaults to
+segments along an unusually long rectangular passage; the setting defaults to `None`.
+
 ## Current assumptions
 
 The current hallway partition uses coordinate-aligned rectangles and does not add

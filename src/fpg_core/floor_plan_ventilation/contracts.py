@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 
 from ..domain import Point, Polygon, RoomId, RoomType
-from .config import OpeningCategory, VentilationScenario, WindDirection
+from .config import OpeningCategory, VentilationConfig, VentilationScenario, WindDirection
 
 
 class NodeKind(StrEnum):
@@ -64,6 +64,7 @@ class PreparedAirflowNetwork:
     connections: tuple[AirflowConnection, ...]
     diagnostics: tuple[PreparationDiagnostic, ...]
     project_units_per_meter: int
+    preparation_config: VentilationConfig | None = None
 
     def node_by_id(self) -> dict[str, AirflowNode]:
         return {node.id: node for node in self.nodes}

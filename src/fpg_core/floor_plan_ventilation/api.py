@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
 from math import ceil, hypot
 
 from shapely.geometry import LineString
@@ -141,16 +140,7 @@ def prepare_airflow_network(
     config = VentilationConfig() if config is None else config
     if not isinstance(config, VentilationConfig):
         raise TypeError("config must be a VentilationConfig")
-    if config.project_units_per_meter != DEFAULT_OPENING_CONFIG.geometry.coordinate_scale:
-        opening_config = replace(
-            DEFAULT_OPENING_CONFIG,
-            geometry=replace(
-                DEFAULT_OPENING_CONFIG.geometry,
-                coordinate_scale=config.project_units_per_meter,
-            ),
-        )
-    else:
-        opening_config = DEFAULT_OPENING_CONFIG
+    opening_config = DEFAULT_OPENING_CONFIG
     try:
         prepared = analyze_floor_plan(floor_plan, opening_config)
     except Exception as exc:
@@ -160,6 +150,7 @@ def prepare_airflow_network(
     if len(room_by_id) != len(floor_plan.rooms):
         raise VentilationPreparationError("floor plan contains duplicate room identities")
     scale = config.project_units_per_meter
+    wall_scale = prepared.scale
     nodes: list[AirflowNode] = []
     connections: list[AirflowConnection] = []
     diagnostics: list[PreparationDiagnostic] = []
@@ -260,7 +251,7 @@ def prepare_airflow_network(
         line = LineString(((opening.start.x, opening.start.y), (opening.end.x, opening.end.y)))
         matches = []
         for wall in prepared.walls:
-            fixed, start, end = wall.fixed_coordinate / scale, wall.start / scale, wall.end / scale
+            fixed, start, end = wall.fixed_coordinate / wall_scale, wall.start / wall_scale, wall.end / wall_scale
             wall_line = LineString(((start, fixed), (end, fixed))) if wall.orientation is WallOrientation.HORIZONTAL else LineString(((fixed, start), (fixed, end)))
             if wall_line.covers(line) or wall_line.buffer(1e-7).covers(line):
                 matches.append(wall)
@@ -287,11 +278,14 @@ def prepare_airflow_network(
                 endpoints.append(room_node_ids[room_id][0])
             elif room_by_id[room_id].room_type is RoomType.HALLWAY:
                 sections = hallway_sections[room_id]
-                midpoint = line.interpolate(0.5, normalized=True)
-                candidates = [section for section in sections if _shape(section.geometry).buffer(1e-7).covers(midpoint)]
-                if not candidates:
+                overlaps = [
+                    (line.intersection(_shape(section.geometry).buffer(1e-7)).length, section.index)
+                    for section in sections
+                ]
+                overlap, section_index = max(overlaps, key=lambda item: (item[0], -item[1]))
+                if overlap <= 1e-7:
                     raise VentilationPreparationError(f"opening {opening.id} cannot be assigned to a hallway section")
-                endpoints.append(f"room:{room_id}:section:{candidates[0].index}")
+                endpoints.append(f"room:{room_id}:section:{section_index}")
             else:
                 endpoints.append(room_node_ids[room_id][0])
         if len(endpoints) == 1:
@@ -321,9 +315,9 @@ def prepare_airflow_network(
             ))
             continue
         wall = min(front_walls, key=lambda item: (item.fixed_coordinate, item.start, item.id))
-        width_m = wall.length / scale
-        y = wall.fixed_coordinate / scale
-        first, second = wall.start / scale, wall.end / scale
+        width_m = wall.length / wall_scale / scale
+        y = wall.fixed_coordinate / wall_scale
+        first, second = wall.start / wall_scale, wall.end / wall_scale
         geometry = (Point(first, y), Point(second, y))
         external_id = f"exterior:garage:{garage.id}:front"
         nodes.append(AirflowNode(external_id, NodeKind.EXTERIOR, None, None, None, None, None))
@@ -336,4 +330,4 @@ def prepare_airflow_network(
             0, WindDirection.FRONT, geometry, False, True,
         ))
 
-    return PreparedAirflowNetwork(tuple(nodes), tuple(connections), tuple(diagnostics), scale)
+    return PreparedAirflowNetwork(tuple(nodes), tuple(connections), tuple(diagnostics), scale, config)

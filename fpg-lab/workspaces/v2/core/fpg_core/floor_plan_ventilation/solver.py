@@ -121,7 +121,7 @@ def _passage_coefficient(
     if not all(isfinite(value) and value > 0 for value in (width, height)):
         raise ValueError(f"virtual passage {connection.id} has invalid cross-section")
     hydraulic_diameter = 2.0 * width * height / (width + height)
-    friction = connection.passage_resistance_coefficient
+    friction = config.passage_resistance.coefficient
     if friction is None or not isfinite(friction) or friction <= 0:
         raise ValueError(f"virtual passage {connection.id} has invalid friction coefficient")
     loss_coefficient = (
@@ -273,12 +273,24 @@ def solve_airflow_network(
     """
     if not isinstance(network, PreparedAirflowNetwork):
         raise TypeError("network must be a PreparedAirflowNetwork")
-    config = VentilationConfig() if config is None else config
+    config = (network.preparation_config or VentilationConfig()) if config is None else config
     solver_config = PressureSolverConfig() if solver_config is None else solver_config
     if not isinstance(config, VentilationConfig) or not isinstance(solver_config, PressureSolverConfig):
         raise TypeError("config and solver_config must be their ventilation configuration types")
     if not isinstance(wind_direction, WindDirection):
         raise TypeError("wind_direction must be a WindDirection")
+
+    if config.project_units_per_meter != network.project_units_per_meter:
+        raise ValueError("solver unit scale differs from prepared network")
+    prepared_config = network.preparation_config
+    if prepared_config is not None:
+        geometry_fields = (
+            "ceiling_height_m", "standard_door_height_m", "cased_opening_height_m",
+            "general_window_height_m", "bathroom_window_height_m",
+            "open_garage_entrance_height_m", "max_straight_hallway_section_length_m",
+        )
+        if any(getattr(config, name) != getattr(prepared_config, name) for name in geometry_fields):
+            raise ValueError("geometry configuration differs from prepared network; prepare it again")
 
     nodes = network.node_by_id()
     if len(nodes) != len(network.nodes):
