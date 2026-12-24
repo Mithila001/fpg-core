@@ -97,8 +97,8 @@ Built-in group keys are `critical`, `functional`, `aesthetic`, and `extra`.
 
 ## Opt-in architectural quality
 
-The default registry also includes five architectural evaluators. These are
-not enabled by the default configuration. The MA1 experiment owns its own
+The default registry also includes architectural evaluators that are not enabled
+by the default configuration. The MA1 experiment owns its own
 quality weights and thresholds. Set `critical_gates_only=True` to allocate no
 points to the critical group: failure returns zero and skips the quality
 groups; success allocates the full score to applicable quality evaluators.
@@ -122,6 +122,83 @@ determination. No evaluator mutates the plan or imports the solver/repair
 policy. All thresholds are configurable in project units or dimensionless
 ratios. See [MA1 evaluation](../../fpg-lab/docs/experiments/ma1-evaluation.md)
 for the experimental profile.
+
+## Natural ventilation evaluator
+
+`natural_ventilation` is registered as an independent functional evaluator, but
+it is not present in `DEFAULT_FLOOR_PLAN_SCORING_CONFIG` and is not run by the
+ordinary generation or scoring defaults. Registering it makes it available to
+custom profiles and direct evaluator calls; it does not change existing score
+allocations or gates.
+
+The evaluator runs the standalone eight-direction physical analysis once, then
+scores its age-based equivalent ACH results. Physical airflow and source tracing
+remain owned by [Natural Ventilation](floor_plan_ventilation.md); architectural
+targets and score weights are owned by `NaturalVentilationScoringConfig`.
+Consumers can rescore an existing physical analysis without running pressure
+solving again:
+
+```python
+from fpg_core.floor_plan_scoring import score_natural_ventilation_analysis
+
+evaluation = score_natural_ventilation_analysis(ventilation_analysis)
+```
+
+To call the registered evaluator directly, build the usual `ScoringContext` from
+the finalized plan and generation specification, then call
+`create_default_registry().get(NATURAL_VENTILATION_KEY).evaluate(context,
+NaturalVentilationEvaluatorSettings())`. This uses the standard
+`FloorPlanEvaluator` contract and returns an `EvaluatorResult`; DEBUG scoring
+retains the typed `NaturalVentilationEvaluation` in its visualization payload.
+
+The default eligible room rules are:
+
+| Room type | Target age-based ACH | Importance |
+| --- | ---: | ---: |
+| Bedroom | 4.0 | 1.5 |
+| Living room | 4.0 | 1.5 |
+| Dining room | 3.0 | 1.0 |
+| Kitchen | 6.0 | 1.2 |
+| Bathroom | 6.0 | 1.0 |
+| Attached bathroom | 6.0 | 1.0 |
+
+Hallways, verandas, and garages are explicitly ineligible for direct scoring.
+They remain in the physical network and can affect airflow and source tracing
+for eligible rooms. All canonical room types have one explicit scoring rule;
+excluded types have no artificial target or zero score.
+
+Each direction scores `100 * min(1, age_based_ach / target_age_based_ach)`.
+Stagnant renewal is a valid zero. The default reliability threshold is 80% of
+the room target; reliability is 100 times the configured weight of directions
+meeting that threshold. A room score is 60% weighted mean directional score,
+25% worst-direction score, and 15% reliability. The floor-plan score is 75% of
+the room-importance-weighted mean plus 25% of the weakest eligible room. Ties
+for weakest room use canonical room ID order. These weights and thresholds are
+configurable and validated to sum to one where applicable.
+
+Directional room details retain target, age-based ACH, score, threshold result,
+physical status, and the associated physical room metrics. Room and floor-plan
+details retain weighted components, extrema, source attribution diagnostics,
+findings, configuration, and the physical analysis. Source attribution is
+diagnostic only and never changes a score. Findings report insufficient renewal,
+direction-dependent results, consistently stagnant rooms, upstream source paths,
+single-opening model limitations, and physical/numerical diagnostics.
+
+If a required direction or eligible-room age-based ACH is unavailable, the
+evaluation detail status is `INCOMPLETE`, the standard evaluator result is
+`NOT_APPLICABLE` with an error finding, and no overall numeric score is returned.
+Successfully calculated directional details remain available. A valid stagnant
+direction scores zero; an unavailable value is never replaced with zero. If no
+room is eligible, the evaluator is explicitly not applicable. These default
+targets are provisional evaluation assumptions, not regulatory ventilation
+requirements or calibrated health criteria.
+
+`NaturalVentilationEvaluatorSettings` keeps the ventilation and pressure-solver
+configuration separate from architectural scoring settings. Defaults are a
+0.80 reliability threshold, room component weights `0.60 / 0.25 / 0.15`,
+floor-plan component weights `0.75 / 0.25`, an insufficient-renewal finding
+threshold of 80 score points, and an upstream-source finding threshold of 0.25
+fraction. Each threshold and weight group is configurable.
 
 ## Room-size consistency
 
@@ -500,7 +577,7 @@ Floor-plan scoring uses structured `ScoreFinding` values instead of free-form wa
 
 ## Public Export Inventory
 
-### `fpg_core.floor_plan_scoring` exports (99)
+### `fpg_core.floor_plan_scoring` exports (111)
 
 | Export | Kind | Exact contract/value | Coverage |
 |---|---|---|---|
@@ -520,6 +597,7 @@ Floor-plan scoring uses structured `ScoreFinding` values instead of free-form wa
 | `FloorTrafficRule` | dataclass/contract | `(*, rule_id, preferred_maximum_distance, zero_score_distance, weight=1.0, enabled=True, source_type, target_type)` | One source-to-target walking rule. |
 | `ROOM_RELATIONSHIP_QUALITY_KEY` | constant/type alias | `'room_relationship_quality'` | Built-in functional evaluator key. |
 | `LIVING_ROOM_BALANCE_KEY` | constant/type alias | `'living_room_balance'` | Documented in the corresponding feature/shared section. |
+| `NATURAL_VENTILATION_KEY` | constant/type alias | `'natural_ventilation'` | Registered functional evaluator key; not enabled in the default profile. |
 | `ROOM_SIZE_CONSISTENCY_KEY` | constant/type alias | `'room_size_consistency'` | Stable key for the configurable room-size consistency evaluator. |
 | `BedroomQualityEvaluator` | class/interface/registry | `()` | Documented in the corresponding feature/shared section. |
 | `BedroomQualitySettings` | dataclass/contract | `(area_compliance_weight: 'float', consistency_weight: 'float', full_spread_penalty_ratio: 'float', maximum_spread_penalty: 'float') -> None` | BedroomQualitySettings(area_compliance_weight: 'float', consistency_weight: 'float', full_spread_penalty_ratio: 'float', maximum_spread_penalty: 'float') |
@@ -554,6 +632,16 @@ Floor-plan scoring uses structured `ScoreFinding` values instead of free-form wa
 | `RecessVisualization` | dataclass/contract | `(region, entrance, direction, branch_count, sections)` | A recess and its connected sections. |
 | `LivingRoomBalanceEvaluator` | class/interface/registry | `()` | Documented in the corresponding feature/shared section. |
 | `LivingRoomBalanceSettings` | dataclass/contract | `(maximum_excess_ratio: 'float') -> None` | LivingRoomBalanceSettings(maximum_excess_ratio: 'float') |
+| `DEFAULT_NATURAL_VENTILATION_SETTINGS` | dataclass/contract | `constructor has no separately inspectable signature` | Provisional physical and architectural evaluator defaults. |
+| `DEFAULT_VENTILATION_ROOM_RULES` | tuple/contract | `tuple of VentilationRoomRule` | Explicit eligible targets and excluded room types. |
+| `DirectionalRoomVentilationScore` | dataclass/contract | `directional room scoring result` | One room's physical and architectural result for one wind direction. |
+| `NaturalVentilationEvaluation` | dataclass/contract | `floor-plan score and diagnostics` | Typed score details and association with the physical analysis. |
+| `NaturalVentilationEvaluator` | class/interface/registry | `()` | Registered functional evaluator; inactive in default scoring. |
+| `NaturalVentilationEvaluatorSettings` | dataclass/contract | `physical, solver and scoring configurations` | Keeps physical and architectural configuration separate. |
+| `NaturalVentilationScoringConfig` | dataclass/contract | `room rules and aggregation thresholds` | Eligibility, targets, importance, score weights and finding thresholds. |
+| `RoomVentilationEvaluation` | dataclass/contract | `one canonical room evaluation` | Directional scores, components, reliability and findings. |
+| `VentilationEvaluationStatus` | enum | `COMPLETED`, `INCOMPLETE`, `NOT_APPLICABLE` | Explicit outcome of architectural ventilation evaluation. |
+| `VentilationRoomRule` | dataclass/contract | `room type, eligibility, target, importance` | Canonical room scoring eligibility and policy. |
 | `RoomClusteringRule` | dataclass/contract | `(*, rule_id: 'str', preferred_maximum_distance: 'float', zero_score_distance: 'float', weight: 'float' = 1.0, enabled: 'bool' = True, room_types: 'tuple[RoomType, ...]') -> None` | See [Room Relationship Quality](#room-relationship-quality). |
 | `RoomProximityRule` | dataclass/contract | `(*, rule_id: 'str', preferred_maximum_distance: 'float', zero_score_distance: 'float', weight: 'float' = 1.0, enabled: 'bool' = True, source_type: 'RoomType', target_type: 'RoomType') -> None` | See [Room Relationship Quality](#room-relationship-quality). |
 | `RoomRelationshipQualityEvaluator` | class/interface/registry | `()` | See [Room Relationship Quality](#room-relationship-quality). |
@@ -561,6 +649,7 @@ Floor-plan scoring uses structured `ScoreFinding` values instead of free-form wa
 | `RoomAreaAggregation` | enum | `MIN='min'; AVERAGE='average'; MAX='max'; TOTAL='total'` | Controls how multiple rooms of one type are reduced to one area for a relation rule. |
 | `RoomSizeConsistencyEvaluator` | class/interface/registry | `()` | Evaluates configurable inter-type area ratios and same-type area spread. |
 | `RoomSizeConsistencySettings` | dataclass/contract | `(relation_rules: 'tuple[RoomSizeRelationRule, ...]' = (), consistency_rules: 'tuple[RoomTypeConsistencyRule, ...]' = (), default_full_penalty_ratio_delta: 'float' = 0.5) -> None` | Settings container; requires at least one relation or consistency rule. |
+| `score_natural_ventilation_analysis` | function | `(analysis, config=None)` | Rescore an existing eight-direction physical analysis. |
 | `RoomSizeRelationRule` | dataclass/contract | `(reference_type: 'RoomType', compared_type: 'RoomType', min_ratio: 'float | None' = None, max_ratio: 'float | None' = None, reference_aggregation: 'RoomAreaAggregation' = MAX, compared_aggregation: 'RoomAreaAggregation' = MAX, weight: 'float' = 1.0, full_penalty_ratio_delta: 'float | None' = None) -> None` | Configures preferred `compared_area / reference_area` bounds. |
 | `RoomTypeConsistencyRule` | dataclass/contract | `(room_type: 'RoomType', maximum_spread_ratio: 'float', weight: 'float' = 1.0, full_penalty_ratio_delta: 'float | None' = None) -> None` | Configures preferred same-type area spread, `largest / smallest - 1`. |
 | `ScoreFinding` | dataclass/contract | `(code: 'str', message: 'str', severity: 'FindingSeverity' = <FindingSeverity.INFO: 'info'>, subject_ids: 'tuple[str, ...]' = (), metrics: 'tuple[ScoreMetric, ...]' = ()) -> None` | ScoreFinding(code: 'str', message: 'str', severity: 'FindingSeverity' = <FindingSeverity.INFO: 'info'>, subject_ids: 'tuple[str, ...]' = (), metrics: 'tuple[ScoreMetric, ...]' = ()) |
