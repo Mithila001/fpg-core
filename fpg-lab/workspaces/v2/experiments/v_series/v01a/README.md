@@ -65,6 +65,15 @@ source-to-destination selector, and route or evaluation-score coloring. Selectin
 one route shows its saved walking distance and score when available. Score colors
 run from red (0) through amber (50) to green (100).
 
+The independent **Show traffic heatmap** overlay is off by default. It uses the
+original evaluated routes to accumulate relative route density in a smooth,
+floor-aligned field, masked by foundation and ground-level wall footprints. Its
+opacity defaults to 85% and its world-space heat spread defaults to 0.3 m
+(adjustable from 0.1 to 0.8 m). The legend runs from low blue through teal, green
+and amber to high red; the field describes relative route reuse, not measured
+occupant traffic. Opacity changes reuse the rendered density texture; changing
+spread or saved cases rebuilds it.
+
 The overlay uses the saved `architectural_floor_traffic_quality` visualization
 payload. P-03-A's existing evaluation-row and route extraction helpers also allow
 independently collected diagnostics to supply a skipped score result. Missing,
@@ -74,10 +83,10 @@ coordinates, distances and scores remain unchanged. Flat, unlit mesh strokes pro
 joins and endpoints, and retain scene depth testing. The display centerline and
 existing clearance-aware separation are unchanged.
 
-The optional **Mute room colors** control reduces floor saturation only while
-walking paths are visible and room colors are enabled. **Highlight selected
-route** retains other routes at reduced opacity while emphasizing the selected
-route. Both options default to off; selecting All routes disables highlighting.
+The **Mute room colors** control reduces floor saturation while either traffic
+overlay is visible and room colors are enabled; it defaults on. **Highlight
+selected route** retains other routes at reduced opacity while emphasizing the
+selected route and defaults off. Selecting All routes disables highlighting.
 
 ## Manual editing
 

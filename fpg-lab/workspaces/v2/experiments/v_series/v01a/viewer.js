@@ -148,7 +148,8 @@ async function createViewer(container, controlsUrl, projection) {
     frame: 0, payload: null, resizeObserver: null, onPageHide: null,
     model, grid, modelRadius: 5, viewHeight: 12,
     settings: { wallHeight: 1, walls: true, colors: true, grid: true, edges: true, foundation: true, labels: true,
-      trafficVisible: false, trafficRoute: "all", trafficColorBy: "route", trafficMuteRooms: false, trafficHighlight: false },
+      trafficVisible: false, trafficHeatmap: false, heatmapOpacity: 0.85, heatSpread: 0.3,
+      trafficRoute: "all", trafficColorBy: "route", trafficMuteRooms: true, trafficHighlight: false },
   };
   state.resizeObserver = new ResizeObserver(() => resize(state));
   state.resizeObserver.observe(container);
@@ -281,6 +282,7 @@ export function update(container, payload) {
     next.add(outline);
   }
   addTraffic(next, payload?.traffic, units, state.settings);
+  addHeatmap(next, payload, units, state.settings);
   const bounds = new THREE.Box3().setFromObject(next);
   const center = new THREE.Vector3();
   const size = new THREE.Vector3();
@@ -391,6 +393,113 @@ function addTraffic(model, traffic, units, settings) {
   }
 }
 
+const HEAT_COLORS = ["#3478B8", "#35B5C4", "#55C69A", "#EFC34E", "#D94B39"];
+
+function addHeatmap(model, payload, units, settings) {
+  const traffic = payload?.traffic;
+  const floors = payload?.foundation_footprints ?? [];
+  if (!settings.trafficHeatmap || !traffic?.available || !floors.length) return;
+  const bounds = floors.flatMap(f => f.ring ?? []);
+  if (!bounds.length) return;
+  const minX = Math.min(...bounds.map(p => p[0])) / units;
+  const maxX = Math.max(...bounds.map(p => p[0])) / units;
+  const minY = Math.min(...bounds.map(p => p[1])) / units;
+  const maxY = Math.max(...bounds.map(p => p[1])) / units;
+  const width = maxX - minX, height = maxY - minY;
+  if (!(width > 0 && height > 0)) return;
+  const spread = settings.heatSpread;
+  const padding = spread * 3;
+  // Keep pixels proportional to world metres while bounding the texture cost.
+  const scale = Math.min(128, 2048 / (Math.max(width, height) + 2 * padding));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.ceil((width + 2 * padding) * scale));
+  canvas.height = Math.max(1, Math.ceil((height + 2 * padding) * scale));
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  const x = value => (value / units - minX + padding) * scale;
+  const y = value => (maxY - value / units + padding) * scale;
+
+  // Rasterize each original evaluated route into one accumulated field before coloring.
+  ctx.strokeStyle = "rgba(255,255,255,0.32)";
+  ctx.lineWidth = Math.max(1, 0.08 * scale);
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  for (const route of traffic.routes ?? []) {
+    const points = route.points;
+    if (!Array.isArray(points) || points.length < 2) continue;
+    ctx.beginPath();
+    points.forEach(([px, py], index) => index ? ctx.lineTo(x(px), y(py)) : ctx.moveTo(x(px), y(py)));
+    ctx.stroke();
+  }
+  const blurred = document.createElement("canvas");
+  blurred.width = canvas.width;
+  blurred.height = canvas.height;
+  const blurCtx = blurred.getContext("2d", { willReadFrequently: true });
+  blurCtx.filter = `blur(${Math.max(0.5, spread * scale)}px)`;
+  blurCtx.drawImage(canvas, 0, 0);
+  blurCtx.filter = "none";
+
+  // Build a validity mask from the same floor and ground-level wall footprints as the model.
+  const mask = document.createElement("canvas");
+  mask.width = canvas.width;
+  mask.height = canvas.height;
+  const maskCtx = mask.getContext("2d");
+  const drawFootprint = footprint => {
+    maskCtx.beginPath();
+    const drawRing = ring => {
+      if (!ring?.length) return;
+      ring.forEach(([px, py], index) => index ? maskCtx.lineTo(x(px), y(py)) : maskCtx.moveTo(x(px), y(py)));
+      maskCtx.closePath();
+    };
+    drawRing(footprint.ring);
+    for (const hole of footprint.holes ?? []) drawRing(hole);
+    maskCtx.fill("evenodd");
+  };
+  maskCtx.fillStyle = "white";
+  for (const floor of floors) drawFootprint(floor);
+  maskCtx.globalCompositeOperation = "destination-out";
+  for (const wall of payload.wall_footprints ?? []) {
+    if (wall.bottom <= 0.021 && wall.bottom + wall.height > 0) drawFootprint(wall);
+  }
+  blurCtx.globalCompositeOperation = "destination-in";
+  blurCtx.drawImage(mask, 0, 0);
+
+  const image = blurCtx.getImageData(0, 0, canvas.width, canvas.height);
+  const colors = HEAT_COLORS.map(value => [
+    Number.parseInt(value.slice(1, 3), 16),
+    Number.parseInt(value.slice(3, 5), 16),
+    Number.parseInt(value.slice(5, 7), 16),
+  ]);
+  // Canvas blur spreads a stroke's alpha over world-space area. Normalize that
+  // attenuation so one route remains visible while overlaps increase density.
+  const singleRouteAlpha = 0.32 * 0.08 / (2.5 * spread);
+  for (let i = 0; i < image.data.length; i += 4) {
+    const density = image.data[i + 3] / 255 / singleRouteAlpha;
+    if (density < 0.025) { image.data[i + 3] = 0; continue; }
+    const intensity = Math.min(1, density * 0.2);
+    const position = intensity * (colors.length - 1);
+    const lower = Math.min(colors.length - 2, Math.floor(position));
+    const fraction = position - lower;
+    for (let channel = 0; channel < 3; channel++) {
+      image.data[i + channel] = colors[lower][channel] * (1 - fraction) + colors[lower + 1][channel] * fraction;
+    }
+    image.data[i + 3] = Math.min(255, density * 200);
+  }
+  blurCtx.putImageData(image, 0, 0);
+  const texture = new THREE.CanvasTexture(blurred);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.minFilter = THREE.LinearFilter;
+  texture.magFilter = THREE.LinearFilter;
+  const material = new THREE.MeshBasicMaterial({
+    map: texture, transparent: true, opacity: settings.heatmapOpacity,
+    depthTest: true, depthWrite: false, toneMapped: false,
+  });
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(width + 2 * padding, height + 2 * padding), material);
+  mesh.position.set((minX + maxX) / 2, (minY + maxY) / 2, 0.002);
+  mesh.renderOrder = 1;
+  mesh.userData.kind = "heatmap";
+  model.add(mesh);
+}
+
 function replaceTraffic(state) {
   for (const object of [...state.model.children]) {
     if (object.userData.kind !== "traffic") continue;
@@ -405,13 +514,34 @@ export function setTraffic(container, settings) {
   const state = instances.get(container);
   if (!state || state.disposed || !settings || typeof settings.visible !== "boolean" ||
       !["all", ...((state.payload?.traffic?.routes ?? []).map((_, i) => String(i)))].includes(settings.route) ||
-      !["route", "score"].includes(settings.colorBy)) return false;
+      !["route", "score"].includes(settings.colorBy) ||
+      typeof settings.heatmap !== "boolean" || !Number.isFinite(settings.opacity) ||
+      settings.opacity < 0.1 || settings.opacity > 1 || !Number.isFinite(settings.spread) ||
+      settings.spread < 0.1 || settings.spread > 0.8) return false;
+  const rebuildHeatmap = state.settings.trafficHeatmap !== settings.heatmap || state.settings.heatSpread !== settings.spread;
   state.settings.trafficVisible = settings.visible;
+  state.settings.trafficHeatmap = settings.heatmap;
+  state.settings.heatmapOpacity = settings.opacity;
+  state.settings.heatSpread = settings.spread;
   state.settings.trafficRoute = settings.route;
   state.settings.trafficColorBy = settings.colorBy;
   state.settings.trafficMuteRooms = settings.muteRooms === true;
   state.settings.trafficHighlight = settings.highlight === true;
   replaceTraffic(state);
+  if (rebuildHeatmap) {
+    for (const object of [...state.model.children]) {
+      if (object.userData.kind !== "heatmap") continue;
+      state.model.remove(object);
+      object.geometry.dispose();
+      object.material.map?.dispose();
+      object.material.dispose();
+    }
+    addHeatmap(state.model, state.payload, state.payload?.units ?? 10, state.settings);
+  } else {
+    for (const object of state.model.children) {
+      if (object.userData.kind === "heatmap") object.material.opacity = settings.opacity;
+    }
+  }
   applySettings(state);
   return true;
 }
@@ -468,7 +598,7 @@ function applySettings(state) {
         break;
       case "room":
         object.material.color.copy(s.colors ? object.userData.roomColor : new THREE.Color("#a9adb3"));
-        if (s.colors && s.trafficVisible && s.trafficMuteRooms && state.payload?.traffic?.available) {
+        if (s.colors && (s.trafficVisible || s.trafficHeatmap) && s.trafficMuteRooms && state.payload?.traffic?.available) {
           const color = object.material.color;
           const gray = 0.2126 * color.r + 0.7152 * color.g + 0.0722 * color.b;
           color.lerp(new THREE.Color().setRGB(gray, gray, gray), 0.72);

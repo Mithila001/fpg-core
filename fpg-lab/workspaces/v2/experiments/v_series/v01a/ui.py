@@ -178,6 +178,20 @@ def register_pages(*, standalone=False):
                 with ui.tab_panel(traffic_tab).classes("p-0"):
                     traffic_message = ui.label("Select a saved case.").classes("text-xs lab-muted")
                     show_paths = ui.checkbox("Show walking paths", value=False).props("dense").classes("text-sm")
+                    show_heatmap = ui.checkbox("Show traffic heatmap", value=False).props("dense").classes("text-sm")
+                    with ui.column().classes("w-full gap-1") as heatmap_controls:
+                        ui.label("Heatmap opacity").classes("text-xs")
+                        heatmap_opacity = ui.slider(min=10, max=100, step=1, value=85).props("label").classes("w-full")
+                        ui.label("Heat spread (m)").classes("text-xs")
+                        heatmap_spread = ui.slider(min=0.1, max=0.8, step=0.1, value=0.3).props("label").classes("w-full")
+                        with ui.column().classes("w-full gap-0") as heatmap_legend:
+                            ui.element("div").classes("w-full rounded").style(
+                                "height: 7px; background: linear-gradient(90deg, #3478B8, #35B5C4, #55C69A, #EFC34E, #D94B39)"
+                            )
+                            ui.label("Low traffic · High traffic").classes(
+                                "w-full text-xs lab-muted text-center"
+                            )
+                    heatmap_controls.set_visibility(False)
                     route_picker = ui.select({"all": "All routes"}, value="all", label="Route").props(
                         "outlined dense options-dense"
                     ).classes("w-full")
@@ -185,7 +199,7 @@ def register_pages(*, standalone=False):
                         {"route": "Individual route", "score": "Evaluation score"},
                         value="route", label="Color by",
                     ).props("outlined dense options-dense").classes("w-full")
-                    mute_rooms = ui.checkbox("Mute room colors", value=False).props("dense").classes("text-sm")
+                    mute_rooms = ui.checkbox("Mute room colors", value=True).props("dense").classes("text-sm")
                     highlight_route = ui.checkbox("Highlight selected route", value=False).props("dense").classes("text-sm")
                     route_detail = ui.label().classes("text-xs lab-muted whitespace-pre-wrap")
                     with ui.column().classes("w-full gap-0") as score_legend:
@@ -197,6 +211,9 @@ def register_pages(*, standalone=False):
                         )
                     score_legend.set_visibility(False)
                     show_paths.set_enabled(False)
+                    show_heatmap.set_enabled(False)
+                    heatmap_opacity.set_enabled(False)
+                    heatmap_spread.set_enabled(False)
                     route_picker.set_enabled(False)
                     color_picker.set_enabled(False)
                     mute_rooms.set_enabled(False)
@@ -235,8 +252,14 @@ def register_pages(*, standalone=False):
             route_picker.set_enabled(available)
             route_picker.update()
             show_paths.set_enabled(available)
+            show_heatmap.set_enabled(available)
+            if not available:
+                show_heatmap.value = False
+            heatmap_controls.set_visibility(available and show_heatmap.value)
+            heatmap_opacity.set_enabled(available and show_heatmap.value)
+            heatmap_spread.set_enabled(available and show_heatmap.value)
             color_picker.set_enabled(available)
-            mute_rooms.set_enabled(available and show_paths.value)
+            mute_rooms.set_enabled(available and (show_paths.value or show_heatmap.value))
             highlight_route.set_enabled(False)
             route_detail.set_text("")
             score_legend.set_visibility(available and color_picker.value == "score")
@@ -246,8 +269,11 @@ def register_pages(*, standalone=False):
             routes = current_traffic.get("routes", [])
             route = (routes[int(selected)] if selected is not None and str(selected).isdigit()
                      and int(selected) < len(routes) else None)
-            active = current_traffic.get("available", False) and show_paths.value
+            active = current_traffic.get("available", False) and (show_paths.value or show_heatmap.value)
             mute_rooms.set_enabled(active)
+            heatmap_controls.set_visibility(current_traffic.get("available", False) and show_heatmap.value)
+            heatmap_opacity.set_enabled(current_traffic.get("available", False) and show_heatmap.value)
+            heatmap_spread.set_enabled(current_traffic.get("available", False) and show_heatmap.value)
             highlight_route.set_enabled(active and route is not None)
             if not route:
                 route_detail.set_text("")
@@ -268,6 +294,9 @@ def register_pages(*, standalone=False):
             update_route_detail()
             await viewer_control("setTraffic", {
                 "visible": show_paths.value,
+                "heatmap": show_heatmap.value,
+                "opacity": heatmap_opacity.value / 100,
+                "spread": heatmap_spread.value,
                 "route": route_picker.value,
                 "colorBy": color_picker.value,
                 "muteRooms": mute_rooms.value,
@@ -440,6 +469,9 @@ def register_pages(*, standalone=False):
             bind_toggle(key, control)
 
         show_paths.on_value_change(change_traffic)
+        show_heatmap.on_value_change(change_traffic)
+        heatmap_opacity.on_value_change(change_traffic)
+        heatmap_spread.on_value_change(change_traffic)
         route_picker.on_value_change(change_traffic)
         color_picker.on_value_change(change_traffic)
         mute_rooms.on_value_change(change_traffic)
