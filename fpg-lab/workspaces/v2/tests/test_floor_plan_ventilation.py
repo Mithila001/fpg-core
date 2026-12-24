@@ -258,7 +258,8 @@ def test_multi_node_solution_conserves_flow_and_reports_numerical_failure():
     assert all(metric.metric_status is MetricAvailability.FAILED for metric in failed_metrics.nodes)
 
 
-def test_source_tracing_handles_indirect_and_mixed_airflow_paths():
+@pytest.mark.parametrize("outflow", [2.0, 1.99999])
+def test_source_tracing_handles_indirect_and_mixed_airflow_paths(outflow):
     nodes = (
         AirflowNode("outside", NodeKind.EXTERIOR, None, None, None, None, None),
         AirflowNode("kitchen", NodeKind.ROOM, RoomId("kitchen"), RoomType.KITCHEN, None, 10, 4),
@@ -276,7 +277,7 @@ def test_source_tracing_handles_indirect_and_mixed_airflow_paths():
                           "bb", 1, 1, 1, 1, 1, .6, None, 0, WindDirection.BACK, None),
     )
     network = PreparedAirflowNetwork(nodes, connections, (), 10)
-    flows = (1.0, 1.0, 1.0, 2.0)
+    flows = (1.0, 1.0, 1.0, outflow)
     pressure = PressureNetworkSolution(
         WindDirection.FRONT, 2.0, VentilationScenario.OPEN_HOUSE, ScenarioStatus.CONVERGED,
         1, 0.0,
@@ -292,6 +293,7 @@ def test_source_tracing_handles_indirect_and_mixed_airflow_paths():
         (),
     )
     result = calculate_physical_metrics(network, pressure)
+    assert result.status is PhysicalMetricsStatus.COMPLETE
     kitchen, bedroom = result.nodes
     kitchen_in = dict(kitchen.incoming_source_fractions)
     kitchen_out = dict(kitchen.outgoing_source_fractions)
@@ -524,3 +526,33 @@ def test_duplicate_directional_weights_are_rejected():
     weights = tuple((direction, 1 / 8) for direction in WindDirection)
     with pytest.raises(ValueError, match="wind weights"):
         VentilationConfig(wind_direction_weights=weights[:-1] + ((WindDirection.FRONT, 1 / 8),))
+
+
+def test_unbounded_age_maximum_has_no_finite_value():
+    summary = ventilation_analysis._summary((
+        (WindDirection.FRONT, 0.5, 12.0, False),
+        (WindDirection.BACK, 0.5, None, True),
+    ))
+    assert summary.minimum == 12.0
+    assert summary.maximum is None and summary.maximum_unbounded
+    assert summary.maximum_direction is WindDirection.BACK
+
+
+def test_air_age_failure_marks_room_aggregate_partial(monkeypatch):
+    original_metrics = ventilation_analysis.calculate_physical_metrics
+
+    def fail_age(network, pressure):
+        result = original_metrics(network, pressure)
+        if pressure.wind_direction is WindDirection.FRONT:
+            return replace(result, status=PhysicalMetricsStatus.PARTIAL, rooms=tuple(
+                replace(room, air_age_status=MetricAvailability.FAILED,
+                        mean_air_age_s=None, age_based_ach=None)
+                for room in result.rooms
+            ))
+        return result
+
+    monkeypatch.setattr(ventilation_analysis, "calculate_physical_metrics", fail_age)
+    result = analyze_natural_ventilation(_two_window_plan())
+    assert result.status is AnalysisStatus.INCOMPLETE
+    assert result.rooms[0].status is AggregateMetricStatus.PARTIAL
+    assert WindDirection.FRONT in result.rooms[0].failed_directions

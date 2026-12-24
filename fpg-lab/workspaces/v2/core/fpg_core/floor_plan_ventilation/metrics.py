@@ -88,11 +88,13 @@ def _expand_failed_nodes(
         if flow is not None and flow.active:
             adjacency[connection.start_node_id].add(connection.end_node_id)
             adjacency[connection.end_node_id].add(connection.start_node_id)
-    failed = set(seeds)
-    queue = deque(seeds)
+    failed = {node_id for node_id in seeds if nodes[node_id].kind is not NodeKind.EXTERIOR}
+    queue = deque(failed)
     while queue:
         current = queue.popleft()
         for neighbor in adjacency[current] - failed:
+            if nodes[neighbor].kind is NodeKind.EXTERIOR:
+                continue
             failed.add(neighbor)
             queue.append(neighbor)
     return {node_id for node_id in failed if node_id in nodes and nodes[node_id].kind is not NodeKind.EXTERIOR}
@@ -124,7 +126,7 @@ def _source_mixing(
         matrix = np.zeros((len(unknown), len(unknown)), dtype=float)
         rhs = np.zeros(len(unknown), dtype=float)
         for node_id, row in unknown_index.items():
-            matrix[row, row] = outgoing[node_id]
+            matrix[row, row] = sum(flow.airflow_m3_s for flow in incoming[node_id])
             for flow in incoming[node_id]:
                 source = flow.source_node_id
                 if nodes[source].kind is NodeKind.EXTERIOR:

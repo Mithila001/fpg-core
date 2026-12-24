@@ -79,7 +79,7 @@ def _summary(
     return AggregateMetricSummary(
         weighted_mean=weighted_mean,
         minimum=minimum,
-        maximum=maximum,
+        maximum=None if unbounded_directions else maximum,
         minimum_direction=min_direction,
         maximum_direction=(unbounded_directions[0] if unbounded_directions else max_direction),
         coverage_weight=sum(
@@ -163,7 +163,9 @@ def _room_aggregates(
         )
         failed = tuple(
             item.wind_direction for item in direction_tuple
-            if item.metrics is None or item.metrics.metric_status is MetricAvailability.FAILED
+            if item.metrics is None or MetricAvailability.FAILED in (
+                item.metrics.metric_status, item.metrics.air_age_status, item.metrics.source_status
+            )
         )
         valid_metrics_count = len(direction_tuple) - len(failed)
         metric_status = (AggregateMetricStatus.COMPLETE if valid_metrics_count == len(direction_tuple)
@@ -242,7 +244,9 @@ def _hallway_section_aggregates(
         )
         failed = tuple(
             item.wind_direction for item in direction_tuple
-            if item.metrics is None or item.metrics.metric_status is MetricAvailability.FAILED
+            if item.metrics is None or MetricAvailability.FAILED in (
+                item.metrics.metric_status, item.metrics.air_age_status, item.metrics.source_status
+            )
         )
         valid_count = len(direction_tuple) - len(failed)
         status = (AggregateMetricStatus.COMPLETE if valid_count == len(direction_tuple)
