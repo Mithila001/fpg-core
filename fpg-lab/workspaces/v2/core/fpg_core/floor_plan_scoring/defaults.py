@@ -3,12 +3,7 @@ from __future__ import annotations
 from dataclasses import replace
 
 from ..generation_defaults import default_generation_document
-from .config import (
-    EvaluatorRule,
-    FloorPlanScoringConfig,
-    ScoringGroupRule,
-    ScoringProfile,
-)
+from .config import EvaluatorRule, FloorPlanScoringConfig, ScoringGroupRule, ScoringProfile
 from .evaluators import (
     BedroomQualityEvaluator,
     EnclosedVoidsEvaluator,
@@ -28,10 +23,7 @@ from .evaluators.architectural import (
     RoomSizeQualityEvaluator,
 )
 from .evaluators.private_zone_quality import PrivateZoneQualityEvaluator
-from .evaluators.room_placement import (
-    ExteriorExposureComplianceEvaluator,
-    RoomPlacementQualityEvaluator,
-)
+from .evaluators.room_placement import ExteriorExposureComplianceEvaluator, RoomPlacementQualityEvaluator
 from .registry import EvaluatorRegistry
 
 DEFAULT_GEOMETRY_TOLERANCE = 1e-6
@@ -62,9 +54,9 @@ def create_default_registry() -> EvaluatorRegistry:
 
 
 def decode_scoring_config(document) -> FloorPlanScoringConfig:
-    from pydantic import TypeAdapter
-
     from .types import EvaluatorKey, GroupKey
+
+    from pydantic import TypeAdapter
 
     registry = create_default_registry()
     evaluators = []
