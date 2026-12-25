@@ -60,9 +60,11 @@ The viewer exports `mount(container, controlsUrl, projection)`,
 `setProjection(container, projection)`, `setVentilationOverlay()` and its
 settings/selection/clear operations, `reset(container)` and
 `disposeViewer(container)`. Python sends JSON-safe payloads through
-`ui.run_javascript`; `update()` returns the case, room count and opening count
-as confirmation. Room names and areas appear on rooms with usable label space,
-including verandas; hallways remain unlabeled.
+`ui.run_javascript`; `update()` asynchronously builds the scene and resolves with
+the case, room count and opening count as confirmation. It yields between geometry
+batches so larger saved plans do not monopolize the browser event loop. Room names
+and areas appear on rooms with usable label space, including verandas; hallways
+remain unlabeled.
 
 ## Viewer controls
 

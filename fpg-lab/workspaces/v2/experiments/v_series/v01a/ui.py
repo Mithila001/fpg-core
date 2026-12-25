@@ -1922,9 +1922,10 @@ def register_pages(*, standalone=False):
                 result = await ui.run_javascript(
                     f"import({json.dumps(viewer_url)}).then(module => "
                     f"module.update(getHtmlElement({viewport.id}),"
-                    f"{json.dumps(payload, allow_nan=False)},{options}))"
+                    f"{json.dumps(payload, allow_nan=False)},{options}))",
+                    timeout=30.0,
                 )
-            except (TypeError, ValueError, RuntimeError) as exc:
+            except (TypeError, ValueError, RuntimeError, TimeoutError) as exc:
                 result_status.set_text(f"Could not send the floor-plan payload: {exc}")
                 return False
             if result is False:

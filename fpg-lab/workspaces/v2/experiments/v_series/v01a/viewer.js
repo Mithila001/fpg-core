@@ -787,7 +787,7 @@ export function transitionTo(container, payload, duration = 500) {
   return startCrossfade(state, payload, duration);
 }
 
-export function update(container, payload, options = {}) {
+export async function update(container, payload, options = {}) {
   const state = instances.get(container);
   if (!state || state.disposed) throw new Error("The 3D viewer is not initialized");
   if (Number.isSafeInteger(options?.payloadVersion)) {
@@ -799,6 +799,10 @@ export function update(container, payload, options = {}) {
   const units = payload?.units ?? 10;
   if (!Number.isFinite(units) || units <= 0) throw new Error("Invalid project units");
   const next = new THREE.Group();
+  let built = 0;
+  const yieldBuild = async () => {
+    if (++built % 12 === 0) await new Promise(resolve => setTimeout(resolve, 0));
+  };
   const preserveCamera = options?.preserveCamera === true;
   if (!preserveCamera) state.settings.trafficRoute = "all";
   const points = ring => ring.map(([x, y]) => new THREE.Vector2(x / units, y / units));
@@ -811,6 +815,7 @@ export function update(container, payload, options = {}) {
     mesh.userData.kind = 'foundation';
     mesh.position.z = -FLOOR_DEPTH;
     next.add(mesh);
+    await yieldBuild();
   }
   for (const room of payload?.rooms ?? []) {
     const ring = room.ring;
@@ -834,6 +839,7 @@ export function update(container, payload, options = {}) {
       label.userData.roomId = String(room.id);
       next.add(label);
     }
+    await yieldBuild();
   }
   // Joined footprints avoid duplicate faces and gaps at wall junctions.
   for (const footprint of payload?.wall_footprints ?? []) {
@@ -857,6 +863,12 @@ export function update(container, payload, options = {}) {
     outline.userData.height = footprint.height;
     outline.position.z = footprint.bottom;
     next.add(outline);
+    await yieldBuild();
+  }
+  if (state.disposed || (Number.isSafeInteger(options?.payloadVersion) &&
+      options.payloadVersion !== state.payloadVersion)) {
+    disposeGroupContents(next);
+    return false;
   }
   addTraffic(next, payload?.traffic, units, state.settings);
   addHeatmap(next, payload, units, state.settings);
