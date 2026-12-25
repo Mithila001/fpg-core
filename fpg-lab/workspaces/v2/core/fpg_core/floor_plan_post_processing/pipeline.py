@@ -6,7 +6,9 @@ from dataclasses import replace
 from time import perf_counter
 
 from ..domain import FloorPlan, RoomType
-from .config import FloorPlanPostProcessingConfig, GridSnapConfig, HallwayMergeConfig, VerandaExpansionConfig, WallExtensionConfig
+from .config import (ExteriorBoundaryRegularizationConfig, FloorPlanPostProcessingConfig,
+                     GridSnapConfig, HallwayMergeConfig, VerandaExpansionConfig,
+                     WallExtensionConfig)
 from .contracts import (
     PipelineStatus,
     PostProcessingContext,
@@ -62,6 +64,16 @@ def _preflight(config: FloorPlanPostProcessingConfig, registry: ProcessorRegistr
 
 
 def _validate_processor_config(config: object) -> None:
+    if isinstance(config, ExteriorBoundaryRegularizationConfig) and any(
+        not math.isfinite(value) or value < 0
+        for value in (
+            config.maximum_front_offset, config.maximum_other_offset,
+            config.general_max_shrinkage, config.general_max_expansion,
+            config.hallway_max_shrinkage, config.hallway_max_expansion,
+            config.veranda_max_shrinkage, config.veranda_max_expansion,
+        )
+    ):
+        raise ConfigurationError("exterior boundary regularization limits must be finite and non-negative")
     if (
         isinstance(config, GridSnapConfig)
         and config.grid_size is not None

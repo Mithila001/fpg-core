@@ -495,6 +495,22 @@ class WallExtensionProcessorDocument(ProcessorBaseDocument):
     config: WallExtensionSettingsDocument
 
 
+class ExteriorBoundaryRegularizationSettingsDocument(StrictModel):
+    maximum_front_offset: float = Field(default=8.0, ge=0, allow_inf_nan=False)
+    maximum_other_offset: float = Field(default=5.0, ge=0, allow_inf_nan=False)
+    general_max_shrinkage: float = Field(default=3.0, ge=0, allow_inf_nan=False)
+    general_max_expansion: float = Field(default=5.0, ge=0, allow_inf_nan=False)
+    hallway_max_shrinkage: float = Field(default=0.0, ge=0, allow_inf_nan=False)
+    hallway_max_expansion: float = Field(default=3.0, ge=0, allow_inf_nan=False)
+    veranda_max_shrinkage: float = Field(default=5.0, ge=0, allow_inf_nan=False)
+    veranda_max_expansion: float = Field(default=15.0, ge=0, allow_inf_nan=False)
+
+
+class ExteriorBoundaryRegularizationProcessorDocument(ProcessorBaseDocument):
+    processor_id: Literal["exterior_boundary_regularization"]
+    config: ExteriorBoundaryRegularizationSettingsDocument
+
+
 class PlaceholderProcessorDocument(ProcessorBaseDocument):
     processor_id: Literal["remove_placeholder_rooms"]
     config: EmptySettingsDocument
@@ -517,6 +533,7 @@ class RectilinearProcessorDocument(ProcessorBaseDocument):
 
 ProcessorDocument = Annotated[
     WallExtensionProcessorDocument
+    | ExteriorBoundaryRegularizationProcessorDocument
     | VerandaExpansionProcessorDocument
     | PlaceholderProcessorDocument
     | HallwayMergeProcessorDocument

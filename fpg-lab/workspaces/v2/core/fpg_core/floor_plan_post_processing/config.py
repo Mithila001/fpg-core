@@ -74,6 +74,18 @@ class WallExtensionConfig:
 
 
 @dataclass(frozen=True)
+class ExteriorBoundaryRegularizationConfig:
+    maximum_front_offset: float = 8.0
+    maximum_other_offset: float = 5.0
+    general_max_shrinkage: float = 3.0
+    general_max_expansion: float = 5.0
+    hallway_max_shrinkage: float = 0.0
+    hallway_max_expansion: float = 3.0
+    veranda_max_shrinkage: float = 5.0
+    veranda_max_expansion: float = 15.0
+
+
+@dataclass(frozen=True)
 class VerandaExpansionConfig:
     enabled: bool = True
     max_area_excess: float = 0.05

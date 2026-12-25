@@ -82,6 +82,10 @@ See the [P-03-A manual verification procedure](experiments/p_series/p03a/README.
 Shared room-boundary topology is exposed by `fpg_core.geometry_analysis.analyze_wall_topology` and returns the canonical wall contracts from `fpg_core.domain`. Its `WallAnalysisConfig` contains only `coordinate_scale` (default 10, the numeric quantization multiplier) and `tolerance`; architectural unit conversion remains consumer-owned. Opening generation adapts these settings from its existing geometry config.
 Physical opening-to-wall matching is exposed by `fpg_core.geometry_analysis.matching_walls_for_opening` and checks room ownership separately from opening-generation eligibility. Quantities and ventilation keep their own matching tolerances and error handling.
 The same feature exposes `exterior_profiles` for batched directional silhouette measurements used by post-processing.
+The initial post-processing profile also runs `exterior_boundary_regularization`
+after wall extension. It aligns neighboring exterior segments within configured
+offset and per-room movement allowances, using the existing grid and original
+occupied extents.
 
 The V2 snapshot also exposes `fpg_core.floor_plan_quantities.derive_physical_geometry`
 for deriving centered wall footprints, room-facing wall faces, opening extents,

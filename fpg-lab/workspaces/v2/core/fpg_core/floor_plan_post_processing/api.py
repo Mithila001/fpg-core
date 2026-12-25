@@ -5,6 +5,7 @@ from time import perf_counter
 from ..domain import ExecutionMetadata, FeatureExecution
 from .config import (
     ExteriorStepPolicy,
+    ExteriorBoundaryRegularizationConfig,
     FloorPlanPostProcessingConfig,
     GridSnapConfig,
     HallwayMergeConfig,
@@ -43,6 +44,7 @@ from .registry import ProcessorRegistry
 
 __all__ = [
     "ExteriorStepPolicy",
+    "ExteriorBoundaryRegularizationConfig",
     "ConfigurationError",
     "FloorPlanPostProcessingConfig",
     "FloorPlanProcessor",

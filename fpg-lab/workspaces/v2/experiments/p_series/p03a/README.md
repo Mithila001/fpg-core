@@ -139,7 +139,8 @@ P03A inherits the design described in MA1's [generation rationale](../../../../.
 [wall-extension rationale](../../../../../docs/experiments/ma1-post-processing.md) and
 [evaluation policy](../../../../../docs/experiments/ma1-evaluation.md). These are
 inherited design references. P03A's own configuration and implementation govern
-its current behavior.
+its current behavior. Active saved profiles receive missing post-processing
+processors from the bundled defaults; historical run snapshots are unchanged.
 
 ## Manual verification in Test Mode
 

@@ -2,6 +2,7 @@ from .api import (
     INITIAL_GENERATION_PROFILE,
     ConfigurationError,
     ExteriorStepPolicy,
+    ExteriorBoundaryRegularizationConfig,
     FloorPlanPostProcessingConfig,
     FloorPlanProcessor,
     GridSnapConfig,
@@ -36,6 +37,7 @@ from .api import (
 
 __all__ = [
     "ExteriorStepPolicy",
+    "ExteriorBoundaryRegularizationConfig",
     "ConfigurationError",
     "FloorPlanPostProcessingConfig",
     "FloorPlanProcessor",

@@ -4,6 +4,7 @@ from ..domain import RoomType
 from ..generation_defaults import default_generation_document
 from .config import (
     ExteriorStepPolicy,
+    ExteriorBoundaryRegularizationConfig,
     NumericPolicy,
     WallExtensionRule,
     FloorPlanPostProcessingConfig,
@@ -16,6 +17,7 @@ from .config import (
     VerandaExpansionConfig,
 )
 from .processors import (
+    ExteriorBoundaryRegularizationProcessor,
     GridSnapProcessor,
     HallwayMergeProcessor,
     RectilinearSimplificationProcessor,
@@ -44,6 +46,7 @@ def decode_post_processing_profile(document) -> FloorPlanPostProcessingConfig:
         "grid_snap": lambda config: GridSnapConfig(**config),
         "veranda_expansion": lambda config: VerandaExpansionConfig(**config),
         "wall_extension": wall_extension,
+        "exterior_boundary_regularization": lambda config: ExteriorBoundaryRegularizationConfig(**config),
         "hallway_merge": lambda config: HallwayMergeConfig(**config),
         "rectilinear_simplification": lambda config: RectilinearSimplificationConfig(),
     }
@@ -71,6 +74,7 @@ def create_default_registry() -> ProcessorRegistry:
         (
             VerandaExpansionProcessor(),
             WallExtensionProcessor(),
+            ExteriorBoundaryRegularizationProcessor(),
             RemovePlaceholderRoomsProcessor(),
             HallwayMergeProcessor(),
             GridSnapProcessor(),

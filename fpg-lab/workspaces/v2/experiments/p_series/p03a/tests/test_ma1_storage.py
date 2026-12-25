@@ -343,15 +343,21 @@ def test_veranda_expansion_upgrade_and_codec(tmp_path):
     default = Store(tmp_path).profile("research-default")
     old = deepcopy(default)
     processors = old["post_processing"]["processors"]
-    processors[:] = [item for item in processors if item["processor_id"] != "veranda_expansion"]
+    processors[:] = [item for item in processors if item["processor_id"] not in
+                     ("veranda_expansion", "exterior_boundary_regularization")]
     upgraded = upgrade_profile(old, default)
     ids = [item["processor_id"] for item in upgraded["post_processing"]["processors"]]
     assert ids.index("veranda_expansion") + 1 == ids.index("wall_extension")
+    assert ids.index("wall_extension") + 1 == ids.index("exterior_boundary_regularization")
+    assert ids.index("exterior_boundary_regularization") + 1 == ids.index("hallway_merge")
     with RuntimeContext(tmp_path) as runtime:
         validated = runtime.validate_profile(upgraded)
         use = next(item for item in validated.config.post_processing.processors
                    if item.processor_id == "veranda_expansion")
         assert use.config.enabled
+        regularization = next(item for item in validated.config.post_processing.processors
+                              if item.processor_id == "exterior_boundary_regularization")
+        assert regularization.config.general_max_expansion == 5
 
 
 def test_opening_access_policy_upgrade_preserves_historical_profile(tmp_path):
