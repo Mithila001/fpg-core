@@ -88,9 +88,13 @@ def post_process_floor_plan(
     """Run one configured post-processing pipeline on a typed floor plan."""
 
     if not isinstance(request, PostProcessingRequest):
-        raise TypeError("request must be a PostProcessingRequest instance")
+        raise ValidationError("request must be a PostProcessingRequest instance")
+    if not isinstance(config, FloorPlanPostProcessingConfig):
+        raise ConfigurationError("config must be a FloorPlanPostProcessingConfig instance")
+    if registry is not None and not isinstance(registry, ProcessorRegistry):
+        raise ConfigurationError("registry must be a ProcessorRegistry instance or None")
     if not isinstance(include_details, bool):
-        raise TypeError("include_details must be a boolean.")
+        raise ValidationError("include_details must be a boolean.")
 
     started_at = perf_counter()
     result, details = run_pipeline(

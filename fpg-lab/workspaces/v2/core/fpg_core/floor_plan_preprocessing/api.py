@@ -56,8 +56,12 @@ def prepare_generation_input(
     feature-specific preprocessing report through ``execution.details``.
     """
 
+    if not isinstance(request, PreprocessingRequest):
+        raise InputValidationError("request must be a PreprocessingRequest instance.")
+    if not isinstance(config, PreprocessingConfig):
+        raise ReferenceDataError("config must be a PreprocessingConfig instance.")
     if not isinstance(include_details, bool):
-        raise TypeError("include_details must be a boolean.")
+        raise InputValidationError("include_details must be a boolean.")
 
     started_at = perf_counter()
     result, details = run_pipeline(

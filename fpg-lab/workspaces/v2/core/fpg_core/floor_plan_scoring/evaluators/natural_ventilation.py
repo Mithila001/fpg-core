@@ -31,6 +31,7 @@ from ..types import (
     ScoreFinding,
     ScoreMetric,
 )
+from ..exceptions import ScoringConfigurationError, ScoringInputError
 from .base import FloorPlanEvaluator
 from .common import clamp_score, typed_settings
 
@@ -319,9 +320,9 @@ def score_natural_ventilation_analysis(
 ) -> NaturalVentilationEvaluation:
     """Apply architectural scoring rules to an existing physical analysis."""
     if not isinstance(analysis, NaturalVentilationAnalysis):
-        raise TypeError("analysis must be a NaturalVentilationAnalysis.")
+        raise ScoringInputError("analysis must be a NaturalVentilationAnalysis.")
     if not isinstance(config, NaturalVentilationScoringConfig):
-        raise TypeError("config must be a NaturalVentilationScoringConfig.")
+        raise ScoringConfigurationError("config must be a NaturalVentilationScoringConfig.")
     direction_ids = tuple(item.wind_direction for item in analysis.directions)
     valid_directions = (
         len(direction_ids) == len(WindDirection)

@@ -80,9 +80,13 @@ def generate_openings(
     """Generate openings on a finalized floor plan without mutating it."""
 
     if not isinstance(request, OpeningGenerationRequest):
-        raise TypeError("request must be an OpeningGenerationRequest instance")
+        raise OpeningInputError("request must be an OpeningGenerationRequest instance")
+    if not isinstance(config, FloorPlanOpeningsConfig):
+        raise OpeningConfigurationError("config must be a FloorPlanOpeningsConfig instance")
+    if registry is not None and not isinstance(registry, OpeningFeatureRegistry):
+        raise OpeningConfigurationError("registry must be an OpeningFeatureRegistry instance or None")
     if not isinstance(include_details, bool):
-        raise TypeError("include_details must be a boolean.")
+        raise OpeningInputError("include_details must be a boolean.")
 
     started_at = perf_counter()
     try:

@@ -115,7 +115,14 @@ from .evaluators.room_placement import (
 )
 from .manager import FloorPlanScoreManager
 from .registry import EvaluatorRegistry
-from .exceptions import ScoringConfigurationError, ScoringInputError
+from .exceptions import (
+    EvaluatorContractError,
+    EvaluatorExecutionError,
+    EvaluatorRegistrationError,
+    FloorPlanScoringError,
+    ScoringConfigurationError,
+    ScoringInputError,
+)
 from .types import (
     AESTHETIC_GROUP,
     CRITICAL_GROUP,
@@ -151,9 +158,9 @@ def score_floor_plan(
     if not isinstance(config, FloorPlanScoringConfig):
         raise ScoringConfigurationError("config must be a FloorPlanScoringConfig instance.")
     if registry is not None and not isinstance(registry, EvaluatorRegistry):
-        raise TypeError("registry must be an EvaluatorRegistry instance or None.")
+        raise ScoringConfigurationError("registry must be an EvaluatorRegistry instance or None.")
     if not isinstance(include_details, bool):
-        raise TypeError("include_details must be a boolean.")
+        raise ScoringInputError("include_details must be a boolean.")
 
     started_at = perf_counter()
     manager = FloorPlanScoreManager(
@@ -186,6 +193,8 @@ def validate_scoring_input(
 
 def validate_scoring_config(config: FloorPlanScoringConfig) -> None:
     """Validate group and evaluator rules against the built-in registry."""
+    if not isinstance(config, FloorPlanScoringConfig):
+        raise ScoringConfigurationError("config must be a FloorPlanScoringConfig instance.")
     validate_config(config, create_default_registry())
 
 
@@ -197,8 +206,16 @@ def diagnose_skipped_evaluators(
     registry: EvaluatorRegistry | None = None,
 ) -> tuple[EvaluatorDiagnostic, ...]:
     """Independently run gated evaluators from the matching official execution with details requested."""
+    if not isinstance(scoring_input, FloorPlanScoringRequest):
+        raise ScoringInputError("scoring_input must be a FloorPlanScoringRequest instance.")
+    if not isinstance(official, FloorPlanScoringExecution):
+        raise ScoringInputError("official must be a FloorPlanScoringExecution instance.")
+    if not isinstance(config, FloorPlanScoringConfig):
+        raise ScoringConfigurationError("config must be a FloorPlanScoringConfig instance.")
+    if registry is not None and not isinstance(registry, EvaluatorRegistry):
+        raise ScoringConfigurationError("registry must be an EvaluatorRegistry instance or None.")
     if not official.metadata.include_details or official.details is None:
-        raise ValueError(
+        raise ScoringInputError(
             "Diagnostics require the official execution with details requested for this input."
         )
     if official.result.passed_critical:
@@ -265,6 +282,9 @@ __all__ = [
     "EnclosedVoidsEvaluator",
     "EnclosedVoidsSettings",
     "EvaluatorDiagnostic",
+    "EvaluatorContractError",
+    "EvaluatorExecutionError",
+    "EvaluatorRegistrationError",
     "EvaluationStatus",
     "EvaluatorExecutionResult",
     "EvaluatorScoreSummary",
@@ -275,6 +295,7 @@ __all__ = [
     "FindingSeverity",
     "FloorPlanEvaluator",
     "FloorPlanScoringConfig",
+    "FloorPlanScoringError",
     "FloorPlanScoringDetails",
     "FloorPlanScoringExecution",
     "FloorPlanScoringRequest",
@@ -324,6 +345,8 @@ __all__ = [
     "official_generation_scoring",
     "diagnose_skipped_evaluators",
     "score_floor_plan",
+    "ScoringConfigurationError",
+    "ScoringInputError",
     "validate_scoring_config",
     "validate_scoring_input",
 ]

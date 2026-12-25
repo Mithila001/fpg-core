@@ -6,7 +6,8 @@ from ..domain import ExecutionMetadata, FeatureExecution
 
 from .config import ScoringConfig
 from .context import ScoringContextFactory
-from .exceptions import EvaluatorExecutionError
+from .defaults import create_default_registry
+from .exceptions import EvaluatorExecutionError, ScoringConfigurationError, ScoringInputError
 from .registry import EvaluatorRegistry
 from .manager import CandidateScoreManager
 from .types import (
@@ -35,6 +36,10 @@ def validate_scoring_config(
     config: ScoringConfig, registry: EvaluatorRegistry | None = None
 ) -> None:
     """Validate candidate scoring rules against the selected evaluator registry."""
+    if not isinstance(config, ScoringConfig):
+        raise ScoringConfigurationError("config must be a ScoringConfig instance")
+    if registry is not None and not isinstance(registry, EvaluatorRegistry):
+        raise ScoringConfigurationError("registry must be an EvaluatorRegistry instance or None")
     _validate_scoring_config(config, registry or create_default_registry())
 
 
@@ -47,6 +52,17 @@ def evaluate_candidate(
     include_details: bool = False,
 ) -> FeatureExecution[ScoringResult, CandidateScoringDetails]:
     """Public one-shot API for candidate scoring."""
+
+    if not isinstance(scoring_input, CandidateScoringRequest):
+        raise ScoringInputError("scoring_input must be a CandidateScoringRequest instance")
+    if not isinstance(registry, EvaluatorRegistry):
+        raise ScoringConfigurationError("registry must be an EvaluatorRegistry instance")
+    if not isinstance(config, ScoringConfig):
+        raise ScoringConfigurationError("config must be a ScoringConfig instance")
+    if context_factory is not None and not isinstance(context_factory, ScoringContextFactory):
+        raise ScoringConfigurationError("context_factory must be a ScoringContextFactory instance or None")
+    if not isinstance(include_details, bool):
+        raise ScoringInputError("include_details must be a boolean")
 
     manager = CandidateScoreManager(
         registry=registry,

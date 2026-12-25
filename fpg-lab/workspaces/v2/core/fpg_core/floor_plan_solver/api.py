@@ -96,7 +96,7 @@ class FloorPlanSolver:
         if not isinstance(config, FloorPlanSolverConfig):
             raise InvalidProfileError("config must be a FloorPlanSolverConfig instance")
         if not isinstance(include_details, bool):
-            raise TypeError("include_details must be a boolean.")
+            raise InvalidSpecificationError("include_details must be a boolean.")
 
         started_at = perf_counter()
         self._registry.validate_config(config)

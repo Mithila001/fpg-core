@@ -37,7 +37,9 @@ def analyze_infeasibility(
         or not math.isfinite(max_time_seconds)
         or max_time_seconds <= 0
     ):
-        raise ValueError("Diagnostic time limit must be positive and finite")
+        raise InvalidSpecificationError("Diagnostic time limit must be positive and finite")
+    if registry is not None and not isinstance(registry, ConstraintRegistry):
+        raise InvalidProfileError("registry must be a ConstraintRegistry instance or None")
     registry = registry or build_default_registry()
     registry.validate_config(config)
     context = build_base_context(prepare_problem(request, config), config)
