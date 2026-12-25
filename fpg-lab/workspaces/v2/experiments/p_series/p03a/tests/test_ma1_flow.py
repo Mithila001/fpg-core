@@ -33,6 +33,22 @@ def empty_plan():
     return FloorPlan(Polygon((Point(0, 0), Point(100, 0), Point(100, 100), Point(0, 100))), [])
 
 
+def test_adapter_keeps_post_processing_config_out_of_request():
+    from types import SimpleNamespace
+
+    from fpg_core.floor_plan_post_processing import FloorPlanPostProcessingConfig
+    from infrastructure.core_integration.adapter import FpgCoreAdapter
+
+    adapter = object.__new__(FpgCoreAdapter)
+    adapter.core_config = SimpleNamespace(
+        post_processing=FloorPlanPostProcessingConfig("empty", ())
+    )
+
+    execution = adapter.post_process_floor_plan(None, empty_plan(), debug=False)
+
+    assert execution.result.status.value == "success"
+
+
 class Adapter:
     def __init__(self, config):
         self.config = config
@@ -70,6 +86,40 @@ def test_hallway_selection():
             hallway_selection("fixed", count, 1, 10, 19)
     with pytest.raises(ValueError):
         hallway_selection("random", 1, 5, 2, 19)
+
+
+def test_final_export_prunes_inactive_hallways_and_relation_targets():
+    from experiments.p_series.p03a.export import export_stage
+
+    spec = {
+        "rooms": [
+            {"id": "living_room_1", "room_type": "living_room"},
+            {"id": "hallway_1", "room_type": "hallway"},
+            {"id": "hallway_2", "room_type": "hallway"},
+        ],
+        "room_relations": [{
+            "source_room_id": "living_room_1",
+            "target_room_ids": ["hallway_1", "hallway_2"],
+        }],
+    }
+    record = {"id": 3, "snapshot": {
+        "input": {"specification": spec, "project_units_per_meter": 10},
+        "core_version": "0.2.0",
+    }}
+    case = {"name": "Generation", "active_specification": spec}
+    stage = {"name": "Openings", "data": {"result": {"floor_plan": {
+        "rooms": [{"id": "living_room_1"}, {"id": "hallway_1"}],
+        "openings": [],
+    }}}}
+
+    exported = export_stage(record, case, stage)
+
+    assert [room["id"] for room in exported["specification"]["rooms"]] == [
+        "living_room_1", "hallway_1"
+    ]
+    assert exported["specification"]["room_relations"][0]["target_room_ids"] == [
+        "hallway_1"
+    ]
 
 
 @pytest.mark.parametrize("outcomes", [(False, True, False), (False, False, False)])

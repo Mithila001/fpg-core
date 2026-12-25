@@ -99,5 +99,5 @@ def calculate_case_quantities(
     return calculate_quantities(
         FloorPlanQuantityRequest(plan),
         config=config,
-        wall_analysis_config=WallAnalysisConfig(project_units_per_meter=units),
+        wall_analysis_config=WallAnalysisConfig(coordinate_scale=units),
     ).result
