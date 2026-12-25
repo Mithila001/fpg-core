@@ -1242,8 +1242,8 @@ const ventilationColorStops = [
   [0.00, new THREE.Color("#d83b3b")],
   [0.25, new THREE.Color("#ef8b35")],
   [0.50, new THREE.Color("#e6cf48")],
-  [0.75, new THREE.Color("#52bb79")],
-  [1.00, new THREE.Color("#45c8ce")],
+  [0.75, new THREE.Color("#8acb42")],
+  [1.00, new THREE.Color("#26b957")],
 ];
 
 function ventilationColor(payload, volume) {
@@ -1312,6 +1312,7 @@ function ventilationLayerGeometry(shape, layers = VENTILATION_LAYERS) {
   ctx.strokeStyle = "#000";
   ctx.stroke();
   const mask = new THREE.CanvasTexture(canvas);
+  mask.userData.bounds = { x: min.x, y: min.y, width, height };
   mask.generateMipmaps = false;
   mask.minFilter = THREE.LinearFilter;
   return { geometry, mask };
@@ -1322,13 +1323,18 @@ function ventilationVolumeMaterial(color, available, unbounded, mask, layers = V
     uniforms: {
       uColor: { value: color }, uOpacity: { value: 0.72 },
       uLayers: { value: layers }, uStrength: { value: 1 },
+      uBlend: { value: 0 }, uOtherColor: { value: color.clone() },
+      uBlendCenter: { value: new THREE.Vector2() },
+      uBlendNormal: { value: new THREE.Vector2() }, uBlendDepth: { value: 1 },
       uAvailable: { value: available ? 1 : 0 }, uUnbounded: { value: unbounded ? 1 : 0 },
       uSelected: { value: 0 }, uPartial: { value: 0 }, uMask: { value: mask },
     },
     vertexShader: `
       varying float vHeight;
       varying vec2 vUv;
+      varying vec2 vPosition;
       void main() {
+        vPosition = position.xy;
         vHeight = position.z;
         vUv = uv;
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
@@ -1339,6 +1345,11 @@ function ventilationVolumeMaterial(color, available, unbounded, mask, layers = V
       uniform float uOpacity;
       uniform float uLayers;
       uniform float uStrength;
+      uniform float uBlend;
+      uniform vec3 uOtherColor;
+      uniform vec2 uBlendCenter;
+      uniform vec2 uBlendNormal;
+      uniform float uBlendDepth;
       uniform float uAvailable;
       uniform float uUnbounded;
       uniform float uSelected;
@@ -1346,6 +1357,7 @@ function ventilationVolumeMaterial(color, available, unbounded, mask, layers = V
       uniform sampler2D uMask;
       varying float vHeight;
       varying vec2 vUv;
+      varying vec2 vPosition;
       void main() {
         float density = smoothstep(0.0, 0.18, vHeight) *
           (1.0 - smoothstep(0.72, 1.0, vHeight));
@@ -1355,6 +1367,11 @@ function ventilationVolumeMaterial(color, available, unbounded, mask, layers = V
         if (uAvailable < 0.5) alpha *= 0.38;
         if (uPartial > 0.5) alpha *= 0.62;
         vec3 color = mix(uColor, vec3(0.85, 0.90, 0.94), uUnbounded * 0.12);
+        if (uBlend > 0.5) {
+          float t = smoothstep(-uBlendDepth, uBlendDepth,
+            dot(vPosition - uBlendCenter, uBlendNormal));
+          color = mix(color, uOtherColor, t);
+        }
         gl_FragColor = vec4(color, alpha);
         #include <colorspace_fragment>
       }
@@ -1463,11 +1480,37 @@ function addVentilationBlends(state) {
       end.clone().addScaledVector(normal, depth),
       start.clone().addScaledVector(normal, depth),
     ]);
+    // Remove coverage already supplied by room masks. This fills the gap
+    // instead of stacking a second bright rectangle over the room interiors.
     const { geometry, mask } = ventilationLayerGeometry(shape, 4);
+    const canvas = mask.image;
+    const ctx = canvas.getContext("2d");
+    const bounds = mask.userData.bounds;
+    ctx.globalCompositeOperation = "destination-out";
+    for (const id of [a.id, b.id]) {
+      const roomMask = state.ventilationMeshes.get(id)?.material.ventilationMask;
+      if (!roomMask) continue;
+      const room = roomMask.userData.bounds;
+      ctx.drawImage(roomMask.image,
+        (room.x - bounds.x) / bounds.width * canvas.width,
+        (bounds.y + bounds.height - room.y - room.height) / bounds.height * canvas.height,
+        room.width / bounds.width * canvas.width,
+        room.height / bounds.height * canvas.height);
+    }
+    mask.needsUpdate = true;
     const material = ventilationVolumeMaterial(
-      ventilationColor(payload, a).lerp(ventilationColor(payload, b), 0.5),
-      true, false, mask, 4,
+      ventilationColor(payload, a), true, false, mask, 4,
     );
+    const center = start.clone().add(end).multiplyScalar(0.5);
+    const delta = new THREE.Vector2(
+      (b.centroid[0] - a.centroid[0]) / units,
+      (b.centroid[1] - a.centroid[1]) / units);
+    if (normal.dot(delta) < 0) normal.negate();
+    material.uniforms.uBlend.value = 1;
+    material.uniforms.uOtherColor.value = ventilationColor(payload, b);
+    material.uniforms.uBlendCenter.value.copy(center);
+    material.uniforms.uBlendNormal.value.copy(normal);
+    material.uniforms.uBlendDepth.value = depth;
     material.uniforms.uStrength.value = blend.strength;
     const mesh = new THREE.Mesh(geometry, material);
     mesh.position.z = 0.06;

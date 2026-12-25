@@ -614,7 +614,7 @@ def register_pages(*, standalone=False):
                             ventilation_min_flow = ui.number("Minimum displayed flow (m³/s)", value=0.0001, min=0, step=0.0001).props("outlined dense").classes("w-48")
                     ventilation_legend = ui.label("Ventilation overlay is ready when an evaluation is available.").classes("text-xs lab-muted")
                     ventilation_colorbar = ui.element("div").classes("w-full rounded").style(
-                        "height: 8px; background: linear-gradient(90deg, #d83b3b, #ef8b35, #e6cf48, #52bb79, #45c8ce)"
+                        "height: 8px; background: linear-gradient(90deg, #d83b3b, #ef8b35, #e6cf48, #8acb42, #26b957)"
                     )
                     ventilation_summary = ui.label("No ventilation analysis available.").classes(
                         "text-sm whitespace-pre-wrap"
@@ -1130,8 +1130,8 @@ def register_pages(*, standalone=False):
                 return
             ventilation_colorbar.style(
                 "height: 8px; background: linear-gradient(90deg, "
-                + ("#45c8ce, #52bb79, #e6cf48, #ef8b35, #d83b3b)" if not payload["higher_is_better"]
-                   else "#d83b3b, #ef8b35, #e6cf48, #52bb79, #45c8ce)")
+                + ("#26b957, #8acb42, #e6cf48, #ef8b35, #d83b3b)" if not payload["higher_is_better"]
+                   else "#d83b3b, #ef8b35, #e6cf48, #8acb42, #26b957)")
             )
             ventilation_legend.set_text(
                 f"{payload['metric_label']} · {payload['unit']} · {payload['interpretation']} · "
