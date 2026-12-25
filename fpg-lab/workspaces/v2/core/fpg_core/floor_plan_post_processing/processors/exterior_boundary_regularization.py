@@ -180,69 +180,76 @@ class ExteriorBoundaryRegularizationProcessor(FloorPlanProcessor):
                         if first > last:
                             reject("no grid-aligned common target", group, direction)
                             continue
-                        targets = range(first, last + 1)
-                        target = min((index * grid for index in targets), key=lambda value: (
+                        if max(positions) - min(positions) <= tolerance:
+                            continue
+                        targets = sorted((index * grid for index in range(first, last + 1)), key=lambda value: (
                             sum(abs(value - wall.position) for wall in group),
                             sum(max(0.0, value - wall.position if low_side else wall.position - value)
                                 for wall in group), abs(value - sum(positions) / len(positions)), value))
-                        if all(abs(target - wall.position) <= tolerance for wall in group):
-                            continue
-                        trial = dict(shapes)
-                        group_room_ids = tuple(dict.fromkeys(wall.room_id for wall in group))
-                        for wall in group:
-                            trial[wall.room_id] = _move(trial[wall.room_id], wall, direction, target)
-                        reason = None
-                        for room_id in group_room_ids:
-                            candidate = trial[room_id]
-                            if (not isinstance(candidate, Polygon) or candidate.is_empty
-                                    or not candidate.is_valid or candidate.interiors
-                                    or not is_rectilinear(tuple(candidate.exterior.coords)[:-1], tolerance)):
-                                reason = "invalid room polygon"
-                                break
-                            if not floor_shape.covers(candidate):
-                                reason = "outside floor boundary"
-                                break
-                            minx, miny, maxx, maxy = candidate.bounds
-                            if minx < left - tolerance or miny < front - tolerance or maxx > right + tolerance or maxy > rear + tolerance:
-                                reason = "outside original footprint extents"
-                                break
-                            reason = _minimums(rooms[room_id], candidate, specs.get(room_id), tolerance)
-                            if reason:
-                                break
-                            for other_id, other in trial.items():
-                                if other_id != room_id and candidate.intersection(other).area > tolerance:
-                                    reason = "room overlap"
+                        for target in targets:
+                            if all(abs(target - wall.position) <= tolerance for wall in group):
+                                continue
+                            trial = dict(shapes)
+                            group_room_ids = tuple(dict.fromkeys(wall.room_id for wall in group))
+                            for wall in group:
+                                trial[wall.room_id] = _move(trial[wall.room_id], wall, direction, target)
+                            reason = None
+                            for room_id in group_room_ids:
+                                candidate = trial[room_id]
+                                if (not isinstance(candidate, Polygon) or candidate.is_empty
+                                        or not candidate.is_valid or candidate.interiors
+                                        or not is_rectilinear(tuple(candidate.exterior.coords)[:-1], tolerance)):
+                                    reason = "invalid room polygon"
                                     break
-                                if other_id != room_id and shared_boundary(originals[room_id], originals[other_id]).difference(shared_boundary(candidate, other)).length > tolerance:
-                                    reason = "shared-wall contact removed"
+                                if not floor_shape.covers(candidate):
+                                    reason = "outside floor boundary"
+                                    break
+                                minx, miny, maxx, maxy = candidate.bounds
+                                if minx < left - tolerance or miny < front - tolerance or maxx > right + tolerance or maxy > rear + tolerance:
+                                    reason = "outside original footprint extents"
+                                    break
+                                reason = _minimums(rooms[room_id], candidate, specs.get(room_id), tolerance)
+                                if reason:
+                                    break
+                                for other_id, other in trial.items():
+                                    if other_id != room_id and candidate.intersection(other).area > tolerance:
+                                        reason = "room overlap"
+                                        break
+                                    if (other_id != room_id
+                                        and shared_boundary(originals[room_id], originals[other_id]).length > tolerance
+                                        and shared_boundary(candidate, other).length <= tolerance):
+                                        reason = "shared-wall contact removed"
+                                        break
+                                if reason:
                                     break
                             if reason:
-                                break
-                        if reason:
-                            rejected[reason] = rejected.get(reason, 0) + 1
-                            diagnostics.append(RepairDiagnostic("rejected", detail=reason,
-                                associated_room_ids=tuple(w.room_id for w in group),
-                                metrics={"direction": direction, "target": target}))
-                            continue
-                        for room_id in group_room_ids:
-                            if trial[room_id].symmetric_difference(shapes[room_id]).area > tolerance:
-                                shapes[room_id] = trial[room_id]
-                                affected.add(room_id)
-                        diagnostics.append(RepairDiagnostic("accepted", detail=direction,
-                            associated_room_ids=tuple(dict.fromkeys(wall.room_id for wall in group)),
-                            metrics={"direction": direction, "target": target,
-                                     "rooms_aligned": len(group_room_ids)}))
-                        for wall in group:
-                            movement = target - wall.position
-                            diagnostics.append(RepairDiagnostic(
-                                "movement", room_id=wall.room_id, detail=direction,
-                                bounds=(wall.start, wall.position, wall.end, target),
-                                metrics={"direction": direction, "expansion": max(0, -movement if low_side else movement),
-                                         "shrinkage": max(0, movement if low_side else -movement)}))
-                        accepted += 1
-                        changed = True
-                        chosen = end
-                        break
+                                rejected[reason] = rejected.get(reason, 0) + 1
+                                if context.include_details:
+                                    diagnostics.append(RepairDiagnostic("rejected", detail=reason,
+                                        associated_room_ids=tuple(w.room_id for w in group),
+                                        metrics={"direction": direction, "target": target}))
+                                continue
+                            for room_id in group_room_ids:
+                                if trial[room_id].symmetric_difference(shapes[room_id]).area > tolerance:
+                                    shapes[room_id] = trial[room_id]
+                                    affected.add(room_id)
+                            diagnostics.append(RepairDiagnostic("accepted", detail=direction,
+                                associated_room_ids=tuple(dict.fromkeys(wall.room_id for wall in group)),
+                                metrics={"direction": direction, "target": target,
+                                         "rooms_aligned": len(group_room_ids)}))
+                            for wall in group:
+                                movement = target - wall.position
+                                diagnostics.append(RepairDiagnostic(
+                                    "movement", room_id=wall.room_id, detail=direction,
+                                    bounds=(wall.start, wall.position, wall.end, target),
+                                    metrics={"direction": direction, "expansion": max(0, -movement if low_side else movement),
+                                             "shrinkage": max(0, movement if low_side else -movement)}))
+                            accepted += 1
+                            changed = True
+                            chosen = end
+                            break
+                        if chosen is not None:
+                            break
                     if chosen is not None:
                         break
                 if changed:
