@@ -76,9 +76,11 @@ The authoritative generation defaults live in
 owns the preprocessing, solver, post-processing, opening and evaluation
 profiles. P-03-A owns requirement presets, profile editing and persistence,
 hallway selection modes, retries, refinement rounds, and result inspection.
+Consumers load the bundled generation document through `fpg_core.default_generation_document`; the compiled document and sizing compilers are exposed through the root and preprocessing feature APIs. Scoring configuration decoding and the generation scoring preset are exposed through `fpg_core.floor_plan_scoring`.
 See the [P-03-A manual verification procedure](experiments/p_series/p03a/README.md#manual-verification-in-test-mode).
 
 Shared room-boundary topology is exposed by `fpg_core.geometry_analysis.analyze_wall_topology` and returns the canonical wall contracts from `fpg_core.domain`. Its `WallAnalysisConfig` contains only `coordinate_scale` (default 10, the numeric quantization multiplier) and `tolerance`; architectural unit conversion remains consumer-owned. Opening generation adapts these settings from its existing geometry config.
+The same feature exposes `exterior_profiles` for batched directional silhouette measurements used by post-processing.
 
 The V2 snapshot also exposes `fpg_core.floor_plan_quantities.derive_physical_geometry`
 for deriving centered wall footprints, room-facing wall faces, opening extents,

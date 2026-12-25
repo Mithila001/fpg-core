@@ -2,7 +2,7 @@
 
 from dataclasses import replace
 
-from fpg_core.floor_plan_scoring.evaluators.natural_ventilation import (
+from fpg_core.floor_plan_scoring import (
     NaturalVentilationEvaluation,
     NaturalVentilationScoringConfig,
     score_natural_ventilation_analysis,

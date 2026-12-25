@@ -1,7 +1,13 @@
 """P-03-A sizing source of truth and adapter to the existing Core schema."""
 from copy import deepcopy
-from fpg_core.floor_plan_preprocessing.sizing import (REGULAR_ROOMS, SIZE_CATEGORIES, SPECIAL_DIMENSIONS, SIZING_VERSION,
-    compile_generation_sizing, compile_sizing)
+from fpg_core.floor_plan_preprocessing import (
+    REGULAR_ROOMS,
+    SIZE_CATEGORIES,
+    SPECIAL_DIMENSIONS,
+    SIZING_VERSION,
+    compile_generation_sizing,
+    compile_sizing,
+)
 
 DERIVED_PREPROCESSING = (
     "room_sizes", "default_room_size", "room_size_strategy", "size_normalization_exclusions",

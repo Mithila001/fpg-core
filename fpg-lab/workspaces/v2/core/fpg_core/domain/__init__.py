@@ -63,9 +63,17 @@ from .floor_plan_spec import (
     RoomWidthAxis,
 )
 from .geometry import Point, Polygon, Segment
+from .room_size_preferences import (
+    DEFAULT_ROOM_SIZE_MAX_RATIO,
+    DEFAULT_ROOM_SIZE_PAIRS,
+    DEFAULT_ROOM_SIZE_SPREADS,
+)
 from .walls import AnalyzedWall, PreparedFloorPlan, WallKind, WallOrientation, WallSide
 
 __all__ = [
+    "DEFAULT_ROOM_SIZE_MAX_RATIO",
+    "DEFAULT_ROOM_SIZE_PAIRS",
+    "DEFAULT_ROOM_SIZE_SPREADS",
     "AnalyzedWall",
     "PreparedFloorPlan",
     "WallKind",

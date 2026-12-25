@@ -21,6 +21,7 @@ if TYPE_CHECKING:
         validate_fpg_core_config,
     )
     from .floor_plan_preprocessing.config import canonical_aspect_ratio
+    from .generation_defaults import compiled_generation_document, default_generation_document
 
 try:
     __version__ = version("fpg-core")
@@ -34,6 +35,8 @@ _EXPORTS: dict[str, tuple[str, str]] = {
     "FpgCoreConfigError": (".config", "FpgCoreConfigError"),
     "PreprocessingConfig": (".config", "PreprocessingConfig"),
     "validate_fpg_core_config": (".config", "validate_fpg_core_config"),
+    "default_generation_document": (".generation_defaults", "default_generation_document"),
+    "compiled_generation_document": (".generation_defaults", "compiled_generation_document"),
     "canonical_aspect_ratio": (
         ".floor_plan_preprocessing.config",
         "canonical_aspect_ratio",
@@ -49,6 +52,8 @@ __all__ = [
     "PreprocessingConfig",
     "validate_fpg_core_config",
     "canonical_aspect_ratio",
+    "default_generation_document",
+    "compiled_generation_document",
 ]
 
 

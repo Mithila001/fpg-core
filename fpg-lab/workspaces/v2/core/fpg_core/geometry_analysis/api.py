@@ -4,6 +4,7 @@ from .exterior_profile import (
     ExteriorWallSegment,
     ExteriorWallStep,
     exterior_profile,
+    exterior_profiles,
 )
 from .measurements import (
     boundary_distance,
@@ -25,6 +26,7 @@ __all__ = [
     "ExteriorWallSegment",
     "ExteriorWallStep",
     "exterior_profile",
+    "exterior_profiles",
     "Recess",
     "Section",
     "boundary_distance",

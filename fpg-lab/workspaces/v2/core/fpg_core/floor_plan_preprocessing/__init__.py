@@ -1,3 +1,11 @@
+from .sizing import (
+    REGULAR_ROOMS,
+    SIZE_CATEGORIES,
+    SPECIAL_DIMENSIONS,
+    SIZING_VERSION,
+    compile_generation_sizing,
+    compile_sizing,
+)
 from .coverage import calculate_coverage
 from .api import prepare_generation_input
 from .config import (
@@ -45,6 +53,12 @@ from .exceptions import (
 )
 
 __all__ = [
+    "REGULAR_ROOMS",
+    "SIZE_CATEGORIES",
+    "SPECIAL_DIMENSIONS",
+    "SIZING_VERSION",
+    "compile_generation_sizing",
+    "compile_sizing",
     "calculate_coverage",
     "AspectRatioRule",
     "BusinessRuleError",

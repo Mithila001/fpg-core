@@ -6,7 +6,7 @@ from pathlib import Path
 
 from fpg_core.domain import RoomType
 from fpg_core.floor_plan_quantities import DEFAULT_QUANTITIES_CONFIG
-from fpg_core.floor_plan_scoring.evaluators.natural_ventilation import (
+from fpg_core.floor_plan_scoring import (
     DEFAULT_VENTILATION_ROOM_RULES,
     VentilationRoomRule,
 )

@@ -31,6 +31,7 @@ from .api import (
     WallExtensionConfig,
     WallExtensionRule,
     create_default_registry,
+    decode_post_processing_profile,
     post_process_floor_plan,
 )
 

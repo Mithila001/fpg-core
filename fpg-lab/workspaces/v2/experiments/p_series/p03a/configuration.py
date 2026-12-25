@@ -2,7 +2,7 @@
 from copy import deepcopy
 from pathlib import Path
 
-from fpg_core.generation_defaults import default_generation_document
+from fpg_core import default_generation_document
 from fpg_lab.foundation.configuration import experiment_settings, merge_settings, read_config
 
 from .sizing import SIZING_VERSION, without_derived_fields

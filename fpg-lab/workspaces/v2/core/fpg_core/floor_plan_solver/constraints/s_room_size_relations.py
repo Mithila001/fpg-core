@@ -4,12 +4,13 @@ import math
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from ...domain import RoomType
-from ...domain.room_size_preferences import (
+from ...domain import (
     DEFAULT_ROOM_SIZE_MAX_RATIO,
     DEFAULT_ROOM_SIZE_PAIRS,
     DEFAULT_ROOM_SIZE_SPREADS,
+    RoomType,
 )
+
 from ..exceptions import InvalidProfileError
 from ..model import ModelContext
 from .base import PENALTY_MAX, ConstraintSettings, average_penalties, ceil_ratio

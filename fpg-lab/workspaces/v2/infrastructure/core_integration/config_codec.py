@@ -95,7 +95,7 @@ class CoreConfigCodec:
             document = SystemConfigurationDocument.model_validate(document_data)
             resolved = self._build_resolved_config(document)
             if flow == "p03a" and resolved.floor_plan_scoring is not None:
-                from fpg_core.floor_plan_scoring.defaults import official_generation_scoring
+                from fpg_core.floor_plan_scoring import official_generation_scoring
 
                 resolved = replace(resolved, floor_plan_scoring=official_generation_scoring(resolved.floor_plan_scoring))
             if full:
@@ -371,7 +371,7 @@ class CoreConfigCodec:
     def _build_post_processing(source: Any | None) -> Any | None:
         if source is None:
             return None
-        from fpg_core.floor_plan_post_processing.api import decode_post_processing_profile
+        from fpg_core.floor_plan_post_processing import decode_post_processing_profile
 
         return decode_post_processing_profile(source.model_dump())
 
@@ -441,7 +441,7 @@ class CoreConfigCodec:
     def build_floor_scoring(source: Any | None) -> Any | None:
         if source is None:
             return None
-        from fpg_core.floor_plan_scoring.defaults import decode_scoring_config
+        from fpg_core.floor_plan_scoring import decode_scoring_config
 
         return decode_scoring_config(source.model_dump())
 

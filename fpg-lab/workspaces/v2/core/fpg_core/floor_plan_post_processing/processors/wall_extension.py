@@ -12,6 +12,7 @@ from shapely.ops import unary_union
 from ...domain import ExecutionMode, RoomRole, RoomType, RoomWidthAxis
 from ...geometry_analysis import (
     detect_recesses,
+    exterior_profiles,
     detect_voids,
     is_rectilinear,
     lines,
@@ -19,7 +20,6 @@ from ...geometry_analysis import (
     polygons,
     shared_boundary,
 )
-from ...geometry_analysis.exterior_profile import _exterior_profiles
 from ..config import WallExtensionConfig
 from ..contracts import (
     FloorPlanProcessor,
@@ -182,7 +182,7 @@ def _analyze_footprint(footprint, config, tolerance):
                            if p.area + tolerance >= config.min_pocket_area])
     recess = unary_union([_recess_defect_geometry(r, config, tolerance)
                           for r in required_recesses])
-    profiles = _exterior_profiles(footprint, tuple(p.direction for p in config.exterior_steps))
+    profiles = exterior_profiles(footprint, tuple(p.direction for p in config.exterior_steps))
     steps = unary_union([
         region for policy in config.exterior_steps
         for region in _exterior_step_targets(footprint, policy, tolerance, profiles[policy.direction])

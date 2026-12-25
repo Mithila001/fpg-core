@@ -2,7 +2,7 @@ from unittest import TestCase
 from unittest.mock import patch
 
 from experiments.v_series.v01a import ventilation
-from fpg_core.floor_plan_scoring.evaluators.natural_ventilation import (
+from fpg_core.floor_plan_scoring import (
     NaturalVentilationScoringConfig,
 )
 from fpg_core.floor_plan_ventilation import VentilationConfig
