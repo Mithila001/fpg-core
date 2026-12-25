@@ -602,10 +602,12 @@ def register_pages(*, standalone=False):
                         with ui.row().classes("w-full items-center gap-3 flex-wrap"):
                             ventilation_opacity = ui.slider(min=0.1, max=0.85, step=0.05, value=0.42).props("label").classes("w-40")
                             ui.label("Volume opacity").classes("text-xs")
+                            ventilation_follow_wall = ui.checkbox("Follow wall cutaway", value=True).props("dense")
                             ventilation_height = ui.slider(
                                 min=0.5, max=ventilation_defaults.ceiling_height_m,
                                 step=0.1, value=ventilation_defaults.ceiling_height_m,
                             ).props("label").classes("w-48")
+                            ventilation_height.bind_enabled_from(ventilation_follow_wall, "value", backward=lambda value: not value)
                             ui.label("Visualization height (m)").classes("text-xs")
                             ventilation_arrow_scale = ui.slider(min=0.5, max=2.5, step=0.1, value=1.0).props("label").classes("w-40")
                             ui.label("Arrow thickness").classes("text-xs")
@@ -1107,6 +1109,7 @@ def register_pages(*, standalone=False):
                     "labels": bool(ventilation_show_labels.value),
                     "opacity": float(ventilation_opacity.value),
                     "height": float(ventilation_height.value),
+                    "followWall": bool(ventilation_follow_wall.value),
                     "arrowScale": float(ventilation_arrow_scale.value),
                     "minFlow": float(ventilation_min_flow.value or 0),
                 }
@@ -1149,6 +1152,7 @@ def register_pages(*, standalone=False):
                 "labels": bool(ventilation_show_labels.value),
                 "opacity": float(ventilation_opacity.value),
                 "height": float(ventilation_height.value),
+                    "followWall": bool(ventilation_follow_wall.value),
                 "arrowScale": float(ventilation_arrow_scale.value),
                 "minFlow": float(ventilation_min_flow.value or 0),
             }
@@ -1352,7 +1356,7 @@ def register_pages(*, standalone=False):
         ventilation_section_picker.on_value_change(change_ventilation_section)
         for control in (
             ventilation_show_volumes, ventilation_show_flows, ventilation_show_wind,
-            ventilation_show_labels, ventilation_opacity, ventilation_height,
+            ventilation_show_labels, ventilation_opacity, ventilation_height, ventilation_follow_wall,
             ventilation_arrow_scale, ventilation_min_flow,
         ):
             control.on_value_change(update_ventilation_appearance)
@@ -2037,6 +2041,7 @@ def register_pages(*, standalone=False):
                     "volumes": False, "flows": False, "wind": False, "labels": False,
                     "opacity": float(ventilation_opacity.value),
                     "height": float(ventilation_height.value),
+                    "followWall": bool(ventilation_follow_wall.value),
                     "arrowScale": float(ventilation_arrow_scale.value),
                     "minFlow": float(ventilation_min_flow.value or 0),
                 }, ventilation_appearance_version)

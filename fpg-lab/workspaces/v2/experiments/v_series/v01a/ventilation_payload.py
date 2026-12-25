@@ -233,6 +233,8 @@ def ventilation_overlay_payload(
         "higher_is_better": higher_is_better,
         "analysis_status": analysis.status.value,
         "scenario": analysis.scenario.value,
+        "ceiling_height_m": (analysis.prepared_network.preparation_config.ceiling_height_m
+                             if analysis.prepared_network.preparation_config is not None else None),
         "volumes": volumes,
         "flows": flows,
         "selected_room_id": None if selected_room_id is None else str(selected_room_id),

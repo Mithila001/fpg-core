@@ -163,7 +163,7 @@ async function createViewer(container, controlsUrl, projection) {
     ventilationSettingsVersion: 0,
     ventilationSettings: {
       volumes: true, flows: true, wind: true, labels: false,
-      opacity: 0.42, height: 2.8, arrowScale: 1, minFlow: 0.0001,
+      opacity: 0.42, height: 2.8, followWall: true, arrowScale: 1, minFlow: 0.0001,
     },
     ventilationMeshes: new Map(), ventilationPointerStart: null,
     resizeObserver: null, onPageHide: null,
@@ -1259,22 +1259,77 @@ function ventilationColor(payload, volume) {
   return firstColor.clone().lerp(lastColor, (amount - firstStop) / (lastStop - firstStop));
 }
 
-function ventilationVolumeMaterial(color, available, unbounded) {
-  return new THREE.ShaderMaterial({
+// Eight horizontal density slices, combined into one draw call per room.
+const VENTILATION_LAYERS = 8;
+
+function ventilationLayerGeometry(shape) {
+  const base = new THREE.ShapeGeometry(shape);
+  base.computeBoundingBox();
+  const { min, max } = base.boundingBox;
+  const width = Math.max(max.x - min.x, 1e-6);
+  const height = Math.max(max.y - min.y, 1e-6);
+  const source = base.attributes.position;
+  const indices = base.index;
+  const count = indices ? indices.count : source.count;
+  const positions = [], uvs = [];
+  for (let layer = 0; layer < VENTILATION_LAYERS; layer++) {
+    const z = (layer + 0.5) / VENTILATION_LAYERS;
+    for (let i = 0; i < count; i++) {
+      const index = indices ? indices.getX(i) : i;
+      const x = source.getX(index), y = source.getY(index);
+      positions.push(x, y, z);
+      uvs.push((x - min.x) / width, (y - min.y) / height);
+    }
+  }
+  base.dispose();
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
+  // A small static alpha mask avoids evaluating polygon edges per fragment.
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(16, Math.round(128 * width / Math.max(width, height)));
+  canvas.height = Math.max(16, Math.round(128 * height / Math.max(width, height)));
+  const ctx = canvas.getContext("2d");
+  const points = shape.getPoints();
+  ctx.beginPath();
+  points.forEach((point, i) => {
+    const x = (point.x - min.x) / width * canvas.width;
+    const y = (max.y - point.y) / height * canvas.height;
+    if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+  });
+  ctx.closePath();
+  ctx.fillStyle = "#fff";
+  ctx.fill();
+  ctx.globalCompositeOperation = "destination-out";
+  ctx.lineJoin = "round";
+  const fade = Math.max(2, Math.min(canvas.width, canvas.height) * 0.16);
+  for (let i = 8; i >= 1; i--) {
+    ctx.lineWidth = fade * i / 8;
+    ctx.strokeStyle = "rgba(0,0,0,0.24)";
+    ctx.stroke();
+  }
+  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = "#000";
+  ctx.stroke();
+  const mask = new THREE.CanvasTexture(canvas);
+  mask.generateMipmaps = false;
+  mask.minFilter = THREE.LinearFilter;
+  return { geometry, mask };
+}
+
+function ventilationVolumeMaterial(color, available, unbounded, mask) {
+  const material = new THREE.ShaderMaterial({
     uniforms: {
       uColor: { value: color }, uOpacity: { value: 0.42 },
       uAvailable: { value: available ? 1 : 0 }, uUnbounded: { value: unbounded ? 1 : 0 },
-      uSelected: { value: 0 }, uPartial: { value: 0 },
+      uSelected: { value: 0 }, uPartial: { value: 0 }, uMask: { value: mask },
     },
     vertexShader: `
       varying float vHeight;
-      varying vec3 vNormal;
-      varying vec3 vViewPosition;
+      varying vec2 vUv;
       void main() {
         vHeight = position.z;
-        vec4 worldPosition = modelMatrix * vec4(position, 1.0);
-        vNormal = normalize(normalMatrix * normal);
-        vViewPosition = - (modelViewMatrix * vec4(position, 1.0)).xyz;
+        vUv = uv;
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
       }
     `,
@@ -1285,20 +1340,17 @@ function ventilationVolumeMaterial(color, available, unbounded) {
       uniform float uUnbounded;
       uniform float uSelected;
       uniform float uPartial;
+      uniform sampler2D uMask;
       varying float vHeight;
-      varying vec3 vNormal;
-      varying vec3 vViewPosition;
+      varying vec2 vUv;
       void main() {
-        float bottomFade = smoothstep(0.0, 0.16, vHeight);
-        float topFade = 1.0 - 0.42 * smoothstep(0.76, 1.0, vHeight);
-        vec3 normal = normalize(vNormal);
-        vec3 viewDirection = normalize(vViewPosition);
-        float edgeGlow = pow(1.0 - abs(dot(normal, viewDirection)), 0.65);
-        float softDensity = 0.38 + 0.42 * edgeGlow + 0.20 * (1.0 - vHeight);
-        float alpha = uOpacity * bottomFade * topFade * softDensity;
+        float density = smoothstep(0.0, 0.18, vHeight) *
+          (1.0 - smoothstep(0.55, 1.0, vHeight));
+        float opacity = min(0.95, uOpacity + uSelected * 0.15);
+        float alpha = (1.0 - pow(1.0 - opacity, 1.0 / 8.0)) *
+          density * texture2D(uMask, vUv).a;
         if (uAvailable < 0.5) alpha *= 0.38;
         if (uPartial > 0.5) alpha *= 0.62;
-        if (uSelected > 0.5) alpha = min(0.86, alpha + 0.16);
         vec3 color = mix(uColor, vec3(0.85, 0.90, 0.94), uUnbounded * 0.12);
         gl_FragColor = vec4(color, alpha);
       }
@@ -1308,6 +1360,16 @@ function ventilationVolumeMaterial(color, available, unbounded) {
     side: THREE.DoubleSide,
     toneMapped: false,
   });
+  // Existing disposal walks direct material texture properties.
+  material.ventilationMask = mask;
+  material.forceSinglePass = true;
+  return material;
+}
+
+function ventilationDisplayHeight(state) {
+  const settings = state.ventilationSettings;
+  const ceiling = state.ventilationPayload?.ceiling_height_m ?? state.settings.wallHeightMax;
+  return Math.max(0, Math.min(ceiling, settings.followWall ? state.settings.wallHeight : settings.height));
 }
 
 function makeVentilationLabel(volume, payload, units) {
@@ -1344,15 +1406,15 @@ function addVentilationVolumes(state) {
   for (const volume of payload.volumes ?? []) {
     if (!Array.isArray(volume.ring) || volume.ring.length < 3) continue;
     const shape = new THREE.Shape(volume.ring.map(([x, y]) => new THREE.Vector2(x / units, y / units)));
-    const geometry = new THREE.ExtrudeGeometry(shape, { depth: 1, bevelEnabled: false });
+    const { geometry, mask } = ventilationLayerGeometry(shape);
     const available = Number.isFinite(volume.value) || volume.unbounded;
     const material = ventilationVolumeMaterial(
-      ventilationColor(payload, volume), available, volume.unbounded,
+      ventilationColor(payload, volume), available, volume.unbounded, mask,
     );
     material.uniforms.uPartial.value = ["partial", "incomplete"].includes(volume.metric_status) ? 1 : 0;
     const mesh = new THREE.Mesh(geometry, material);
     mesh.position.z = 0.06;
-    mesh.scale.z = state.ventilationSettings.height;
+    mesh.scale.z = Math.max(0.001, ventilationDisplayHeight(state) - 0.06);
     mesh.userData.kind = "ventilation-volume";
     mesh.userData.roomId = volume.room_id;
     mesh.userData.sectionId = volume.section_index === null ? undefined : volume.id;
@@ -1484,16 +1546,17 @@ function setVentilationSelection(state, roomId, sectionId) {
 
 function applyVentilationSettings(state) {
   const settings = state.ventilationSettings;
-  state.ventilationVolumes.visible = settings.volumes;
+  const height = ventilationDisplayHeight(state);
+  state.ventilationVolumes.visible = settings.volumes && height > 0.06;
   state.ventilationFlows.visible = settings.flows;
   state.ventilationIndicator.visible = settings.wind;
   state.ventilationLabels.visible = settings.labels;
   for (const mesh of state.ventilationMeshes.values()) {
     mesh.material.uniforms.uOpacity.value = settings.opacity;
-    mesh.scale.z = settings.height;
+    mesh.scale.z = Math.max(0.001, height - 0.06);
   }
   for (const label of state.ventilationLabels.children) {
-    label.position.z = settings.height + 0.12;
+    label.position.z = height + 0.12;
     const selectedSection = state.ventilationPayload?.selected_section_id;
     label.visible = settings.labels && (!label.userData.sectionId || label.userData.sectionId === selectedSection);
   }
@@ -1550,6 +1613,7 @@ export function setVentilationSettings(container, settings, version = 0) {
     labels: settings.labels === true,
     opacity: Number(settings.opacity),
     height: Number(settings.height),
+    followWall: settings.followWall !== false,
     arrowScale: Number(settings.arrowScale),
     minFlow: Number(settings.minFlow),
   };
@@ -1661,6 +1725,7 @@ export function setSetting(container, key, value) {
     state.settings.wallHeightMax = value;
     state.settings.wallHeight = Math.min(state.settings.wallHeight, value);
     applySettings(state);
+    applyVentilationSettings(state);
     return true;
   }
   if (key === "wallHeight") {
@@ -1668,6 +1733,7 @@ export function setSetting(container, key, value) {
   } else if (typeof value !== "boolean") return false;
   state.settings[key] = value;
   applySettings(state);
+  if (key === "wallHeight") applyVentilationSettings(state);
   return true;
 }
 

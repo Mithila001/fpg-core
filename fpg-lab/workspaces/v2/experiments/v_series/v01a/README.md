@@ -97,9 +97,13 @@ aggregate room performance, directional room metrics, hallway section metrics,
 and findings and diagnostics. It does not change generation or saved scores.
 
 Ventilation adds independent room-volume, connection-flow and wind-indicator
-overlays. Volumes use inset room and hallway-section polygons with a lightweight
-translucent shader; its vertical fade and view-dependent edge effect are styling,
-not spatial ventilation calculations. Score and reliability colors use a fixed
+overlays. Volumes use eight translucent horizontal density slices per inset room
+or hallway-section polygon, combined into one mesh with a small static edge-fade
+texture. The vertical and boundary fades are styling, not spatial ventilation
+calculations. Volume height follows the wall cutaway by default, capped at the
+physical ceiling height; disable Follow wall cutaway for manual height control.
+The layered approximation avoids ray marching but may show bands at shallow
+viewing angles. Score and reliability colors use a fixed
 0–100 scale, ACH uses a fixed 0–10 ACH scale, and mean air age uses a reversed
 0–1800 second scale. Values outside a physical scale clamp to its color endpoint;
 unbounded age is marked with the worst-performance red. Failed or excluded
