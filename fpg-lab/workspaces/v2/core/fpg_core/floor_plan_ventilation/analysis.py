@@ -98,7 +98,8 @@ def _room_aggregates(
 ) -> tuple[AggregatedRoomPhysicalMetrics, ...]:
     room_nodes: dict[RoomId, list] = {}
     for node in network.nodes:
-        if node.room_id is not None and node.kind is not NodeKind.EXTERIOR:
+        if (node.room_id is not None and node.kind is not NodeKind.EXTERIOR
+                and node.room_type is not RoomType.GARAGE):
             room_nodes.setdefault(node.room_id, []).append(node)
 
     results = []

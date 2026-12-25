@@ -431,7 +431,7 @@ def calculate_physical_metrics(
             age_status,
             source_status,
         ))
-        if stagnant:
+        if stagnant and node.room_type is not RoomType.GARAGE:
             diagnostics.append(PhysicalMetricDiagnostic(
                 "no_sustained_outdoor_renewal",
                 "Node has no sustained directed airflow path from an outdoor boundary.",
@@ -460,7 +460,8 @@ def calculate_physical_metrics(
     connection_by_id = connections
     room_groups: dict[RoomId, list[NodePhysicalMetrics]] = defaultdict(list)
     for metric in node_metrics:
-        room_groups[metric.room_id].append(metric)
+        if metric.room_type is not RoomType.GARAGE:
+            room_groups[metric.room_id].append(metric)
     node_metric_by_id = {metric.node_id: metric for metric in node_metrics}
 
     def internal_hallway_passage(flow: DirectedAirflow, room_id: RoomId) -> bool:

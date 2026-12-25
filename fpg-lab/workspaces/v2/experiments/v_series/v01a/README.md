@@ -241,3 +241,6 @@ bend when no safe curve fits. Saved evaluation coordinates remain unchanged.
 Replay retains successful generation stages even when their geometry is unchanged.
 When the final processor snapshot matches the completed post-processing plan,
 the combined frame retains the processor name and marks post-processing complete.
+
+Garage nodes remain in the physical airflow network and source attribution, but
+are excluded from room-level ventilation assessment and volume overlays.

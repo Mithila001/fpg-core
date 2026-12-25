@@ -576,3 +576,14 @@ def test_high_airflow_convergence_respects_metrics_conservation_limit(scenario):
     assert pressure.status is ScenarioStatus.CONVERGED
     assert pressure.maximum_conservation_residual_m3_s <= PhysicalMetricsConfig().conservation_residual_tolerance_m3_s
     assert calculate_physical_metrics(prepared, pressure).status is PhysicalMetricsStatus.COMPLETE
+
+
+def test_garage_retains_network_metrics_but_has_no_room_assessment():
+    prepared = pressure_test_network(2, room_types=[RoomType.GARAGE, RoomType.LIVING_ROOM])
+    pressure = solve_airflow_network(prepared, WindDirection.FRONT)
+    physical = calculate_physical_metrics(prepared, pressure)
+    assert any(node.room_type is RoomType.GARAGE for node in physical.nodes)
+    assert all(room.room_type is not RoomType.GARAGE for room in physical.rooms)
+    analysis = ventilation_analysis.analyze_prepared_airflow_network(prepared)
+    assert all(room.room_type is not RoomType.GARAGE for room in analysis.rooms)
+    assert any(node.room_type is RoomType.GARAGE for node in analysis.prepared_network.nodes)

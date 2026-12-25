@@ -1,5 +1,6 @@
 """Serialize Core ventilation results for V-01-A's viewer overlay."""
 
+from fpg_core.domain import RoomType
 from fpg_core.floor_plan_ventilation import NodeKind
 from shapely.geometry import Point as ShapePoint, Polygon as ShapePolygon
 from math import hypot
@@ -110,7 +111,8 @@ def ventilation_overlay_payload(
     section_by_node = {item.node_id: item for item in analysis.hallway_sections}
     volumes = []
     for node in analysis.prepared_network.nodes:
-        if node.kind not in (NodeKind.ROOM, NodeKind.HALLWAY_SECTION) or node.geometry is None:
+        if (node.kind not in (NodeKind.ROOM, NodeKind.HALLWAY_SECTION)
+                or node.geometry is None or node.room_type is RoomType.GARAGE):
             continue
         room_id = str(node.room_id) if node.room_id is not None else node.id
         polygon = ShapePolygon([(point.x, point.y) for point in node.geometry.points])
