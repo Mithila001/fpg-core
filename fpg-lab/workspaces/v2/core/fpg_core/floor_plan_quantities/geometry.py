@@ -12,8 +12,6 @@ from shapely.ops import unary_union
 
 from ..domain import AnalyzedWall, FloorPlan, OpeningPurpose, OpeningType, RoomType, WallKind, WallOrientation, WallSide
 from ..geometry_analysis import analyze_wall_topology
-from ..floor_plan_openings import DEFAULT_OPENING_CONFIG
-from ..floor_plan_openings.features.windows import eligible_window_walls
 from .config import DEFAULT_QUANTITIES_CONFIG, FloorPlanQuantitiesConfig
 from .contracts import (
     OpeningGeometry,
@@ -44,7 +42,7 @@ def _is_omitted_wall(wall: AnalyzedWall, prepared) -> bool:
     )
 
 
-def _opening_matches(opening, wall: AnalyzedWall, scale: int, prepared) -> bool:
+def _opening_matches(opening, wall: AnalyzedWall, scale: int) -> bool:
     sx, sy = round(opening.start.x * scale), round(opening.start.y * scale)
     ex, ey = round(opening.end.x * scale), round(opening.end.y * scale)
     if wall.orientation is WallOrientation.HORIZONTAL:
@@ -58,10 +56,10 @@ def _opening_matches(opening, wall: AnalyzedWall, scale: int, prepared) -> bool:
     if not wall.start <= low < high <= wall.end:
         return False
     if opening.opening_type is OpeningType.WINDOW:
-        if not opening.connected_room_ids:
-            return False
-        return wall in eligible_window_walls(
-            prepared, DEFAULT_OPENING_CONFIG, opening.connected_room_ids[0]
+        return (
+            wall.kind is WallKind.EXTERIOR
+            and len(opening.connected_room_ids) == 1
+            and opening.connected_room_ids[0] in wall.room_ids
         )
     return set(opening.connected_room_ids) == set(wall.room_ids)
 
@@ -207,7 +205,7 @@ def derive_physical_geometry(
         matches = [
             wall
             for wall in prepared.walls
-            if _opening_matches(opening, wall, prepared.scale, prepared)
+            if _opening_matches(opening, wall, prepared.scale)
         ]
         if len(matches) != 1:
             state = "unmatched" if not matches else "ambiguous"

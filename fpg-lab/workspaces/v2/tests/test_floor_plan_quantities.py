@@ -15,6 +15,7 @@ from fpg_core.domain import (
 from fpg_core.floor_plan_quantities import (
     DEFAULT_QUANTITIES_CONFIG,
     FloorPlanQuantitiesConfig,
+    FloorPlanQuantityError,
     FloorPlanQuantityRequest,
     calculate_quantities,
     derive_physical_geometry,
@@ -146,7 +147,31 @@ def test_zero_sill_window_configuration_is_rejected():
             raise AssertionError(f"{name}=0 should be rejected")
 
 
-def test_window_owned_by_room_matches_eligible_exterior_wall():
+def test_window_on_physical_wall_ignores_default_generation_eligibility():
+    room = FloorPlanRoom(
+        RoomId("garage"),
+        RoomType.GARAGE,
+        "Garage",
+        Polygon((Point(0, 0), Point(60, 0), Point(60, 40), Point(0, 40))),
+    )
+    window = FloorPlanOpening(
+        OpeningId("window"),
+        OpeningType.WINDOW,
+        OpeningPurpose.DAYLIGHT,
+        Point(20, 40),
+        Point(40, 40),
+        (room.id,),
+    )
+    plan = FloorPlan(boundary=room.boundary, rooms=[room], openings=[window])
+
+    geometry = derive_physical_geometry(plan)
+
+    assert len(geometry.openings) == 1
+    assert geometry.openings[0].wall_id
+    assert len(geometry.openings[0].face_ids) == 2
+
+
+def test_opening_without_a_matching_physical_wall_is_rejected():
     room = FloorPlanRoom(
         RoomId("room"),
         RoomType.LIVING_ROOM,
@@ -157,14 +182,15 @@ def test_window_owned_by_room_matches_eligible_exterior_wall():
         OpeningId("window"),
         OpeningType.WINDOW,
         OpeningPurpose.DAYLIGHT,
-        Point(20, 0),
-        Point(40, 0),
+        Point(20, 41),
+        Point(40, 41),
         (room.id,),
     )
     plan = FloorPlan(boundary=room.boundary, rooms=[room], openings=[window])
 
-    geometry = derive_physical_geometry(plan)
-
-    assert len(geometry.openings) == 1
-    assert geometry.openings[0].wall_id
-    assert len(geometry.openings[0].face_ids) == 2
+    try:
+        derive_physical_geometry(plan)
+    except FloorPlanQuantityError as exc:
+        assert "unmatched" in str(exc)
+    else:
+        raise AssertionError("an opening outside every physical wall should be rejected")

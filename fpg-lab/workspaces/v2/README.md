@@ -87,7 +87,8 @@ net room floor geometry and the occupied building footprint from a completed
 vertical dimensions use metres. Configuration defaults and constraints are
 defined by `FloorPlanQuantitiesConfig`. The call does not modify the input and
 raises `FloorPlanQuantityError` when an opening cannot be matched uniquely to a
-wall. `measure_architecture(floor_plan, geometry, config)` returns floor-area
+wall. Opening matching uses physical wall geometry and room membership, without
+enforcing opening-generation eligibility policies. `measure_architecture(floor_plan, geometry, config)` returns floor-area
 summaries, interior and exterior wall surfaces, and one opening-schedule entry
 per physical opening. Areas and opening dimensions are in square metres and
 metres. `measure_wall_surfaces` accepts a vertical interval in metres and
