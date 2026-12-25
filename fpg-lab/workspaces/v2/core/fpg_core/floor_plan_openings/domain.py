@@ -1,8 +1,9 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 
-from ..domain import OpeningPurpose, OpeningType, RoomId, RoomType
+from ..domain import FloorPlanRoom, OpeningPurpose, OpeningType, RoomId, RoomType
 from ..domain.walls import AnalyzedWall, PreparedFloorPlan, WallKind, WallOrientation
 
 
