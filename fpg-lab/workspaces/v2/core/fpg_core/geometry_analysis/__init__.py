@@ -1,6 +1,7 @@
+"""Shared physical geometry measurements, independent of feature policy."""
+
 from .wall_analysis import analyze_wall_topology
 from .wall_config import WallAnalysisConfig, WallAnalysisError
-"""Shared physical geometry measurements, independent of feature policy."""
 
 from .api import (
     DirectionalExposure,
