@@ -49,7 +49,7 @@ def test_special_room_dimensions(kind, width, length, expected):
                         apply_hints=False, position_tolerance=0, size_tolerance=0),
     )
     hint = RoomPlacementHint(room.id, 0, 0, width, length)
-    result = generate_floor_plan(FloorPlanSolveRequest(spec, profile, (hint,))).result
+    result = generate_floor_plan(FloorPlanSolveRequest(spec, (hint,)), config=profile).result
     assert result.solved is expected
 
 
@@ -77,7 +77,7 @@ def test_veranda_side_exposure(width, length, blocked, expected):
              RoomPlacementHint(left.id, 10, 0, 20, length))
     if blocked:
         hints += (RoomPlacementHint(right.id, 30 + width, 0, 20, length),)
-    result = generate_floor_plan(FloorPlanSolveRequest(spec, profile, hints)).result
+    result = generate_floor_plan(FloorPlanSolveRequest(spec, hints), config=profile).result
     assert result.solved is expected
 
 
@@ -104,7 +104,7 @@ def test_veranda_living_minimum_contact(contact, minimum, expected):
     )
     hints = (RoomPlacementHint(veranda.id, 0, 0, 20, 10),
              RoomPlacementHint(living.id, 20 - contact, 10, 30, 20))
-    result = generate_floor_plan(FloorPlanSolveRequest(spec, profile, hints)).result
+    result = generate_floor_plan(FloorPlanSolveRequest(spec, hints), config=profile).result
     assert result.solved is expected
 
 
@@ -125,4 +125,4 @@ def test_circulation_relationship_limits_hallway_travel(dining_x, expected):
         seed=SeedPolicy(source=SeedSource.CANDIDATE_HINTS, require_source=True,
                         apply_hints=False, position_tolerance=0, size_tolerance=0),
     )
-    assert generate_floor_plan(FloorPlanSolveRequest(spec, profile, hints)).result.solved is expected
+    assert generate_floor_plan(FloorPlanSolveRequest(spec, hints), config=profile).result.solved is expected

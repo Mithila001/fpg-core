@@ -77,6 +77,7 @@ _EXPORTS: dict[str, tuple[str, str]] = {
     "active_specification": (".inventory", "active_specification"),
     "build_default_profiles": (".profiles", "build_default_profiles"),
     "FloorPlanSolverError": (".exceptions", "FloorPlanSolverError"),
+    "InvalidSolverModelError": (".exceptions", "InvalidSolverModelError"),
 }
 
 __all__ = [
@@ -90,6 +91,7 @@ __all__ = [
     "FloorPlanSolver",
     "FloorPlanSolverConfig",
     "FloorPlanSolverError",
+    "InvalidSolverModelError",
     "GenerationProfile",
     "HardConstraintUse",
     "INITIAL_GENERATION_PROFILE",

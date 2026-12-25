@@ -9,17 +9,17 @@ from .context import ScoringContextFactory
 from .exceptions import EvaluatorExecutionError
 from .registry import EvaluatorRegistry
 from .manager import CandidateScoreManager
-from .registry import EvaluatorRegistry
 from .types import (
     CandidateScoringDetails,
-    CandidateScoringInput,
+    CandidateScoringRequest,
     EvaluatorScoreSummary,
     ScoringResult,
 )
+from .validation import validate_scoring_config as _validate_scoring_config
 
 __all__ = [
     "CandidateScoringDetails",
-    "CandidateScoringInput",
+    "CandidateScoringRequest",
     "EvaluatorExecutionError",
     "EvaluatorRegistry",
     "EvaluatorScoreSummary",
@@ -27,11 +27,19 @@ __all__ = [
     "ScoringConfig",
     "ScoringResult",
     "evaluate_candidate",
+    "validate_scoring_config",
 ]
 
 
+def validate_scoring_config(
+    config: ScoringConfig, registry: EvaluatorRegistry | None = None
+) -> None:
+    """Validate candidate scoring rules against the selected evaluator registry."""
+    _validate_scoring_config(config, registry or create_default_registry())
+
+
 def evaluate_candidate(
-    scoring_input: CandidateScoringInput,
+    scoring_input: CandidateScoringRequest,
     *,
     registry: EvaluatorRegistry,
     config: ScoringConfig,

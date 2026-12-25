@@ -1,4 +1,4 @@
-from ..exceptions import CoreError, InvalidConfigurationError, InvalidInputError
+from ..exceptions import CoreError, ExecutionError, InvalidConfigurationError, InvalidInputError
 
 
 class FloorPlanSolverError(CoreError):
@@ -19,3 +19,7 @@ class MissingSeedError(FloorPlanSolverError, InvalidInputError):
 
 class UnknownConstraintError(InvalidProfileError):
     """Raised when a supplied profile refers to an unregistered constraint."""
+
+
+class InvalidSolverModelError(FloorPlanSolverError, ExecutionError):
+    """Raised when a generated model is structurally invalid or cannot be extracted."""

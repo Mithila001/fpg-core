@@ -31,6 +31,9 @@ from fpg_core.floor_plan_preprocessing.exceptions import (
     ReferenceDataError,
 )
 from fpg_core.floor_plan_solver.exceptions import UnknownConstraintError
+from fpg_core.floor_plan_solver.exceptions import InvalidSolverModelError
+from fpg_core.floor_plan_solver.runner import _map_status
+from ortools.sat.python import cp_model
 from fpg_core.floor_plan_post_processing import (
     FloorPlanPostProcessingConfig,
     FloorPlanProcessor,
@@ -49,8 +52,8 @@ from fpg_core.floor_plan_ventilation import (
     analyze_natural_ventilation,
     prepare_airflow_network,
 )
-from fpg_core.buildable_land import BuildableLandConfig, BuildableLandInput, BuildableLandStatus, calculate_buildable_land
-from fpg_core.usable_land import UsableLandConfig, UsableLandInput, UsableLandStatus, find_usable_land
+from fpg_core.buildable_land import BuildableLandConfig, BuildableLandRequest, BuildableLandStatus, calculate_buildable_land
+from fpg_core.usable_land import UsableLandConfig, UsableLandRequest, UsableLandStatus, find_usable_land
 from fpg_core.floor_plan_openings import (
     DEFAULT_OPENING_CONFIG,
     OpeningGenerationRequest,
@@ -72,7 +75,7 @@ def test_post_processing_returns_independent_floor_plan():
     source = _plan()
     config = FloorPlanPostProcessingConfig("empty", ())
 
-    execution = post_process_floor_plan(PostProcessingRequest(source, config))
+    execution = post_process_floor_plan(PostProcessingRequest(source), config=config)
 
     assert execution.result.floor_plan is not source
     assert execution.result.floor_plan.rooms[0] is not source.rooms[0]
@@ -103,7 +106,8 @@ def test_post_processing_rolls_back_then_propagates_unexpected_error():
 
     with pytest.raises(ExecutionError, match="processor defect"):
         post_process_floor_plan(
-            PostProcessingRequest(source, config),
+            PostProcessingRequest(source),
+            config=config,
             registry=ProcessorRegistry([processor]),
         )
 
@@ -142,12 +146,19 @@ def test_shared_exception_categories_match_the_failure_kind():
     assert isinstance(ContextValidationError("invalid prepared context"), ExecutionError)
 
 
+def test_invalid_solver_model_is_an_execution_failure():
+    with pytest.raises(InvalidSolverModelError):
+        _map_status(cp_model.MODEL_INVALID)
+
+
 def test_opening_generation_raises_for_invalid_input():
     source = _plan()
     source.rooms.append(source.rooms[0])
 
     with pytest.raises(OpeningInputError, match="room IDs must be unique"):
-        generate_openings(OpeningGenerationRequest(source, DEFAULT_OPENING_CONFIG))
+        generate_openings(
+            OpeningGenerationRequest(source), config=DEFAULT_OPENING_CONFIG
+        )
 
 
 def test_land_searches_report_expected_unsuccessful_outcomes():
@@ -169,21 +180,21 @@ def test_land_searches_report_expected_unsuccessful_outcomes():
         return BuildableLandConfig(profile, ValidationLimits(4, 20, 10_000))
 
     impossible = calculate_buildable_land(
-        BuildableLandInput(request, build_config(100))
+        BuildableLandRequest(request), config=build_config(100)
     )
     assert impossible.result.status is BuildableLandStatus.NO_BUILDABLE_LAND
     assert impossible.result.buildable_land is None
     assert impossible.result.outcome_message
 
     buildable = calculate_buildable_land(
-        BuildableLandInput(request, build_config(5))
+        BuildableLandRequest(request), config=build_config(5)
     ).result
     unusable = find_usable_land(
-        UsableLandInput(
+        UsableLandRequest(
             buildable.buildable_land,
             buildable.normalized_land,
-            UsableLandConfig(1000, 1000, 1, 200),
-        )
+        ),
+        config=UsableLandConfig(1000, 1000, 1, 200),
     )
     assert unusable.result.status is UsableLandStatus.NO_USABLE_LAND
     assert unusable.result.usable_land is None
@@ -198,7 +209,7 @@ def test_candidate_circulation_reports_missing_route_as_expected_outcome(monkeyp
     validated = SimpleNamespace(source=SimpleNamespace(candidate=candidate))
     monkeypatch.setattr(
         "fpg_core.candidate_circulation.pipeline.validate_circulation_input",
-        lambda _: validated,
+        lambda *_: validated,
     )
 
     def missing_route(_):
@@ -208,7 +219,7 @@ def test_candidate_circulation_reports_missing_route_as_expected_outcome(monkeyp
         "fpg_core.candidate_circulation.pipeline.run_routing_passes", missing_route
     )
 
-    execution = refine_candidate_circulation(None)
+    execution = refine_candidate_circulation(None, config=object())
 
     assert execution.result.candidate is candidate
     assert execution.result.status.value == "no_feasible_circulation"

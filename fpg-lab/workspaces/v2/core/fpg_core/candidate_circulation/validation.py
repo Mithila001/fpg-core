@@ -4,8 +4,8 @@ from dataclasses import dataclass
 
 from ..domain import CandidatePoint, DestinationSelection, RoomType
 from .config import CandidateCirculationConfig
-from .contracts import CandidateCirculationInput
-from .exceptions import CandidateCirculationInputError, GridAlignmentError
+from .contracts import CandidateCirculationRequest
+from .exceptions import CandidateCirculationConfigurationError, CandidateCirculationInputError, GridAlignmentError
 
 _MAX_GRID_NODE_COUNT = 250_000
 
@@ -20,7 +20,8 @@ class IndexedCandidatePoint:
 
 @dataclass(frozen=True, slots=True)
 class ValidatedCirculationInput:
-    source: CandidateCirculationInput
+    source: CandidateCirculationRequest
+    config: CandidateCirculationConfig
     x_node_count: int
     y_node_count: int
     indexed_points: tuple[IndexedCandidatePoint, ...]
@@ -32,12 +33,15 @@ class ValidatedCirculationInput:
 
 
 def validate_circulation_input(
-    circulation_input: CandidateCirculationInput,
+    circulation_input: CandidateCirculationRequest,
+    config: CandidateCirculationConfig,
 ) -> ValidatedCirculationInput:
-    if not isinstance(circulation_input, CandidateCirculationInput):
+    if not isinstance(circulation_input, CandidateCirculationRequest):
         raise TypeError(
-            "circulation_input must be a CandidateCirculationInput instance."
+            "circulation_input must be a CandidateCirculationRequest instance."
         )
+    if not isinstance(config, CandidateCirculationConfig):
+        raise CandidateCirculationConfigurationError("config must be a CandidateCirculationConfig instance.")
 
     grid = circulation_input.candidate.grid
     if grid.node_count > _MAX_GRID_NODE_COUNT:
@@ -90,8 +94,8 @@ def validate_circulation_input(
         occupied_nodes[node] = indexed
         indexed_points.append(indexed)
 
-    _validate_route_matches(circulation_input.config, tuple(indexed_points))
-    for rule in circulation_input.config.route_rules:
+    _validate_route_matches(config, tuple(indexed_points))
+    for rule in config.route_rules:
         if rule.destination_selection is not DestinationSelection.ASSIGNED_RELATION:
             continue
         sources = [
@@ -134,6 +138,7 @@ def validate_circulation_input(
             )
     return ValidatedCirculationInput(
         source=circulation_input,
+        config=config,
         x_node_count=grid.x_node_count,
         y_node_count=grid.y_node_count,
         indexed_points=tuple(indexed_points),

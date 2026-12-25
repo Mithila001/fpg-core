@@ -11,7 +11,6 @@ from ..domain import (
     ResolvedCandidateGrid,
     RoomRelationSpec,
 )
-from .config import CandidateCirculationConfig
 from .domain import (
     HallwayConsolidationAttemptDetails,
     HallwayTrafficDetails,
@@ -21,18 +20,15 @@ from .domain import (
 
 
 @dataclass(frozen=True, slots=True)
-class CandidateCirculationInput:
-    """Candidate map and reusable circulation policy."""
+class CandidateCirculationRequest:
+    """Candidate map and optional room relations to route."""
 
     candidate: CandidateMap
-    config: CandidateCirculationConfig
     room_relations: tuple[RoomRelationSpec, ...] | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.candidate, CandidateMap):
             raise TypeError("candidate must be a CandidateMap instance.")
-        if not isinstance(self.config, CandidateCirculationConfig):
-            raise TypeError("config must be a CandidateCirculationConfig instance.")
         if self.room_relations is not None:
             relations = tuple(self.room_relations)
             if any(

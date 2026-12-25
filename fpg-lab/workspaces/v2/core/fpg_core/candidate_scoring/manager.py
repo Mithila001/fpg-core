@@ -7,7 +7,7 @@ from .context import ScoringContext, ScoringContextFactory
 from .exceptions import EvaluatorExecutionError
 from .registry import EvaluatorRegistry
 from .types import (
-    CandidateScoringInput,
+    CandidateScoringRequest,
     CandidateScoringDetails,
     EvaluationStatus,
     EvaluatorCategory,
@@ -40,7 +40,7 @@ class CandidateScoreManager:
 
     def score(
         self,
-        scoring_input: CandidateScoringInput,
+        scoring_input: CandidateScoringRequest,
         *,
         include_details: bool = False,
     ) -> tuple[ScoringResult, CandidateScoringDetails | None]:

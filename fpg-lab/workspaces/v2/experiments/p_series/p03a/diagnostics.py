@@ -79,7 +79,7 @@ def analyze_run(runtime, run_id, max_time_seconds):
         if seed is None:
             seed = (snapshot["random_seed"] + (target["attempt"] or 1) - 1) % SEED_LIMIT
         profile = replace(initial, solver=replace(initial.solver, random_seed=seed))
-        request = FloorPlanSolveRequest(specification=spec, config=profile)
+        request = FloorPlanSolveRequest(specification=spec)
     else:
         if target["stage"] != "Refinement 1" and "refinement_choice" not in snapshot:
             refinement = replace(refinement, preparation=replace(
@@ -94,10 +94,12 @@ def analyze_run(runtime, run_id, max_time_seconds):
         if previous.get("status") not in ("feasible", "optimal") or not previous.get("floor_plan"):
             raise ValueError("The failed refinement's seed floor plan is unavailable")
         plan = PLAN.validate_python(previous["floor_plan"])
-        request = prepare_refinement_request(spec, plan, refinement)
+        request = prepare_refinement_request(spec, plan)
 
     result = analyze_infeasibility(
-        request, max_time_seconds=max_time_seconds,
+        request,
+        config=profile if target["stage"] == "Initial" else refinement,
+        max_time_seconds=max_time_seconds,
     )
     document = {"stage": target["stage"], "attempt": target["attempt"],
                 "max_time_seconds": max_time_seconds, "result": to_jsonable(result)}

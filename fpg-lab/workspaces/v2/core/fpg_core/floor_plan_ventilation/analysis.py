@@ -31,6 +31,7 @@ from .contracts import (
 )
 from .metrics import calculate_physical_metrics
 from .solver import solve_airflow_network
+from .exceptions import VentilationConfigurationError, VentilationInputError
 
 _ROOM_METRICS = (
     "incoming_airflow_m3_s",
@@ -272,17 +273,17 @@ def analyze_prepared_airflow_network(
     """Analyze one reusable prepared network in all eight wind directions."""
     started = perf_counter()
     if not isinstance(network, PreparedAirflowNetwork):
-        raise TypeError("network must be a PreparedAirflowNetwork")
+        raise VentilationInputError("network must be a PreparedAirflowNetwork")
     effective_config = config
     effective_solver_config = solver_config
     if not isinstance(metrics_config, PhysicalMetricsConfig):
-        raise TypeError("metrics_config must be a PhysicalMetricsConfig")
+        raise VentilationConfigurationError("metrics_config must be a PhysicalMetricsConfig")
     if not isinstance(include_details, bool):
-        raise TypeError("include_details must be a boolean")
+        raise VentilationInputError("include_details must be a boolean")
     if not isinstance(effective_config, VentilationConfig):
-        raise TypeError("config must be a VentilationConfig")
+        raise VentilationConfigurationError("config must be a VentilationConfig")
     if not isinstance(effective_solver_config, PressureSolverConfig):
-        raise TypeError("solver_config must be a PressureSolverConfig")
+        raise VentilationConfigurationError("solver_config must be a PressureSolverConfig")
 
     weights = dict(effective_config.wind_direction_weights)
     directional_results = []
@@ -381,15 +382,15 @@ def analyze_natural_ventilation(
     effective_config = config
     effective_solver_config = solver_config
     if not isinstance(effective_config, VentilationConfig):
-        raise TypeError("config must be a VentilationConfig")
+        raise VentilationConfigurationError("config must be a VentilationConfig")
     if not isinstance(effective_solver_config, PressureSolverConfig):
-        raise TypeError("solver_config must be a PressureSolverConfig")
+        raise VentilationConfigurationError("solver_config must be a PressureSolverConfig")
     if not isinstance(metrics_config, PhysicalMetricsConfig):
-        raise TypeError("metrics_config must be a PhysicalMetricsConfig")
+        raise VentilationConfigurationError("metrics_config must be a PhysicalMetricsConfig")
     if not isinstance(wall_analysis_config, WallAnalysisConfig):
-        raise TypeError("wall_analysis_config must be a WallAnalysisConfig")
+        raise VentilationConfigurationError("wall_analysis_config must be a WallAnalysisConfig")
     if not isinstance(include_details, bool):
-        raise TypeError("include_details must be a boolean")
+        raise VentilationInputError("include_details must be a boolean")
     preparation_started = perf_counter()
     network_execution = prepare_airflow_network(
         floor_plan, effective_config, wall_analysis_config

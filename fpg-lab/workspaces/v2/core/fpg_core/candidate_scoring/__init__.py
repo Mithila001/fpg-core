@@ -1,4 +1,4 @@
-from .api import evaluate_candidate
+from .api import evaluate_candidate, validate_scoring_config
 from .config import (
     DEFAULT_VALID_ZONES,
     EvaluatorRule,
@@ -26,7 +26,7 @@ from .evaluators import (
 from .exceptions import EvaluatorExecutionError
 from .registry import EvaluatorRegistry
 from .types import (
-    CandidateScoringInput,
+    CandidateScoringRequest,
     CandidateScoringDetails,
     ClearanceCorridorBounds,
     ClearanceCorridorDetails,
@@ -52,7 +52,7 @@ from .types import (
 __all__ = [
     "CandidateEvaluator",
     "CandidateScoringDetails",
-    "CandidateScoringInput",
+    "CandidateScoringRequest",
     "ClearanceCorridorBounds",
     "ClearanceCorridorDetails",
     "DEFAULT_VALID_ZONES",
@@ -96,4 +96,5 @@ __all__ = [
     "create_default_config",
     "create_default_registry",
     "evaluate_candidate",
+    "validate_scoring_config",
 ]

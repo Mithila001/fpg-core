@@ -12,6 +12,7 @@ from .contracts import (
     SolverStatus,
 )
 from .extractor import extract_floor_plan
+from .exceptions import InvalidSolverModelError
 from .model import BuiltModel
 
 
@@ -33,7 +34,7 @@ def _map_status(status_code: int) -> SolverStatus:
     if status_code == cp_model.INFEASIBLE:
         return SolverStatus.INFEASIBLE
     if status_code == cp_model.MODEL_INVALID:
-        return SolverStatus.MODEL_INVALID
+        raise InvalidSolverModelError("OR-Tools rejected the generated CP-SAT model")
     return SolverStatus.UNKNOWN
 
 
@@ -42,7 +43,6 @@ def _status_message(status: SolverStatus) -> str:
         SolverStatus.OPTIMAL: "CP-SAT found an optimal floor plan",
         SolverStatus.FEASIBLE: "CP-SAT found a feasible floor plan",
         SolverStatus.INFEASIBLE: "The selected configuration produced an infeasible model",
-        SolverStatus.MODEL_INVALID: "OR-Tools rejected the generated CP-SAT model",
         SolverStatus.UNKNOWN: "The solver stopped without finding a feasible solution",
     }
     return messages[status]
@@ -73,7 +73,14 @@ def solve_built_model(
     status = _map_status(status_code)
     has_solution = status.has_solution
 
-    floor_plan = extract_floor_plan(solver, built) if has_solution else None
+    try:
+        floor_plan = extract_floor_plan(solver, built) if has_solution else None
+    except InvalidSolverModelError:
+        raise
+    except Exception as exc:
+        raise InvalidSolverModelError(
+            f"could not extract the solver's floor plan: {exc}"
+        ) from exc
     result = FloorPlanSolveResult(
         status=status,
         floor_plan=floor_plan,

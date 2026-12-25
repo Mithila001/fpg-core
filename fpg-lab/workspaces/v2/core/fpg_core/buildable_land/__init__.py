@@ -1,7 +1,8 @@
 from .api import (
     BuildableLandConfig,
+    BuildableLandConfigurationError,
     BuildableLandDetails,
-    BuildableLandInput,
+    BuildableLandRequest,
     BuildableLandResult,
     BuildableLandStatus,
     calculate_buildable_land,
@@ -10,10 +11,11 @@ from .exceptions import BuildableLandError, BuildableLandExecutionError, Buildab
 
 __all__ = [
     "BuildableLandConfig",
+    "BuildableLandConfigurationError",
     "BuildableLandDetails",
     "BuildableLandError",
     "BuildableLandExecutionError",
-    "BuildableLandInput",
+    "BuildableLandRequest",
     "BuildableLandInputError",
     "BuildableLandResult",
     "BuildableLandStatus",

@@ -74,11 +74,9 @@ class PostProcessingRequest:
     """Processing input for one post-processing execution.
 
     ``floor_plan`` and ``specification`` describe what is being processed.
-    ``config`` controls how the post-processing pipeline performs that work.
     """
 
     floor_plan: FloorPlan
-    config: FloorPlanPostProcessingConfig
     specification: FloorPlanGenerationSpec | None = None
 
 

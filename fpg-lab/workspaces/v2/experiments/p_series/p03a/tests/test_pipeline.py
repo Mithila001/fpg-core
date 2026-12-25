@@ -30,15 +30,15 @@ def test_hints_reach_initial_solver(monkeypatch):
     room_id = str(spec.rooms[0].id)
     received = []
     def solve(solve_request, **kwargs):
-        received.append(solve_request)
+        received.append((solve_request, kwargs["config"]))
         return SimpleNamespace(result=SimpleNamespace(status="infeasible", solved=False, message="no solution"), details=None)
     monkeypatch.setattr(pipeline, "generate_floor_plan", solve)
     monkeypatch.setattr(pipeline, "result_document", lambda x: {"details": None})
     output = pipeline.generate(request, config, random_seed=42, hint_points={room_id: (1, 1)})
     assert output["status"] == "unsuccessful"
-    assert received[0].candidate_hints[0].room_id == room_id
-    assert received[0].config.seed.source == pipeline.SeedSource.CANDIDATE_HINTS
-    assert received[0].config.seed.position_tolerance is None
+    assert received[0][0].candidate_hints[0].room_id == room_id
+    assert received[0][1].seed.source == pipeline.SeedSource.CANDIDATE_HINTS
+    assert received[0][1].seed.position_tolerance is None
 
 def test_cancel_before_preparation():
     event = Event()
@@ -57,13 +57,13 @@ def test_prepared_hints_are_validated_and_do_not_mutate_snapshot(monkeypatch):
     received = []
 
     def solve(solve_request, **kwargs):
-        received.append(solve_request)
+        received.append((solve_request, kwargs["config"]))
         return SimpleNamespace(result=SimpleNamespace(status="infeasible", solved=False, message="no solution"), details=None)
 
     monkeypatch.setattr(pipeline, "generate_floor_plan", solve)
     monkeypatch.setattr(pipeline, "result_document", lambda x: {"details": None})
     pipeline.execute_generation(snapshot, hint_points={room_id: (1, 1)})
-    assert received[0].candidate_hints[0].room_id == room_id
+    assert received[0][0].candidate_hints[0].room_id == room_id
     assert snapshot["hint_points"] is None
     invalid = pipeline.execute_generation(snapshot, hint_points={room_id: (-1, 1)})
     assert invalid["status"] == "failed"

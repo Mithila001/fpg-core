@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Any
 
-from .types import CandidateScoringInput
+from .types import CandidateScoringRequest
 
 
 @dataclass(frozen=True, slots=True)
@@ -17,7 +17,7 @@ class ScoringContext:
     not mutate any value held by this object.
     """
 
-    scoring_input: CandidateScoringInput
+    scoring_input: CandidateScoringRequest
     derived: Mapping[str, Any] = field(default_factory=dict)
     include_details: bool = False
 
@@ -30,7 +30,7 @@ class ScoringContext:
 class ScoringContextFactory:
     """Single extension point for preparing shared evaluator data."""
 
-    def build(self, scoring_input: CandidateScoringInput) -> ScoringContext:
+    def build(self, scoring_input: CandidateScoringRequest) -> ScoringContext:
         from shapely.geometry import Point, box
 
         from .evaluators.common import build_evaluation_data

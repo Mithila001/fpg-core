@@ -13,11 +13,13 @@ from ..domain import (
 )
 from .contracts import (
     UsableLandDetails,
-    UsableLandInput,
+    UsableLandRequest,
     UsableLandResult,
     UsableLandStatus,
 )
+from .config import UsableLandConfig
 from .exceptions import (
+    UsableLandConfigurationError,
     UsableLandError,
     UsableLandExecutionError,
     UsableLandInputError,
@@ -28,16 +30,22 @@ from .transform import build_road_aligned_transform
 
 
 def find_usable_land(
-    usable_input: UsableLandInput,
+    request: UsableLandRequest,
     *,
+    config: UsableLandConfig,
     include_details: bool = False,
 ) -> FeatureExecution[UsableLandResult, UsableLandDetails]:
     """Find the best road-aligned rectangle inside buildable land."""
 
-    if not isinstance(usable_input, UsableLandInput):
+    if not isinstance(request, UsableLandRequest):
         raise UsableLandInputError(
             BuildableSpaceErrorCode.INVALID_REQUEST,
-            "usable_input must be a UsableLandInput instance.",
+            "request must be a UsableLandRequest instance.",
+        )
+    if not isinstance(config, UsableLandConfig):
+        raise UsableLandConfigurationError(
+            BuildableSpaceErrorCode.INVALID_REQUEST,
+            "config must be a UsableLandConfig instance.",
         )
     if not isinstance(include_details, bool):
         raise UsableLandInputError(
@@ -47,14 +55,14 @@ def find_usable_land(
 
     started_at = perf_counter()
     try:
-        transform = build_road_aligned_transform(usable_input.land)
+        transform = build_road_aligned_transform(request.land)
         local_buildable = transform.to_local_polygon(
-            usable_input.buildable_land.boundary
+            request.buildable_land.boundary
         )
         try:
             candidate, evaluated = find_best_local_rectangle(
                 local_buildable,
-                usable_input.config,
+                config,
             )
         except UsableLandError as exc:
             if exc.code is not BuildableSpaceErrorCode.NO_USABLE_LAND_FOUND:

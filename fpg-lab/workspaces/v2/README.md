@@ -18,7 +18,7 @@ P03A keeps the MA2 profile document keys to preserve effective configuration.
 V2 owns those documents and the compatible code that reads them. It has its
 own local state and run history.
 
-Use `prepare_refinement_request(spec, plan, config)` to seed refinement with
+Use `prepare_refinement_request(spec, plan)` to seed refinement with
 the solved plan and make its room inventory fixed. It removes unselected
 hallways and their relationship references while retaining other room IDs.
 
@@ -110,9 +110,9 @@ from fpg_core.floor_plan_quantities import (
 from fpg_core.geometry_analysis import WallAnalysisConfig
 
 execution = calculate_quantities(
-    FloorPlanQuantityRequest(
-        completed_floor_plan, DEFAULT_QUANTITIES_CONFIG, WallAnalysisConfig()
-    ),
+    FloorPlanQuantityRequest(completed_floor_plan),
+    config=DEFAULT_QUANTITIES_CONFIG,
+    wall_analysis_config=WallAnalysisConfig(),
     include_details=False,
 )
 result = execution.result

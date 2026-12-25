@@ -3,7 +3,7 @@ from __future__ import annotations
 from ..domain import BuildableSpaceErrorCode
 
 
-from ..exceptions import CoreError, ExecutionError, InvalidInputError
+from ..exceptions import CoreError, ExecutionError, InvalidConfigurationError, InvalidInputError
 
 
 class UsableLandError(CoreError):
@@ -22,6 +22,10 @@ class UsableLandError(CoreError):
 
 class UsableLandInputError(UsableLandError, InvalidInputError):
     """The supplied usable-land input violates its feature contract."""
+
+
+class UsableLandConfigurationError(UsableLandError, InvalidConfigurationError):
+    """The supplied usable-land configuration is invalid."""
 
 
 class UsableLandExecutionError(UsableLandError, ExecutionError):

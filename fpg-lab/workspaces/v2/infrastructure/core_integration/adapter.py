@@ -101,12 +101,6 @@ class FpgCoreAdapter:
             raise FpgCoreAdapterError(f"Required configuration section {section!r} is missing")
         return value
 
-    @staticmethod
-    def execution_mode(*, debug: bool) -> Any:
-        from fpg_core.domain import ExecutionMode
-
-        return ExecutionMode.DEBUG if debug else ExecutionMode.PRODUCTION
-
     def preprocess(
         self,
         floor_plan_request: dict[str, Any],
@@ -116,7 +110,6 @@ class FpgCoreAdapter:
         from fpg_core.domain import RoomType
         from fpg_core.floor_plan_preprocessing import (
             FloorLimits,
-            PreprocessingInput,
             PreprocessingRequest,
             RequestedRoom,
             prepare_generation_input,
@@ -153,11 +146,9 @@ class FpgCoreAdapter:
                 ),
             )
             return prepare_generation_input(
-                PreprocessingInput(
-                    request=request,
-                    config=self._required("preprocessing"),
-                ),
-                mode=self.execution_mode(debug=debug),
+                request,
+                config=self._required("preprocessing"),
+                include_details=debug,
             )
         except FpgCoreAdapterError:
             raise
@@ -181,7 +172,7 @@ class FpgCoreAdapter:
     ) -> IncrementalCandidateSearch:
         from fpg_core.candidate_search import (
             CandidateSearchConfig,
-            CandidateSearchInput,
+            CandidateSearchRequest,
             CandidateSearchSession,
             build_candidate_search_targets,
         )
@@ -189,19 +180,21 @@ class FpgCoreAdapter:
         specification = prepared.generation_spec
         search_config = self._required("candidate_search")
 
-        search_input = CandidateSearchInput(
+        search_request = CandidateSearchRequest(
             targets=build_candidate_search_targets(specification),
             grid=prepared.candidate_grid,
             hallway_room_count_range=prepared.hallway_room_count_range,
+        )
+        return IncrementalCandidateSearch(CandidateSearchSession(
+            search_request,
             config=CandidateSearchConfig(
                 max_grid_node_count=search_config.max_grid_node_count,
                 trial_count=trial_count,
                 random_seed=search_config.random_seed,
             ),
-            # P01A scores externally so each stage can be persisted and cancelled.
+            # P-03-A scores externally so each stage can be persisted and cancelled.
             evaluator=lambda _candidate: 0.0,
-        )
-        return IncrementalCandidateSearch(CandidateSearchSession(search_input))
+        ))
 
     def run_circulation(
         self,
@@ -211,25 +204,19 @@ class FpgCoreAdapter:
         debug: bool,
     ) -> Any:
         from fpg_core.candidate_circulation import (
-            CandidateCirculationInput,
-            CirculationPathNotFoundError,
+            CandidateCirculationRequest,
             refine_candidate_circulation,
         )
 
         try:
             return refine_candidate_circulation(
-                CandidateCirculationInput(
+                CandidateCirculationRequest(
                     candidate=candidate,
-                    config=self._circulation_config(candidate),
                     room_relations=prepared.generation_spec.room_relations,
                 ),
-                mode=self.execution_mode(debug=debug),
+                config=self._circulation_config(candidate),
+                include_details=debug,
             )
-        except CirculationPathNotFoundError as exc:
-            raise FpgCoreCandidateRejected(
-                str(exc),
-                cause_type=type(exc).__name__,
-            ) from exc
         except Exception as exc:
             raise FpgCoreAdapterError(f"FPG Core candidate circulation failed: {exc}") from exc
 
@@ -241,14 +228,14 @@ class FpgCoreAdapter:
         debug: bool,
     ) -> Any:
         from fpg_core.candidate_scoring import (
-            CandidateScoringInput,
+            CandidateScoringRequest,
             create_default_registry,
             evaluate_candidate,
         )
 
         try:
             return evaluate_candidate(
-                CandidateScoringInput(
+                CandidateScoringRequest(
                     specification=specification,
                     candidate=circulation_execution.result.candidate,
                     final_circulation=circulation_execution.result.final_circulation,
@@ -256,7 +243,7 @@ class FpgCoreAdapter:
                 ),
                 registry=create_default_registry(),
                 config=self._required("candidate_scoring"),
-                mode=self.execution_mode(debug=debug),
+                include_details=debug,
             )
         except Exception as exc:
             raise FpgCoreAdapterError(f"FPG Core candidate scoring failed: {exc}") from exc
@@ -264,7 +251,7 @@ class FpgCoreAdapter:
     @staticmethod
     def final_score(scoring_result: Any) -> float:
         try:
-            return float(scoring_result.total_score)
+            return float(scoring_result.result.total_score)
         except (AttributeError, TypeError, ValueError) as exc:
             raise FpgCoreAdapterError(
                 "Candidate scoring did not return a numeric total_score"
@@ -350,10 +337,10 @@ class FpgCoreAdapter:
         return generate_floor_plan(
             FloorPlanSolveRequest(
                 specification=specification,
-                config=self._required("floor_plan_solver").initial,
                 candidate_hints=self.candidate_hints(candidate),
             ),
-            mode=self.execution_mode(debug=debug),
+            config=self._required("floor_plan_solver").initial,
+            include_details=debug,
         )
 
     def refine_floor_plan(
@@ -365,17 +352,15 @@ class FpgCoreAdapter:
         return generate_floor_plan(
             FloorPlanSolveRequest(
                 specification=specification,
-                config=config,
                 existing_floor_plan=floor_plan,
             ),
-            mode=self.execution_mode(debug=debug),
+            config=config,
+            include_details=debug,
         )
 
     def post_process_floor_plan(
         self, specification: Any, floor_plan: Any, *, debug: bool
     ) -> Any:
-        from copy import deepcopy
-
         from fpg_core.floor_plan_post_processing import (
             PostProcessingRequest,
             post_process_floor_plan,
@@ -383,33 +368,34 @@ class FpgCoreAdapter:
 
         return post_process_floor_plan(
             PostProcessingRequest(
-                floor_plan=deepcopy(floor_plan),
-                config=self._required("post_processing"),
+                floor_plan=floor_plan,
                 specification=specification,
             ),
-            mode=self.execution_mode(debug=debug),
+            config=self._required("post_processing"),
+            include_details=debug,
         )
 
     def generate_floor_plan_openings(self, floor_plan: Any, *, debug: bool) -> Any:
         from fpg_core.floor_plan_openings import OpeningGenerationRequest, generate_openings
 
         return generate_openings(
-            OpeningGenerationRequest(floor_plan=floor_plan, config=self._required("openings")),
-            mode=self.execution_mode(debug=debug),
+            OpeningGenerationRequest(floor_plan=floor_plan),
+            config=self._required("openings"),
+            include_details=debug,
         )
 
     def score_completed_floor_plan(
         self, floor_plan: Any, specification: Any, *, debug: bool
     ) -> Any:
-        from fpg_core.floor_plan_scoring import FloorPlanScoringInput, score_floor_plan
+        from fpg_core.floor_plan_scoring import FloorPlanScoringRequest, score_floor_plan
 
         return score_floor_plan(
-            FloorPlanScoringInput(
+            FloorPlanScoringRequest(
                 floor_plan=floor_plan,
                 specification=specification,
-                config=self._required("floor_plan_scoring"),
             ),
-            mode=self.execution_mode(debug=debug),
+            config=self._required("floor_plan_scoring"),
+            include_details=debug,
         )
 
     def _circulation_config(self, candidate: Any) -> Any:

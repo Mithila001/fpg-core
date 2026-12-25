@@ -12,14 +12,14 @@ from .registry import EvaluatorRegistry
 from .types import (
     MAX_EVALUATOR_SCORE,
     MIN_EVALUATOR_SCORE,
-    CandidateScoringInput,
+    CandidateScoringRequest,
     EvaluationStatus,
     EvaluatorCategory,
     EvaluatorResult,
 )
 
 
-def validate_scoring_input(scoring_input: CandidateScoringInput) -> None:
+def validate_scoring_input(scoring_input: CandidateScoringRequest) -> None:
     """Validate only framework-level structural requirements.
 
     Domain-specific checks belong in the project's context factory or in a

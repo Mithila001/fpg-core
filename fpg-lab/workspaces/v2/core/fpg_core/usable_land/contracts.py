@@ -4,24 +4,20 @@ from dataclasses import dataclass
 from enum import StrEnum
 
 from ..domain import BuildableLand, NormalizedLand, Point, Polygon, UsableLand
-from .config import UsableLandConfig
 
 
 @dataclass(frozen=True, slots=True)
-class UsableLandInput:
-    """Land geometry being processed plus reusable usable-land configuration."""
+class UsableLandRequest:
+    """Land geometry to process for usable-land search."""
 
     buildable_land: BuildableLand
     land: NormalizedLand
-    config: UsableLandConfig
 
     def __post_init__(self) -> None:
         if not isinstance(self.buildable_land, BuildableLand):
             raise TypeError("buildable_land must be a BuildableLand instance.")
         if not isinstance(self.land, NormalizedLand):
             raise TypeError("land must be a NormalizedLand instance.")
-        if not isinstance(self.config, UsableLandConfig):
-            raise TypeError("config must be a UsableLandConfig instance.")
 
 
 class UsableLandStatus(StrEnum):
@@ -66,4 +62,4 @@ class UsableLandDetails:
             )
 
 
-__all__ = ["UsableLandDetails", "UsableLandInput", "UsableLandResult", "UsableLandStatus"]
+__all__ = ["UsableLandDetails", "UsableLandRequest", "UsableLandResult", "UsableLandStatus"]

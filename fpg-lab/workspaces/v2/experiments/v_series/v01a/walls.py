@@ -4,6 +4,7 @@ from math import sqrt
 
 from fpg_core.domain import FloorPlan, WallOrientation
 from fpg_core.floor_plan_quantities import FloorPlanQuantitiesConfig, derive_physical_geometry
+from fpg_core.geometry_analysis import WallAnalysisConfig
 from pydantic import TypeAdapter
 from shapely.geometry import LineString
 from shapely.ops import unary_union
@@ -26,7 +27,9 @@ def wall_payload(plan, units):
     source = _PLAN.validate_python({**plan, "openings": []})
     thickness = 0.15 * units
     physical = derive_physical_geometry(
-        source, FloorPlanQuantitiesConfig(wall_thickness=thickness)
+        source,
+        FloorPlanQuantitiesConfig(wall_thickness=thickness),
+        WallAnalysisConfig(coordinate_scale=units),
     )
     walls = []
     scale = physical.coordinate_scale

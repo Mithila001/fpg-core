@@ -240,16 +240,10 @@ class MaterialQuantities:
 @dataclass(frozen=True, slots=True)
 class FloorPlanQuantityRequest:
     floor_plan: FloorPlan
-    config: FloorPlanQuantitiesConfig
-    wall_analysis_config: WallAnalysisConfig
 
     def __post_init__(self) -> None:
         if not isinstance(self.floor_plan, FloorPlan):
             raise TypeError("floor_plan must be a FloorPlan")
-        if not isinstance(self.config, FloorPlanQuantitiesConfig):
-            raise TypeError("config must be a FloorPlanQuantitiesConfig")
-        if not isinstance(self.wall_analysis_config, WallAnalysisConfig):
-            raise TypeError("wall_analysis_config must be a WallAnalysisConfig")
 
 
 @dataclass(frozen=True, slots=True)

@@ -1,7 +1,7 @@
 """Candidate-search exceptions exposed at the feature boundary."""
 
 
-from ..exceptions import CoreError, ExecutionError
+from ..exceptions import CoreError, ExecutionError, InvalidConfigurationError, InvalidInputError
 
 
 class CandidateSearchError(CoreError):
@@ -10,3 +10,11 @@ class CandidateSearchError(CoreError):
 
 class CandidateSearchStateError(CandidateSearchError, ExecutionError, RuntimeError):
     """Raised when session methods are called in an invalid order or state."""
+
+
+class CandidateSearchInputError(CandidateSearchError, InvalidInputError, ValueError):
+    """Raised when prepared candidate-search request data is invalid."""
+
+
+class CandidateSearchConfigurationError(CandidateSearchError, InvalidConfigurationError):
+    """Raised when candidate-search policy is invalid."""

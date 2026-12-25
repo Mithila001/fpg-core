@@ -21,10 +21,11 @@ from .consolidation import (
 )
 from .contracts import (
     CandidateCirculationDetails,
-    CandidateCirculationInput,
+    CandidateCirculationRequest,
     CandidateCirculationResult,
     CandidateCirculationStatus,
 )
+from .config import CandidateCirculationConfig
 from .exceptions import CirculationPathNotFoundError
 from .domain import (
     CirculationPathDetails,
@@ -59,8 +60,9 @@ def _no_feasible_circulation_execution(
 
 
 def refine_candidate_circulation(
-    circulation_input: CandidateCirculationInput,
+    request: CandidateCirculationRequest,
     *,
+    config: CandidateCirculationConfig,
     include_details: bool = False,
 ) -> FeatureExecution[CandidateCirculationResult, CandidateCirculationDetails]:
     """Resolve routes, classify hallways, and remove redundant hallway hints."""
@@ -69,7 +71,7 @@ def refine_candidate_circulation(
         raise TypeError("include_details must be a boolean.")
 
     started_at = perf_counter()
-    validated = validate_circulation_input(circulation_input)
+    validated = validate_circulation_input(request, config)
     try:
         routing_passes = run_routing_passes(validated)
     except CirculationPathNotFoundError as exc:

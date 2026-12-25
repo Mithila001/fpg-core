@@ -97,7 +97,9 @@ def test_centered_exterior_walls_and_net_room_geometry():
     assert measurements.opening_counts[0].count == 1
     assert measure_interior_wall_lengths(result).opening_deduction_m == 2
     calculated = calculate_quantities(
-        FloorPlanQuantityRequest(plan, DEFAULT_QUANTITIES_CONFIG, WallAnalysisConfig())
+        FloorPlanQuantityRequest(plan),
+        config=DEFAULT_QUANTITIES_CONFIG,
+        wall_analysis_config=WallAnalysisConfig(),
     ).result
     materials = calculated.materials
     by_room = {room.room_id: room.net_area_m2 for room in measurements.floor_areas.rooms}
@@ -119,15 +121,13 @@ def test_centered_exterior_walls_and_net_room_geometry():
         - materials.bathroom_wall_tiles.net_coverage_area_m2
     )
     configured = calculate_quantities(
-        FloorPlanQuantityRequest(
-            plan,
-            FloorPlanQuantitiesConfig(
+        FloorPlanQuantityRequest(plan),
+        config=FloorPlanQuantitiesConfig(
                 general_floor_tile_wastage=0.0,
                 bathroom_floor_tile_wastage=0.15,
                 bathroom_wall_tile_wastage=0.25,
             ),
-            WallAnalysisConfig(),
-        )
+        wall_analysis_config=WallAnalysisConfig(),
     ).result.materials
     assert configured.general_floor_tiles.wastage_fraction == 0.0
     assert configured.bathroom_floor_tiles.wastage_fraction == 0.15

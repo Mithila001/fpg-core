@@ -1,7 +1,7 @@
 """Exceptions raised by candidate circulation refinement."""
 
 
-from ..exceptions import CoreError, InvalidInputError
+from ..exceptions import CoreError, InvalidConfigurationError, InvalidInputError
 
 
 class CandidateCirculationError(CoreError):
@@ -10,6 +10,10 @@ class CandidateCirculationError(CoreError):
 
 class CandidateCirculationInputError(CandidateCirculationError, InvalidInputError, ValueError):
     """Raised when the circulation input or configuration is invalid."""
+
+
+class CandidateCirculationConfigurationError(CandidateCirculationError, InvalidConfigurationError):
+    """Raised when circulation policy is invalid."""
 
 
 class GridAlignmentError(CandidateCirculationInputError):

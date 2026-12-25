@@ -38,7 +38,7 @@ from .profiles import (
     build_default_profiles,
 )
 from .runner import solve_built_model
-from .exceptions import FloorPlanSolverError, InvalidProfileError, InvalidSpecificationError
+from .exceptions import FloorPlanSolverError, InvalidProfileError, InvalidSolverModelError, InvalidSpecificationError
 
 __all__ = [
     "ConstraintRegistry",
@@ -52,6 +52,7 @@ __all__ = [
     "FloorPlanSolverError",
     "InvalidProfileError",
     "InvalidSpecificationError",
+    "InvalidSolverModelError",
     "GenerationProfile",
     "HardConstraintUse",
     "INITIAL_GENERATION_PROFILE",
@@ -87,20 +88,23 @@ class FloorPlanSolver:
         self,
         request: FloorPlanSolveRequest,
         *,
+        config: FloorPlanSolverConfig,
         include_details: bool = False,
     ) -> FloorPlanSolveExecution:
         if not isinstance(request, FloorPlanSolveRequest):
-            raise TypeError("request must be a FloorPlanSolveRequest instance")
+            raise InvalidSpecificationError("request must be a FloorPlanSolveRequest instance")
+        if not isinstance(config, FloorPlanSolverConfig):
+            raise InvalidProfileError("config must be a FloorPlanSolverConfig instance")
         if not isinstance(include_details, bool):
             raise TypeError("include_details must be a boolean.")
 
         started_at = perf_counter()
-        self._registry.validate_config(request.config)
-        problem = prepare_problem(request)
-        built = build_model(problem, request.config, self._registry)
+        self._registry.validate_config(config)
+        problem = prepare_problem(request, config)
+        built = build_model(problem, config, self._registry)
         result, details = solve_built_model(
             built,
-            request.config,
+            config,
             collect_details=include_details,
         )
         return FeatureExecution(
@@ -116,7 +120,10 @@ class FloorPlanSolver:
 def generate_floor_plan(
     request: FloorPlanSolveRequest,
     *,
+    config: FloorPlanSolverConfig,
     registry: ConstraintRegistry | None = None,
     include_details: bool = False,
 ) -> FloorPlanSolveExecution:
-    return FloorPlanSolver(registry=registry).solve(request, include_details=include_details)
+    return FloorPlanSolver(registry=registry).solve(
+        request, config=config, include_details=include_details
+    )

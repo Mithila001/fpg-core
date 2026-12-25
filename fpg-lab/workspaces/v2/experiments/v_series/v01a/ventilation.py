@@ -8,11 +8,13 @@ from fpg_core.floor_plan_scoring import (
     score_natural_ventilation_analysis,
 )
 from fpg_core.floor_plan_ventilation import (
+    PhysicalMetricsConfig,
     PressureSolverConfig,
     VentilationConfig,
     analyze_prepared_airflow_network,
     prepare_airflow_network,
 )
+from fpg_core.geometry_analysis import WallAnalysisConfig
 
 from experiments.p_series.p03a.export import export_stage
 
@@ -41,22 +43,32 @@ def evaluate_saved_plan(record, case, ventilation_config, scoring_config, cache)
         ventilation_config,
         project_units_per_meter=int(document["project_units_per_meter"]),
     )
+    wall_config = WallAnalysisConfig(
+        coordinate_scale=int(document["project_units_per_meter"])
+    )
     identity = (record.get("run_id"), case.get("name"), id(case))
     if cache.get("identity") != identity:
         cache.clear()
         cache["identity"] = identity
     network = cache.get("network")
-    if network is None or cache.get("preparation_key") != _preparation_key(ventilation_config):
-        network = prepare_airflow_network(plan, ventilation_config)
+    preparation_key = (_preparation_key(ventilation_config), wall_config)
+    if network is None or cache.get("preparation_key") != preparation_key:
+        network = prepare_airflow_network(
+            plan, ventilation_config, wall_config
+        ).result
         cache["network"] = network
-        cache["preparation_key"] = _preparation_key(ventilation_config)
+        cache["preparation_key"] = preparation_key
         cache.pop("analysis", None)
         cache.pop("evaluation", None)
-    if cache.get("physical_config") != ventilation_config or cache.get("analysis") is None:
+    metrics_config = PhysicalMetricsConfig()
+    if cache.get("physical_config") != (ventilation_config, metrics_config) or cache.get("analysis") is None:
         cache["analysis"] = analyze_prepared_airflow_network(
-            network, ventilation_config, PressureSolverConfig()
-        )
-        cache["physical_config"] = ventilation_config
+            network,
+            ventilation_config,
+            PressureSolverConfig(),
+            metrics_config,
+        ).result
+        cache["physical_config"] = (ventilation_config, metrics_config)
         cache.pop("evaluation", None)
     if cache.get("scoring_config") != scoring_config or cache.get("evaluation") is None:
         cache["evaluation"] = score_natural_ventilation_analysis(

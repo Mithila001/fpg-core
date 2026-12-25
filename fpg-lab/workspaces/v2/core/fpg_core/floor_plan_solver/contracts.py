@@ -38,7 +38,6 @@ class FloorPlanSolveRequest:
     """
 
     specification: FloorPlanGenerationSpec
-    config: FloorPlanSolverConfig
     candidate_hints: tuple[RoomPlacementHint, ...] = ()
     existing_floor_plan: FloorPlan | None = None
 
@@ -47,7 +46,6 @@ class SolverStatus(str, Enum):
     OPTIMAL = "optimal"
     FEASIBLE = "feasible"
     INFEASIBLE = "infeasible"
-    MODEL_INVALID = "model_invalid"
     UNKNOWN = "unknown"
 
     @property

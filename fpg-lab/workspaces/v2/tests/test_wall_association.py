@@ -13,13 +13,15 @@ from fpg_core.domain import (
     RoomType,
     WallOrientation,
 )
-from fpg_core.geometry_analysis import analyze_wall_topology, matching_walls_for_opening
+from fpg_core.geometry_analysis import WallAnalysisConfig, analyze_wall_topology, matching_walls_for_opening
 
 
 def _prepared():
     boundary = Polygon((Point(0, 0), Point(40, 0), Point(40, 30), Point(0, 30)))
     room = FloorPlanRoom(RoomId("living"), RoomType.LIVING_ROOM, "Living", boundary)
-    return analyze_wall_topology(FloorPlan(boundary=boundary, rooms=[room], openings=[]))
+    return analyze_wall_topology(
+        FloorPlan(boundary=boundary, rooms=[room], openings=[]), WallAnalysisConfig()
+    )
 
 
 def _opening(start, end):

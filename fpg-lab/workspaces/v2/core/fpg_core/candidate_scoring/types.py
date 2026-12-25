@@ -268,7 +268,7 @@ class CandidateScoringDetails:
 
 
 @dataclass(frozen=True, slots=True)
-class CandidateScoringInput:
+class CandidateScoringRequest:
     """One generation specification, candidate, and optional hallway tags."""
 
     specification: FloorPlanGenerationSpec

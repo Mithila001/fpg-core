@@ -6,7 +6,7 @@ from dataclasses import replace
 from time import perf_counter
 
 from ..domain import FloorPlan, RoomType
-from .config import GridSnapConfig, HallwayMergeConfig, VerandaExpansionConfig, WallExtensionConfig
+from .config import FloorPlanPostProcessingConfig, GridSnapConfig, HallwayMergeConfig, VerandaExpansionConfig, WallExtensionConfig
 from .contracts import (
     PipelineStatus,
     PostProcessingContext,
@@ -43,10 +43,10 @@ def _restore(target: FloorPlan, snapshot: FloorPlan) -> None:
         raise RollbackError(f"could not restore floor-plan snapshot: {exc}") from exc
 
 
-def _preflight(request: PostProcessingRequest, registry: ProcessorRegistry) -> None:
-    validate_config(request.config)
+def _preflight(config: FloorPlanPostProcessingConfig, registry: ProcessorRegistry) -> None:
+    validate_config(config)
     seen: set[str] = set()
-    for use in request.config.processors:
+    for use in config.processors:
         processor = registry.resolve(use.processor_id)
         if not isinstance(use.config, processor.config_type):
             raise ConfigurationError(
@@ -163,6 +163,7 @@ def _validate_processor_config(config: object) -> None:
 
 def run_pipeline(
     request: PostProcessingRequest,
+    config: FloorPlanPostProcessingConfig,
     registry: ProcessorRegistry,
     *,
     include_details: bool,
@@ -172,27 +173,24 @@ def run_pipeline(
     plan = copy.deepcopy(request.floor_plan)
     collect_details = include_details
     executions: list[ProcessorExecution] = []
-    try:
-        _preflight(request, registry)
-        validate_floor_plan(
-            plan,
-            tolerance=request.config.numeric.tolerance,
-            reject_openings=request.config.reject_existing_openings,
-        )
-    except PostProcessingError:
-        raise
+    _preflight(config, registry)
+    validate_floor_plan(
+        plan,
+        tolerance=config.numeric.tolerance,
+        reject_openings=config.reject_existing_openings,
+    )
 
     context = PostProcessingContext(
         include_details=include_details,
         specification=request.specification,
         floor_boundary=plan.boundary,
-        numeric=request.config.numeric,
-        profile_name=request.config.name,
+        numeric=config.numeric,
+        profile_name=config.name,
     )
     unsuccessful: set[str] = set()
     grid_active = False
 
-    for use in request.config.processors:
+    for use in config.processors:
         processor = registry.resolve(use.processor_id)
         failed_dependencies = [
             item for item in processor.prerequisites if item in unsuccessful
@@ -286,24 +284,9 @@ def run_pipeline(
             try:
                 _restore(plan, snapshot)
             except RollbackError as rollback_exc:
-                failure = ProcessingFailure(
-                    rollback_exc.code, str(rollback_exc), use.processor_id
-                )
-                if collect_details:
-                    executions.append(
-                        ProcessorExecution(
-                            use.processor_id,
-                            ProcessorStatus.FAILED,
-                            duration,
-                            failure=failure,
-                        )
-                    )
-                return (
-                    PostProcessingResult(PipelineStatus.FAILED, plan, failure),
-                    PostProcessingDetails(tuple(executions))
-                    if collect_details
-                    else None,
-                )
+                raise ExecutionError(
+                    f"rollback failed after processor {use.processor_id}: {rollback_exc}"
+                ) from rollback_exc
             code = (
                 exc.code
                 if isinstance(exc, PostProcessingError)

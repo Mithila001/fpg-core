@@ -5,7 +5,6 @@ from __future__ import annotations
 from time import perf_counter
 
 from ..domain import ExecutionMetadata, FeatureExecution
-from ..exceptions import ExecutionError
 from math import ceil, hypot
 
 from shapely.geometry import LineString
@@ -38,7 +37,7 @@ from .contracts import (
     PreparationDiagnostic,
     PreparedAirflowNetwork,
 )
-from .exceptions import VentilationPreparationError
+from .exceptions import VentilationConfigurationError, VentilationExecutionError, VentilationInputError, VentilationPreparationError
 
 __all__ = [
     "AnalysisStatus",
@@ -47,6 +46,9 @@ __all__ = [
     "PressureSolverConfig",
     "PreparedAirflowNetwork",
     "VentilationConfig",
+    "VentilationConfigurationError",
+    "VentilationExecutionError",
+    "VentilationInputError",
     "VentilationPreparationError",
     "analyze_natural_ventilation",
     "analyze_prepared_airflow_network",
@@ -171,20 +173,20 @@ def prepare_airflow_network(
 ) -> FeatureExecution[PreparedAirflowNetwork, None]:
     """Prepare nodes and opening connections without calculating air pressure."""
     if not isinstance(floor_plan, FloorPlan):
-        raise TypeError("floor_plan must be a FloorPlan")
+        raise VentilationInputError("floor_plan must be a FloorPlan")
     if not isinstance(config, VentilationConfig):
-        raise TypeError("config must be a VentilationConfig")
+        raise VentilationConfigurationError("config must be a VentilationConfig")
     if not isinstance(wall_analysis_config, WallAnalysisConfig):
-        raise TypeError("wall_analysis_config must be a WallAnalysisConfig")
+        raise VentilationConfigurationError("wall_analysis_config must be a WallAnalysisConfig")
     if not isinstance(include_details, bool):
-        raise TypeError("include_details must be a boolean")
+        raise VentilationInputError("include_details must be a boolean")
     started_at = perf_counter()
     try:
         prepared = analyze_wall_topology(floor_plan, wall_analysis_config)
     except WallAnalysisError as exc:
         raise VentilationPreparationError(f"floor plan wall analysis failed: {exc}") from exc
     except Exception as exc:
-        raise ExecutionError(
+        raise VentilationExecutionError(
             f"unexpected wall analysis failure during ventilation preparation: {exc}"
         ) from exc
 

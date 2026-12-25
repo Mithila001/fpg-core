@@ -73,6 +73,7 @@ __all__ = [
 def generate_openings(
     request: OpeningGenerationRequest,
     *,
+    config: FloorPlanOpeningsConfig,
     registry: OpeningFeatureRegistry | None = None,
     include_details: bool = False,
 ) -> OpeningGenerationExecution:
@@ -85,11 +86,11 @@ def generate_openings(
 
     started_at = perf_counter()
     try:
-        validate_request_floor_plan(request.floor_plan, request.config)
+        validate_request_floor_plan(request.floor_plan, config)
         prepared = analyze_wall_topology(
             request.floor_plan,
             WallAnalysisConfig(
-                request.config.geometry.coordinate_scale, request.config.geometry.tolerance
+                config.geometry.coordinate_scale, config.geometry.tolerance
             ),
         )
     except OpeningInputError:
@@ -98,13 +99,13 @@ def generate_openings(
         raise OpeningInputError(f"floor plan wall analysis failed: {exc}") from exc
     built = build_opening_model(
         prepared,
-        request.config,
+        config,
         registry or create_default_registry(),
     )
     result, details = solve_opening_model(
         request.floor_plan,
         built,
-        request.config,
+        config,
         collect_details=include_details,
     )
     return FeatureExecution(

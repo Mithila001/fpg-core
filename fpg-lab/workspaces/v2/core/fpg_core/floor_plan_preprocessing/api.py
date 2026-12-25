@@ -7,7 +7,6 @@ from .config import PreprocessingConfig
 from .contracts import (
     PreparedGenerationInput,
     PreprocessingExecution,
-    PreprocessingInput,
     PreprocessingReport,
     PreprocessingRequest,
 )
@@ -36,7 +35,6 @@ __all__ = [
     "PreparedGenerationInput",
     "PreprocessingConfig",
     "PreprocessingExecution",
-    "PreprocessingInput",
     "PreprocessingReport",
     "PreprocessingRequest",
     "ReferenceDataError",
@@ -47,8 +45,9 @@ __all__ = [
 
 
 def prepare_generation_input(
-    input: PreprocessingInput,
+    request: PreprocessingRequest,
     *,
+    config: PreprocessingConfig,
     include_details: bool = False,
 ) -> PreprocessingExecution:
     """Prepare one trusted generation specification without external side effects.
@@ -62,7 +61,8 @@ def prepare_generation_input(
 
     started_at = perf_counter()
     result, details = run_pipeline(
-        input,
+        request,
+        config,
         collect_details=include_details,
     )
     duration_seconds = perf_counter() - started_at

@@ -42,23 +42,6 @@ class PreprocessingRequest:
 
 
 @dataclass(frozen=True, slots=True)
-class PreprocessingInput:
-    request: PreprocessingRequest
-    config: PreprocessingConfig
-
-    @property
-    def reference_data(self) -> PreprocessingConfig:
-        return self.config
-
-    @property
-    def policy(self) -> PreprocessingConfig:
-        return self.config
-
-
-PreprocessingReferenceData = PreprocessingConfig
-
-
-@dataclass(frozen=True, slots=True)
 class NormalizationRecord:
     field: str
     original: str

@@ -27,12 +27,13 @@ def test_ma1_custom_groups_are_assumption_enabled(key):
         seed=SeedPolicy(source=SeedSource.CANDIDATE_HINTS, require_source=True,
                         apply_hints=False, position_tolerance=0, size_tolerance=0),
     )
-    request = FloorPlanSolveRequest(spec, profile, hints)
-    assert generate_floor_plan(request).result.status is SolverStatus.INFEASIBLE
-    diagnostic = analyze_infeasibility(request)
+    request = FloorPlanSolveRequest(spec, hints)
+    assert generate_floor_plan(request, config=profile).result.status is SolverStatus.INFEASIBLE
+    diagnostic = analyze_infeasibility(request, config=profile)
     assert diagnostic.status is SolverStatus.INFEASIBLE
     assert diagnostic.conflicting_constraints == (key,)
     assert not diagnostic.always_enforced_constraints
     assert generate_floor_plan(
-        replace(request, config=replace(profile, hard_constraints=())),
+        request,
+        config=replace(profile, hard_constraints=()),
     ).result.solved

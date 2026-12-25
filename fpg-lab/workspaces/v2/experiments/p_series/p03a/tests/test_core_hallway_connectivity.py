@@ -33,4 +33,4 @@ def test_hallway_path_and_destination(hall_count, destinations, count_range, exp
                         apply_hints=False, position_tolerance=0, size_tolerance=0),
         hallway_count_range=count_range,
     )
-    assert generate_floor_plan(FloorPlanSolveRequest(spec, profile, tuple(hints))).result.solved is expected
+    assert generate_floor_plan(FloorPlanSolveRequest(spec, tuple(hints)), config=profile).result.solved is expected

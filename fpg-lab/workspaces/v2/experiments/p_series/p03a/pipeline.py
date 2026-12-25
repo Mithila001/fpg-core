@@ -87,7 +87,7 @@ import logging
 from copy import deepcopy
 
 from fpg_core.domain import FloorPlanGenerationSpec, RoomType
-from fpg_core.floor_plan_scoring import FloorPlanScoringInput, diagnose_skipped_evaluators
+from fpg_core.floor_plan_scoring import FloorPlanScoringRequest, diagnose_skipped_evaluators
 from fpg_core.floor_plan_solver import FloorPlanSolveRequest, RoomPlacementHint, SeedPolicy, SeedSource, generate_floor_plan
 from pydantic import TypeAdapter
 
@@ -237,7 +237,7 @@ def prepare_generation(request, configuration, hallway_mode="fixed", hallway_cou
 
 
 
-def execute_generation(snapshot, *, hint_points=None, progress=None, collect_diagnostics=True, codec=None, adapter_factory=FpgCoreAdapter, cancel_event=None, execution_id=None):
+def execute_generation(snapshot, *, hint_points=None, progress=None, collect_diagnostics=False, codec=None, adapter_factory=FpgCoreAdapter, cancel_event=None, execution_id=None):
     codec = codec or CoreConfigCodec()
     def save(cases=None, status=None, error=None):
         if cancel_event is not None and cancel_event.is_set():
@@ -295,8 +295,9 @@ def execute_generation(snapshot, *, hint_points=None, progress=None, collect_dia
                 save(cases)
                 begin = perf_counter()
                 execution = generate_floor_plan(
-                    FloorPlanSolveRequest(specification=spec, config=attempt_config, candidate_hints=hints),
-                    mode=adapter.execution_mode(debug=collect_diagnostics),
+                    FloorPlanSolveRequest(specification=spec, candidate_hints=hints),
+                    config=attempt_config,
+                    include_details=collect_diagnostics,
                 )
                 elapsed = int((perf_counter() - begin) * 1000)
                 status = getattr(execution.result.status, "value", execution.result.status)
@@ -308,7 +309,7 @@ def execute_generation(snapshot, *, hint_points=None, progress=None, collect_dia
                                            "duration_ms": elapsed})
                     plan = execution.result.floor_plan
                     break
-                if status in ("infeasible", "model_invalid"):
+                if status == "infeasible":
                     break
             case.pop("current_attempt", None)
             if not execution.result.solved:
@@ -331,8 +332,9 @@ def execute_generation(snapshot, *, hint_points=None, progress=None, collect_dia
                 try:
                     execution = record(
                         f"Refinement {index + 1}", generate_floor_plan,
-                        prepare_refinement_request(spec, plan, refine),
-                        mode=adapter.execution_mode(debug=collect_diagnostics),
+                        prepare_refinement_request(spec, plan),
+                        config=replace(refine, hallway_count_range=None),
+                        include_details=collect_diagnostics,
                     )
                 except GenerationCancelled:
                     raise
@@ -410,7 +412,9 @@ def execute_generation(snapshot, *, hint_points=None, progress=None, collect_dia
                     ):
                         try:
                             case["evaluation_diagnostics"] = to_jsonable(
-                                diagnose_skipped_evaluators(FloorPlanScoringInput(plan, spec, scoring), official)
+                                diagnose_skipped_evaluators(
+                                    FloorPlanScoringRequest(plan, spec), official, config=scoring
+                                )
                             )
                         except (AssertionError, MemoryError):
                             raise

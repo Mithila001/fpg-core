@@ -6,22 +6,24 @@ from .grid import build_candidate_grid
 from .models import (
     CandidateEvaluator,
     CandidateSearchDetails,
-    CandidateSearchInput,
+    CandidateSearchRequest,
     CandidateSearchResult,
     CandidateSearchTarget,
     CandidateSuggestion,
     CandidateTrialResult,
 )
 from .optimizer import CandidateSearchSession, search_candidates
-from .exceptions import CandidateSearchError, CandidateSearchStateError
+from .exceptions import CandidateSearchConfigurationError, CandidateSearchError, CandidateSearchInputError, CandidateSearchStateError
 
 __all__ = [
     "CandidateSearchError",
+    "CandidateSearchConfigurationError",
+    "CandidateSearchInputError",
     "CandidateSearchStateError",
     "CandidateEvaluator",
     "CandidateSearchDetails",
     "CandidateSearchConfig",
-    "CandidateSearchInput",
+    "CandidateSearchRequest",
     "CandidateSearchResult",
     "CandidateSearchSession",
     "CandidateSearchTarget",

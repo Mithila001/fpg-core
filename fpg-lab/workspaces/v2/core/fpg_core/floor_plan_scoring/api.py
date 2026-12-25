@@ -21,7 +21,7 @@ from .contracts import (
     EvaluatorDiagnostic,
     FloorPlanScoringDetails,
     FloorPlanScoringExecution,
-    FloorPlanScoringInput,
+    FloorPlanScoringRequest,
 )
 from .defaults import (
     DEFAULT_FLOOR_PLAN_SCORING_CONFIG,
@@ -115,6 +115,7 @@ from .evaluators.room_placement import (
 )
 from .manager import FloorPlanScoreManager
 from .registry import EvaluatorRegistry
+from .exceptions import ScoringConfigurationError, ScoringInputError
 from .types import (
     AESTHETIC_GROUP,
     CRITICAL_GROUP,
@@ -137,15 +138,18 @@ from .validation import validate_config
 
 
 def score_floor_plan(
-    scoring_input: FloorPlanScoringInput,
+    scoring_input: FloorPlanScoringRequest,
     *,
+    config: FloorPlanScoringConfig,
     registry: EvaluatorRegistry | None = None,
     include_details: bool = False,
 ) -> FloorPlanScoringExecution:
     """Score one completed floor plan without application-layer orchestration."""
 
-    if not isinstance(scoring_input, FloorPlanScoringInput):
-        raise TypeError("scoring_input must be a FloorPlanScoringInput instance.")
+    if not isinstance(scoring_input, FloorPlanScoringRequest):
+        raise ScoringInputError("scoring_input must be a FloorPlanScoringRequest instance.")
+    if not isinstance(config, FloorPlanScoringConfig):
+        raise ScoringConfigurationError("config must be a FloorPlanScoringConfig instance.")
     if registry is not None and not isinstance(registry, EvaluatorRegistry):
         raise TypeError("registry must be an EvaluatorRegistry instance or None.")
     if not isinstance(include_details, bool):
@@ -154,7 +158,7 @@ def score_floor_plan(
     started_at = perf_counter()
     manager = FloorPlanScoreManager(
         registry=registry or create_default_registry(),
-        config=scoring_input.config,
+        config=config,
     )
     result, details = manager.score(
         scoring_input.floor_plan,
@@ -186,9 +190,10 @@ def validate_scoring_config(config: FloorPlanScoringConfig) -> None:
 
 
 def diagnose_skipped_evaluators(
-    scoring_input: FloorPlanScoringInput,
+    scoring_input: FloorPlanScoringRequest,
     official: FloorPlanScoringExecution,
     *,
+    config: FloorPlanScoringConfig,
     registry: EvaluatorRegistry | None = None,
 ) -> tuple[EvaluatorDiagnostic, ...]:
     """Independently run gated evaluators from the matching official execution with details requested."""
@@ -205,7 +210,7 @@ def diagnose_skipped_evaluators(
         and any(f.code == "SKIPPED_AFTER_CRITICAL_FAILURE" for f in item.findings)
     }
     manager = FloorPlanScoreManager(
-        registry or create_default_registry(), scoring_input.config
+        registry or create_default_registry(), config
     )
     return manager.diagnose(
         scoring_input.floor_plan, scoring_input.specification, skipped
@@ -272,7 +277,7 @@ __all__ = [
     "FloorPlanScoringConfig",
     "FloorPlanScoringDetails",
     "FloorPlanScoringExecution",
-    "FloorPlanScoringInput",
+    "FloorPlanScoringRequest",
     "FloorPlanScoringResult",
     "GeometryIntegrityEvaluator",
     "GeometryIntegritySettings",

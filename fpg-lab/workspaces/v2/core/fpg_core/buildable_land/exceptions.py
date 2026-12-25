@@ -3,7 +3,7 @@ from __future__ import annotations
 from ..domain import BuildableSpaceErrorCode
 
 
-from ..exceptions import CoreError, ExecutionError, InvalidInputError
+from ..exceptions import CoreError, ExecutionError, InvalidConfigurationError, InvalidInputError
 
 
 class BuildableLandError(CoreError):
@@ -22,6 +22,10 @@ class BuildableLandError(CoreError):
 
 class BuildableLandInputError(BuildableLandError, InvalidInputError):
     """The supplied land request violates the buildable-land contract."""
+
+
+class BuildableLandConfigurationError(BuildableLandError, InvalidConfigurationError):
+    """The supplied buildable-land configuration is invalid."""
 
 
 class BuildableLandExecutionError(BuildableLandError, ExecutionError):

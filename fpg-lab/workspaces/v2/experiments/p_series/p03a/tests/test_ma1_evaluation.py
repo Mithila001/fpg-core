@@ -74,6 +74,16 @@ def test_independent_diagnostic_does_not_replace_official_validity():
     assert case["scoring"]["result"]["passed_critical"] is False
 
 
+def test_evaluation_rows_use_essential_scores_without_details():
+    case = {"scoring": {"result": {"evaluator_results": [
+        {"evaluator_key": EXTERIOR, "status": "completed", "raw_score": 82.5,
+         "passed_threshold": True, "contribution": 12.4},
+    ]}}}
+    rows = evaluation_rows(case)
+    assert score_label(rows[EXTERIOR]) == "Pass"
+    assert rows[EXTERIOR]["contribution"] == 12.4
+
+
 def test_privacy_upgrade_preserves_existing_traffic_thresholds():
     default = default_profile()
     previous = deepcopy(default)

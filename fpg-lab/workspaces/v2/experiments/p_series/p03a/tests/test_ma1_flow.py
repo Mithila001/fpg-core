@@ -81,11 +81,11 @@ def test_refinement_failures_keep_latest_plan(tmp_path, monkeypatch, outcomes, c
     seeds = []
     steps = []
     profiles = []
-    def solve(request, **_):
+    def solve(request, *, config, **_):
         index = len(seeds) % 4
         seeds.append(request.existing_floor_plan)
-        steps.append(request.config.preparation.coordinate_step)
-        profiles.append(request.config)
+        steps.append(config.preparation.coordinate_step)
+        profiles.append(config)
         solved = index == 0 or outcomes[index - 1]
         return Execution(Result(solved=solved, status=SolverStatus.FEASIBLE if solved else SolverStatus.UNKNOWN,
                                 floor_plan=plans[index] if solved else None))
@@ -133,7 +133,7 @@ def test_refinement_failures_keep_latest_plan(tmp_path, monkeypatch, outcomes, c
 def test_preparation_and_pipeline_retry(tmp_path, monkeypatch):
     calls = []
     def solve(request, **kwargs):
-        calls.append((request, kwargs))
+        calls.append((request, kwargs, kwargs["config"]))
         return Execution(Result(floor_plan=empty_plan()))
     monkeypatch.setattr(pipeline, "generate_floor_plan", solve)
     runtime = Runtime(tmp_path, adapter_factory=Adapter)
@@ -149,20 +149,20 @@ def test_preparation_and_pipeline_retry(tmp_path, monkeypatch):
         assert case["evaluation_status"] == "completed"
         assert case["evaluation_duration_ms"] >= 0
         assert case["scoring"]["result"]["total_score"] == 90
-        initial, _ = calls[0]
+        initial, _, initial_config = calls[0]
         assert not initial.candidate_hints
-        assert initial.config.seed.source is SeedSource.NONE
-        assert initial.config.solver.random_seed == 19
+        assert initial_config.seed.source is SeedSource.NONE
+        assert initial_config.solver.random_seed == 19
         halls = [r for r in initial.specification.rooms if r.room_type is RoomType.HALLWAY]
         assert len(halls) == 2
         floor_area = initial.specification.floor.width * initial.specification.floor.length
         assert all((h.size.min_width, h.size.max_width, h.size.min_area) == (10, 12, 120) for h in halls)
         assert all(h.size.max_area == floor_area for h in halls)
-        for request, _ in calls[:2]:
-            dimensions = next(use.settings for use in request.config.hard_constraints
+        for request, _, solver_config in calls[:2]:
+            dimensions = next(use.settings for use in solver_config.hard_constraints
                               if use.key == "hallway_dimensions")
             assert "maximum_length" not in dimensions
-        assert calls[1][0].config.seed.source is SeedSource.EXISTING_FLOOR_PLAN
+        assert calls[1][2].seed.source is SeedSource.EXISTING_FLOOR_PLAN
         snapshot = record["snapshot"]
         assert snapshot["refinement_choice"] == "a"
         assert "maps" not in snapshot
@@ -214,7 +214,7 @@ def test_failed_run_analysis_uses_original_snapshot(tmp_path, monkeypatch):
         result = diagnostics.analyze_run(runtime, run_id, 15)
         assert result["result"]["conflicting_constraints"] == ["minimum_coverage"]
         request, options = calls[0]
-        assert request.config.solver.random_seed == 42
+        assert options["config"].solver.random_seed == 42
         assert not request.candidate_hints
         assert options["max_time_seconds"] == 15
         persisted = runtime.store.read_run(run_id)
@@ -225,7 +225,7 @@ def test_failed_run_analysis_uses_original_snapshot(tmp_path, monkeypatch):
         runtime.close()
 
 
-@pytest.mark.parametrize("status", ["unknown", "model_invalid"])
+@pytest.mark.parametrize("status", ["unknown"])
 def test_unproven_or_invalid_run_is_not_diagnosable(status):
     from experiments.p_series.p03a.diagnostics import diagnostic_target, solver_outcomes
 

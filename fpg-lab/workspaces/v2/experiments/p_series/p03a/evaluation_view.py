@@ -29,7 +29,10 @@ ROUTE_COLORS = ("#79d7a6", "#8cb9ff", "#f1cf76", "#c7a5fb", "#71cbd3", "#e6a2c4"
 
 def evaluation_rows(case):
     scoring = (case or {}).get("scoring") or {}
-    rows = {row["evaluator_key"]: row for row in (scoring.get("details") or {}).get("evaluator_results", [])}
+    result = scoring.get("result") or {}
+    rows = {row["evaluator_key"]: row for row in result.get("evaluator_results", [])}
+    for detail in (scoring.get("details") or {}).get("evaluator_results", []):
+        rows[detail["evaluator_key"]] = {**rows.get(detail["evaluator_key"], {}), **detail}
     for diagnostic in (case or {}).get("evaluation_diagnostics", []):
         key = diagnostic["evaluator_key"]
         if key not in rows or rows[key].get("status") == "skipped":

@@ -83,7 +83,7 @@ def main() -> None:
         from fpg_core.candidate_circulation import (
             CandidateCirculationConfig,
             CandidateCirculationError,
-            CandidateCirculationInput,
+            CandidateCirculationRequest,
             CirculationRouteRule,
             CirculationTrafficClass,
             DestinationSelection,
@@ -91,7 +91,7 @@ def main() -> None:
             refine_candidate_circulation,
         )
         from fpg_core.candidate_scoring import (
-            CandidateScoringInput,
+            CandidateScoringRequest,
             EvaluatorCategory,
             EvaluatorRule,
             create_default_config,
@@ -100,11 +100,11 @@ def main() -> None:
         )
         from fpg_core.candidate_search import (
             CandidateSearchConfig,
-            CandidateSearchInput,
+            CandidateSearchRequest,
             CandidateSearchSession,
             build_candidate_search_targets,
         )
-        from fpg_core.domain import ExecutionMode, GridRoutingCostProfile, RoomType
+        from fpg_core.domain import GridRoutingCostProfile, RoomType
         from fpg_core.floor_plan_openings import OpeningGenerationRequest, generate_openings
         from fpg_core.floor_plan_post_processing import (
             PostProcessingRequest,
@@ -112,12 +112,11 @@ def main() -> None:
         )
         from fpg_core.floor_plan_preprocessing import (
             FloorLimits,
-            PreprocessingInput,
             PreprocessingRequest,
             RequestedRoom,
             prepare_generation_input,
         )
-        from fpg_core.floor_plan_scoring import FloorPlanScoringInput, score_floor_plan
+        from fpg_core.floor_plan_scoring import FloorPlanScoringRequest, score_floor_plan
         from fpg_core.floor_plan_solver import (
             FloorPlanSolveRequest,
             RoomPlacementHint,
@@ -131,29 +130,27 @@ def main() -> None:
         raise SystemExit(2) from exc
 
     checked = (
-        CandidateSearchInput,
+        CandidateSearchRequest,
         CandidateSearchSession,
         CandidateSearchConfig,
         build_candidate_search_targets,
         CandidateCirculationConfig,
         CandidateCirculationError,
-        CandidateCirculationInput,
+        CandidateCirculationRequest,
         CirculationRouteRule,
         CirculationTrafficClass,
         DestinationSelection,
         RoutingCostProfile,
         refine_candidate_circulation,
-        CandidateScoringInput,
+        CandidateScoringRequest,
         EvaluatorCategory,
         EvaluatorRule,
         create_default_config,
         create_default_registry,
         evaluate_candidate,
-        ExecutionMode,
         GridRoutingCostProfile,
         RoomType,
         FloorLimits,
-        PreprocessingInput,
         PreprocessingRequest,
         RequestedRoom,
         prepare_generation_input,
@@ -164,7 +161,7 @@ def main() -> None:
         post_process_floor_plan,
         OpeningGenerationRequest,
         generate_openings,
-        FloorPlanScoringInput,
+        FloorPlanScoringRequest,
         score_floor_plan,
     )
     assert all(item is not None for item in checked)

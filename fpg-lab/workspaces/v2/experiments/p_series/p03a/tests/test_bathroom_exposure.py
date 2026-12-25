@@ -17,11 +17,11 @@ from experiments.p_series.p03a.configuration import upgrade_profile
 @pytest.mark.parametrize(('shield_width', 'allowed'), [(0, False), (9, False), (10, True)])
 def test_solver_and_evaluator_agree_on_recessed_front_exposure(kind, shield_width, allowed):
     from dataclasses import replace
-    from fpg_core.domain import (ExecutionMode, FloorPlan, FloorPlanGenerationSpec, FloorPlanRoom,
+    from fpg_core.domain import (FloorPlan, FloorPlanGenerationSpec, FloorPlanRoom,
                                  FloorSpec, Point, Polygon, RoomId, RoomSizeSpec, RoomSpec)
     from fpg_core.floor_plan_scoring import (CRITICAL_GROUP, ENCLOSED_VOIDS_KEY,
         EXTERIOR_EXPOSURE_COMPLIANCE_KEY, GEOMETRY_INTEGRITY_KEY, ROOM_PLACEMENT_QUALITY_KEY, FUNCTIONAL_GROUP, EvaluatorRule,
-        ExteriorExposureComplianceSettings, RoomPlacementQualitySettings, FloorPlanScoringInput, create_default_config,
+        ExteriorExposureComplianceSettings, RoomPlacementQualitySettings, FloorPlanScoringRequest, create_default_config,
         score_floor_plan)
 
     default = default_profile()
@@ -61,7 +61,9 @@ def test_solver_and_evaluator_agree_on_recessed_front_exposure(kind, shield_widt
         EvaluatorRule(EXTERIOR_EXPOSURE_COMPLIANCE_KEY, CRITICAL_GROUP,
                       ExteriorExposureComplianceSettings(), minimum_score=100),
         EvaluatorRule(ROOM_PLACEMENT_QUALITY_KEY, FUNCTIONAL_GROUP, RoomPlacementQualitySettings()),))
-    result = score_floor_plan(FloorPlanScoringInput(plan, spec, config), mode=ExecutionMode.DEBUG)
+    result = score_floor_plan(
+        FloorPlanScoringRequest(plan, spec), config=config, include_details=True
+    )
     row = next(r for r in result.details.evaluator_results if r.evaluator_key == EXTERIOR_EXPOSURE_COMPLIANCE_KEY)
     check = next(c for c in row.visualization_payload['checks'] if c['id'] == 'bathroom_front_exposure')
     assert check['passed'] == allowed

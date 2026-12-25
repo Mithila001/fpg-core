@@ -81,6 +81,7 @@ __all__ = [
 def post_process_floor_plan(
     request: PostProcessingRequest,
     *,
+    config: FloorPlanPostProcessingConfig,
     registry: ProcessorRegistry | None = None,
     include_details: bool = False,
 ) -> PostProcessingExecution:
@@ -94,6 +95,7 @@ def post_process_floor_plan(
     started_at = perf_counter()
     result, details = run_pipeline(
         request,
+        config,
         registry or create_default_registry(),
         include_details=include_details,
     )

@@ -13,7 +13,6 @@ from ..domain import (
     RoomId,
     RoomType,
 )
-from .config import CandidateSearchConfig
 
 
 @dataclass(frozen=True, slots=True)
@@ -42,11 +41,10 @@ CandidateEvaluator: TypeAlias = Callable[[CandidateMap], float]
 
 
 @dataclass(frozen=True, slots=True)
-class CandidateSearchInput:
-    """Processing input and execution dependency for one Candidate Search.
+class CandidateSearchRequest:
+    """Prepared operation data for one candidate search.
 
     ``grid`` and ``hallway_room_count_range`` describe the prepared floor-plan
-    operation. ``config`` controls how Candidate Search performs that operation.
     All possible hallway room targets must be supplied. Each trial selects one
     global hallway count and activates that many hallway targets. Every active
     target receives exactly one point.
@@ -55,8 +53,6 @@ class CandidateSearchInput:
     targets: tuple[CandidateSearchTarget, ...]
     grid: ResolvedCandidateGrid
     hallway_room_count_range: HallwayRoomCountRange
-    evaluator: CandidateEvaluator
-    config: CandidateSearchConfig
 
     def __post_init__(self) -> None:
         normalized_targets = tuple(self.targets)
@@ -80,17 +76,6 @@ class CandidateSearchInput:
         if not isinstance(self.hallway_room_count_range, HallwayRoomCountRange):
             raise TypeError(
                 "hallway_room_count_range must be a HallwayRoomCountRange instance."
-            )
-        if not callable(self.evaluator):
-            raise TypeError("evaluator must be callable.")
-        if not isinstance(self.config, CandidateSearchConfig):
-            raise TypeError("config must be a CandidateSearchConfig instance.")
-
-        if self.grid.node_count > self.config.max_grid_node_count:
-            raise ValueError(
-                "Prepared candidate grid contains "
-                f"{self.grid.node_count} nodes, exceeding "
-                f"max_grid_node_count={self.config.max_grid_node_count}."
             )
         if self.grid.interior_node_count < 1:
             raise ValueError(

@@ -9,21 +9,17 @@ from ..domain import (
     EdgeClassification,
     NormalizedLand,
 )
-from .config import BuildableLandConfig
 
 
 @dataclass(frozen=True, slots=True)
-class BuildableLandInput:
-    """Request-specific land data plus reusable buildable-land configuration."""
+class BuildableLandRequest:
+    """Request-specific land data for buildable-land calculation."""
 
     request: BuildableSpaceRequestData
-    config: BuildableLandConfig
 
     def __post_init__(self) -> None:
         if not isinstance(self.request, BuildableSpaceRequestData):
             raise TypeError("request must be a BuildableSpaceRequestData instance.")
-        if not isinstance(self.config, BuildableLandConfig):
-            raise TypeError("config must be a BuildableLandConfig instance.")
 
 
 class BuildableLandStatus(StrEnum):
@@ -69,6 +65,6 @@ class BuildableLandDetails:
 __all__ = [
     "BuildableLandStatus",
     "BuildableLandDetails",
-    "BuildableLandInput",
+    "BuildableLandRequest",
     "BuildableLandResult",
 ]

@@ -19,6 +19,7 @@ from fpg_core.floor_plan_quantities import (
     FloorPlanQuantityResult,
     calculate_quantities,
 )
+from fpg_core.geometry_analysis import WallAnalysisConfig
 
 from experiments.p_series.p03a.export import export_stage
 from experiments.p_series.p03a.openings import OPENING_STAGE
@@ -93,4 +94,10 @@ def calculate_case_quantities(
     config: FloorPlanQuantitiesConfig = DEFAULT_QUANTITIES_CONFIG,
 ) -> FloorPlanQuantityResult:
     plan = completed_floor_plan(record, case)
-    return calculate_quantities(FloorPlanQuantityRequest(plan, config))
+    stage = completed_opening_stage(case)
+    units = int(export_stage(record, case, stage)["project_units_per_meter"])
+    return calculate_quantities(
+        FloorPlanQuantityRequest(plan),
+        config=config,
+        wall_analysis_config=WallAnalysisConfig(project_units_per_meter=units),
+    ).result

@@ -1,7 +1,8 @@
 from .api import (
     CandidateCirculationConfig,
+    CandidateCirculationConfigurationError,
     CandidateCirculationDetails,
-    CandidateCirculationInput,
+    CandidateCirculationRequest,
     CandidateCirculationResult,
     CandidateCirculationStatus,
     CirculationPathDetails,
@@ -32,9 +33,10 @@ from .exceptions import (
 
 __all__ = [
     "CandidateCirculationConfig",
+    "CandidateCirculationConfigurationError",
     "CandidateCirculationDetails",
     "CandidateCirculationError",
-    "CandidateCirculationInput",
+    "CandidateCirculationRequest",
     "CandidateCirculationInputError",
     "CandidateCirculationResult",
     "CandidateCirculationStatus",

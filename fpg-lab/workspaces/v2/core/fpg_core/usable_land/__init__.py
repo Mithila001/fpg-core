@@ -1,7 +1,8 @@
 from .api import (
     UsableLandConfig,
+    UsableLandConfigurationError,
     UsableLandDetails,
-    UsableLandInput,
+    UsableLandRequest,
     UsableLandResult,
     UsableLandStatus,
     find_usable_land,
@@ -10,10 +11,11 @@ from .exceptions import UsableLandError, UsableLandExecutionError, UsableLandInp
 
 __all__ = [
     "UsableLandConfig",
+    "UsableLandConfigurationError",
     "UsableLandDetails",
     "UsableLandError",
     "UsableLandExecutionError",
-    "UsableLandInput",
+    "UsableLandRequest",
     "UsableLandInputError",
     "UsableLandResult",
     "UsableLandStatus",

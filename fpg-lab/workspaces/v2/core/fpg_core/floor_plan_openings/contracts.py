@@ -52,7 +52,6 @@ class OpeningDiagnostics:
 @dataclass(frozen=True, slots=True)
 class OpeningGenerationRequest:
     floor_plan: FloorPlan
-    config: FloorPlanOpeningsConfig
 
 
 @dataclass(frozen=True, slots=True)

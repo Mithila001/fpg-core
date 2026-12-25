@@ -15,11 +15,13 @@ from ..domain import (
 from .classification import classify_edges
 from .contracts import (
     BuildableLandDetails,
-    BuildableLandInput,
+    BuildableLandRequest,
     BuildableLandResult,
     BuildableLandStatus,
 )
+from .config import BuildableLandConfig
 from .exceptions import (
+    BuildableLandConfigurationError,
     BuildableLandError,
     BuildableLandExecutionError,
     BuildableLandInputError,
@@ -58,16 +60,22 @@ def _execution(
 
 
 def calculate_buildable_land(
-    buildable_input: BuildableLandInput,
+    request: BuildableLandRequest,
     *,
+    config: BuildableLandConfig,
     include_details: bool = False,
 ) -> FeatureExecution[BuildableLandResult, BuildableLandDetails]:
     """Validate a land request, apply setbacks, and calculate buildable land."""
 
-    if not isinstance(buildable_input, BuildableLandInput):
+    if not isinstance(request, BuildableLandRequest):
         raise BuildableLandInputError(
             BuildableSpaceErrorCode.INVALID_REQUEST,
-            "buildable_input must be a BuildableLandInput instance.",
+            "request must be a BuildableLandRequest instance.",
+        )
+    if not isinstance(config, BuildableLandConfig):
+        raise BuildableLandConfigurationError(
+            BuildableSpaceErrorCode.INVALID_REQUEST,
+            "config must be a BuildableLandConfig instance.",
         )
     if not isinstance(include_details, bool):
         raise BuildableLandInputError(
@@ -77,12 +85,12 @@ def calculate_buildable_land(
 
     started_at = perf_counter()
     try:
-        land = normalize_land_request(buildable_input.request, buildable_input.config)
+        land = normalize_land_request(request.request, config)
         classifications = classify_edges(land)
         setbacks = resolve_setbacks(
             land,
             classifications,
-            buildable_input.config.setback_profile,
+            config.setback_profile,
         )
         setbacks_by_index = {item.edge_index: item for item in setbacks}
         tolerance = geometry_tolerance(land.boundary.points)

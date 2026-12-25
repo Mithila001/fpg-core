@@ -23,12 +23,10 @@ def active_specification(spec: FloorPlanGenerationSpec, plan: FloorPlan) -> Floo
 def prepare_refinement_request(
     spec: FloorPlanGenerationSpec,
     plan: FloorPlan,
-    config: FloorPlanSolverConfig,
 ) -> FloorPlanSolveRequest:
-    """Fix refinement to the solved inventory and seed it with the solved plan."""
+    """Build request data for refinement against the solved inventory."""
     return FloorPlanSolveRequest(
         specification=active_specification(spec, plan),
-        config=replace(config, hallway_count_range=None),
         existing_floor_plan=plan,
     )
 

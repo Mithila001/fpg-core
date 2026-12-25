@@ -1,5 +1,6 @@
 from unittest import TestCase
 from unittest.mock import patch
+from types import SimpleNamespace
 
 from experiments.v_series.v01a import ventilation
 from fpg_core.floor_plan_scoring import (
@@ -22,8 +23,8 @@ class VentilationCacheTests(TestCase):
             patch.object(ventilation, "completed_opening_stage", return_value={"name": "Openings"}),
             patch.object(ventilation, "export_stage", return_value={"project_units_per_meter": 10}),
             patch.object(ventilation, "completed_floor_plan", return_value=self.plan),
-            patch.object(ventilation, "prepare_airflow_network", return_value=self.network) as prepare,
-            patch.object(ventilation, "analyze_prepared_airflow_network", return_value=self.analysis) as analyze,
+            patch.object(ventilation, "prepare_airflow_network", return_value=SimpleNamespace(result=self.network)) as prepare,
+            patch.object(ventilation, "analyze_prepared_airflow_network", return_value=SimpleNamespace(result=self.analysis)) as analyze,
             patch.object(ventilation, "score_natural_ventilation_analysis", side_effect=lambda *_: object()) as score,
         ):
             result = ventilation.evaluate_saved_plan(
@@ -62,8 +63,8 @@ class VentilationCacheTests(TestCase):
             patch.object(ventilation, "completed_opening_stage", return_value={"name": "Openings"}),
             patch.object(ventilation, "export_stage", return_value={"project_units_per_meter": 10}),
             patch.object(ventilation, "completed_floor_plan", return_value=object()),
-            patch.object(ventilation, "prepare_airflow_network", return_value=object()) as prepare,
-            patch.object(ventilation, "analyze_prepared_airflow_network", return_value=object()) as analyze,
+            patch.object(ventilation, "prepare_airflow_network", return_value=SimpleNamespace(result=object())) as prepare,
+            patch.object(ventilation, "analyze_prepared_airflow_network", return_value=SimpleNamespace(result=object())) as analyze,
             patch.object(ventilation, "score_natural_ventilation_analysis", return_value=object()),
         ):
             ventilation.evaluate_saved_plan(

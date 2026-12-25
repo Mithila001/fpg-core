@@ -102,11 +102,13 @@ class CoreConfigCodec:
                 self._validate_resolved_config(resolved)
             if not full and resolved.candidate_scoring is not None:
                 from fpg_core.candidate_scoring import (
-                    CandidateScoreManager,
                     create_default_registry,
+                    validate_scoring_config,
                 )
 
-                CandidateScoreManager(create_default_registry(), resolved.candidate_scoring)
+                validate_scoring_config(
+                    resolved.candidate_scoring, create_default_registry()
+                )
             if not full and resolved.floor_plan_scoring is not None:
                 from fpg_core.floor_plan_scoring import validate_scoring_config
 

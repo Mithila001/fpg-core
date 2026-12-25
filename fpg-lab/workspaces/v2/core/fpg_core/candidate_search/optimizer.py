@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping
+from collections.abc import Callable
 from time import perf_counter
 from typing import Any, cast
 
@@ -15,11 +16,12 @@ from ..domain import (
     HallwayRoomCountRange,
     ResolvedCandidateGrid,
 )
-from .exceptions import CandidateSearchStateError
+from .exceptions import CandidateSearchConfigurationError, CandidateSearchInputError, CandidateSearchStateError
+from .config import CandidateSearchConfig
 from .grid import build_candidate_grid
 from .models import (
     CandidateSearchDetails,
-    CandidateSearchInput,
+    CandidateSearchRequest,
     CandidateSearchResult,
     CandidateSearchTarget,
     CandidateSuggestion,
@@ -32,19 +34,38 @@ _HALLWAY_ROOM_COUNT_PARAMETER = "hallway_room_count"
 class CandidateSearchSession:
     """Incremental Optuna-backed uniform-grid candidate search."""
 
-    def __init__(self, search_input: CandidateSearchInput) -> None:
-        if not isinstance(search_input, CandidateSearchInput):
-            raise TypeError("search_input must be a CandidateSearchInput instance.")
+    def __init__(
+        self,
+        search_input: CandidateSearchRequest,
+        *,
+        evaluator: Callable[[CandidateMap], float],
+        config: CandidateSearchConfig,
+    ) -> None:
+        if not isinstance(search_input, CandidateSearchRequest):
+            raise CandidateSearchInputError("request must be a CandidateSearchRequest instance.")
+
+        if not callable(evaluator):
+            raise CandidateSearchInputError("evaluator must be callable.")
+        if not isinstance(config, CandidateSearchConfig):
+            raise CandidateSearchConfigurationError("config must be a CandidateSearchConfig instance.")
+        if search_input.grid.node_count > config.max_grid_node_count:
+            raise CandidateSearchConfigurationError(
+                "Prepared candidate grid contains "
+                f"{search_input.grid.node_count} nodes, exceeding "
+                f"max_grid_node_count={config.max_grid_node_count}."
+            )
 
         self._input = search_input
+        self._evaluator = evaluator
+        self._config = config
         self._grid = build_candidate_grid(
             grid=search_input.grid,
-            max_grid_node_count=search_input.config.max_grid_node_count,
+            max_grid_node_count=config.max_grid_node_count,
         )
         self._study = optuna.create_study(
             direction="maximize",
             sampler=optuna.samplers.TPESampler(
-                seed=search_input.config.random_seed,
+                seed=config.random_seed,
             ),
         )
         self._completed_trials = 0
@@ -52,7 +73,7 @@ class CandidateSearchSession:
         self._pending_suggestion: CandidateSuggestion | None = None
 
     @property
-    def search_input(self) -> CandidateSearchInput:
+    def search_input(self) -> CandidateSearchRequest:
         return self._input
 
     @property
@@ -65,7 +86,7 @@ class CandidateSearchSession:
 
     @property
     def remaining_trials(self) -> int:
-        return self._input.config.trial_count - self._completed_trials
+        return self._config.trial_count - self._completed_trials
 
     @property
     def has_remaining_trials(self) -> bool:
@@ -164,7 +185,7 @@ class CandidateSearchSession:
 
         suggestion = self.ask_next_trial()
         try:
-            score = self._input.evaluator(suggestion.candidate)
+            score = self._evaluator(suggestion.candidate)
             return self.record_score(suggestion, score)
         except Exception:
             self.fail_pending_trial()
@@ -217,8 +238,10 @@ class CandidateSearchSession:
 
 
 def search_candidates(
-    search_input: CandidateSearchInput,
+    request: CandidateSearchRequest,
     *,
+    evaluator: Callable[[CandidateMap], float],
+    config: CandidateSearchConfig,
     include_details: bool = False,
 ) -> FeatureExecution[CandidateSearchResult, CandidateSearchDetails]:
     """Run the complete uniform-grid candidate search."""
@@ -227,7 +250,7 @@ def search_candidates(
         raise TypeError("include_details must be a boolean.")
 
     started_at = perf_counter()
-    session = CandidateSearchSession(search_input)
+    session = CandidateSearchSession(request, evaluator=evaluator, config=config)
     while session.has_remaining_trials:
         session.run_next_trial()
 

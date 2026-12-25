@@ -7,7 +7,7 @@ from math import hypot
 import pytest
 
 from fpg_core.domain import (
-    ExecutionMode, FloorPlan, FloorPlanRoom, OpeningPurpose, OpeningType, Point, Polygon, RoomId, RoomType,
+    FloorPlan, FloorPlanRoom, OpeningPurpose, OpeningType, Point, Polygon, RoomId, RoomType,
 )
 from fpg_core.floor_plan_openings import (
     OpeningGenerationRequest, OpeningGenerationStatus, generate_openings,
@@ -32,12 +32,12 @@ def test_garage_connection_is_optional():
         FloorPlanRoom(RoomId("veranda"), RoomType.VERANDA, "Veranda", rectangle(0, 0, 20, 10)),
         FloorPlanRoom(RoomId("garage"), RoomType.GARAGE, "Garage", rectangle(20, 0, 28, 10)),
     ])
-    result = generate_openings(OpeningGenerationRequest(source, config)).result
+    result = generate_openings(OpeningGenerationRequest(source), config=config).result
     assert result.solved
     assert not any("garage" in opening.connected_room_ids for opening in result.floor_plan.openings)
     required = replace(config, policy=replace(config.policy, required_access_room_types=(
         *config.policy.required_access_room_types, RoomType.GARAGE)))
-    assert not generate_openings(OpeningGenerationRequest(source, required)).result.solved
+    assert not generate_openings(OpeningGenerationRequest(source), config=required).result.solved
 
 
 def test_local_opening_policy():
@@ -77,7 +77,7 @@ def test_openings_after_geometry(hall_end):
         FloorPlanRoom(RoomId("kitchen"), RoomType.KITCHEN, "Kitchen", rectangle(12, 65, 40, hall_end + 10)),
     ])
     original = deepcopy(source)
-    execution = generate_openings(OpeningGenerationRequest(source, config), mode=ExecutionMode.DEBUG)
+    execution = generate_openings(OpeningGenerationRequest(source), config=config, include_details=True)
     assert execution.result.solved, execution.details
     generated = execution.result.floor_plan
     assert generated is not None
@@ -129,7 +129,7 @@ def test_minimum_opening_contacts(room_type, contact, expected):
         FloorPlanRoom(RoomId("living"), RoomType.LIVING_ROOM, "Living", rectangle(0, 10, 40, 40)),
         FloorPlanRoom(RoomId("other"), room_type, "Other", rectangle(0, 0, contact, 10)),
     ])
-    result = generate_openings(OpeningGenerationRequest(source, config), mode=ExecutionMode.DEBUG).result
+    result = generate_openings(OpeningGenerationRequest(source), config=config, include_details=True).result
     assert result.solved is expected
     if expected:
         assert result.floor_plan is not None
@@ -158,7 +158,7 @@ def test_short_cased_passage_centering(span, threshold, centered):
         FloorPlanRoom(RoomId("living"), RoomType.LIVING_ROOM, "Living", rectangle(0, 0, 40, 20)),
         FloorPlanRoom(RoomId("dining"), RoomType.DINING_ROOM, "Dining", rectangle(0, 20, span, 40)),
     ])
-    result = generate_openings(OpeningGenerationRequest(source, config)).result
+    result = generate_openings(OpeningGenerationRequest(source), config=config).result
     assert result.status is OpeningGenerationStatus.OPTIMAL, result
     assert result.floor_plan is not None
     opening = next(o for o in result.floor_plan.openings if o.purpose is OpeningPurpose.CASED_OPENING)
@@ -192,7 +192,7 @@ def test_secondary_entrance_prefers_rear_end(side, prefer_rear):
                       Polygon(tuple(Point(x, y) for x, y in points))),
         FloorPlanRoom(RoomId("kitchen"), RoomType.KITCHEN, "Kitchen", kitchen),
     ])
-    result = generate_openings(OpeningGenerationRequest(source, config)).result
+    result = generate_openings(OpeningGenerationRequest(source), config=config).result
     assert result.status is OpeningGenerationStatus.OPTIMAL, result
     assert result.floor_plan is not None
     door = next(o for o in result.floor_plan.openings if o.purpose is OpeningPurpose.SECONDARY_ENTRANCE)
@@ -227,9 +227,9 @@ def test_living_hallway_connectivity(room_types, expected):
         for i, kind in enumerate(room_types)
     ])
     legacy = replace(config, policy=replace(config.policy, require_living_hallway_connectivity=False))
-    old = generate_openings(OpeningGenerationRequest(source, legacy)).result
+    old = generate_openings(OpeningGenerationRequest(source), config=legacy).result
     assert old.solved, old
-    execution = generate_openings(OpeningGenerationRequest(source, config), mode=ExecutionMode.DEBUG)
+    execution = generate_openings(OpeningGenerationRequest(source), config=config, include_details=True)
     assert execution.result.solved is expected, execution.details
     if not expected:
         assert execution.result.status is OpeningGenerationStatus.INFEASIBLE
@@ -259,7 +259,7 @@ def test_direct_hallway_passage_when_other_room_route_exists():
         FloorPlanRoom(RoomId("dining"), RoomType.DINING_ROOM, "Dining", rectangle(0, 20, 20, 40)),
         FloorPlanRoom(RoomId("hall"), RoomType.HALLWAY, "Hallway", rectangle(20, 20, 40, 40)),
     ])
-    result = generate_openings(OpeningGenerationRequest(source, config)).result
+    result = generate_openings(OpeningGenerationRequest(source), config=config).result
     assert result.solved and result.floor_plan is not None, result
     edges = {frozenset(o.connected_room_ids) for o in result.floor_plan.openings
              if o.opening_type is OpeningType.DOOR}
@@ -288,7 +288,7 @@ def test_prefer_direct_living_dining_cased_opening(living_cap, expected_passage)
         FloorPlanRoom(RoomId("kitchen"), RoomType.KITCHEN, "Kitchen", rectangle(0, 20, 20, 40)),
         FloorPlanRoom(RoomId("hall"), RoomType.HALLWAY, "Hallway", rectangle(20, 20, 40, 40)),
     ])
-    execution = generate_openings(OpeningGenerationRequest(source, config), mode=ExecutionMode.DEBUG)
+    execution = generate_openings(OpeningGenerationRequest(source), config=config, include_details=True)
     assert execution.result.status is OpeningGenerationStatus.OPTIMAL, execution.details
     assert execution.result.floor_plan is not None
     assert execution.details is not None
@@ -308,7 +308,7 @@ def test_no_living_dining_shared_wall_remains_feasible():
         FloorPlanRoom(RoomId("hall"), RoomType.HALLWAY, "Hall", rectangle(0, 20, 20, 40)),
         FloorPlanRoom(RoomId("dining"), RoomType.DINING_ROOM, "Dining", rectangle(0, 40, 20, 60)),
     ])
-    result = generate_openings(OpeningGenerationRequest(source, config)).result
+    result = generate_openings(OpeningGenerationRequest(source), config=config).result
     assert result.solved, result
     assert result.floor_plan is not None
     assert not any(set(o.connected_room_ids) == {"living", "dining"} for o in result.floor_plan.openings)
@@ -343,7 +343,7 @@ def test_living_hallway_cased_opening_per_wall(length, prefer_per_wall, living_c
                                     (40, 0), (40, length + 10), (0, length + 10))
         ))),
     ])
-    execution = generate_openings(OpeningGenerationRequest(source, config), mode=ExecutionMode.DEBUG)
+    execution = generate_openings(OpeningGenerationRequest(source), config=config, include_details=True)
     assert execution.result.status is OpeningGenerationStatus.OPTIMAL, execution.details
     assert execution.result.floor_plan is not None
     passages = [o for o in execution.result.floor_plan.openings
@@ -367,7 +367,7 @@ def test_hallway_access_preference_and_living_fallback(room_type, hall_height):
         FloorPlanRoom(RoomId("hall"), RoomType.HALLWAY, "Hall", rectangle(0, 20, 20, 20 + hall_height)),
         FloorPlanRoom(RoomId("room"), room_type, "Room", rectangle(20, 0, 40, 20 + hall_height)),
     ])
-    execution = generate_openings(OpeningGenerationRequest(source, config), mode=ExecutionMode.DEBUG)
+    execution = generate_openings(OpeningGenerationRequest(source), config=config, include_details=True)
     assert execution.result.status is OpeningGenerationStatus.OPTIMAL, execution.details
     connections = [opening for opening in execution.result.floor_plan.openings
                    if opening.opening_type is OpeningType.DOOR and len(opening.connected_room_ids) == 2
@@ -389,7 +389,7 @@ def test_dining_hallway_multiple_walls_and_living_passage():
             Point(x, y) for x, y in ((30, 0), (40, 0), (40, 50), (0, 50), (0, 40), (30, 40))
         ))),
     ])
-    execution = generate_openings(OpeningGenerationRequest(source, config), mode=ExecutionMode.DEBUG)
+    execution = generate_openings(OpeningGenerationRequest(source), config=config, include_details=True)
     assert execution.result.status is OpeningGenerationStatus.OPTIMAL, execution.details
     passages = [o for o in execution.result.floor_plan.openings
                 if o.purpose is OpeningPurpose.CASED_OPENING and "dining" in o.connected_room_ids]
