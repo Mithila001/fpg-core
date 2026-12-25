@@ -15,6 +15,9 @@ geometry, plus adaptive room-name and area labels where they fit.
   workspace Core quantity API; configuration and results remain session-only.
 - `quantity_payload.py` serializes Core physical geometry for the existing
   viewer while Quantities is active.
+- `ventilation.py` owns Phase 6's session-local analysis cache and configuration.
+- `ventilation_payload.py` serializes Core metrics, hallway sections and signed
+  connection flows for the viewer.
 - `__main__.py` supports independent launch.
 - `viewer.js` owns the Three.js scene, cameras, controls, resize handling and
   disposal. It renders the floor-plan payload and reports room/opening counts.
@@ -54,7 +57,8 @@ show an empty state.
 `ui.py` loads the locally served `viewer.js` after the NiceGUI client connects.
 The viewer exports `mount(container, controlsUrl, projection)`,
 `update(container, payload)`, `transitionTo(container, payload, duration)`,
-`setProjection(container, projection)`, `reset(container)` and
+`setProjection(container, projection)`, `setVentilationOverlay()` and its
+settings/selection/clear operations, `reset(container)` and
 `disposeViewer(container)`. Python sends JSON-safe payloads through
 `ui.run_javascript`; `update()` returns the case, room count and opening count
 as confirmation. Room names and areas appear on rooms with usable label space,
@@ -64,7 +68,8 @@ including verandas; hallways remain unlabeled.
 
 The header contains global appearance checkboxes. The fixed sidebar contains
 saved-result selection, camera controls and wall height. The independently
-scrollable visualization tabs include Evaluation, Traffic, Replay and Quantities.
+scrollable context tabs include Evaluation, Traffic, Replay, Quantities and
+Ventilation.
 Quantities reads the saved opening-generation stage through P-03-A's existing
 `export_stage()` adapter and recalculates when a case or session-only quantity
 configuration changes. Configuration dialogs group building geometry, openings,
@@ -78,6 +83,30 @@ show an unavailable status. Traffic has a
 source-to-destination selector, and route or evaluation-score coloring. Selecting
 one route shows its saved walking distance and score when available. Score colors
 run from red (0) through amber (50) to green (100).
+
+The **Ventilation** tab evaluates the selected saved opening-generation floor
+plan only when requested. It uses Core's `prepare_airflow_network()`,
+`analyze_prepared_airflow_network()` and
+`score_natural_ventilation_analysis()` APIs. Physical and scoring assumptions
+are session-only; scoring edits reuse the cached physical analysis, while
+physical edits reuse network preparation when its geometry assumptions remain
+compatible. Run or case changes clear the displayed result. The panel shows
+aggregate room performance, directional room metrics, hallway section metrics,
+and findings and diagnostics. It does not change generation or saved scores.
+
+Ventilation adds independent room-volume, connection-flow and wind-indicator
+overlays. Volumes use inset room and hallway-section polygons with a lightweight
+translucent shader; its vertical fade and view-dependent edge effect are styling,
+not spatial ventilation calculations. Score and reliability colors use a fixed
+0–100 scale, ACH uses a fixed 0–10 ACH scale, and mean air age uses a reversed
+0–600 second scale. Values outside a physical scale clamp to its color endpoint;
+unbounded age is marked with the worst-performance red. Failed or excluded
+values use neutral gray, and partial values are labelled and drawn more faintly.
+Arrows show signed Core connection flows at their opening or passage. Flow
+thickness uses a bounded square-root mapping referenced to 0.1 m³/s, while
+direction and category use color. Select a wind direction to show signed arrows.
+Click a volume or arrow to inspect its canonical identity or actual flow value.
+Visualization settings affect only the viewer and do not rerun analysis.
 
 The Quantities tab also provides optional coverage overlays for general and
 bathroom floor tiles, bathroom wall tiles, interior and exterior paintable

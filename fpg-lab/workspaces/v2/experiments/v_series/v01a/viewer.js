@@ -69,6 +69,8 @@ function dispose(state) {
   cancelAnimationFrame(state.frame);
   state.resizeObserver.disconnect();
   window.removeEventListener("pagehide", state.onPageHide);
+  state.renderer.domElement.removeEventListener("pointerdown", state.onVentilationPointerDown);
+  state.renderer.domElement.removeEventListener("pointerup", state.onVentilationPointerUp);
   state.controls.dispose();
   state.scene.traverse((object) => {
     object.geometry?.dispose();
@@ -141,6 +143,13 @@ async function createViewer(container, controlsUrl, projection) {
   scene.add(model);
   const quantityOverlay = new THREE.Group();
   model.add(quantityOverlay);
+  const ventilationOverlay = new THREE.Group();
+  const ventilationVolumes = new THREE.Group();
+  const ventilationFlows = new THREE.Group();
+  const ventilationLabels = new THREE.Group();
+  const ventilationIndicator = new THREE.Group();
+  ventilationOverlay.add(ventilationVolumes, ventilationFlows, ventilationLabels, ventilationIndicator);
+  model.add(ventilationOverlay);
   const grid = new THREE.GridHelper(14, 14, 0x59616d, 0x363b44);
   grid.rotation.x = Math.PI / 2;
   grid.position.z = GRID_Z;
@@ -149,6 +158,14 @@ async function createViewer(container, controlsUrl, projection) {
   const state = {
     container, scene, camera, renderer, controls, OrbitControls, projection, disposed: false,
     frame: 0, payload: null, payloadVersion: 0, quantityOverlay, quantityOverlayVersion: 0,
+    ventilationOverlay, ventilationVolumes, ventilationFlows, ventilationLabels,
+    ventilationIndicator, ventilationPayload: null, ventilationVersion: 0,
+    ventilationSettingsVersion: 0,
+    ventilationSettings: {
+      volumes: true, flows: true, wind: true, labels: false,
+      opacity: 0.42, height: 2.8, arrowScale: 1, minFlow: 0.0001,
+    },
+    ventilationMeshes: new Map(), ventilationPointerStart: null,
     resizeObserver: null, onPageHide: null,
     model, grid, modelRadius: 5, viewHeight: 12, spatialOrigin: null,
     transition: null,
@@ -162,6 +179,57 @@ async function createViewer(container, controlsUrl, projection) {
   state.onPageHide = () => dispose(state);
   window.addEventListener("pagehide", state.onPageHide, { once: true });
   instances.set(container, state);
+  state.onVentilationPointerDown = event => {
+    if (event.button !== 0) return;
+    state.ventilationPointerStart = [event.clientX, event.clientY];
+  };
+  state.onVentilationPointerUp = event => {
+    const start = state.ventilationPointerStart;
+    state.ventilationPointerStart = null;
+    if (!start || Math.hypot(event.clientX - start[0], event.clientY - start[1]) > 4) return;
+    const rect = renderer.domElement.getBoundingClientRect();
+    const pointer = new THREE.Vector2(
+      ((event.clientX - rect.left) / rect.width) * 2 - 1,
+      -((event.clientY - rect.top) / rect.height) * 2 + 1,
+    );
+    const raycaster = new THREE.Raycaster();
+    raycaster.setFromCamera(pointer, camera);
+    const hits = raycaster.intersectObjects([
+      ...state.ventilationMeshes.values(), ...state.ventilationFlows.children,
+    ], true);
+    const flowHit = hits.find(hit => {
+      let object = hit.object;
+      while (object && object !== state.ventilationOverlay) {
+        if (object.userData.connectionId) return true;
+        object = object.parent;
+      }
+      return false;
+    });
+    if (flowHit) {
+      let object = flowHit.object;
+      while (object && object !== state.ventilationOverlay && !object.userData.connectionId) object = object.parent;
+      container.dispatchEvent(new CustomEvent("v01a-room-selected", {
+        bubbles: true,
+        detail: {
+          connectionId: object.userData.connectionId,
+          openingId: object.userData.openingId,
+          airflowM3s: object.userData.airflowM3s,
+        },
+      }));
+      return;
+    }
+    const selected = hits.find(hit => hit.object.userData.kind === "ventilation-volume")?.object;
+    if (!selected) return;
+    container.dispatchEvent(new CustomEvent("v01a-room-selected", {
+      bubbles: true,
+      detail: {
+        roomId: selected.userData.roomId,
+        sectionId: selected.userData.sectionId ?? null,
+      },
+    }));
+  };
+  renderer.domElement.addEventListener("pointerdown", state.onVentilationPointerDown);
+  renderer.domElement.addEventListener("pointerup", state.onVentilationPointerUp);
 
   const draw = () => {
     if (state.disposed) return;
@@ -808,6 +876,18 @@ export function update(container, payload, options = {}) {
   state.model = next;
   state.quantityOverlay = new THREE.Group();
   next.add(state.quantityOverlay);
+  state.ventilationOverlay = new THREE.Group();
+  state.ventilationVolumes = new THREE.Group();
+  state.ventilationFlows = new THREE.Group();
+  state.ventilationLabels = new THREE.Group();
+  state.ventilationIndicator = new THREE.Group();
+  state.ventilationOverlay.add(
+    state.ventilationVolumes, state.ventilationFlows,
+    state.ventilationLabels, state.ventilationIndicator,
+  );
+  next.add(state.ventilationOverlay);
+  state.ventilationPayload = null;
+  state.ventilationMeshes.clear();
   state.scene.add(next);
   state.modelRadius = Math.max(0.5, size.length() / 2 || 5);
   const gridSize = Math.max(14, 2 * Math.ceil(state.modelRadius + 1));
@@ -1143,6 +1223,354 @@ export function setQuantityOverlay(container, payload, version = 0) {
     state.quantityOverlay.add(lines);
   }
   applySettings(state);
+  return true;
+}
+
+const ventilationColorStops = [
+  [0.00, new THREE.Color("#d83b3b")],
+  [0.25, new THREE.Color("#ef8b35")],
+  [0.50, new THREE.Color("#e6cf48")],
+  [0.75, new THREE.Color("#52bb79")],
+  [1.00, new THREE.Color("#45c8ce")],
+];
+
+function ventilationColor(payload, volume) {
+  if (volume.unbounded) return new THREE.Color("#d83b3b");
+  if (!Number.isFinite(volume.value)) return new THREE.Color("#77818b");
+  const range = Math.max(1e-9, payload.max - payload.min);
+  let amount = Math.max(0, Math.min(1, (volume.value - payload.min) / range));
+  if (!payload.higher_is_better) amount = 1 - amount;
+  let index = 0;
+  while (index < ventilationColorStops.length - 2 && amount > ventilationColorStops[index + 1][0]) index++;
+  const [firstStop, firstColor] = ventilationColorStops[index];
+  const [lastStop, lastColor] = ventilationColorStops[index + 1];
+  return firstColor.clone().lerp(lastColor, (amount - firstStop) / (lastStop - firstStop));
+}
+
+function ventilationVolumeMaterial(color, available, unbounded) {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uColor: { value: color }, uOpacity: { value: 0.42 },
+      uAvailable: { value: available ? 1 : 0 }, uUnbounded: { value: unbounded ? 1 : 0 },
+      uSelected: { value: 0 }, uPartial: { value: 0 },
+    },
+    vertexShader: `
+      varying float vHeight;
+      varying vec3 vNormal;
+      varying vec3 vViewPosition;
+      void main() {
+        vHeight = position.z;
+        vec4 worldPosition = modelMatrix * vec4(position, 1.0);
+        vNormal = normalize(normalMatrix * normal);
+        vViewPosition = - (modelViewMatrix * vec4(position, 1.0)).xyz;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 uColor;
+      uniform float uOpacity;
+      uniform float uAvailable;
+      uniform float uUnbounded;
+      uniform float uSelected;
+      uniform float uPartial;
+      varying float vHeight;
+      varying vec3 vNormal;
+      varying vec3 vViewPosition;
+      void main() {
+        float bottomFade = smoothstep(0.0, 0.16, vHeight);
+        float topFade = 1.0 - 0.42 * smoothstep(0.76, 1.0, vHeight);
+        vec3 normal = normalize(vNormal);
+        vec3 viewDirection = normalize(vViewPosition);
+        float edgeGlow = pow(1.0 - abs(dot(normal, viewDirection)), 0.65);
+        float softDensity = 0.38 + 0.42 * edgeGlow + 0.20 * (1.0 - vHeight);
+        float alpha = uOpacity * bottomFade * topFade * softDensity;
+        if (uAvailable < 0.5) alpha *= 0.38;
+        if (uPartial > 0.5) alpha *= 0.62;
+        if (uSelected > 0.5) alpha = min(0.86, alpha + 0.16);
+        vec3 color = mix(uColor, vec3(0.85, 0.90, 0.94), uUnbounded * 0.12);
+        gl_FragColor = vec4(color, alpha);
+      }
+    `,
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    toneMapped: false,
+  });
+}
+
+function makeVentilationLabel(volume, payload, units) {
+  const canvas = document.createElement("canvas");
+  canvas.width = 512;
+  canvas.height = 112;
+  const context = canvas.getContext("2d");
+  context.fillStyle = "rgba(20, 25, 31, 0.78)";
+  context.roundRect(4, 4, 504, 104, 18);
+  context.fill();
+  context.font = "600 46px system-ui, sans-serif";
+  context.textAlign = "center";
+  context.textBaseline = "middle";
+  const value = volume.unbounded ? "∞" : Number.isFinite(volume.value) ? volume.value.toFixed(1) : "Unavailable";
+  context.fillStyle = "#eef4f8";
+  const partial = ["partial", "incomplete"].includes(volume.metric_status) ? " · partial" : "";
+  context.fillText(`${volume.display_name} · ${value} ${payload.unit}${partial}`, 256, 56, 480);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  const material = new THREE.SpriteMaterial({
+    map: texture, transparent: true, depthTest: true, depthWrite: false,
+  });
+  const sprite = new THREE.Sprite(material);
+  sprite.scale.set(1.5, 0.34, 1);
+  sprite.position.set(volume.centroid[0] / units, volume.centroid[1] / units, 0.1);
+  sprite.userData.kind = "ventilation-label";
+  return sprite;
+}
+
+function addVentilationVolumes(state) {
+  const payload = state.ventilationPayload;
+  if (!payload) return;
+  const units = state.payload?.units ?? 10;
+  for (const volume of payload.volumes ?? []) {
+    if (!Array.isArray(volume.ring) || volume.ring.length < 3) continue;
+    const shape = new THREE.Shape(volume.ring.map(([x, y]) => new THREE.Vector2(x / units, y / units)));
+    const geometry = new THREE.ExtrudeGeometry(shape, { depth: 1, bevelEnabled: false });
+    const available = Number.isFinite(volume.value) || volume.unbounded;
+    const material = ventilationVolumeMaterial(
+      ventilationColor(payload, volume), available, volume.unbounded,
+    );
+    material.uniforms.uPartial.value = ["partial", "incomplete"].includes(volume.metric_status) ? 1 : 0;
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.position.z = 0.06;
+    mesh.scale.z = state.ventilationSettings.height;
+    mesh.userData.kind = "ventilation-volume";
+    mesh.userData.roomId = volume.room_id;
+    mesh.userData.sectionId = volume.section_index === null ? undefined : volume.id;
+    mesh.userData.volumeId = volume.id;
+    mesh.userData.value = volume.value;
+    mesh.userData.airflowLabel = volume.label;
+    state.ventilationVolumes.add(mesh);
+    state.ventilationMeshes.set(volume.id, mesh);
+    if (volume.show_label) {
+      const label = makeVentilationLabel(volume, payload, units);
+      label.position.set(volume.centroid[0] / units, volume.centroid[1] / units, state.ventilationSettings.height + 0.12);
+      label.userData.volumeId = volume.id;
+      label.userData.roomId = volume.room_id;
+      label.userData.sectionId = volume.section_index === null ? undefined : volume.id;
+      state.ventilationLabels.add(label);
+    }
+  }
+}
+
+function exteriorNormal(orientation) {
+  return {
+    front: new THREE.Vector3(0, -1, 0),
+    front_left: new THREE.Vector3(-1, -1, 0).normalize(),
+    left: new THREE.Vector3(-1, 0, 0),
+    back_left: new THREE.Vector3(-1, 1, 0).normalize(),
+    back: new THREE.Vector3(0, 1, 0),
+    back_right: new THREE.Vector3(1, 1, 0).normalize(),
+    right: new THREE.Vector3(1, 0, 0),
+    front_right: new THREE.Vector3(1, -1, 0).normalize(),
+  }[orientation] ?? null;
+}
+
+function airflowDirection(flow, units) {
+  if (flow.source_exterior || flow.target_exterior) {
+    const outward = exteriorNormal(flow.orientation);
+    if (outward) return flow.source_exterior ? outward.negate() : outward;
+  }
+  if (flow.source_center && flow.target_center) {
+    return new THREE.Vector3(
+      (flow.target_center[0] - flow.source_center[0]) / units,
+      (flow.target_center[1] - flow.source_center[1]) / units,
+      0,
+    ).normalize();
+  }
+  return null;
+}
+
+function addVentilationFlows(state) {
+  const payload = state.ventilationPayload;
+  if (!payload || payload.direction === "all") return;
+  const units = state.payload?.units ?? 10;
+  for (const flow of payload.flows ?? []) {
+    if (!Number.isFinite(flow.airflow_m3_s) || flow.airflow_m3_s < state.ventilationSettings.minFlow) continue;
+    const direction = airflowDirection(flow, units);
+    if (!direction || direction.lengthSq() < 1e-9) continue;
+    const center = new THREE.Vector3(
+      (flow.start[0] + flow.end[0]) / (2 * units),
+      (flow.start[1] + flow.end[1]) / (2 * units),
+      state.ventilationSettings.height * 0.52,
+    );
+    const group = new THREE.Group();
+    const amount = Math.sqrt(Math.min(1.5, flow.airflow_m3_s / 0.1));
+    const radius = Math.min(0.055, (0.008 + 0.022 * amount) * state.ventilationSettings.arrowScale);
+    const color = flow.source_exterior ? "#43c7e8"
+      : flow.target_exterior ? "#f09a4a"
+      : flow.virtual ? "#c8d4df" : "#62d1c5";
+    const shaftLength = 0.36;
+    const headLength = 0.13;
+    const shaft = new THREE.Mesh(
+      new THREE.CylinderGeometry(radius * 0.55, radius * 0.55, shaftLength, 8),
+      new THREE.MeshBasicMaterial({ color, depthWrite: false }),
+    );
+    shaft.position.y = shaftLength / 2;
+    const head = new THREE.Mesh(
+      new THREE.ConeGeometry(radius * 1.7, headLength, 9),
+      new THREE.MeshBasicMaterial({ color, depthWrite: false }),
+    );
+    head.position.y = shaftLength + headLength / 2;
+    group.add(shaft, head);
+    group.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction);
+    group.position.copy(center);
+    group.userData.kind = "ventilation-flow";
+    group.userData.connectionId = flow.id;
+    group.userData.openingId = flow.opening_id;
+    group.userData.airflowM3s = flow.airflow_m3_s;
+    state.ventilationFlows.add(group);
+  }
+}
+
+function addWindDirectionIndicator(state) {
+  const payload = state.ventilationPayload;
+  if (!payload || payload.direction === "all") return;
+  const direction = exteriorNormal(payload.direction);
+  if (!direction) return;
+  const rings = (payload.volumes ?? []).map(volume => volume.ring ?? []).flat();
+  if (!rings.length) return;
+  const units = state.payload?.units ?? 10;
+  const minX = Math.min(...rings.map(point => point[0])) / units;
+  const minY = Math.min(...rings.map(point => point[1])) / units;
+  const maxY = Math.max(...rings.map(point => point[1])) / units;
+  const length = Math.max(1, maxY - minY);
+  const position = new THREE.Vector3(minX - 0.45, minY + length * 0.18, state.ventilationSettings.height * 0.5);
+  const arrow = new THREE.ArrowHelper(direction.clone().negate(), position, 0.9, "#7dd3fc", 0.2, 0.13);
+  arrow.userData.kind = "ventilation-wind";
+  state.ventilationIndicator.add(arrow);
+  const canvas = document.createElement("canvas");
+  canvas.width = 300;
+  canvas.height = 72;
+  const context = canvas.getContext("2d");
+  context.font = "600 36px system-ui, sans-serif";
+  context.fillStyle = "#d8f4ff";
+  context.textAlign = "left";
+  context.textBaseline = "middle";
+  context.fillText(`WIND FROM ${payload.direction.replaceAll("_", " ").toUpperCase()}`, 4, 36);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  const label = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: texture, transparent: true, depthTest: false, depthWrite: false,
+  }));
+  label.position.copy(position).add(new THREE.Vector3(-0.1, -0.22, 0));
+  label.scale.set(1.15, 0.28, 1);
+  label.userData.kind = "ventilation-wind-label";
+  state.ventilationIndicator.add(label);
+}
+
+function setVentilationSelection(state, roomId, sectionId) {
+  for (const mesh of state.ventilationMeshes.values()) {
+    const selected = sectionId ? mesh.userData.sectionId === sectionId
+      : mesh.userData.roomId === roomId;
+    mesh.material.uniforms.uSelected.value = selected ? 1 : 0;
+  }
+}
+
+function applyVentilationSettings(state) {
+  const settings = state.ventilationSettings;
+  state.ventilationVolumes.visible = settings.volumes;
+  state.ventilationFlows.visible = settings.flows;
+  state.ventilationIndicator.visible = settings.wind;
+  state.ventilationLabels.visible = settings.labels;
+  for (const mesh of state.ventilationMeshes.values()) {
+    mesh.material.uniforms.uOpacity.value = settings.opacity;
+    mesh.scale.z = settings.height;
+  }
+  for (const label of state.ventilationLabels.children) {
+    label.position.z = settings.height + 0.12;
+    const selectedSection = state.ventilationPayload?.selected_section_id;
+    label.visible = settings.labels && (!label.userData.sectionId || label.userData.sectionId === selectedSection);
+  }
+}
+
+export function clearVentilationOverlay(container, version = 0) {
+  const state = instances.get(container);
+  if (!state || state.disposed || !Number.isSafeInteger(version)) return false;
+  if (version < state.ventilationVersion) return false;
+  state.ventilationVersion = version;
+  for (const group of [state.ventilationVolumes, state.ventilationFlows,
+    state.ventilationLabels, state.ventilationIndicator]) disposeGroupContents(group);
+  state.ventilationPayload = null;
+  state.ventilationMeshes.clear();
+  return true;
+}
+
+export function setVentilationOverlay(container, payload, version = 0, components = ["volumes", "flows", "indicator"]) {
+  const state = instances.get(container);
+  if (!state || state.disposed || !payload || !Number.isSafeInteger(version) || !Array.isArray(components)) return false;
+  if (version < state.ventilationVersion) return false;
+  state.ventilationVersion = version;
+  state.ventilationPayload = payload;
+  if (components.includes("volumes")) {
+    disposeGroupContents(state.ventilationVolumes);
+    disposeGroupContents(state.ventilationLabels);
+    state.ventilationMeshes.clear();
+    addVentilationVolumes(state);
+  }
+  if (components.includes("flows")) {
+    disposeGroupContents(state.ventilationFlows);
+    addVentilationFlows(state);
+  }
+  if (components.includes("indicator")) {
+    disposeGroupContents(state.ventilationIndicator);
+    addWindDirectionIndicator(state);
+  }
+  setVentilationSelection(state, payload.selected_room_id, payload.selected_section_id);
+  applyVentilationSettings(state);
+  return true;
+}
+
+export function setVentilationSettings(container, settings, version = 0) {
+  const state = instances.get(container);
+  if (!state || state.disposed || !settings || !Number.isSafeInteger(version)) return false;
+  if (version < state.ventilationSettingsVersion) return false;
+  state.ventilationSettingsVersion = version;
+  state.ventilationVersion = Math.max(state.ventilationVersion, version);
+  const before = state.ventilationSettings;
+  const next = {
+    ...before,
+    volumes: settings.volumes === true,
+    flows: settings.flows === true,
+    wind: settings.wind === true,
+    labels: settings.labels === true,
+    opacity: Number(settings.opacity),
+    height: Number(settings.height),
+    arrowScale: Number(settings.arrowScale),
+    minFlow: Number(settings.minFlow),
+  };
+  if (!Number.isFinite(next.opacity) || next.opacity < 0.1 || next.opacity > 0.85 ||
+      !Number.isFinite(next.height) || next.height < 0.5 || next.height > 10 ||
+      !Number.isFinite(next.arrowScale) || next.arrowScale < 0.5 || next.arrowScale > 2.5 ||
+      !Number.isFinite(next.minFlow) || next.minFlow < 0) return false;
+  state.ventilationSettings = next;
+  if (before.arrowScale !== next.arrowScale || before.minFlow !== next.minFlow || before.height !== next.height) {
+    disposeGroupContents(state.ventilationFlows);
+    addVentilationFlows(state);
+  }
+  if (before.height !== next.height) {
+    disposeGroupContents(state.ventilationIndicator);
+    addWindDirectionIndicator(state);
+  }
+  applyVentilationSettings(state);
+  return true;
+}
+
+export function selectVentilationRoom(container, roomId, sectionId = null) {
+  const state = instances.get(container);
+  if (!state || state.disposed || !state.ventilationPayload) return false;
+  state.ventilationPayload.selected_room_id = roomId === null ? null : String(roomId);
+  state.ventilationPayload.selected_section_id = sectionId === null ? null : String(sectionId);
+  setVentilationSelection(state, state.ventilationPayload.selected_room_id,
+    state.ventilationPayload.selected_section_id);
+  applyVentilationSettings(state);
   return true;
 }
 

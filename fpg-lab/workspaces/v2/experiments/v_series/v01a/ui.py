@@ -4,22 +4,35 @@ import json
 from dataclasses import replace
 from pathlib import Path
 
+from fpg_core.domain import RoomType
+from fpg_core.floor_plan_quantities import DEFAULT_QUANTITIES_CONFIG
+from fpg_core.floor_plan_scoring.evaluators.natural_ventilation import (
+    DEFAULT_VENTILATION_ROOM_RULES,
+    VentilationRoomRule,
+)
+from fpg_core.floor_plan_ventilation import OpeningCategory, VentilationScenario, WindDirection
 from infrastructure.visualization.floor_plan import floor_plan_payload
 from nicegui import run, ui
 
 from experiments.p_series.p03a.export import export_stage
 from experiments.p_series.p03a.openings import OPENING_STAGE
 from experiments.p_series.p03a.storage import Store
-from fpg_core.floor_plan_quantities import DEFAULT_QUANTITIES_CONFIG
 from fpg_lab.ui.components import action_button
 from fpg_lab.ui.result_layout import ResultWorkspace
 
-
-from .walls import wall_payload
 from .labels import label_regions
-from .traffic import traffic_payload
 from .quantities import calculate_case_quantities
 from .quantity_payload import quantity_overlay_payload, quantity_payload
+from .traffic import traffic_payload
+from .ventilation import (
+    NaturalVentilationScoringConfig,
+    VentilationConfig,
+    evaluate_saved_plan,
+    room_name,
+    saved_plan_available,
+)
+from .ventilation_payload import ventilation_overlay_payload
+from .walls import wall_payload
 
 
 def _stage_payload(record, case, stage):
@@ -240,12 +253,15 @@ def register_pages(*, standalone=False):
                 "text-xs whitespace-pre-wrap lab-muted"
             )
 
+        ventilation_defaults = VentilationConfig()
+        ventilation_scoring_defaults = NaturalVentilationScoringConfig()
         with workspace.context("3D View").classes("v01a-visualization-context"):
             with ui.tabs().props("dense align=left no-caps").classes("w-full") as tabs:
                 evaluation_tab = ui.tab("Evaluation")
                 traffic_tab = ui.tab("Traffic")
                 replay_tab = ui.tab("Replay")
                 quantities_tab = ui.tab("Quantities")
+                ventilation_tab = ui.tab("Ventilation")
             with ui.tab_panels(tabs, value=evaluation_tab).classes("v01a-tab-panels"):
                 with ui.tab_panel(evaluation_tab).classes("p-0"):
                     ui.label("No evaluation overlays available yet.").classes("text-sm lab-muted")
@@ -478,6 +494,180 @@ def register_pages(*, standalone=False):
                                 quantity_row(skirting_group, key, label)
                     quantity_result_groups["skirting"] = skirting_group
 
+                with ui.tab_panel(ventilation_tab).classes("p-0"):
+                    with ui.row().classes("w-full items-end gap-2 flex-wrap"):
+                        ventilation_scenario = ui.select(
+                            {"normal_use": "Normal Use", "open_house": "Open House"},
+                            value=ventilation_defaults.scenario.value, label="Opening scenario",
+                        ).props("outlined dense options-dense").classes("w-40")
+                        ventilation_wind_speed = ui.number(
+                            "Reference wind (m/s)", value=ventilation_defaults.reference_wind_speed_mps, min=0, step=0.1,
+                        ).props("outlined dense").classes("w-36")
+                        ventilation_ceiling = ui.number(
+                            "Ceiling height (m)", value=ventilation_defaults.ceiling_height_m, min=0.1, step=0.1,
+                        ).props("outlined dense").classes("w-36")
+                        ventilation_evaluate = action_button(
+                            "Evaluate Ventilation", role="main", icon="air",
+                        ).props("no-caps")
+                        ventilation_evaluate.set_enabled(False)
+                    ventilation_status = ui.label(
+                        "Select a completed saved case, then evaluate ventilation."
+                    ).classes("text-xs whitespace-pre-wrap lab-muted")
+                    with ui.expansion("Physical assumptions", icon="tune").classes("w-full"):
+                        with ui.row().classes("w-full items-end gap-2 flex-wrap"):
+                            vent_door_height = ui.number("Door height (m)", value=ventilation_defaults.standard_door_height_m, min=0.1, step=0.1)
+                            vent_window_height = ui.number("Window height (m)", value=ventilation_defaults.general_window_height_m, min=0.1, step=0.1)
+                            vent_bath_window_height = ui.number("Bathroom window (m)", value=ventilation_defaults.bathroom_window_height_m, min=0.1, step=0.1)
+                            vent_hallway_length = ui.number("Hallway section length (m)", value=None, min=0.1, step=0.1)
+                            vent_pressure_front = ui.number("Wind-facing pressure", value=ventilation_defaults.wind_facing_pressure_coefficient, step=0.05)
+                            vent_pressure_side = ui.number("Side pressure", value=ventilation_defaults.side_facing_pressure_coefficient, step=0.05)
+                            vent_pressure_back = ui.number("Opposite pressure", value=ventilation_defaults.opposite_facing_pressure_coefficient, step=0.05)
+                            vent_passage_friction = ui.number("Hallway friction", value=ventilation_defaults.passage_resistance.coefficient, min=0.001, step=0.01)
+                            vent_passage_bends = ui.number("Hallway bend factor", value=ventilation_defaults.passage_resistance.bend_coefficient, min=0, step=0.1)
+                            vent_open_garage_height = ui.number("Garage opening height (m)", value=ventilation_defaults.open_garage_entrance_height_m, min=0.1, step=0.1)
+                            vent_cased_height = ui.number("Cased opening height (m)", value=ventilation_defaults.cased_opening_height_m, min=0.1, step=0.1)
+                            vent_availability_inputs = {}
+                            vent_discharge_inputs = {}
+                            base_physical = ventilation_defaults
+                            for category, normal, open_house in base_physical.availability:
+                                label = category.value.replace("_", " ").title()
+                                with ui.row().classes("items-center gap-1"):
+                                    ui.label(label).classes("text-xs w-40")
+                                    normal_input = ui.number("Normal", value=normal, min=0, max=1, step=0.05).props("dense outlined").classes("w-24")
+                                    open_input = ui.number("Open house", value=open_house, min=0, max=1, step=0.05).props("dense outlined").classes("w-24")
+                                    coefficient = ui.number("Cd", value=base_physical.discharge_coefficient(category) if category not in (OpeningCategory.VIRTUAL_HALLWAY_PASSAGE,) else 0.65, min=0.01, max=1, step=0.05).props("dense outlined").classes("w-20")
+                                vent_availability_inputs[category] = (normal_input, open_input)
+                                if category is not OpeningCategory.VIRTUAL_HALLWAY_PASSAGE:
+                                    vent_discharge_inputs[category] = coefficient
+                            vent_wind_weights = {
+                                direction: ui.number(
+                                    direction.name.replace("_", " ").title(),
+                                    value=dict(base_physical.wind_direction_weights)[direction],
+                                    min=0, max=1, step=0.025,
+                                ).props("dense outlined").classes("w-28")
+                                for direction in WindDirection
+                            }
+                            vent_reset = action_button("Reset physical defaults", role="subtle", icon="refresh").props("dense no-caps")
+                    with ui.expansion("Architectural scoring", icon="rule").classes("w-full"):
+                        ventilation_rules = ui.table(
+                            columns=[
+                                {"name": "type", "label": "Room type", "field": "type", "align": "left"},
+                                {"name": "eligible", "label": "Eligible", "field": "eligible", "align": "center"},
+                                {"name": "target", "label": "Target ACH", "field": "target", "align": "right"},
+                                {"name": "importance", "label": "Importance", "field": "importance", "align": "right"},
+                            ], rows=[], row_key="type",
+                        ).props("dense flat bordered hide-pagination").classes("w-full")
+                        with ui.row().classes("w-full items-end gap-2 flex-wrap"):
+                            vent_reliability = ui.number("Reliability threshold", value=ventilation_scoring_defaults.reliability_threshold, min=0, max=1, step=0.05)
+                            vent_mean_weight = ui.number("Directional mean weight", value=ventilation_scoring_defaults.mean_directional_score_weight, min=0, max=1, step=0.05)
+                            vent_worst_weight = ui.number("Worst direction weight", value=ventilation_scoring_defaults.worst_direction_score_weight, min=0, max=1, step=0.05)
+                            vent_reliable_weight = ui.number("Reliability weight", value=ventilation_scoring_defaults.reliability_score_weight, min=0, max=1, step=0.05)
+                            vent_room_mean_weight = ui.number("Room mean weight", value=ventilation_scoring_defaults.weighted_room_mean_weight, min=0, max=1, step=0.05)
+                            vent_weakest_weight = ui.number("Weakest room weight", value=ventilation_scoring_defaults.weakest_room_weight, min=0, max=1, step=0.05)
+                            vent_insufficient_threshold = ui.number("Insufficient renewal threshold", value=ventilation_scoring_defaults.insufficient_renewal_score_threshold, min=0, max=100, step=1)
+                            vent_source_threshold = ui.number("Upstream source fraction", value=ventilation_scoring_defaults.source_attribution_fraction_threshold, min=0, max=1, step=0.05)
+                            vent_scoring_reset = action_button("Reset scoring defaults", role="subtle", icon="refresh").props("dense no-caps")
+                    with ui.row().classes("w-full items-center gap-2 flex-wrap"):
+                        ventilation_direction = ui.select(
+                            {"all": "All directions", **{direction.value: direction.name.replace("_", " ").title() for direction in WindDirection}},
+                            value="all", label="Inspection direction",
+                        ).props("outlined dense options-dense").classes("w-48")
+                        ventilation_room_picker = ui.select({}, label="Selected room").props(
+                            "outlined dense options-dense clearable"
+                        ).classes("flex-1 min-w-0")
+                        ventilation_metric = ui.select(
+                            {
+                                "overall_score": "Overall room score",
+                                "directional_score": "Directional score",
+                                "worst_direction_score": "Worst direction score",
+                                "directional_reliability": "Directional reliability",
+                                "age_based_ach": "Age-based ACH",
+                                "mean_air_age_s": "Mean air age",
+                                "total_ach": "Total ACH",
+                                "direct_outdoor_ach": "Direct outdoor ACH",
+                            },
+                            value="age_based_ach", label="Visualization metric",
+                        ).props("outlined dense options-dense").classes("w-52")
+                        ventilation_section_picker = ui.select({}, label="Hallway section").props(
+                            "outlined dense options-dense clearable"
+                        ).classes("w-44")
+                        ventilation_section_picker.set_visibility(False)
+                    ui.label("Wind directions are building-relative; geographic orientation is not verified.").classes("text-[11px] lab-muted")
+                    with ui.row().classes("w-full items-center gap-2 flex-wrap"):
+                        ventilation_show_volumes = ui.checkbox("Show volumes", value=True).props("dense")
+                        ventilation_show_flows = ui.checkbox("Show airflow arrows", value=True).props("dense")
+                        ventilation_show_wind = ui.checkbox("Show wind direction", value=True).props("dense")
+                        ventilation_show_labels = ui.checkbox("Show metric labels", value=False).props("dense")
+                    with ui.expansion("Visualization appearance", icon="tune").classes("w-full"):
+                        with ui.row().classes("w-full items-center gap-3 flex-wrap"):
+                            ventilation_opacity = ui.slider(min=0.1, max=0.85, step=0.05, value=0.42).props("label").classes("w-40")
+                            ui.label("Volume opacity").classes("text-xs")
+                            ventilation_height = ui.slider(
+                                min=0.5, max=ventilation_defaults.ceiling_height_m,
+                                step=0.1, value=ventilation_defaults.ceiling_height_m,
+                            ).props("label").classes("w-48")
+                            ui.label("Visualization height (m)").classes("text-xs")
+                            ventilation_arrow_scale = ui.slider(min=0.5, max=2.5, step=0.1, value=1.0).props("label").classes("w-40")
+                            ui.label("Arrow thickness").classes("text-xs")
+                            ventilation_min_flow = ui.number("Minimum displayed flow (m³/s)", value=0.0001, min=0, step=0.0001).props("outlined dense").classes("w-48")
+                    ventilation_legend = ui.label("Ventilation overlay is ready when an evaluation is available.").classes("text-xs lab-muted")
+                    ventilation_colorbar = ui.element("div").classes("w-full rounded").style(
+                        "height: 8px; background: linear-gradient(90deg, #d83b3b, #ef8b35, #e6cf48, #52bb79, #45c8ce)"
+                    )
+                    ventilation_summary = ui.label("No ventilation analysis available.").classes(
+                        "text-sm whitespace-pre-wrap"
+                    )
+                    ventilation_room_table = ui.table(
+                        columns=[
+                            {"name": "room", "label": "Room", "field": "room", "align": "left"},
+                            {"name": "type", "label": "Type", "field": "type"},
+                            {"name": "score", "label": "Score", "field": "score", "align": "right"},
+                            {"name": "ach", "label": "Mean ACH", "field": "ach", "align": "right"},
+                            {"name": "target", "label": "Target", "field": "target", "align": "right"},
+                            {"name": "worst", "label": "Worst", "field": "worst", "align": "right"},
+                            {"name": "reliability", "label": "Reliability", "field": "reliability", "align": "right"},
+                            {"name": "status", "label": "Status", "field": "status"},
+                        ], rows=[], row_key="id", selection="single",
+                    ).props("dense flat bordered hide-pagination").classes("w-full")
+                    vent_rule_inputs = {}
+                    with ui.row().classes("w-full gap-2 flex-wrap"):
+                        for rule in DEFAULT_VENTILATION_ROOM_RULES:
+                            with ui.row().classes("items-center gap-1"):
+                                ui.label(rule.room_type.value.replace("_", " ").title()).classes("text-xs w-28")
+                                eligible = ui.checkbox(value=rule.eligible).props("dense")
+                                target = ui.number(value=rule.target_age_based_ach, min=0.1, step=0.5).props("dense outlined").classes("w-24")
+                                importance = ui.number(value=rule.importance_weight, min=0.1, step=0.1).props("dense outlined").classes("w-24")
+                            vent_rule_inputs[rule.room_type] = (eligible, target, importance)
+                    ventilation_details = ui.label("Select a room to inspect directional metrics.").classes(
+                        "text-xs whitespace-pre-wrap lab-muted"
+                    )
+                    ventilation_flow_detail = ui.label("").classes("text-xs whitespace-pre-wrap lab-muted")
+                    ventilation_direction_table = ui.table(
+                        columns=[
+                            {"name": "direction", "label": "Direction", "field": "direction", "align": "left"},
+                            {"name": "score", "label": "Score", "field": "score", "align": "right"},
+                            {"name": "age", "label": "Age ACH", "field": "age", "align": "right"},
+                            {"name": "total", "label": "Total ACH", "field": "total", "align": "right"},
+                            {"name": "outdoor", "label": "Outdoor ACH", "field": "outdoor", "align": "right"},
+                            {"name": "age_s", "label": "Air age (s)", "field": "age_s", "align": "right"},
+                            {"name": "flow", "label": "In / out m³/s", "field": "flow", "align": "right"},
+                            {"name": "direct_in", "label": "Outdoor inflow m³/s", "field": "direct_in", "align": "right"},
+                            {"name": "reliable", "label": "Meets threshold", "field": "reliable"},
+                            {"name": "status", "label": "Status", "field": "status"},
+                        ], rows=[], row_key="direction",
+                    ).props("dense flat bordered hide-pagination").classes("w-full")
+                    ventilation_hallway_table = ui.table(
+                        columns=[
+                            {"name": "section", "label": "Hallway section", "field": "section", "align": "left"},
+                            {"name": "direction", "label": "Direction", "field": "direction"},
+                            {"name": "age", "label": "Age ACH", "field": "age", "align": "right"},
+                            {"name": "total", "label": "Total ACH", "field": "total", "align": "right"},
+                            {"name": "flow", "label": "In / out m³/s", "field": "flow", "align": "right"},
+                            {"name": "status", "label": "Status", "field": "status"},
+                        ], rows=[], row_key="section",
+                    ).props("dense flat bordered hide-pagination").classes("w-full")
+                    ventilation_findings = ui.label("").classes("text-xs whitespace-pre-wrap")
+
 
         quantity_fields = {
             "geometry": (
@@ -640,6 +830,561 @@ def register_pages(*, standalone=False):
             "key": None, "result": None, "pending_key": None,
             "geometry_key": None, "overlay_key": None, "generation": 0,
         }
+        ventilation_cache = {}
+        ventilation_generation = 0
+        ventilation_result = {"evaluation": None, "plan": None, "key": None}
+        ventilation_overlay_version = 0
+        ventilation_selected_section_id = None
+
+        def invalidate_ventilation_result(message):
+            nonlocal ventilation_generation, ventilation_selected_section_id, ventilation_overlay_version
+            ventilation_generation += 1
+            ventilation_overlay_version += 1
+            ventilation_selected_section_id = None
+            ventilation_result.update(evaluation=None, plan=None, key=None)
+            ventilation_summary.set_text(message)
+            ventilation_room_table.rows = []
+            ventilation_room_table.update()
+            ventilation_direction_table.rows = []
+            ventilation_direction_table.update()
+            ventilation_hallway_table.rows = []
+            ventilation_hallway_table.update()
+            ventilation_findings.set_text("")
+            ventilation_flow_detail.set_text("")
+            ventilation_details.set_text("Select a room to inspect directional metrics.")
+            ventilation_room_picker.options = {}
+            ventilation_room_picker.value = None
+            ventilation_room_picker.update()
+            ventilation_section_picker.options = {}
+            ventilation_section_picker.value = None
+            ventilation_section_picker.set_visibility(False)
+            ventilation_section_picker.update()
+
+        def update_ventilation_availability():
+            available = False
+            if record is not None and isinstance(case_picker.value, int):
+                cases = record.get("cases") or []
+                if 0 <= case_picker.value < len(cases):
+                    available = saved_plan_available(cases[case_picker.value])
+            ventilation_evaluate.set_enabled(available)
+            if not available and ventilation_result["evaluation"] is None:
+                ventilation_status.set_text(
+                    "No completed floor plan with generated openings is available for this selection."
+                )
+
+        def physical_config_from_controls():
+            base = VentilationConfig()
+            scenario = VentilationScenario(ventilation_scenario.value)
+            return replace(
+                base,
+                scenario=scenario,
+                reference_wind_speed_mps=float(ventilation_wind_speed.value),
+                ceiling_height_m=float(ventilation_ceiling.value),
+                standard_door_height_m=float(vent_door_height.value),
+                general_window_height_m=float(vent_window_height.value),
+                bathroom_window_height_m=float(vent_bath_window_height.value),
+                cased_opening_height_m=float(vent_cased_height.value),
+                open_garage_entrance_height_m=float(vent_open_garage_height.value),
+                wind_facing_pressure_coefficient=float(vent_pressure_front.value),
+                side_facing_pressure_coefficient=float(vent_pressure_side.value),
+                opposite_facing_pressure_coefficient=float(vent_pressure_back.value),
+                passage_resistance=replace(
+                    base.passage_resistance,
+                    coefficient=float(vent_passage_friction.value),
+                    bend_coefficient=float(vent_passage_bends.value),
+                ),
+                availability=tuple(
+                    (category, float(values[0].value), float(values[1].value))
+                    for category, values in vent_availability_inputs.items()
+                ),
+                discharge_coefficients=tuple(
+                    (category, float(control.value))
+                    for category, control in vent_discharge_inputs.items()
+                ),
+                wind_direction_weights=tuple(
+                    (direction, float(control.value))
+                    for direction, control in vent_wind_weights.items()
+                ),
+                max_straight_hallway_section_length_m=(
+                    None if vent_hallway_length.value is None else float(vent_hallway_length.value)
+                ),
+            )
+
+        def scoring_config_from_controls():
+            rules = tuple(
+                VentilationRoomRule(
+                    room_type,
+                    bool(controls[0].value),
+                    float(controls[1].value) if controls[0].value else None,
+                    float(controls[2].value) if controls[0].value else None,
+                )
+                for room_type, controls in vent_rule_inputs.items()
+            )
+            return NaturalVentilationScoringConfig(
+                room_rules=rules,
+                reliability_threshold=float(vent_reliability.value),
+                mean_directional_score_weight=float(vent_mean_weight.value),
+                worst_direction_score_weight=float(vent_worst_weight.value),
+                reliability_score_weight=float(vent_reliable_weight.value),
+                weighted_room_mean_weight=float(vent_room_mean_weight.value),
+                weakest_room_weight=float(vent_weakest_weight.value),
+                insufficient_renewal_score_threshold=float(vent_insufficient_threshold.value),
+                source_attribution_fraction_threshold=float(vent_source_threshold.value),
+            )
+
+        def fmt(value, digits=2):
+            return "—" if value is None else f"{value:.{digits}f}"
+
+        def render_ventilation(evaluation, plan):
+            nonlocal ventilation_selected_section_id
+            analysis = evaluation.analysis
+            status = evaluation.status.value.title()
+            completed = sum(item.status.value == "complete" for item in analysis.directions)
+            scenario = analysis.scenario.value.replace("_", " ").title()
+            ventilation_summary.set_text(
+                f"{status} · Physical analysis {analysis.status.value} · Overall score {fmt(evaluation.overall_score, 1)} / 100\n"
+                f"Importance-weighted room mean {fmt(evaluation.importance_weighted_room_mean, 1)} · "
+                f"Weakest room {room_name(plan, evaluation.weakest_room_id) if evaluation.weakest_room_id else '—'} "
+                f"({fmt(evaluation.weakest_room_score, 1)}) · Eligible rooms {evaluation.eligible_room_count}\n"
+                f"Directions {completed}/8 · {scenario} · Wind "
+                f"{analysis.ventilation_config.reference_wind_speed_mps:.1f} m/s · "
+                f"Physical compute {analysis.total_duration_s:.3f} s"
+            )
+            rows = []
+            for room in evaluation.rooms:
+                physical = next((item for item in analysis.rooms if item.room_id == room.room_id), None)
+                summaries = dict(physical.metric_summaries) if physical else {}
+                age = summaries.get("age_based_ach")
+                rows.append({
+                    "id": str(room.room_id), "room": room_name(plan, room.room_id),
+                    "type": room.room_type.value.replace("_", " ").title(),
+                    "score": fmt(room.score, 1) if room.eligible else "N/A",
+                    "ach": ("Unbounded" if age and age.weighted_mean_unbounded else fmt(age.weighted_mean if age else None)),
+                    "target": fmt(room.target_age_based_ach),
+                    "worst": fmt(room.worst_direction_score, 1) if room.eligible else "N/A",
+                    "reliability": fmt(room.reliability_score, 1) if room.eligible else "N/A",
+                    "status": "Complete" if room.complete else "Incomplete" if room.eligible else "Physical only",
+                })
+            ventilation_room_table.rows = rows
+            ventilation_room_table.update()
+            ventilation_rules.rows = [
+                {
+                    "type": room.room_type.value.replace("_", " ").title(),
+                    "eligible": "Yes" if room.eligible else "No",
+                    "target": fmt(room.target_age_based_ach),
+                    "importance": fmt(room.importance_weight),
+                }
+                for room in evaluation.rooms
+            ]
+            ventilation_rules.update()
+            ventilation_room_picker.options = {str(room.room_id): room_name(plan, room.room_id) for room in evaluation.rooms}
+            if ventilation_room_picker.value not in ventilation_room_picker.options:
+                ventilation_room_picker.value = next(iter(ventilation_room_picker.options), None)
+            ventilation_room_picker.update()
+            findings = [f"{finding.severity.value.upper()}: {finding.message}" for finding in evaluation.findings]
+            diagnostics = [f"{item.wind_direction.value if item.wind_direction else 'Overall'}: {item.message}" for item in analysis.diagnostics]
+            ventilation_findings.set_text("\n".join((findings + diagnostics)[:24]) or "No findings or diagnostics.")
+            render_ventilation_room_detail()
+
+        def render_ventilation_room_detail():
+            nonlocal ventilation_selected_section_id
+            evaluation = ventilation_result["evaluation"]
+            plan = ventilation_result["plan"]
+            if evaluation is None:
+                return
+            room_id = ventilation_room_picker.value
+            room = next((item for item in evaluation.rooms if str(item.room_id) == str(room_id)), None)
+            if room is None:
+                ventilation_details.set_text("Select a room to inspect directional metrics.")
+                ventilation_direction_table.rows = []
+                ventilation_direction_table.update()
+                ventilation_hallway_table.rows = []
+                ventilation_hallway_table.update()
+                ventilation_section_picker.options = {}
+                ventilation_section_picker.value = None
+                ventilation_section_picker.set_visibility(False)
+                ventilation_section_picker.update()
+                return
+            sections = [item for item in evaluation.analysis.hallway_sections
+                        if room.room_type is RoomType.HALLWAY and item.room_id == room.room_id]
+            section_indices = {
+                node.id: (node.section_index or 0) + 1
+                for node in evaluation.analysis.prepared_network.nodes
+                if node.kind.value == "hallway_section"
+            }
+            ventilation_section_picker.options = {
+                item.node_id: f"Section {section_indices.get(item.node_id, 1)}"
+                for item in sections
+            }
+            ventilation_section_picker.set_visibility(bool(sections))
+            if ventilation_selected_section_id not in ventilation_section_picker.options:
+                ventilation_selected_section_id = next(iter(ventilation_section_picker.options), None)
+            ventilation_section_picker.value = ventilation_selected_section_id
+            ventilation_section_picker.update()
+            direction_value = ventilation_direction.value or "all"
+            physical_room = next((item for item in evaluation.analysis.rooms if item.room_id == room.room_id), None)
+            rows = []
+            for item in room.directional_scores:
+                metrics = item.physical_metrics
+                if direction_value != "all" and item.wind_direction.value != direction_value:
+                    continue
+                rows.append({
+                    "direction": item.wind_direction.name.replace("_", " ").title(),
+                    "score": fmt(item.score, 1) if room.eligible else "N/A",
+                    "age": fmt(item.age_based_ach),
+                    "total": fmt(metrics.total_ach if metrics else None),
+                    "outdoor": fmt(metrics.direct_outdoor_ach if metrics else None),
+                    "age_s": fmt(metrics.mean_air_age_s if metrics else None),
+                    "flow": (f"{fmt(metrics.incoming_airflow_m3_s)} / {fmt(metrics.outgoing_airflow_m3_s)}" if metrics else "—"),
+                    "direct_in": fmt(metrics.direct_outdoor_inflow_m3_s if metrics else None),
+                    "reliable": ("Yes" if item.meets_reliability_threshold is True else "No" if item.meets_reliability_threshold is False else "—"),
+                    "status": item.direction_status.value.title() + " · " + item.physical_metric_status.value,
+                })
+            ventilation_direction_table.rows = rows
+            ventilation_direction_table.update()
+            hallway_rows = []
+            if room.room_type is RoomType.HALLWAY:
+                for section in evaluation.analysis.hallway_sections:
+                    if section.room_id != room.room_id:
+                        continue
+                    if ventilation_selected_section_id and section.node_id != ventilation_selected_section_id:
+                        continue
+                    for directional in section.directional_metrics:
+                        if direction_value != "all" and directional.wind_direction.value != direction_value:
+                            continue
+                        metrics = directional.metrics
+                        hallway_rows.append({
+                            "section": f"{section.node_id}",
+                            "direction": directional.wind_direction.name.replace("_", " ").title(),
+                            "age": fmt(metrics.age_based_ach if metrics else None),
+                            "total": fmt(metrics.total_ach if metrics else None),
+                            "flow": (f"{fmt(metrics.incoming_airflow_m3_s)} / {fmt(metrics.outgoing_airflow_m3_s)}" if metrics else "—"),
+                            "status": metrics.metric_status.value if metrics else "Unavailable",
+                        })
+            ventilation_hallway_table.rows = hallway_rows
+            ventilation_hallway_table.update()
+            if physical_room:
+                summaries = dict(physical_room.metric_summaries)
+                age = summaries.get("age_based_ach")
+                age_text = "unbounded" if age and age.weighted_mean_unbounded else fmt(age.weighted_mean if age else None)
+                sources = ", ".join(
+                    f"{item.source_type.value}: {fmt(100 * item.conditional_weighted_mean_fraction, 1)}%"
+                    for item in physical_room.source_attribution
+                    if item.conditional_weighted_mean_fraction is not None
+                )
+                total_ach = summaries.get("total_ach")
+                outdoor_ach = summaries.get("direct_outdoor_ach")
+                age_s = summaries.get("mean_air_age_s")
+                incoming = summaries.get("incoming_airflow_m3_s")
+                outgoing = summaries.get("outgoing_airflow_m3_s")
+                outdoor_inflow = summaries.get("direct_outdoor_inflow_m3_s")
+                ventilation_details.set_text(
+                    f"{room_name(plan, room.room_id)} · {room.room_type.value.replace('_', ' ').title()}\n"
+                    f"Room score {fmt(room.score, 1) if room.eligible else 'N/A'} · target {fmt(room.target_age_based_ach)} ACH · "
+                    f"importance {fmt(room.importance_weight)} · mean directional {fmt(room.weighted_mean_directional_score, 1)} · "
+                    f"worst {fmt(room.worst_direction_score, 1)} ({room.worst_direction.value if room.worst_direction else '—'}) · "
+                    f"reliability {fmt(room.reliability_score, 1)}%\n"
+                    f"Reliable directions: {', '.join(d.value for d in room.reliable_directions) or 'none'} · "
+                    f"Unreliable directions: {', '.join(d.value for d in room.unreliable_directions) or 'none'}\n"
+                    f"Age-based ACH mean/min/max {age_text} / {fmt(summaries.get('age_based_ach').minimum if summaries.get('age_based_ach') else None)} / "
+                    f"{fmt(summaries.get('age_based_ach').maximum if summaries.get('age_based_ach') else None)} · "
+                    f"Total ACH {fmt(total_ach.weighted_mean if total_ach else None)} · Direct outdoor ACH {fmt(outdoor_ach.weighted_mean if outdoor_ach else None)} · "
+                    f"Mean air age {'unbounded' if age_s and age_s.weighted_mean_unbounded else fmt(age_s.weighted_mean if age_s else None)} s\n"
+                    f"Incoming/outgoing {fmt(incoming.weighted_mean if incoming else None)} / {fmt(outgoing.weighted_mean if outgoing else None)} m³/s · "
+                    f"Direct outdoor inflow {fmt(outdoor_inflow.weighted_mean if outdoor_inflow else None)} m³/s\n"
+                    f"Stagnant: {', '.join(d.value for d in physical_room.stagnant_directions) or 'none'} · "
+                    f"Unavailable: {', '.join(d.value for d in physical_room.failed_directions) or 'none'}\n"
+                    f"Source attribution is airflow-path diagnostics, not pollutant concentration. {sources}"
+                )
+
+        async def refresh_ventilation_overlay(components=("volumes", "flows", "indicator")):
+            nonlocal ventilation_overlay_version
+            evaluation = ventilation_result["evaluation"]
+            plan = ventilation_result["plan"]
+            if active_context_tab["value"] != "Ventilation" or evaluation is None:
+                return
+            ventilation_overlay_version += 1
+            request_version = ventilation_overlay_version
+            try:
+                payload = ventilation_overlay_payload(
+                    evaluation, plan,
+                    metric=ventilation_metric.value or "age_based_ach",
+                    direction=ventilation_direction.value or "all",
+                    selected_room_id=ventilation_room_picker.value,
+                    selected_section_id=ventilation_selected_section_id,
+                )
+                settings = {
+                    "volumes": bool(ventilation_show_volumes.value),
+                    "flows": bool(ventilation_show_flows.value),
+                    "wind": bool(ventilation_show_wind.value),
+                    "labels": bool(ventilation_show_labels.value),
+                    "opacity": float(ventilation_opacity.value),
+                    "height": float(ventilation_height.value),
+                    "arrowScale": float(ventilation_arrow_scale.value),
+                    "minFlow": float(ventilation_min_flow.value or 0),
+                }
+                await viewer_control("setVentilationSettings", settings, request_version)
+                if request_version != ventilation_overlay_version:
+                    return
+                sent = await viewer_control(
+                    "setVentilationOverlay", payload, request_version, list(components)
+                )
+            except (TypeError, ValueError, RuntimeError) as exc:
+                ventilation_legend.set_text(f"Ventilation overlay unavailable: {exc}")
+                return
+            if sent is False:
+                ventilation_legend.set_text("Ventilation overlay could not be updated.")
+                return
+            ventilation_colorbar.style(
+                "height: 8px; background: linear-gradient(90deg, "
+                + ("#45c8ce, #52bb79, #e6cf48, #ef8b35, #d83b3b)" if not payload["higher_is_better"]
+                   else "#d83b3b, #ef8b35, #e6cf48, #52bb79, #45c8ce)")
+            )
+            ventilation_legend.set_text(
+                f"{payload['metric_label']} · {payload['unit']} · {payload['interpretation']} · "
+                f"{payload['min']:g}–{payload['max']:g} {payload['unit']} · "
+                + ("unbounded age uses worst-performance red; " if payload["metric"] == "mean_air_age_s" else "")
+                + "neutral gray = unavailable or excluded · signed arrows use actual connection flow"
+                + (" · select a direction for airflow arrows" if payload["direction"] == "all" else "")
+            )
+
+        async def update_ventilation_appearance(_event=None):
+            nonlocal ventilation_overlay_version
+            ventilation_overlay_version += 1
+            request_version = ventilation_overlay_version
+            settings = {
+                "volumes": bool(ventilation_show_volumes.value),
+                "flows": bool(ventilation_show_flows.value),
+                "wind": bool(ventilation_show_wind.value),
+                "labels": bool(ventilation_show_labels.value),
+                "opacity": float(ventilation_opacity.value),
+                "height": float(ventilation_height.value),
+                "arrowScale": float(ventilation_arrow_scale.value),
+                "minFlow": float(ventilation_min_flow.value or 0),
+            }
+            try:
+                await viewer_control("setVentilationSettings", settings, request_version)
+            except (TypeError, ValueError, RuntimeError) as exc:
+                ventilation_legend.set_text(f"Visualization settings unavailable: {exc}")
+
+        async def update_ventilation_selection(_event=None):
+            ventilation_flow_detail.set_text("")
+            render_ventilation_room_detail()
+            selected_id = ventilation_room_picker.value
+            ventilation_room_table.selected = [
+                row for row in ventilation_room_table.rows
+                if row.get("id") == selected_id
+            ]
+            ventilation_room_table.update()
+            try:
+                await viewer_control(
+                    "selectVentilationRoom", ventilation_room_picker.value,
+                    ventilation_selected_section_id,
+                )
+            except (TypeError, ValueError, RuntimeError) as exc:
+                ventilation_legend.set_text(f"Room selection unavailable: {exc}")
+
+        async def select_ventilation_table_row(event):
+            if not event.selection:
+                return
+            ventilation_room_picker.value = str(event.selection[0].get("id"))
+            await update_ventilation_selection()
+
+        async def select_viewer_room(event):
+            nonlocal ventilation_selected_section_id
+            args = getattr(event, "args", None)
+            detail = args.get("detail", args) if isinstance(args, dict) else None
+            if not isinstance(detail, dict):
+                return
+            if detail.get("connectionId") is not None:
+                evaluation = ventilation_result["evaluation"]
+                direction = ventilation_direction.value
+                directional = next((item for item in evaluation.analysis.directions
+                                    if item.wind_direction.value == direction), None) if evaluation and direction != "all" else None
+                airflow = next((item for item in directional.physical_metrics.airflows
+                                if item.connection_id == detail["connectionId"]), None) if directional and directional.physical_metrics else None
+                connection = next((item for item in evaluation.analysis.prepared_network.connections
+                                   if item.id == detail["connectionId"]), None) if evaluation else None
+                ventilation_flow_detail.set_text(
+                    f"Connection {detail['connectionId']} · {detail['airflowM3s']:.5f} m³/s · "
+                    f"{airflow.source_node_id if airflow else '—'} → {airflow.target_node_id if airflow else '—'} · "
+                    f"Opening {detail.get('openingId') or 'virtual passage'} · "
+                    f"{connection.category.value if connection else 'airflow'}"
+                )
+                return
+            if detail.get("roomId") is None:
+                return
+            ventilation_flow_detail.set_text("")
+            ventilation_room_picker.value = str(detail["roomId"])
+            ventilation_selected_section_id = (
+                None if detail.get("sectionId") is None else str(detail["sectionId"])
+            )
+            await update_ventilation_selection()
+
+        async def clear_ventilation_overlay():
+            nonlocal ventilation_overlay_version
+            ventilation_overlay_version += 1
+            try:
+                await viewer_control("clearVentilationOverlay", ventilation_overlay_version)
+            except (TypeError, ValueError, RuntimeError):
+                pass
+
+        async def evaluate_ventilation():
+            nonlocal ventilation_generation
+            if record is None or not isinstance(case_picker.value, int):
+                ventilation_status.set_text("No completed floor plan selected; ventilation evaluation is unavailable.")
+                return
+            cases = record.get("cases") or []
+            index = case_picker.value
+            if not 0 <= index < len(cases):
+                ventilation_status.set_text("The selected floor plan is unavailable.")
+                return
+            try:
+                physical = physical_config_from_controls()
+                scoring = scoring_config_from_controls()
+            except (TypeError, ValueError) as exc:
+                ventilation_status.set_text(f"Configuration invalid: {exc}")
+                return
+            ventilation_generation += 1
+            generation = ventilation_generation
+            key = (run_picker.value, index)
+            ventilation_result.update(evaluation=None, plan=None, key=None)
+            await clear_ventilation_overlay()
+            ventilation_summary.set_text("Evaluation running…")
+            ventilation_room_table.rows = []
+            ventilation_room_table.update()
+            ventilation_evaluate.set_enabled(False)
+            ventilation_status.set_text("Preparing and analyzing the selected completed floor plan…")
+            saved_record, saved_case = record, cases[index]
+            request_cache = dict(ventilation_cache)
+            try:
+                evaluation = await run.io_bound(
+                    evaluate_saved_plan, saved_record, saved_case, physical, scoring, request_cache
+                )
+            except Exception as exc:
+                if generation == ventilation_generation:
+                    ventilation_result.update(evaluation=None, plan=None, key=None)
+                    ventilation_status.set_text(f"Ventilation evaluation failed: {exc}")
+                    ventilation_summary.set_text("No current ventilation result is available.")
+                    update_ventilation_availability()
+                return
+            if generation != ventilation_generation or key != (run_picker.value, case_picker.value):
+                update_ventilation_availability()
+                return
+            ventilation_cache.clear()
+            ventilation_cache.update(request_cache)
+            ventilation_result.update(evaluation=evaluation, plan=ventilation_cache.get("plan"), key=key)
+            render_ventilation(evaluation, ventilation_result["plan"])
+            ventilation_status.set_text(
+                "Evaluation incomplete; available directional results are retained." if evaluation.status.value == "incomplete"
+                else "Evaluation completed." if evaluation.status.value == "completed"
+                else "No eligible rooms; physical results are available."
+            )
+            try:
+                if (physical_config_from_controls() != physical
+                        or scoring_config_from_controls() != scoring):
+                    ventilation_status.set_text(
+                        "Evaluation completed with the settings captured at start. Controls changed during analysis; evaluate again to apply edits."
+                    )
+            except (TypeError, ValueError):
+                ventilation_status.set_text(
+                    "Evaluation completed with the settings captured at start. Current edited configuration is invalid."
+                )
+            update_ventilation_availability()
+            if active_context_tab["value"] == "Ventilation":
+                await refresh_ventilation_overlay()
+
+        def reset_ventilation_physical():
+            defaults = VentilationConfig()
+            ventilation_scenario.value = defaults.scenario.value
+            ventilation_wind_speed.value = defaults.reference_wind_speed_mps
+            ventilation_ceiling.value = defaults.ceiling_height_m
+            vent_door_height.value = defaults.standard_door_height_m
+            vent_window_height.value = defaults.general_window_height_m
+            vent_bath_window_height.value = defaults.bathroom_window_height_m
+            vent_hallway_length.value = defaults.max_straight_hallway_section_length_m
+            vent_cased_height.value = defaults.cased_opening_height_m
+            vent_open_garage_height.value = defaults.open_garage_entrance_height_m
+            vent_pressure_front.value = defaults.wind_facing_pressure_coefficient
+            vent_pressure_side.value = defaults.side_facing_pressure_coefficient
+            vent_pressure_back.value = defaults.opposite_facing_pressure_coefficient
+            vent_passage_friction.value = defaults.passage_resistance.coefficient
+            vent_passage_bends.value = defaults.passage_resistance.bend_coefficient
+            for category, normal, open_house in defaults.availability:
+                vent_availability_inputs[category][0].value = normal
+                vent_availability_inputs[category][1].value = open_house
+            for category, control in vent_discharge_inputs.items():
+                control.value = defaults.discharge_coefficient(category)
+            for direction, weight in defaults.wind_direction_weights:
+                vent_wind_weights[direction].value = weight
+
+        def reset_ventilation_scoring():
+            defaults = NaturalVentilationScoringConfig()
+            for rule in defaults.room_rules:
+                controls = vent_rule_inputs[rule.room_type]
+                controls[0].value = rule.eligible
+                controls[1].value = rule.target_age_based_ach
+                controls[2].value = rule.importance_weight
+            vent_reliability.value = defaults.reliability_threshold
+            vent_mean_weight.value = defaults.mean_directional_score_weight
+            vent_worst_weight.value = defaults.worst_direction_score_weight
+            vent_reliable_weight.value = defaults.reliability_score_weight
+            vent_room_mean_weight.value = defaults.weighted_room_mean_weight
+            vent_weakest_weight.value = defaults.weakest_room_weight
+            vent_insufficient_threshold.value = defaults.insufficient_renewal_score_threshold
+            vent_source_threshold.value = defaults.source_attribution_fraction_threshold
+
+        async def change_ventilation_direction(_event=None):
+            render_ventilation_room_detail()
+            await refresh_ventilation_overlay()
+
+        async def change_ventilation_metric(_event=None):
+            render_ventilation_room_detail()
+            await refresh_ventilation_overlay(("volumes",))
+
+        async def change_ventilation_section(event):
+            nonlocal ventilation_selected_section_id
+            ventilation_selected_section_id = event.value
+            await update_ventilation_selection()
+
+        def ventilation_config_edited(_event=None):
+            if ventilation_result["evaluation"] is not None:
+                ventilation_status.set_text(
+                    "Configuration edited. Displayed results use the previously applied settings; evaluate to apply changes."
+                )
+
+        ventilation_evaluate.on_click(evaluate_ventilation)
+        vent_reset.on_click(reset_ventilation_physical)
+        vent_scoring_reset.on_click(reset_ventilation_scoring)
+        ventilation_direction.on_value_change(change_ventilation_direction)
+        ventilation_metric.on_value_change(change_ventilation_metric)
+        ventilation_room_picker.on_value_change(update_ventilation_selection)
+        ventilation_section_picker.on_value_change(change_ventilation_section)
+        for control in (
+            ventilation_show_volumes, ventilation_show_flows, ventilation_show_wind,
+            ventilation_show_labels, ventilation_opacity, ventilation_height,
+            ventilation_arrow_scale, ventilation_min_flow,
+        ):
+            control.on_value_change(update_ventilation_appearance)
+        viewport.on(
+            "v01a-room-selected", select_viewer_room,
+            js_handler="(event) => emit(event.detail)",
+        )
+        ventilation_room_table.on_select(select_ventilation_table_row)
+        for control in (
+            ventilation_scenario, ventilation_wind_speed, ventilation_ceiling,
+            vent_door_height, vent_window_height, vent_bath_window_height,
+            vent_hallway_length, vent_pressure_front, vent_pressure_side,
+            vent_pressure_back, vent_passage_friction, vent_passage_bends,
+            vent_open_garage_height, vent_cased_height, vent_reliability,
+            vent_mean_weight, vent_worst_weight, vent_reliable_weight,
+            vent_room_mean_weight, vent_weakest_weight,
+            vent_insufficient_threshold, vent_source_threshold,
+            *vent_wind_weights.values(), *vent_discharge_inputs.values(),
+            *(item for inputs in vent_availability_inputs.values() for item in inputs),
+            *(item for inputs in vent_rule_inputs.values() for item in inputs),
+        ):
+            control.on_value_change(ventilation_config_edited)
 
         def area_text(value):
             return f"{value:.2f} m²"
@@ -1289,10 +2034,20 @@ def register_pages(*, standalone=False):
                 await refresh_quantities()
 
         async def change_context_tab(event):
-            nonlocal replay_traffic_allowed
+            nonlocal replay_traffic_allowed, ventilation_overlay_version, replay_index
             selected = str(event.value)
             was_quantities = active_context_tab["value"] == "Quantities"
+            was_ventilation = active_context_tab["value"] == "Ventilation"
             active_context_tab["value"] = selected
+            if was_ventilation and selected != "Ventilation":
+                ventilation_overlay_version += 1
+                await viewer_control("setVentilationSettings", {
+                    "volumes": False, "flows": False, "wind": False, "labels": False,
+                    "opacity": float(ventilation_opacity.value),
+                    "height": float(ventilation_height.value),
+                    "arrowScale": float(ventilation_arrow_scale.value),
+                    "minFlow": float(ventilation_min_flow.value or 0),
+                }, ventilation_overlay_version)
             if was_quantities and selected != "Quantities":
                 await invalidate_quantity_overlay(clear=True)
             if selected == "Quantities":
@@ -1316,15 +2071,26 @@ def register_pages(*, standalone=False):
                 )
                 update_traffic_availability()
                 await change_traffic()
+            if selected == "Ventilation":
+                if replay_frames and replay_index != len(replay_frames) - 1:
+                    replay_index = len(replay_frames) - 1
+                    update_replay_controls()
+                    await update_viewer(replay_frames[replay_index]["payload"], preserve_camera=True)
+                    replay_traffic_allowed = replay_frames[replay_index]["traffic_eligible"]
+                    update_traffic_availability()
+                await refresh_ventilation_overlay()
 
         async def load_run(run_id):
             nonlocal record, load_generation
+            ventilation_evaluate.set_enabled(False)
             await pause_replay()
             clear_replay()
             load_generation += 1
             quantity_cache["generation"] += 1
             quantity_cache["pending_key"] = None
             quantity_cache["geometry_key"] = None
+            invalidate_ventilation_result("Select a completed saved case, then evaluate ventilation.")
+            await clear_ventilation_overlay()
             clear_quantity_results("Loading the selected saved run…")
             await invalidate_quantity_overlay(clear=True)
             generation = load_generation
@@ -1394,12 +2160,16 @@ def register_pages(*, standalone=False):
                     None, preserve_camera=active_context_tab["value"] == "Quantities"
                 )
             else:
+                update_ventilation_availability()
                 await render_case()
 
         async def change_run(event):
             await load_run(event.value)
 
         async def change_case(_event):
+            invalidate_ventilation_result("Floor plan changed. Evaluate ventilation for this selected case.")
+            await clear_ventilation_overlay()
+            update_ventilation_availability()
             await pause_replay()
             await render_case()
 
