@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from ..domain import OpeningPurpose, OpeningType, RoomId, RoomType
+from ...domain import OpeningPurpose, OpeningType, RoomId, RoomType
 from ..config import FloorPlanOpeningsConfig
 from ...domain import AnalyzedWall, PreparedFloorPlan, WallKind
 from ..domain import (
