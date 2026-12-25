@@ -11,6 +11,12 @@ Use `.agents/toolkit/cli.py` from the repository root with the intended Python i
 once in the terminal before using its capabilities.
 Do not repeat the marker for subsequent commands.**
 
+## Execution safeguards
+
+Before debugging or editing, identify the intended implementation and its runtime entry point. Verify the actual interpreter and imported module file paths using that runtime, not just source filenames or import-path assumptions. Confirm that the files to edit belong to the requested implementation.
+
+For bug fixes, reproduce the reported failure in the intended runtime before changing production code. If reproduction is blocked, investigate the execution context or report the blocker. Do not substitute another implementation or apply speculative fixes. Verify the correction against the original failing case and a relevant successful case.
+
 Inspect actual structures before assuming keys, attributes or schemas. Start with compact schema output, then use `--pointer`, `--limit`, `--depth` or bounded `--value` as needed; avoid exposing secrets. For import errors, verify the interpreter and working directory. Module inspection imports code and can have side effects; it does not activate project-specific runtime bootstraps, so use the existing launcher where needed.
 
 Execute the investigation and inspect its results. On failure, read the actual exception and make a justified correction before retrying. Respect repository permissions, avoid new dependencies, and keep temporary files in `.agents/toolkit/scratch/` unless the runtime requires otherwise; clean them up.
