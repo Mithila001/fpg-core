@@ -800,20 +800,6 @@ def register_pages(*, standalone=False):
             if active_context_tab.get("value") == "Quantities":
                 await refresh_quantities()
 
-        client = ui.context.client
-        await client.connected()
-        try:
-            await ui.run_javascript(
-                f"import({json.dumps(viewer_url)}).then(module => "
-                f"module.mount(getHtmlElement({viewport.id}),"
-                f"{json.dumps(controls_url)},'orthographic'))",
-                timeout=15.0,
-            )
-        except Exception as exc:
-            result_status.set_text(f"3D viewer failed to initialize: {exc}")
-            payload_status.set_text("Viewer unavailable")
-            return
-
         record = None
         load_generation = 0
         current_traffic = {"available": False, "routes": []}
@@ -2305,6 +2291,22 @@ def register_pages(*, standalone=False):
         quantity_show_grid.on_value_change(change_quantity_grid)
         camera_picker.on_value_change(change_camera)
         reset_button.on_click(reset_camera)
+
+        # Bind all UI events before mounting: NiceGUI can replace the viewport
+        # DOM element when event listeners are registered after connection.
+        client = ui.context.client
+        await client.connected()
+        try:
+            await ui.run_javascript(
+                f"import({json.dumps(viewer_url)}).then(module => "
+                f"module.mount(getHtmlElement({viewport.id}),"
+                f"{json.dumps(controls_url)},'orthographic'))",
+                timeout=15.0,
+            )
+        except Exception as exc:
+            result_status.set_text(f"3D viewer failed to initialize: {exc}")
+            payload_status.set_text("Viewer unavailable")
+            return
 
         try:
             history = await run.io_bound(store.history, 50)
