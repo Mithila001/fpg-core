@@ -602,6 +602,44 @@ def test_owner_only_living_veranda_window_connects_to_veranda():
         node.id for node in network.nodes if node.room_id in (living.id, veranda.id)
     }
     assert connection.orientation is None
+    veranda_owned = prepare_airflow_network(
+        replace(plan, openings=[replace(window, connected_room_ids=(veranda.id,))])
+    )
+    veranda_connection = next(
+        c for c in veranda_owned.connections if c.opening_id == "shared-window"
+    )
+    assert {veranda_connection.start_node_id, veranda_connection.end_node_id} == {
+        node.id for node in veranda_owned.nodes
+        if node.room_id in (living.id, veranda.id)
+    }
+    unrelated = FloorPlanRoom(
+        RoomId("unrelated"), RoomType.BEDROOM, "Bedroom", rectangle(40, 0, 50, 10)
+    )
+    unrelated_plan = replace(
+        plan,
+        boundary=rectangle(0, 0, 50, 40),
+        rooms=[living, veranda, unrelated],
+        openings=[replace(window, connected_room_ids=(unrelated.id,))],
+    )
     from fpg_core.floor_plan_ventilation.exceptions import VentilationPreparationError
+
     with pytest.raises(VentilationPreparationError, match="room association disagrees"):
-        prepare_airflow_network(replace(plan, openings=[replace(window, connected_room_ids=(veranda.id,))]))
+        prepare_airflow_network(unrelated_plan)
+
+
+def test_owner_only_window_connects_both_enclosed_shared_wall_rooms():
+    living = FloorPlanRoom(RoomId("living"), RoomType.LIVING_ROOM, "Living", rectangle(0, 0, 20, 30))
+    bedroom = FloorPlanRoom(RoomId("bedroom"), RoomType.BEDROOM, "Bedroom", rectangle(20, 0, 40, 30))
+    window = FloorPlanOpening(
+        OpeningId("shared-window"), OpeningType.WINDOW, OpeningPurpose.DAYLIGHT,
+        Point(20, 10), Point(20, 18), (living.id,),
+    )
+    plan = FloorPlan(rectangle(0, 0, 40, 30), [living, bedroom], [window])
+
+    network = prepare_airflow_network(plan)
+    connection = next(item for item in network.connections if item.opening_id == "shared-window")
+
+    assert {connection.start_node_id, connection.end_node_id} == {
+        f"room:{living.id}", f"room:{bedroom.id}"
+    }
+    assert connection.orientation is None

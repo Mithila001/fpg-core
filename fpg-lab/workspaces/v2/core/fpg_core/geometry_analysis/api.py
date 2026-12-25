@@ -1,3 +1,4 @@
+from .wall_association import matching_walls_for_opening, opening_room_ids_match_wall
 from .exposure import DirectionalExposure, directional_exposure
 from .exterior_profile import (
     ExteriorProfile,
@@ -18,6 +19,8 @@ from .recesses import Recess, Section, detect_recesses, lines, polygons
 from .room_shape import RoomShapeMeasurements, measure_room_shape
 
 __all__ = [
+    "matching_walls_for_opening",
+    "opening_room_ids_match_wall",
     "DirectionalExposure",
     "RoomShapeMeasurements",
     "directional_exposure",

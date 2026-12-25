@@ -20,6 +20,8 @@ from .api import (
     is_rectilinear,
     lines,
     measure_room_shape,
+    matching_walls_for_opening,
+    opening_room_ids_match_wall,
     occupied_footprint,
     polygons,
     room_polygon,
@@ -29,6 +31,8 @@ from .traffic import WalkingNavigation, WalkingRoute
 
 __all__ = [
     "analyze_wall_topology",
+    "matching_walls_for_opening",
+    "opening_room_ids_match_wall",
     "WallAnalysisConfig",
     "WallAnalysisError",
     "WalkingNavigation",

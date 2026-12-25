@@ -9,9 +9,11 @@ from shapely.geometry import Polygon as ShapePolygon
 from shapely.ops import unary_union
 
 from ..domain import FloorPlan, OpeningType, Point, Polygon, RoomId, RoomType, WallKind, WallOrientation, WallSide
-from ..floor_plan_openings import DEFAULT_OPENING_CONFIG
-from ..geometry_analysis import analyze_wall_topology
-from ..floor_plan_openings.features.windows import eligible_window_walls
+from ..geometry_analysis import (
+    analyze_wall_topology,
+    matching_walls_for_opening,
+    opening_room_ids_match_wall,
+)
 from .config import (
     OpeningCategory,
     VentilationConfig,
@@ -145,7 +147,6 @@ def prepare_airflow_network(
     except Exception as exc:
         raise VentilationPreparationError(f"floor plan wall analysis failed: {exc}") from exc
 
-    opening_config = DEFAULT_OPENING_CONFIG
     room_by_id = {room.id: room for room in floor_plan.rooms}
     if len(room_by_id) != len(floor_plan.rooms):
         raise VentilationPreparationError("floor plan contains duplicate room identities")
@@ -249,12 +250,7 @@ def prepare_airflow_network(
         raise VentilationPreparationError("floor plan contains duplicate opening identities")
     for opening in floor_plan.openings:
         line = LineString(((opening.start.x, opening.start.y), (opening.end.x, opening.end.y)))
-        matches = []
-        for wall in prepared.walls:
-            fixed, start, end = wall.fixed_coordinate / wall_scale, wall.start / wall_scale, wall.end / wall_scale
-            wall_line = LineString(((start, fixed), (end, fixed))) if wall.orientation is WallOrientation.HORIZONTAL else LineString(((fixed, start), (fixed, end)))
-            if wall_line.covers(line) or wall_line.buffer(1e-7).covers(line):
-                matches.append(wall)
+        matches = matching_walls_for_opening(opening, prepared, tolerance=1e-7)
         if len(matches) != 1:
             raise VentilationPreparationError(
                 f"opening {opening.id} is {'unmatched' if not matches else 'ambiguous'} against analyzed walls"
@@ -262,18 +258,16 @@ def prepare_airflow_network(
         wall = matches[0]
         if any(room_id not in room_by_id for room_id in opening.connected_room_ids):
             raise VentilationPreparationError(f"opening {opening.id} references an unknown room")
-        # Windows store their owner, not necessarily both physical endpoints.
-        if opening.opening_type is OpeningType.WINDOW:
-            if (len(opening.connected_room_ids) != 1
-                    or wall not in eligible_window_walls(
-                        prepared, opening_config, opening.connected_room_ids[0]
-                    )):
-                raise VentilationPreparationError(f"opening {opening.id} room association disagrees with its wall")
-            endpoint_room_ids = wall.room_ids
-        else:
-            if len(opening.connected_room_ids) != len(wall.room_ids) or set(opening.connected_room_ids) != set(wall.room_ids):
-                raise VentilationPreparationError(f"opening {opening.id} room association disagrees with its wall")
-            endpoint_room_ids = opening.connected_room_ids
+        if not opening_room_ids_match_wall(opening, wall):
+            raise VentilationPreparationError(
+                f"opening {opening.id} room association disagrees with its wall"
+            )
+        # Windows store one owner, while the analyzed wall gives both physical endpoints.
+        endpoint_room_ids = (
+            wall.room_ids
+            if opening.opening_type is OpeningType.WINDOW
+            else opening.connected_room_ids
+        )
         room_types = tuple(room_by_id[room_id].room_type for room_id in opening.connected_room_ids)
         category = classify_opening(opening.opening_type, opening.purpose, room_types)
         width_m = hypot(opening.end.x - opening.start.x, opening.end.y - opening.start.y) / scale

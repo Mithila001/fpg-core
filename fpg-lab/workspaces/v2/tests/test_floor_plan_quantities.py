@@ -1,4 +1,6 @@
+from dataclasses import replace
 from math import ceil
+from unittest.mock import patch
 
 from fpg_core.domain import (
     FloorPlan,
@@ -194,3 +196,123 @@ def test_opening_without_a_matching_physical_wall_is_rejected():
         assert "unmatched" in str(exc)
     else:
         raise AssertionError("an opening outside every physical wall should be rejected")
+
+
+def test_window_on_shared_living_veranda_wall_is_measured():
+    living = FloorPlanRoom(
+        RoomId("living"), RoomType.LIVING_ROOM, "Living",
+        Polygon((Point(0, 10), Point(30, 10), Point(30, 40), Point(0, 40))),
+    )
+    veranda = FloorPlanRoom(
+        RoomId("veranda"), RoomType.VERANDA, "Veranda",
+        Polygon((Point(0, 0), Point(30, 0), Point(30, 10), Point(0, 10))),
+    )
+    window = FloorPlanOpening(
+        OpeningId("shared-window"), OpeningType.WINDOW, OpeningPurpose.DAYLIGHT,
+        Point(10, 10), Point(18, 10), (living.id,),
+    )
+    plan = FloorPlan(
+        boundary=Polygon((Point(0, 0), Point(30, 0), Point(30, 40), Point(0, 40))),
+        rooms=[living, veranda], openings=[window],
+    )
+
+    geometry = derive_physical_geometry(plan)
+
+    assert len(geometry.openings) == 1
+    assert set(geometry.openings[0].face_ids) == {
+        f"{geometry.openings[0].wall_id}:room:{living.id}",
+        f"{geometry.openings[0].wall_id}:room:{veranda.id}",
+    }
+
+
+def test_window_with_unrelated_room_owner_is_rejected():
+    room = FloorPlanRoom(
+        RoomId("room"), RoomType.LIVING_ROOM, "Room",
+        Polygon((Point(0, 0), Point(60, 0), Point(60, 40), Point(0, 40))),
+    )
+    window = FloorPlanOpening(
+        OpeningId("window"), OpeningType.WINDOW, OpeningPurpose.DAYLIGHT,
+        Point(20, 40), Point(40, 40), (RoomId("unrelated"),),
+    )
+    try:
+        derive_physical_geometry(FloorPlan(room.boundary, [room], [window]))
+    except FloorPlanQuantityError as exc:
+        assert "unmatched" in str(exc)
+    else:
+        raise AssertionError("a window owner must belong to its analyzed wall")
+
+
+def test_window_on_omitted_garage_front_wall_is_rejected():
+    garage = FloorPlanRoom(
+        RoomId("garage"), RoomType.GARAGE, "Garage",
+        Polygon((Point(0, 0), Point(60, 0), Point(60, 40), Point(0, 40))),
+    )
+    window = FloorPlanOpening(
+        OpeningId("front-window"), OpeningType.WINDOW, OpeningPurpose.DAYLIGHT,
+        Point(20, 0), Point(40, 0), (garage.id,),
+    )
+    try:
+        derive_physical_geometry(FloorPlan(garage.boundary, [garage], [window]))
+    except FloorPlanQuantityError as exc:
+        assert "excluded exterior wall" in str(exc)
+    else:
+        raise AssertionError("garage front wall openings are omitted from physical geometry")
+
+
+def test_ambiguous_wall_association_is_rejected():
+    from fpg_core.geometry_analysis import analyze_wall_topology
+
+    room = FloorPlanRoom(
+        RoomId("room"), RoomType.LIVING_ROOM, "Room",
+        Polygon((Point(0, 0), Point(60, 0), Point(60, 40), Point(0, 40))),
+    )
+    window = FloorPlanOpening(
+        OpeningId("window"), OpeningType.WINDOW, OpeningPurpose.DAYLIGHT,
+        Point(20, 40), Point(40, 40), (room.id,),
+    )
+    plan = FloorPlan(room.boundary, [room], [window])
+    prepared = analyze_wall_topology(plan)
+    wall = next(
+        wall
+        for wall in prepared.walls
+        if wall.orientation.value == "horizontal" and wall.fixed_coordinate == 400
+    )
+    ambiguous = replace(prepared, walls=(*prepared.walls, wall))
+
+    with patch(
+        "fpg_core.floor_plan_quantities.geometry.analyze_wall_topology",
+        return_value=ambiguous,
+    ):
+        try:
+            derive_physical_geometry(plan)
+        except FloorPlanQuantityError as exc:
+            assert "ambiguous" in str(exc)
+        else:
+            raise AssertionError("multiple matching physical walls must be rejected")
+
+
+def test_window_on_shared_enclosed_room_wall_is_measured():
+    living = FloorPlanRoom(
+        RoomId("living"), RoomType.LIVING_ROOM, "Living",
+        Polygon((Point(0, 0), Point(30, 0), Point(30, 40), Point(0, 40))),
+    )
+    bedroom = FloorPlanRoom(
+        RoomId("bedroom"), RoomType.BEDROOM, "Bedroom",
+        Polygon((Point(30, 0), Point(60, 0), Point(60, 40), Point(30, 40))),
+    )
+    window = FloorPlanOpening(
+        OpeningId("shared-window"), OpeningType.WINDOW, OpeningPurpose.DAYLIGHT,
+        Point(30, 10), Point(30, 18), (living.id,),
+    )
+    plan = FloorPlan(
+        boundary=Polygon((Point(0, 0), Point(60, 0), Point(60, 40), Point(0, 40))),
+        rooms=[living, bedroom], openings=[window],
+    )
+
+    geometry = derive_physical_geometry(plan)
+
+    assert len(geometry.openings) == 1
+    assert set(geometry.openings[0].face_ids) == {
+        f"{geometry.openings[0].wall_id}:room:{living.id}",
+        f"{geometry.openings[0].wall_id}:room:{bedroom.id}",
+    }
