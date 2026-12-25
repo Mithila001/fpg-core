@@ -99,7 +99,7 @@ overlays. Volumes use inset room and hallway-section polygons with a lightweight
 translucent shader; its vertical fade and view-dependent edge effect are styling,
 not spatial ventilation calculations. Score and reliability colors use a fixed
 0–100 scale, ACH uses a fixed 0–10 ACH scale, and mean air age uses a reversed
-0–600 second scale. Values outside a physical scale clamp to its color endpoint;
+0–1800 second scale. Values outside a physical scale clamp to its color endpoint;
 unbounded age is marked with the worst-performance red. Failed or excluded
 values use neutral gray, and partial values are labelled and drawn more faintly.
 Arrows show signed Core connection flows at their opening or passage. Flow

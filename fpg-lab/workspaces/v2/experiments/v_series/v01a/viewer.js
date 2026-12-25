@@ -1378,12 +1378,8 @@ function airflowDirection(flow, units) {
     const outward = exteriorNormal(flow.orientation);
     if (outward) return flow.source_exterior ? outward.negate() : outward;
   }
-  if (flow.source_center && flow.target_center) {
-    return new THREE.Vector3(
-      (flow.target_center[0] - flow.source_center[0]) / units,
-      (flow.target_center[1] - flow.source_center[1]) / units,
-      0,
-    ).normalize();
+  if (flow.opening_normal) {
+    return new THREE.Vector3(flow.opening_normal[0], flow.opening_normal[1], 0).normalize();
   }
   return null;
 }
@@ -1393,7 +1389,7 @@ function addVentilationFlows(state) {
   if (!payload || payload.direction === "all") return;
   const units = state.payload?.units ?? 10;
   for (const flow of payload.flows ?? []) {
-    if (!Number.isFinite(flow.airflow_m3_s) || flow.airflow_m3_s < state.ventilationSettings.minFlow) continue;
+    if (!Number.isFinite(flow.airflow_m3_s) || flow.airflow_m3_s <= 0 || flow.airflow_m3_s < state.ventilationSettings.minFlow) continue;
     const direction = airflowDirection(flow, units);
     if (!direction || direction.lengthSq() < 1e-9) continue;
     const center = new THREE.Vector3(
@@ -1533,7 +1529,6 @@ export function setVentilationSettings(container, settings, version = 0) {
   if (!state || state.disposed || !settings || !Number.isSafeInteger(version)) return false;
   if (version < state.ventilationSettingsVersion) return false;
   state.ventilationSettingsVersion = version;
-  state.ventilationVersion = Math.max(state.ventilationVersion, version);
   const before = state.ventilationSettings;
   const next = {
     ...before,

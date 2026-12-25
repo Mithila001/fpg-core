@@ -834,6 +834,7 @@ def register_pages(*, standalone=False):
         ventilation_generation = 0
         ventilation_result = {"evaluation": None, "plan": None, "key": None}
         ventilation_overlay_version = 0
+        ventilation_appearance_version = 0
         ventilation_selected_section_id = None
 
         def invalidate_ventilation_result(message):
@@ -1098,7 +1099,7 @@ def register_pages(*, standalone=False):
                 )
 
         async def refresh_ventilation_overlay(components=("volumes", "flows", "indicator")):
-            nonlocal ventilation_overlay_version
+            nonlocal ventilation_overlay_version, ventilation_appearance_version
             evaluation = ventilation_result["evaluation"]
             plan = ventilation_result["plan"]
             if active_context_tab["value"] != "Ventilation" or evaluation is None:
@@ -1123,7 +1124,8 @@ def register_pages(*, standalone=False):
                     "arrowScale": float(ventilation_arrow_scale.value),
                     "minFlow": float(ventilation_min_flow.value or 0),
                 }
-                await viewer_control("setVentilationSettings", settings, request_version)
+                ventilation_appearance_version += 1
+                await viewer_control("setVentilationSettings", settings, ventilation_appearance_version)
                 if request_version != ventilation_overlay_version:
                     return
                 sent = await viewer_control(
@@ -1131,6 +1133,8 @@ def register_pages(*, standalone=False):
                 )
             except (TypeError, ValueError, RuntimeError) as exc:
                 ventilation_legend.set_text(f"Ventilation overlay unavailable: {exc}")
+                return
+            if request_version != ventilation_overlay_version:
                 return
             if sent is False:
                 ventilation_legend.set_text("Ventilation overlay could not be updated.")
@@ -1149,9 +1153,9 @@ def register_pages(*, standalone=False):
             )
 
         async def update_ventilation_appearance(_event=None):
-            nonlocal ventilation_overlay_version
-            ventilation_overlay_version += 1
-            request_version = ventilation_overlay_version
+            nonlocal ventilation_appearance_version
+            ventilation_appearance_version += 1
+            request_version = ventilation_appearance_version
             settings = {
                 "volumes": bool(ventilation_show_volumes.value),
                 "flows": bool(ventilation_show_flows.value),
@@ -1340,7 +1344,7 @@ def register_pages(*, standalone=False):
 
         async def change_ventilation_metric(_event=None):
             render_ventilation_room_detail()
-            await refresh_ventilation_overlay(("volumes",))
+            await refresh_ventilation_overlay()
 
         async def change_ventilation_section(event):
             nonlocal ventilation_selected_section_id
@@ -2034,20 +2038,21 @@ def register_pages(*, standalone=False):
                 await refresh_quantities()
 
         async def change_context_tab(event):
-            nonlocal replay_traffic_allowed, ventilation_overlay_version, replay_index
+            nonlocal replay_traffic_allowed, ventilation_overlay_version, ventilation_appearance_version, replay_index
             selected = str(event.value)
             was_quantities = active_context_tab["value"] == "Quantities"
             was_ventilation = active_context_tab["value"] == "Ventilation"
             active_context_tab["value"] = selected
             if was_ventilation and selected != "Ventilation":
                 ventilation_overlay_version += 1
+                ventilation_appearance_version += 1
                 await viewer_control("setVentilationSettings", {
                     "volumes": False, "flows": False, "wind": False, "labels": False,
                     "opacity": float(ventilation_opacity.value),
                     "height": float(ventilation_height.value),
                     "arrowScale": float(ventilation_arrow_scale.value),
                     "minFlow": float(ventilation_min_flow.value or 0),
-                }, ventilation_overlay_version)
+                }, ventilation_appearance_version)
             if was_quantities and selected != "Quantities":
                 await invalidate_quantity_overlay(clear=True)
             if selected == "Quantities":

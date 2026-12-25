@@ -1,7 +1,8 @@
 """Serialize Core ventilation results for V-01-A's viewer overlay."""
 
 from fpg_core.floor_plan_ventilation import NodeKind
-from shapely.geometry import Polygon as ShapePolygon
+from shapely.geometry import Point as ShapePoint, Polygon as ShapePolygon
+from math import hypot
 
 _SCALES = {
     "overall_score": (0.0, 100.0, "score / 100", True),
@@ -9,7 +10,7 @@ _SCALES = {
     "worst_direction_score": (0.0, 100.0, "score / 100", True),
     "directional_reliability": (0.0, 100.0, "%", True),
     "age_based_ach": (0.0, 10.0, "ACH", True),
-    "mean_air_age_s": (0.0, 600.0, "s", False),
+    "mean_air_age_s": (0.0, 1800.0, "s", False),
     "total_ach": (0.0, 10.0, "ACH", True),
     "direct_outdoor_ach": (0.0, 10.0, "ACH", True),
 }
@@ -41,11 +42,7 @@ def _value(metric, evaluation_room, aggregate, direction):
     if metric == "directional_reliability":
         if not evaluation_room or not evaluation_room.eligible:
             return None, False
-        if direction == "all":
-            return evaluation_room.reliability_score, False
-        item = next((item for item in evaluation_room.directional_scores
-                     if item.wind_direction.value == direction), None)
-        return (100.0 if item.meets_reliability_threshold else 0.0, False) if item and item.meets_reliability_threshold is not None else (None, False)
+        return evaluation_room.reliability_score, False
 
     key = metric
     if direction == "all":
@@ -57,6 +54,8 @@ def _value(metric, evaluation_room, aggregate, direction):
     directional = next((item for item in aggregate.directional_metrics
                         if item.wind_direction.value == direction), None) if aggregate else None
     physical = directional.metrics if directional else None
+    if metric in ("mean_air_age_s", "age_based_ach") and physical is not None and physical.air_age_status.value == "failed":
+        return None, False
     if metric == "mean_air_age_s" and physical is not None and physical.air_age_status.value == "stagnant":
         return None, True
     return (getattr(physical, key, None), False) if physical else (None, False)
@@ -70,7 +69,7 @@ def _metric_status(metric, evaluation_room, aggregate, direction):
     if architectural:
         if evaluation_room is None or not evaluation_room.eligible:
             return "excluded"
-        if direction == "all":
+        if direction == "all" or metric != "directional_score":
             return "complete" if evaluation_room.complete else "incomplete"
         item = next((item for item in evaluation_room.directional_scores
                      if item.wind_direction.value == direction), None)
@@ -82,6 +81,8 @@ def _metric_status(metric, evaluation_room, aggregate, direction):
                         if item.wind_direction.value == direction), None) if aggregate else None
     if directional is None or directional.metrics is None:
         return "unavailable"
+    if metric in ("mean_air_age_s", "age_based_ach"):
+        return directional.metrics.air_age_status.value
     return directional.metrics.metric_status.value
 
 
@@ -135,7 +136,7 @@ def ventilation_overlay_payload(
             "value": value,
             "unbounded": unbounded,
             "metric_status": metric_status,
-            "excluded": value is None and metric in ("overall_score", "directional_score", "worst_direction_score", "directional_reliability"),
+            "excluded": metric_status == "excluded",
             "label": f"{display_name} · " + ("∞" if unbounded else "—" if value is None else f"{value:.1f}")
                       + (" · partial" if metric_status in ("partial", "incomplete") else ""),
             "selected": (str(selected_section_id) == node.id if node.kind is NodeKind.HALLWAY_SECTION
@@ -161,6 +162,32 @@ def ventilation_overlay_payload(
                     sum(point.y for point in points) / len(points),
                 ]
 
+            def opening_normal(first, second, source_id, target_id):
+                dx, dy = second.x - first.x, second.y - first.y
+                length = hypot(dx, dy)
+                if not length:
+                    return None
+                nx, ny = -dy / length, dx / length
+                mx, my = (first.x + second.x) / 2, (first.y + second.y) / 2
+                epsilon = min(length * 0.01, 0.01 * analysis.prepared_network.project_units_per_meter)
+                plus = ShapePoint(mx + nx * epsilon, my + ny * epsilon)
+                minus = ShapePoint(mx - nx * epsilon, my - ny * epsilon)
+                for node_id, sign in ((target_id, 1), (source_id, -1)):
+                    geometry = node_by_id[node_id].geometry
+                    if geometry is None:
+                        continue
+                    shape = ShapePolygon([(point.x, point.y) for point in geometry.points])
+                    on_plus, on_minus = shape.covers(plus), shape.covers(minus)
+                    if on_plus != on_minus:
+                        factor = sign if on_plus else -sign
+                        return [nx * factor, ny * factor]
+                source, target = center(source_id), center(target_id)
+                if source is not None and target is not None:
+                    dot = nx * (target[0] - source[0]) + ny * (target[1] - source[1])
+                    if abs(dot) > 1e-9:
+                        return [nx, ny] if dot > 0 else [-nx, -ny]
+                return None
+
             for flow in physical.airflows:
                 connection = connection_by_id.get(flow.connection_id)
                 if connection is None or connection.geometry is None:
@@ -178,6 +205,7 @@ def ventilation_overlay_payload(
                     "source_center": center(flow.source_node_id),
                     "target_center": center(flow.target_node_id),
                     "orientation": connection.orientation.value if connection.orientation else None,
+                    "opening_normal": opening_normal(first, second, flow.source_node_id, flow.target_node_id),
                     "start": [float(first.x), float(first.y)],
                     "end": [float(second.x), float(second.y)],
                     "airflow_m3_s": float(flow.airflow_m3_s),
@@ -188,7 +216,7 @@ def ventilation_overlay_payload(
     elif metric == "worst_direction_score":
         interpretation = "worst direction"
     elif metric == "directional_reliability":
-        interpretation = "aggregate reliability" if direction == "all" else "selected-direction threshold outcome"
+        interpretation = "aggregate reliability"
     elif metric == "directional_score" and direction == "all":
         interpretation = "aggregate weighted directional mean"
     else:
