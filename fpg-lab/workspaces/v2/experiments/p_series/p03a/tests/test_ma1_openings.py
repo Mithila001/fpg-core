@@ -236,13 +236,13 @@ def test_living_hallway_connectivity(room_types, expected):
         assert execution.details is not None
         assert any(issue.code == "hallway_living_route_unavailable" for issue in execution.details.issues)
         # General accessibility alone is insufficient for extraction validation.
-        from fpg_core.floor_plan_openings.analysis import analyze_floor_plan
+        from fpg_core.geometry_analysis import WallAnalysisConfig, analyze_wall_topology
         from fpg_core.floor_plan_openings.exceptions import OpeningExtractionError
         from fpg_core.floor_plan_openings.validation import validate_generated_floor_plan
 
         assert old.floor_plan is not None
         with pytest.raises(OpeningExtractionError, match="Hallways lack"):
-            validate_generated_floor_plan(source, old.floor_plan, analyze_floor_plan(source, config), config)
+            validate_generated_floor_plan(source, old.floor_plan, analyze_wall_topology(source, WallAnalysisConfig(config.geometry.coordinate_scale, config.geometry.tolerance)), config)
     else:
         assert execution.result.floor_plan is not None
         edges = {frozenset(o.connected_room_ids) for o in execution.result.floor_plan.openings

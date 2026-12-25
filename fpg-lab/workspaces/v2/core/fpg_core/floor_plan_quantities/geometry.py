@@ -10,11 +10,10 @@ from shapely.geometry import Polygon as ShapePolygon
 from shapely.geometry.base import BaseGeometry
 from shapely.ops import unary_union
 
-from ..domain import FloorPlan, OpeningPurpose, OpeningType, RoomType
+from ..domain import AnalyzedWall, FloorPlan, OpeningPurpose, OpeningType, RoomType, WallKind, WallOrientation, WallSide
+from ..geometry_analysis import analyze_wall_topology
 from ..floor_plan_openings import DEFAULT_OPENING_CONFIG
-from ..floor_plan_openings.analysis import analyze_floor_plan
 from ..floor_plan_openings.features.windows import eligible_window_walls
-from ..floor_plan_openings.domain import AnalyzedWall, WallKind, WallOrientation, WallSide
 from .config import DEFAULT_QUANTITIES_CONFIG, FloorPlanQuantitiesConfig
 from .contracts import (
     OpeningGeometry,
@@ -95,7 +94,7 @@ def derive_physical_geometry(
         raise TypeError("floor_plan must be a FloorPlan")
     if not isinstance(config, FloorPlanQuantitiesConfig):
         raise TypeError("config must be a FloorPlanQuantitiesConfig")
-    prepared = analyze_floor_plan(floor_plan, DEFAULT_OPENING_CONFIG)
+    prepared = analyze_wall_topology(floor_plan)
     rooms = {room.id: _room_shape(room) for room in floor_plan.rooms}
     walls = tuple(wall for wall in prepared.walls if not _is_omitted_wall(wall, prepared))
     half = config.wall_thickness / 2

@@ -4,7 +4,8 @@ from dataclasses import replace
 
 from ...domain import OpeningPurpose, OpeningType, RoomId, RoomType
 from ..config import FloorPlanOpeningsConfig
-from ..domain import OpeningDemand, PlacementOption, PreparedFloorPlan, WallKind
+from ..domain import OpeningDemand, PlacementOption
+from ...domain import PreparedFloorPlan, WallKind
 
 
 class InteriorDoorFeature:

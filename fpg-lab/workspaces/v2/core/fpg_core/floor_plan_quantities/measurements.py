@@ -10,7 +10,7 @@ from shapely.geometry.base import BaseGeometry
 from shapely.ops import unary_union
 
 from ..domain import FloorPlan, OpeningPurpose, OpeningType, RoomType
-from ..floor_plan_openings.domain import WallOrientation
+from ..domain import WallOrientation
 from .config import FloorPlanQuantitiesConfig
 from .contracts import (
     ArchitecturalMeasurements,

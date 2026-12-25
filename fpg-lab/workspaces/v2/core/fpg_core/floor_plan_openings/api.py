@@ -3,7 +3,7 @@ from __future__ import annotations
 from time import perf_counter
 
 from ..domain import ExecutionMetadata, ExecutionMode, FeatureExecution
-from .analysis import analyze_floor_plan
+from ..geometry_analysis import WallAnalysisConfig, WallAnalysisError, analyze_wall_topology
 from .config import (
     DimensionConfig,
     FeaturePolicy,
@@ -81,8 +81,13 @@ def generate_openings(
     started_at = perf_counter()
     try:
         validate_request_floor_plan(request.floor_plan, request.config)
-        prepared = analyze_floor_plan(request.floor_plan, request.config)
-    except OpeningInputError as exc:
+        prepared = analyze_wall_topology(
+            request.floor_plan,
+            WallAnalysisConfig(
+                request.config.geometry.coordinate_scale, request.config.geometry.tolerance
+            ),
+        )
+    except (OpeningInputError, WallAnalysisError) as exc:
         result = OpeningGenerationResult(
             status=OpeningGenerationStatus.INVALID_INPUT,
             floor_plan=None,

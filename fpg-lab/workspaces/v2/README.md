@@ -78,6 +78,8 @@ profiles. P-03-A owns requirement presets, profile editing and persistence,
 hallway selection modes, retries, refinement rounds, and result inspection.
 See the [P-03-A manual verification procedure](experiments/p_series/p03a/README.md#manual-verification-in-test-mode).
 
+Shared room-boundary topology is exposed by `fpg_core.geometry_analysis.analyze_wall_topology` and returns the canonical wall contracts from `fpg_core.domain`. Its `WallAnalysisConfig` contains only `coordinate_scale` (default 10, the numeric quantization multiplier) and `tolerance`; architectural unit conversion remains consumer-owned. Opening generation adapts these settings from its existing geometry config.
+
 The V2 snapshot also exposes `fpg_core.floor_plan_quantities.derive_physical_geometry`
 for deriving centered wall footprints, room-facing wall faces, opening extents,
 net room floor geometry and the occupied building footprint from a completed

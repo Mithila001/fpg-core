@@ -8,10 +8,9 @@ from shapely.geometry import LineString
 from shapely.geometry import Polygon as ShapePolygon
 from shapely.ops import unary_union
 
-from ..domain import FloorPlan, OpeningType, Point, Polygon, RoomId, RoomType
+from ..domain import FloorPlan, OpeningType, Point, Polygon, RoomId, RoomType, WallKind, WallOrientation, WallSide
 from ..floor_plan_openings import DEFAULT_OPENING_CONFIG
-from ..floor_plan_openings.analysis import analyze_floor_plan
-from ..floor_plan_openings.domain import WallKind, WallOrientation, WallSide
+from ..geometry_analysis import analyze_wall_topology
 from ..floor_plan_openings.features.windows import eligible_window_walls
 from .config import (
     OpeningCategory,
@@ -141,12 +140,12 @@ def prepare_airflow_network(
     config = VentilationConfig() if config is None else config
     if not isinstance(config, VentilationConfig):
         raise TypeError("config must be a VentilationConfig")
-    opening_config = DEFAULT_OPENING_CONFIG
     try:
-        prepared = analyze_floor_plan(floor_plan, opening_config)
+        prepared = analyze_wall_topology(floor_plan)
     except Exception as exc:
         raise VentilationPreparationError(f"floor plan wall analysis failed: {exc}") from exc
 
+    opening_config = DEFAULT_OPENING_CONFIG
     room_by_id = {room.id: room for room in floor_plan.rooms}
     if len(room_by_id) != len(floor_plan.rooms):
         raise VentilationPreparationError("floor plan contains duplicate room identities")

@@ -63,8 +63,14 @@ from .floor_plan_spec import (
     RoomWidthAxis,
 )
 from .geometry import Point, Polygon, Segment
+from .walls import AnalyzedWall, PreparedFloorPlan, WallKind, WallOrientation, WallSide
 
 __all__ = [
+    "AnalyzedWall",
+    "PreparedFloorPlan",
+    "WallKind",
+    "WallOrientation",
+    "WallSide",
     "BuildableLand",
     "BuildableSpaceErrorCode",
     "BuildableSpaceReferenceData",

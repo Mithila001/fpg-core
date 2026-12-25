@@ -2,10 +2,8 @@
 
 from math import sqrt
 
-from fpg_core.domain import FloorPlan, RoomType
-from fpg_core.floor_plan_openings import DEFAULT_OPENING_CONFIG
-from fpg_core.floor_plan_openings.analysis import analyze_floor_plan
-from fpg_core.floor_plan_openings.domain import WallKind, WallOrientation, WallSide
+from fpg_core.domain import FloorPlan, RoomType, WallKind, WallOrientation, WallSide
+from fpg_core.geometry_analysis import analyze_wall_topology
 from pydantic import TypeAdapter
 from shapely.geometry import LineString, Point, Polygon
 from shapely.ops import unary_union
@@ -26,7 +24,7 @@ def wall_payload(plan, units):
     """Return analyzed centerlines and joined wall footprints in project units."""
     # Analyze room geometry independently of saved opening metadata.
     source = _PLAN.validate_python({**plan, "openings": []})
-    prepared = analyze_floor_plan(source, DEFAULT_OPENING_CONFIG)
+    prepared = analyze_wall_topology(source)
     walls = []
     thickness = 0.15 * units
     half = thickness / 2

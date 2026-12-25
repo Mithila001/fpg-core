@@ -6,17 +6,14 @@ from typing import Any
 
 from ortools.sat.python import cp_model
 
+from ..domain import AnalyzedWall, PreparedFloorPlan, WallKind, WallOrientation
 from ..domain import OpeningPurpose, OpeningType, RoomId, RoomType
 from .config import FloorPlanOpeningsConfig
 from .constraints import OPENING_CONSTRAINT_TYPES
 from .constraints.base import OpeningConstraint
 from .domain import (
-    AnalyzedWall,
     OpeningDemand,
     PlacementOption,
-    PreparedFloorPlan,
-    WallKind,
-    WallOrientation,
     physical_wall_key,
 )
 from .exceptions import OpeningConfigurationError

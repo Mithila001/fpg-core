@@ -11,7 +11,7 @@ from ..domain import (
     Point,
     RoomId,
 )
-from .domain import WallOrientation
+from ..domain import WallOrientation
 from .model import BuiltOpeningModel, PlacementVariables
 
 

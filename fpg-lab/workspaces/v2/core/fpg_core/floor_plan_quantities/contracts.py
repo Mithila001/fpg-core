@@ -9,7 +9,7 @@ from typing import Literal
 from shapely.geometry.base import BaseGeometry
 
 from ..domain import FloorPlan, FloorPlanOpening, RoomId, RoomType
-from ..floor_plan_openings.domain import AnalyzedWall
+from ..domain import AnalyzedWall
 from .config import FloorPlanQuantitiesConfig
 
 

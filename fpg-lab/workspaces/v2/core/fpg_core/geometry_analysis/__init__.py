@@ -1,3 +1,5 @@
+from .wall_analysis import analyze_wall_topology
+from .wall_config import WallAnalysisConfig, WallAnalysisError
 """Shared physical geometry measurements, independent of feature policy."""
 
 from .api import (
@@ -24,6 +26,9 @@ from .api import (
 from .traffic import WalkingNavigation, WalkingRoute
 
 __all__ = [
+    "analyze_wall_topology",
+    "WallAnalysisConfig",
+    "WallAnalysisError",
     "WalkingNavigation",
     "WalkingRoute",
     "DirectionalExposure",
