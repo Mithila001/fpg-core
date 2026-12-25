@@ -65,10 +65,6 @@ tolerance `1e-5 m³/s`, relative tolerance `1e-4`, and pressure regularization
 `1e-4 Pa`. At each enclosed node the convergence test is
 `|residual| <= absolute_tolerance + relative_tolerance * sum(abs(incident flows))`.
 `minimum_damping` defaults to `1/1024` and bounds backtracking.
-The Newton system is symmetrically diagonally scaled before each linear solve
-to reduce conditioning problems when incident opening conductances vary greatly.
-If a component fails numerically, its reported maximum conservation residual
-includes the last evaluated residual for that component.
 
 `PhysicalMetricsConfig` defaults to a stagnant-flow threshold of `1e-10 m³/s`
 and a pressure conservation residual threshold of `1e-4 m³/s`.
