@@ -14,12 +14,26 @@ python .agents/toolkit/cli.py run --code "import sys; print(sys.executable)"
 python .agents/toolkit/cli.py --cwd fpg-lab run --module fpg_lab -- --help
 ```
 
-Use each subcommand's --help for arguments. --cwd precedes the subcommand and is relative to the repository root. File arguments are relative to that working directory. Data supports UTF-8 JSON and gzip JSON, not arbitrary binary formats. Schema inspection samples the first few entries per container; increase --limit or navigate using --pointer to inspect more. --value prints at most 8000 characters and may truncate JSON. Avoid printing secrets. JSON files are loaded into memory.
+Use each subcommand's --help for arguments. --cwd precedes the subcommand and is relative to the repository root. File arguments are relative to that working directory. Data supports UTF-8 JSON, gzip, zlib, bzip2 and XZ/LZMA JSON. Compression is selected by suffix or recognized gzip/bzip2/XZ header; use .zlib for zlib. Invalid pointers report the current path and available keys or array length. Schema inspection samples the first few entries per container; increase --limit or navigate using --pointer to inspect more. --value prints at most 8000 characters and may truncate JSON. Avoid printing secrets. JSON files are loaded into memory.
 
 Module inspection imports code in the selected interpreter; imports may have side effects. It does not activate project-specific runtime bootstraps. Use the existing project launcher through run --module when required. The run command executes supplied Python code, inherits stdout/stderr, propagates exit status and applies a timeout (default 60 seconds). It is not a sandbox; follow repository permissions and do not execute unauthorized writes or network actions. No dependency installation, Git mutations or project-specific replay logic is provided.
 
 Inspect actual schemas before assuming fields. Read the real consumer loading path before reconstructing domain objects. On failure, inspect the traceback and retry only after a justified correction. Keep temporary files under .agents/toolkit/scratch/ unless the actual runtime requires a different location; clean those up explicitly.
 
+## Import context and live objects
+
+Repeat --python-path before the subcommand to add directories relative to --cwd, in priority order. The same paths are applied to module inspection and passed to child Python via PYTHONPATH (Python's script directory or current directory can still take precedence in a child). Prefer existing runtime launchers when they do more than configure imports.
+
+```sh
+python .agents/toolkit/cli.py --cwd workspace --python-path core module example
+python .agents/toolkit/cli.py --cwd workspace --python-path core run --code "import example; print(example.__file__)"
+python .agents/toolkit/cli.py run --code "from cli import inspect_object, emit; emit(inspect_object({'items': [1, 2]}))"
+```
+
+Import inspect_object and emit from cli inside toolkit-run code to inspect live dictionaries, dataclasses, enums, common collections and objects with instance dictionaries. Output is bounded by depth, per-container item count and a traversal budget; cycles are marked. It is a structural summary, not serialization, and does not enumerate properties or arbitrary slots. Use reusable scratch scripts for repeated probes.
+
 ## Smoke checks
 
 Run environment, repository, module json --member loads, and run --code "print(123)" using the intended interpreter. Inspect an existing small JSON file and confirm that an invalid pointer returns a nonzero status. These checks need no generated floor plans or additional packages.
+
+Also check each compressed format using small local fixtures, repeated --python-path with a local module, a missing member, and inspect_object on a cyclic object and a dataclass. Clean up fixtures afterward.
