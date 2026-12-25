@@ -600,7 +600,7 @@ def register_pages(*, standalone=False):
                         ventilation_show_labels = ui.checkbox("Show metric labels", value=False).props("dense")
                     with ui.expansion("Visualization appearance", icon="tune").classes("w-full"):
                         with ui.row().classes("w-full items-center gap-3 flex-wrap"):
-                            ventilation_opacity = ui.slider(min=0.1, max=0.85, step=0.05, value=0.42).props("label").classes("w-40")
+                            ventilation_opacity = ui.slider(min=0.1, max=0.85, step=0.05, value=0.72).props("label").classes("w-40")
                             ui.label("Volume opacity").classes("text-xs")
                             ventilation_follow_wall = ui.checkbox("Follow wall cutaway", value=True).props("dense")
                             ventilation_height = ui.slider(

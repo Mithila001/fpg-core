@@ -144,6 +144,30 @@ def ventilation_overlay_payload(
             "show_label": True,
         })
 
+    # Visual continuity is independent of the selected wind direction.
+    # Use only actual internal network passages, never shared solid walls.
+    volume_ids = {volume["id"] for volume in volumes
+                  if volume["value"] is not None or volume["unbounded"]}
+    blends = []
+    for connection in analysis.prepared_network.connections:
+        if (connection.start_node_id not in volume_ids
+                or connection.end_node_id not in volume_ids
+                or connection.geometry is None
+                or connection.category.value not in (
+                    "internal_door", "bathroom_door", "attached_bathroom_door",
+                    "cased_opening", "virtual_hallway_passage")
+                or connection.availability_factor <= 0):
+            continue
+        first, second = connection.geometry
+        blends.append({
+            "start_id": connection.start_node_id,
+            "end_id": connection.end_node_id,
+            "start": [float(first.x), float(first.y)],
+            "end": [float(second.x), float(second.y)],
+            "height_m": float(connection.height_m),
+            "strength": float(connection.availability_factor),
+        })
+
     flows = []
     if direction != "all":
         directional = next(item for item in analysis.directions if item.wind_direction.value == direction)
@@ -236,6 +260,7 @@ def ventilation_overlay_payload(
         "ceiling_height_m": (analysis.prepared_network.preparation_config.ceiling_height_m
                              if analysis.prepared_network.preparation_config is not None else None),
         "volumes": volumes,
+        "blends": blends,
         "flows": flows,
         "selected_room_id": None if selected_room_id is None else str(selected_room_id),
         "selected_section_id": None if selected_section_id is None else str(selected_section_id),

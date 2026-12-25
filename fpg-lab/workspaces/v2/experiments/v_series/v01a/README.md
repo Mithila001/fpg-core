@@ -103,7 +103,10 @@ texture. The vertical and boundary fades are styling, not spatial ventilation
 calculations. Volume height follows the wall cutaway by default, capped at the
 physical ceiling height; disable Follow wall cutaway for manual height control.
 The layered approximation avoids ray marching but may show bands at shallow
-viewing angles. Score and reliability colors use a fixed
+viewing angles. Four-layer visual bridges at actual internal openings and virtual
+hallway passages soften color transitions, weighted by opening availability and
+capped at opening height. These bridges are illustrative, not local airflow
+predictions. The default volume opacity is 0.72. Score and reliability colors use a fixed
 0–100 scale, ACH uses a fixed 0–10 ACH scale, and mean air age uses a reversed
 0–1800 second scale. Values outside a physical scale clamp to its color endpoint;
 unbounded age is marked with the worst-performance red. Failed or excluded
