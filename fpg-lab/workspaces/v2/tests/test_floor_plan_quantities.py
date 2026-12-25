@@ -69,6 +69,7 @@ def test_centered_exterior_walls_and_net_room_geometry():
 
     result = derive_physical_geometry(plan)
 
+    assert result.coordinate_scale == 10
     assert result.walls
     assert result.wall_footprint.area > 0
     assert result.floor_level_wall_footprint.area < result.wall_footprint.area

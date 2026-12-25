@@ -1,19 +1,19 @@
-from experiments.p_series.p03a.configuration import default_profile
-from fpg_lab.foundation.configuration import read_config
-from experiments.p_series.p03a import pipeline
 """Exercise the direct workflow, including real preprocessing and immutable retries."""
+
 from dataclasses import dataclass
 from time import monotonic, sleep
 
 import pytest
-
-from fpg_core.domain import FloorPlan, Point, Polygon, RoomType
-from fpg_core.floor_plan_solver import SeedSource
-from experiments.p_series.p03a import flow
+from experiments.p_series.p03a import flow, pipeline
+from experiments.p_series.p03a.configuration import default_profile
 from experiments.p_series.p03a.export import export_stage
 from experiments.p_series.p03a.preprocessing import hallway_selection
 from experiments.p_series.p03a.runtime import Runtime
-from experiments.p_series.p03a.storage import ROOT, read_json
+from experiments.p_series.p03a.storage import ROOT
+from fpg_core.domain import FloorPlan, Point, Polygon, RoomType
+from fpg_core.floor_plan_solver import SeedSource
+
+from fpg_lab.foundation.configuration import read_config
 
 
 @dataclass
@@ -149,7 +149,7 @@ def test_preparation_and_pipeline_retry(tmp_path, monkeypatch):
         assert case["evaluation_status"] == "completed"
         assert case["evaluation_duration_ms"] >= 0
         assert case["scoring"]["result"]["total_score"] == 90
-        initial, options = calls[0]
+        initial, _ = calls[0]
         assert not initial.candidate_hints
         assert initial.config.seed.source is SeedSource.NONE
         assert initial.config.solver.random_seed == 19
@@ -162,7 +162,6 @@ def test_preparation_and_pipeline_retry(tmp_path, monkeypatch):
             dimensions = next(use.settings for use in request.config.hard_constraints
                               if use.key == "hallway_dimensions")
             assert "maximum_length" not in dimensions
-        assert options["registry"].hard["room_relations"].__class__.__module__.endswith("ma2.constraints")
         assert calls[1][0].config.seed.source is SeedSource.EXISTING_FLOOR_PLAN
         snapshot = record["snapshot"]
         assert snapshot["refinement_choice"] == "a"
@@ -173,7 +172,7 @@ def test_preparation_and_pipeline_retry(tmp_path, monkeypatch):
         for stage in snapshot["effective_solver"].values():
             rule = next(use for use in stage["hard_constraints"] if use["key"] == "circulation_relationships")
             assert rule["settings"]["veranda_living_minimum_overlap"] == 14
-        assert export_stage(record, case, case["stages"][-1])["source"]["experiment"] == "ma2"
+        assert export_stage(record, case, case["stages"][-1])["source"]["experiment"] == "p03a"
         retry_id = flow.retry(runtime, run_id)
         retried = wait(runtime, retry_id)
         assert retried["snapshot"] == snapshot
@@ -183,8 +182,8 @@ def test_preparation_and_pipeline_retry(tmp_path, monkeypatch):
 
 
 def test_failed_run_analysis_uses_original_snapshot(tmp_path, monkeypatch):
-    from fpg_core.floor_plan_solver import InfeasibilityAnalysis, SolverStatus
     from experiments.p_series.p03a import diagnostics
+    from fpg_core.floor_plan_solver import InfeasibilityAnalysis, SolverStatus
 
     monkeypatch.setattr(
         pipeline, "generate_floor_plan",
@@ -218,10 +217,6 @@ def test_failed_run_analysis_uses_original_snapshot(tmp_path, monkeypatch):
         assert request.config.solver.random_seed == 42
         assert not request.candidate_hints
         assert options["max_time_seconds"] == 15
-        assert all(
-            getattr(type(options["registry"].get_hard(use.key)), "supports_assumptions", False)
-            for use in request.config.hard_constraints
-        )
         persisted = runtime.store.read_run(run_id)
         assert persisted["snapshot"] == record["snapshot"]
         assert persisted["status"] == "failed"

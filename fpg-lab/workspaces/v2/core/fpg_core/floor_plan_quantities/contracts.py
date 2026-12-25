@@ -8,8 +8,7 @@ from typing import Literal
 
 from shapely.geometry.base import BaseGeometry
 
-from ..domain import FloorPlan, FloorPlanOpening, RoomId, RoomType
-from ..domain import AnalyzedWall
+from ..domain import AnalyzedWall, FloorPlan, FloorPlanOpening, RoomId, RoomType
 from .config import FloorPlanQuantitiesConfig
 
 
@@ -48,6 +47,7 @@ class PhysicalFloorPlanGeometry:
     room_floor_geometry: dict[RoomId, BaseGeometry]
     building_footprint: BaseGeometry
     wall_height: float
+    coordinate_scale: int = 10
 
 
 @dataclass(frozen=True, slots=True)

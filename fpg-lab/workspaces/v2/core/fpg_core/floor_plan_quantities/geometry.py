@@ -10,7 +10,16 @@ from shapely.geometry import Polygon as ShapePolygon
 from shapely.geometry.base import BaseGeometry
 from shapely.ops import unary_union
 
-from ..domain import AnalyzedWall, FloorPlan, OpeningPurpose, OpeningType, RoomType, WallKind, WallOrientation, WallSide
+from ..domain import (
+    AnalyzedWall,
+    FloorPlan,
+    OpeningPurpose,
+    OpeningType,
+    RoomType,
+    WallKind,
+    WallOrientation,
+    WallSide,
+)
 from ..geometry_analysis import (
     analyze_wall_topology,
     matching_walls_for_opening,
@@ -252,6 +261,7 @@ def derive_physical_geometry(
         floor_rooms[room_id] = room_geometry
     occupied = unary_union([*rooms.values(), joined]) if rooms else joined
     return PhysicalFloorPlanGeometry(
+        coordinate_scale=prepared.scale,
         walls=tuple(
             WallGeometry(wall, shape)
             for wall, shape in zip(walls, wall_shapes[: len(walls)], strict=True)

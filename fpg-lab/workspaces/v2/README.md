@@ -88,7 +88,9 @@ for deriving centered wall footprints, room-facing wall faces, opening extents,
 net room floor geometry and the occupied building footprint from a completed
 `FloorPlan`. Horizontal dimensions use project units at 10 units per metre;
 vertical dimensions use metres. Configuration defaults and constraints are
-defined by `FloorPlanQuantitiesConfig`. The call does not modify the input and
+defined by `FloorPlanQuantitiesConfig`. The returned
+`PhysicalFloorPlanGeometry.coordinate_scale` reports the topology quantization
+scale used by its wall coordinates. The call does not modify the input and
 raises `FloorPlanQuantityError` when an opening cannot be matched uniquely to a
 wall. Opening matching uses physical wall geometry and room membership, without
 enforcing opening-generation eligibility policies. `measure_architecture(floor_plan, geometry, config)` returns floor-area
