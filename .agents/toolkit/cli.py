@@ -1,6 +1,11 @@
 """Small, standard-library development toolkit. Run with the intended Python."""
 import argparse
 import gzip
+import bz2
+import lzma
+import zlib
+from dataclasses import fields, is_dataclass
+from enum import Enum
 import importlib
 import inspect
 import itertools
@@ -33,31 +38,105 @@ def git(*args):
     ).strip()
 
 
-def schema(value, depth, limit):
-    result = {"type": type(value).__name__}
-    if isinstance(value, (dict, list)):
-        result["length"] = len(value)
-        if depth:
-            if isinstance(value, dict):
-                result["fields"] = {
-                    k: schema(v, depth - 1, limit)
-                    for k, v in itertools.islice(value.items(), limit)
-                }
+def inspect_object(value, depth=2, limit=8):
+    """Return a bounded structural summary without evaluating properties."""
+    if not 0 <= depth <= 6 or not 1 <= limit <= 50:
+        raise ValueError("depth must be 0..6 and limit 1..50")
+    budget = 500
+
+    def visit(obj, remaining, ancestors):
+        nonlocal budget
+        budget -= 1
+        result = {"type": type(obj).__name__}
+        if budget < 0:
+            return {"truncated": True}
+        if isinstance(obj, Enum):
+            result["member"] = obj.name
+            return result
+        if isinstance(obj, (str, bytes)):
+            result["length"] = len(obj)
+            return result
+        if obj is None or isinstance(obj, (bool, int, float, complex)):
+            return result
+        if id(obj) in ancestors:
+            result["cycle"] = True
+            return result
+        if isinstance(obj, (list, tuple, set, frozenset)):
+            result["length"] = len(obj)
+            if remaining:
+                result["items"] = [visit(v, remaining - 1, ancestors | {id(obj)})
+                                   for v in itertools.islice(obj, limit)]
+                result["omitted"] = max(0, len(obj) - limit)
+            return result
+        if isinstance(obj, dict):
+            entries = obj
+        elif is_dataclass(obj) and not isinstance(obj, type):
+            entries = {f.name: getattr(obj, f.name) for f in fields(obj)} if remaining else {}
+        elif not isinstance(obj, type) and hasattr(obj, "__dict__"):
+            entries = vars(obj)
+        else:
+            return result
+        result["length"] = len(entries)
+        if remaining:
+            result["fields"] = {
+                str(k): visit(v, remaining - 1, ancestors | {id(obj)})
+                for k, v in itertools.islice(entries.items(), limit)
+            }
+            result["omitted"] = max(0, len(entries) - limit)
+        return result
+
+    return visit(value, depth, set())
+
+
+def read_data(path):
+    raw = path.read_bytes()
+    suffix = path.suffix.lower()
+    try:
+        if suffix == ".gz" or raw.startswith(b"\x1f\x8b"):
+            raw = gzip.decompress(raw)
+        elif suffix == ".bz2" or raw.startswith(b"BZh"):
+            raw = bz2.decompress(raw)
+        elif suffix in (".xz", ".lzma") or raw.startswith(b"\xfd7zXZ\x00"):
+            raw = lzma.decompress(raw)
+        elif suffix == ".zlib":
+            raw = zlib.decompress(raw)
+        return json.loads(raw.decode("utf-8-sig"))
+    except (ValueError, OSError, EOFError, zlib.error, lzma.LZMAError) as exc:
+        raise ValueError(f"Cannot decode {path.name} as JSON or supported compressed JSON") from exc
+
+
+def select_pointer(value, pointer):
+    if not pointer:
+        return value
+    if not pointer.startswith("/"):
+        raise ValueError("JSON Pointer must start with /")
+    current = ""
+    for part in pointer[1:].split("/"):
+        key = part.replace("~1", "/").replace("~0", "~")
+        try:
+            if isinstance(value, list):
+                if not key.isascii() or not key.isdecimal() or (len(key) > 1 and key[0] == "0"):
+                    raise ValueError("Expected a nonnegative array index")
+                value = value[int(key)]
             else:
-                result["items"] = [schema(v, depth - 1, limit) for v in value[:limit]]
-            result["omitted"] = max(0, len(value) - limit)
-    elif isinstance(value, str):
-        result["length"] = len(value)
-    return result
+                value = value[key]
+        except (KeyError, IndexError, TypeError, ValueError) as exc:
+            available = (list(itertools.islice(value, 20)) if isinstance(value, dict)
+                         else f"array length {len(value)}" if isinstance(value, list)
+                         else type(value).__name__)
+            raise ValueError(f"At {current or '/'}: cannot select {key!r}; available: {available}") from exc
+        current += "/" + part
+    return value
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cwd", default=".", help="Repository-relative execution directory")
+    parser.add_argument("--python-path", action="append", default=[], help="Extra import directory relative to --cwd; repeat in priority order")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("environment")
     commands.add_parser("repository")
-    data = commands.add_parser("data", help="Inspect JSON or gzip-compressed JSON")
+    data = commands.add_parser("data", help="Inspect JSON or gzip, zlib, bzip2, XZ/LZMA compressed JSON")
     data.add_argument("file")
     data.add_argument("--pointer", default="", help="JSON Pointer, e.g. /cases/0")
     data.add_argument("--depth", type=int, choices=range(0, 7), default=2)
@@ -75,8 +154,12 @@ def main():
     run.add_argument("args", nargs=argparse.REMAINDER)
     args = parser.parse_args()
     os.chdir(inside(ROOT / args.cwd))
-    if str(Path.cwd()) not in sys.path:
-        sys.path.insert(0, str(Path.cwd()))
+    paths = [str(inside(p)) for p in args.python_path]
+    for p in paths:
+        if not Path(p).is_dir():
+            raise ValueError(f"Import directory does not exist: {p}")
+    paths = list(dict.fromkeys([*paths, str(Path.cwd()), str(Path(__file__).resolve().parent)]))
+    sys.path[:] = paths + [p for p in sys.path if p not in paths]
     if args.command == "environment":
         emit({"os": platform.platform(), "python": sys.version,
               "executable": sys.executable, "prefix": sys.prefix,
@@ -88,24 +171,22 @@ def main():
               "status": git("status", "--short")})
     elif args.command == "data":
         path = inside(args.file)
-        opener = gzip.open if path.suffix == ".gz" else open
-        with opener(path, "rt", encoding="utf-8-sig") as stream:
-            value = json.load(stream)
-        if args.pointer:
-            if not args.pointer.startswith("/"):
-                raise ValueError("JSON Pointer must start with /")
-            for part in args.pointer[1:].split("/"):
-                key = part.replace("~1", "/").replace("~0", "~")
-                value = value[int(key)] if isinstance(value, list) else value[key]
+        value = select_pointer(read_data(path), args.pointer)
         if args.value:
             print(json.dumps(value, ensure_ascii=True)[:8000])
         else:
-            emit(schema(value, args.depth, args.limit))
+            emit(inspect_object(value, args.depth, args.limit))
     elif args.command == "module":
-        obj = importlib.import_module(args.name)
+        try:
+            obj = importlib.import_module(args.name)
+        except ImportError as exc:
+            raise ImportError(f"Cannot import {args.name!r}; interpreter={sys.executable}; cwd={Path.cwd()}; import paths={sys.path}") from exc
         if args.member:
             for part in args.member.split("."):
-                obj = getattr(obj, part)
+                try:
+                    obj = getattr(obj, part)
+                except AttributeError as exc:
+                    raise AttributeError(f"Missing member {part!r}; available: {[n for n in dir(obj) if not n.startswith(chr(95))][:30]}") from exc
         members = []
         for name, member in vars(obj).items() if hasattr(obj, "__dict__") else []:
             if name.startswith("_") or not (inspect.isfunction(member) or inspect.isclass(member)):
@@ -135,8 +216,11 @@ def main():
         extra = args.args
         if extra and extra[0] == "--":
             extra = extra[1:]
+        inherited = os.environ.get("PYTHONPATH")
+        pythonpath = os.pathsep.join(paths + ([inherited] if inherited else []))
         return subprocess.run(command + extra, timeout=args.timeout,
-                              env={**os.environ, "PYTHONIOENCODING": "utf-8"}).returncode
+                              env={**os.environ, "PYTHONIOENCODING": "utf-8",
+                                   "PYTHONPATH": pythonpath}).returncode
     return 0
 
 
