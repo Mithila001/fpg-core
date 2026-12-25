@@ -45,16 +45,21 @@ Post-processing does not inherit or revalidate solver constraints.
   config type, appear once, and follow prerequisites. A required failure terminates
   the profile; `validate_after` checks the mutated plan immediately.
 - The built-in profile uses `remove_placeholder_rooms`, `grid_snap`,
-  `veranda_expansion`, `wall_extension`, `hallway_merge`, and `rectilinear_simplification` in that order.
+  `veranda_expansion`, `wall_extension`, `exterior_boundary_regularization`,
+  `hallway_merge`, and `rectilinear_simplification` in that order.
   It rejects plans that already contain
   openings; `remove_placeholder_rooms` and `grid_snap` are required and validated.
 - `PlaceholderRemovalConfig` and `RectilinearSimplificationConfig` have no tuning.
-  `VerandaExpansionConfig(enabled=True, max_area_excess=0.05, max_width_excess=0.05)`
-  controls the separate `veranda_expansion` processor. It extends the veranda along
-  an existing living-room wall, preserving its end cross-section and stopping at
-  that wall's endpoints, room obstacles, the floor boundary, or specification
-  limits. The excess settings are fractions above the specified maxima. It needs
-  a room specification and can be disabled independently of wall repair.
+  `VerandaExpansionConfig(enabled=True, max_area_excess=0.05,
+  max_width_excess=0.05, min_expansion_width=10)` controls the separate
+  `veranda_expansion` processor. It extends the veranda along an existing
+  living-room wall, preserving its end cross-section and stopping at that wall's
+  endpoints, room obstacles, the floor boundary, or specification limits. The
+  minimum is the transverse width of each contiguous veranda section, measured
+  perpendicular to expansion; it does not limit expansion distance. By default,
+  sections narrower than 10 project units are skipped. The excess settings are
+  fractions above the specified maxima. It needs a room specification and can be
+  disabled independently of wall repair.
   Where the veranda reaches a living-room corner, it can also extend around
   that corner along the adjoining wall using the available veranda section.
   Expansion chooses the furthest valid endpoint on the effective numeric grid.

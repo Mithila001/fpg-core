@@ -70,6 +70,8 @@ class VerandaExpansionProcessor(FloorPlanProcessor):
                         if not contacts:
                             sections = [line for line in sections
                                         if line.distance(Point(corner)) <= tolerance]
+                        sections = [line for line in sections
+                                    if line.length + tolerance >= config.min_expansion_width]
                         if not sections:
                             continue
 

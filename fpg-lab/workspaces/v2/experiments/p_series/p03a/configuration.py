@@ -210,6 +210,9 @@ def upgrade_profile(payload, default):
         index = next((i for i, item in enumerate(processors)
                       if item["processor_id"] == "wall_extension"), len(processors))
         processors.insert(index, deepcopy(template))
+    veranda = next(item for item in processors
+                   if item["processor_id"] == "veranda_expansion")
+    veranda["config"].setdefault("min_expansion_width", 10)
     if not any(item["processor_id"] == "exterior_boundary_regularization" for item in processors):
         template = next(item for item in default["post_processing"]["processors"]
                         if item["processor_id"] == "exterior_boundary_regularization")

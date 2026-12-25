@@ -336,13 +336,16 @@ def test_living_hallway_per_wall_preference_upgrade(tmp_path):
         assert upgrade_profile(upgraded, default) == upgraded
 
 
-def test_veranda_expansion_upgrade_and_codec(tmp_path):
+def test_veranda_expansion_upgrade_and_codec():
     from copy import deepcopy
-    from experiments.p_series.p03a.configuration import upgrade_profile
+    from experiments.p_series.p03a.configuration import default_profile, upgrade_profile
+    from fpg_core.floor_plan_post_processing import decode_post_processing_profile
 
-    default = Store(tmp_path).profile("research-default")
+    default = default_profile()
     old = deepcopy(default)
     processors = old["post_processing"]["processors"]
+    veranda = next(item for item in processors if item["processor_id"] == "veranda_expansion")
+    veranda["config"].pop("min_expansion_width", None)
     processors[:] = [item for item in processors if item["processor_id"] not in
                      ("veranda_expansion", "exterior_boundary_regularization")]
     upgraded = upgrade_profile(old, default)
@@ -350,14 +353,22 @@ def test_veranda_expansion_upgrade_and_codec(tmp_path):
     assert ids.index("veranda_expansion") + 1 == ids.index("wall_extension")
     assert ids.index("wall_extension") + 1 == ids.index("exterior_boundary_regularization")
     assert ids.index("exterior_boundary_regularization") + 1 == ids.index("hallway_merge")
-    with RuntimeContext(tmp_path) as runtime:
-        validated = runtime.validate_profile(upgraded)
-        use = next(item for item in validated.config.post_processing.processors
-                   if item.processor_id == "veranda_expansion")
-        assert use.config.enabled
-        regularization = next(item for item in validated.config.post_processing.processors
-                              if item.processor_id == "exterior_boundary_regularization")
-        assert regularization.config.general_max_expansion == 5
+    decoded = decode_post_processing_profile(upgraded["post_processing"])
+    use = next(item for item in decoded.processors
+               if item.processor_id == "veranda_expansion")
+    assert use.config.enabled
+    assert use.config.min_expansion_width == 10
+    regularization = next(item for item in decoded.processors
+                          if item.processor_id == "exterior_boundary_regularization")
+    assert regularization.config.general_max_expansion == 5
+
+    configured = deepcopy(default)
+    next(item for item in configured["post_processing"]["processors"]
+         if item["processor_id"] == "veranda_expansion")["config"]["min_expansion_width"] = 14
+    preserved = upgrade_profile(configured, default)
+    use = next(item for item in preserved["post_processing"]["processors"]
+               if item["processor_id"] == "veranda_expansion")
+    assert use["config"]["min_expansion_width"] == 14
 
 
 def test_opening_access_policy_upgrade_preserves_historical_profile(tmp_path):

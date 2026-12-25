@@ -90,6 +90,7 @@ class VerandaExpansionConfig:
     enabled: bool = True
     max_area_excess: float = 0.05
     max_width_excess: float = 0.05
+    min_expansion_width: float = 10.0
 
 
 @dataclass(frozen=True)

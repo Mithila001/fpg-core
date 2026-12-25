@@ -481,6 +481,7 @@ class ProcessorBaseDocument(StrictModel):
 
 class VerandaExpansionSettingsDocument(StrictModel):
     enabled: bool = True
+    min_expansion_width: float = Field(default=10, ge=0, allow_inf_nan=False)
     max_area_excess: float = Field(default=0.05, ge=0, allow_inf_nan=False)
     max_width_excess: float = Field(default=0.05, ge=0, allow_inf_nan=False)
 

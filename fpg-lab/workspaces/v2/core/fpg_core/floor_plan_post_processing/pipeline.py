@@ -87,7 +87,8 @@ def _validate_processor_config(config: object) -> None:
     if isinstance(config, VerandaExpansionConfig) and (
         type(config.enabled) is not bool or any(
             not math.isfinite(value) or value < 0
-            for value in (config.max_area_excess, config.max_width_excess)
+            for value in (config.min_expansion_width, config.max_area_excess,
+                          config.max_width_excess)
         )
     ):
         raise ConfigurationError("invalid veranda expansion limits")
