@@ -587,3 +587,21 @@ def test_garage_retains_network_metrics_but_has_no_room_assessment():
     analysis = ventilation_analysis.analyze_prepared_airflow_network(prepared)
     assert all(room.room_type is not RoomType.GARAGE for room in analysis.rooms)
     assert any(node.room_type is RoomType.GARAGE for node in analysis.prepared_network.nodes)
+
+
+def test_owner_only_living_veranda_window_connects_to_veranda():
+    living = FloorPlanRoom(RoomId("living"), RoomType.LIVING_ROOM, "Living", rectangle(0, 10, 30, 40))
+    veranda = FloorPlanRoom(RoomId("veranda"), RoomType.VERANDA, "Veranda", rectangle(0, 0, 30, 10))
+    window = FloorPlanOpening(OpeningId("shared-window"), OpeningType.WINDOW,
+                              OpeningPurpose.DAYLIGHT, Point(10, 10), Point(18, 10), (living.id,))
+    plan = FloorPlan(rectangle(0, 0, 30, 40), [living, veranda], [window])
+    network = prepare_airflow_network(plan)
+    connection = next(c for c in network.connections if c.opening_id == "shared-window")
+    assert connection.category is OpeningCategory.GENERAL_WINDOW
+    assert {connection.start_node_id, connection.end_node_id} == {
+        node.id for node in network.nodes if node.room_id in (living.id, veranda.id)
+    }
+    assert connection.orientation is None
+    from fpg_core.floor_plan_ventilation.exceptions import VentilationPreparationError
+    with pytest.raises(VentilationPreparationError, match="room association disagrees"):
+        prepare_airflow_network(replace(plan, openings=[replace(window, connected_room_ids=(veranda.id,))]))

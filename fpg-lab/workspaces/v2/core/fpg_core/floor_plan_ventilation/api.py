@@ -8,10 +8,11 @@ from shapely.geometry import LineString
 from shapely.geometry import Polygon as ShapePolygon
 from shapely.ops import unary_union
 
-from ..domain import FloorPlan, Point, Polygon, RoomId, RoomType
+from ..domain import FloorPlan, OpeningType, Point, Polygon, RoomId, RoomType
 from ..floor_plan_openings import DEFAULT_OPENING_CONFIG
 from ..floor_plan_openings.analysis import analyze_floor_plan
 from ..floor_plan_openings.domain import WallKind, WallOrientation, WallSide
+from ..floor_plan_openings.features.windows import eligible_window_walls
 from .config import (
     OpeningCategory,
     VentilationConfig,
@@ -262,8 +263,18 @@ def prepare_airflow_network(
         wall = matches[0]
         if any(room_id not in room_by_id for room_id in opening.connected_room_ids):
             raise VentilationPreparationError(f"opening {opening.id} references an unknown room")
-        if len(opening.connected_room_ids) != len(wall.room_ids) or set(opening.connected_room_ids) != set(wall.room_ids):
-            raise VentilationPreparationError(f"opening {opening.id} room association disagrees with its wall")
+        # Windows store their owner, not necessarily both physical endpoints.
+        if opening.opening_type is OpeningType.WINDOW:
+            if (len(opening.connected_room_ids) != 1
+                    or wall not in eligible_window_walls(
+                        prepared, opening_config, opening.connected_room_ids[0]
+                    )):
+                raise VentilationPreparationError(f"opening {opening.id} room association disagrees with its wall")
+            endpoint_room_ids = wall.room_ids
+        else:
+            if len(opening.connected_room_ids) != len(wall.room_ids) or set(opening.connected_room_ids) != set(wall.room_ids):
+                raise VentilationPreparationError(f"opening {opening.id} room association disagrees with its wall")
+            endpoint_room_ids = opening.connected_room_ids
         room_types = tuple(room_by_id[room_id].room_type for room_id in opening.connected_room_ids)
         category = classify_opening(opening.opening_type, opening.purpose, room_types)
         width_m = hypot(opening.end.x - opening.start.x, opening.end.y - opening.start.y) / scale
@@ -273,7 +284,7 @@ def prepare_airflow_network(
         availability = config.availability_factor(category)
         area = width_m * height
         endpoints = []
-        for room_id in opening.connected_room_ids:
+        for room_id in endpoint_room_ids:
             if room_by_id[room_id].room_type is RoomType.VERANDA:
                 endpoints.append(room_node_ids[room_id][0])
             elif room_by_id[room_id].room_type is RoomType.HALLWAY:
