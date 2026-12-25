@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from ..domain import ExecutionMode
 from .config import EvaluatorRule, ScoringConfig
 from .context import ScoringContext, ScoringContextFactory
 from .exceptions import EvaluatorExecutionError
@@ -41,13 +40,13 @@ class CandidateScoreManager:
         self,
         scoring_input: CandidateScoringInput,
         *,
-        mode: ExecutionMode = ExecutionMode.PRODUCTION,
+        include_details: bool = False,
     ) -> ScoringResult:
-        if not isinstance(mode, ExecutionMode):
-            raise TypeError("mode must be an ExecutionMode instance.")
+        if not isinstance(include_details, bool):
+            raise TypeError("include_details must be a boolean.")
 
         validate_scoring_input(scoring_input)
-        context = replace(self._context_factory.build(scoring_input), mode=mode)
+        context = replace(self._context_factory.build(scoring_input), include_details=include_details)
 
         critical_rules = self._ordered_rules(EvaluatorCategory.CRITICAL)
         quality_rules = self._ordered_rules(EvaluatorCategory.QUALITY)
@@ -128,7 +127,7 @@ class CandidateScoreManager:
 
         try:
             result = evaluator.evaluate(context, rule.settings)
-            validate_evaluator_result(str(rule.key), result, mode=context.mode)
+            validate_evaluator_result(str(rule.key), result, include_details=context.include_details)
         except Exception as exc:
             raise EvaluatorExecutionError(
                 f"Evaluator '{rule.key}' failed: {exc}"

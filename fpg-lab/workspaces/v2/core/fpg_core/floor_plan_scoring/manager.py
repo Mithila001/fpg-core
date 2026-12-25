@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from ..domain import ExecutionMode, FloorPlan, FloorPlanGenerationSpec, RoomType
+from ..domain import FloorPlan, FloorPlanGenerationSpec, RoomType
 from .config import EvaluatorRule, FloorPlanScoringConfig, ScoringGroupRule
 from .context import (
     ScoringContext,
@@ -55,12 +55,12 @@ class FloorPlanScoreManager:
         floor_plan: FloorPlan,
         specification: FloorPlanGenerationSpec,
         *,
-        mode: ExecutionMode,
+        include_details: bool,
     ) -> tuple[FloorPlanScoringResult, FloorPlanScoringDetails | None]:
         context = self._context_factory.build(
             floor_plan,
             specification,
-            mode=mode,
+            include_details=include_details,
         )
         context = replace(context, _scoring_config=self._config)
         groups = self._ordered_groups()
@@ -136,7 +136,7 @@ class FloorPlanScoreManager:
                     evaluator_results=tuple(critical_evaluator_results),
                     findings=(replace(failure, metrics=failure_metrics),),
                 )
-                if mode is ExecutionMode.DEBUG
+                if include_details
                 else None
             )
             return result, details
@@ -182,7 +182,7 @@ class FloorPlanScoreManager:
                 group_results=tuple(group_results),
                 evaluator_results=tuple(evaluator_results),
             )
-            if mode is ExecutionMode.DEBUG
+            if include_details
             else None
         )
         return result, details
@@ -196,7 +196,7 @@ class FloorPlanScoreManager:
         if not skipped:
             return ()
         context = self._context_factory.build(
-            floor_plan, specification, mode=ExecutionMode.DEBUG
+            floor_plan, specification, include_details=True
         )
         context = replace(context, _scoring_config=self._config)
         results = []
@@ -258,7 +258,7 @@ class FloorPlanScoreManager:
             assert result.score is not None
             assert rule.minimum_score is not None
             passed_threshold = result.score >= rule.minimum_score
-        debug_enabled = context.mode is ExecutionMode.DEBUG
+        debug_enabled = context.include_details
         findings = (
             result.findings
             if debug_enabled

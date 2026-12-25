@@ -5,7 +5,7 @@ from itertools import combinations
 from math import dist
 from statistics import mean
 
-from ...domain import ExecutionMode, RoomType
+from ...domain import RoomType
 from ...geometry_analysis import boundary_distance
 from ..context import ScoringContext
 from ..exceptions import ScoringConfigurationError
@@ -110,7 +110,7 @@ class RoomRelationshipQualityEvaluator(FloorPlanEvaluator):
         config = typed_settings(
             settings, RoomRelationshipQualitySettings, str(self.key)
         )
-        debug = context.mode is ExecutionMode.DEBUG
+        debug = context.include_details
         weighted_scores = []
         details = []
         for rule in config.proximity_rules:

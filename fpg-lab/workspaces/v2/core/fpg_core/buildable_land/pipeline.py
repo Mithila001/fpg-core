@@ -9,7 +9,6 @@ from ..domain import (
     BuildableLand,
     BuildableSpaceErrorCode,
     ExecutionMetadata,
-    ExecutionMode,
     FeatureExecution,
     Polygon,
 )
@@ -30,14 +29,14 @@ from .validation import normalize_land_request
 def calculate_buildable_land(
     buildable_input: BuildableLandInput,
     *,
-    mode: ExecutionMode = ExecutionMode.PRODUCTION,
+    include_details: bool = False,
 ) -> FeatureExecution[BuildableLandResult, BuildableLandDetails]:
     """Validate a land request, apply setbacks, and calculate buildable land."""
 
     if not isinstance(buildable_input, BuildableLandInput):
         raise TypeError("buildable_input must be a BuildableLandInput instance.")
-    if not isinstance(mode, ExecutionMode):
-        raise TypeError("mode must be an ExecutionMode instance.")
+    if not isinstance(include_details, bool):
+        raise TypeError("include_details must be a boolean.")
 
     started_at = perf_counter()
     try:
@@ -112,14 +111,14 @@ def calculate_buildable_land(
         )
         details = (
             BuildableLandDetails(edge_classifications=classifications)
-            if mode is ExecutionMode.DEBUG
+            if include_details
             else None
         )
         return FeatureExecution(
             result=result,
             details=details,
             metadata=ExecutionMetadata(
-                mode=mode,
+                include_details=include_details,
                 duration_seconds=perf_counter() - started_at,
             ),
         )

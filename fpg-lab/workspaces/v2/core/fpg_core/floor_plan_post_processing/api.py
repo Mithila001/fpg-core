@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from time import perf_counter
 
-from ..domain import ExecutionMetadata, ExecutionMode, FeatureExecution
+from ..domain import ExecutionMetadata, FeatureExecution
 from .config import (
     ExteriorStepPolicy,
     FloorPlanPostProcessingConfig,
@@ -84,26 +84,26 @@ def post_process_floor_plan(
     request: PostProcessingRequest,
     *,
     registry: ProcessorRegistry | None = None,
-    mode: ExecutionMode = ExecutionMode.PRODUCTION,
+    include_details: bool = False,
 ) -> PostProcessingExecution:
     """Run one configured post-processing pipeline on a typed floor plan."""
 
     if not isinstance(request, PostProcessingRequest):
         raise TypeError("request must be a PostProcessingRequest instance")
-    if not isinstance(mode, ExecutionMode):
-        raise TypeError("mode must be an ExecutionMode instance")
+    if not isinstance(include_details, bool):
+        raise TypeError("include_details must be a boolean.")
 
     started_at = perf_counter()
     result, details = run_pipeline(
         request,
         registry or create_default_registry(),
-        mode=mode,
+        include_details=include_details,
     )
     return FeatureExecution(
         result=result,
         details=details,
         metadata=ExecutionMetadata(
-            mode=mode,
+            include_details=include_details,
             duration_seconds=perf_counter() - started_at,
         ),
     )

@@ -3,7 +3,7 @@ from typing import Any
 
 from shapely.geometry import box
 
-from ...domain import ExecutionMode, LandSide
+from ...domain import LandSide
 from ..config import ExteriorClearanceRule
 from ..context import ScoringContext
 from ..types import EvaluationStatus, EvaluatorKey, EvaluatorResult
@@ -123,13 +123,13 @@ class ExteriorClearanceEvaluator(CandidateEvaluator):
                 "applicable_rule_count": float(len(results)),
                 "final_clearance_score": score,
             }
-            if context.mode is ExecutionMode.DEBUG
+            if context.include_details
             else {},
             details={
                 "floor_width": data.floor_width,
                 "floor_length": data.floor_length,
                 "rules": results,
             }
-            if context.mode is ExecutionMode.DEBUG
+            if context.include_details
             else None,
         )

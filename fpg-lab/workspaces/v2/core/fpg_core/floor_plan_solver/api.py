@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from time import perf_counter
 
-from ..domain import ExecutionMetadata, ExecutionMode, FeatureExecution
+from ..domain import ExecutionMetadata, FeatureExecution
 from .builder import build_model
 from .config import (
     FloorPlanSolverConfig,
@@ -83,12 +83,12 @@ class FloorPlanSolver:
         self,
         request: FloorPlanSolveRequest,
         *,
-        mode: ExecutionMode = ExecutionMode.PRODUCTION,
+        include_details: bool = False,
     ) -> FloorPlanSolveExecution:
         if not isinstance(request, FloorPlanSolveRequest):
             raise TypeError("request must be a FloorPlanSolveRequest instance")
-        if not isinstance(mode, ExecutionMode):
-            raise TypeError("mode must be an ExecutionMode instance")
+        if not isinstance(include_details, bool):
+            raise TypeError("include_details must be a boolean.")
 
         started_at = perf_counter()
         self._registry.validate_config(request.config)
@@ -97,13 +97,13 @@ class FloorPlanSolver:
         result, details = solve_built_model(
             built,
             request.config,
-            collect_details=mode is ExecutionMode.DEBUG,
+            collect_details=include_details,
         )
         return FeatureExecution(
             result=result,
             details=details,
             metadata=ExecutionMetadata(
-                mode=mode,
+                include_details=include_details,
                 duration_seconds=perf_counter() - started_at,
             ),
         )
@@ -113,6 +113,6 @@ def generate_floor_plan(
     request: FloorPlanSolveRequest,
     *,
     registry: ConstraintRegistry | None = None,
-    mode: ExecutionMode = ExecutionMode.PRODUCTION,
+    include_details: bool = False,
 ) -> FloorPlanSolveExecution:
-    return FloorPlanSolver(registry=registry).solve(request, mode=mode)
+    return FloorPlanSolver(registry=registry).solve(request, include_details=include_details)

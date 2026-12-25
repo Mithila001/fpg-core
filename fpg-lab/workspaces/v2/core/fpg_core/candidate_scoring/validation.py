@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import math
 
-from ..domain import ExecutionMode
 from .config import EvaluatorRule, ScoringConfig
 from .exceptions import (
     EvaluatorContractError,
@@ -112,14 +111,14 @@ def validate_evaluator_result(
     expected_key: str,
     result: EvaluatorResult,
     *,
-    mode: ExecutionMode | None = None,
+    include_details: bool | None = None,
 ) -> None:
     if str(result.evaluator_key) != expected_key:
         raise EvaluatorContractError(
             f"Evaluator '{expected_key}' returned result for '{result.evaluator_key}'."
         )
 
-    if mode is ExecutionMode.PRODUCTION:
+    if not include_details:
         if result.metrics:
             raise EvaluatorContractError(
                 f"Evaluator '{expected_key}' returned DEBUG metrics in PRODUCTION."

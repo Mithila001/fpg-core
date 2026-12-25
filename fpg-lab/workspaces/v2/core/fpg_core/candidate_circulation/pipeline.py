@@ -6,7 +6,6 @@ from ..domain import (
     CandidateMap,
     CirculationGridNode,
     ExecutionMetadata,
-    ExecutionMode,
     FeatureExecution,
     FinalCirculation,
     HallwayClassification,
@@ -39,12 +38,12 @@ from .validation import ValidatedCirculationInput, validate_circulation_input
 def refine_candidate_circulation(
     circulation_input: CandidateCirculationInput,
     *,
-    mode: ExecutionMode = ExecutionMode.PRODUCTION,
+    include_details: bool = False,
 ) -> FeatureExecution[CandidateCirculationResult, CandidateCirculationDetails]:
     """Resolve routes, classify hallways, and remove redundant hallway hints."""
 
-    if not isinstance(mode, ExecutionMode):
-        raise TypeError("mode must be an ExecutionMode instance.")
+    if not isinstance(include_details, bool):
+        raise TypeError("include_details must be a boolean.")
 
     started_at = perf_counter()
     validated = validate_circulation_input(circulation_input)
@@ -137,7 +136,7 @@ def refine_candidate_circulation(
             removal_reasons,
             consolidation,
         )
-        if mode is ExecutionMode.DEBUG
+        if include_details
         else None
     )
 
@@ -145,7 +144,7 @@ def refine_candidate_circulation(
         result=result,
         details=details,
         metadata=ExecutionMetadata(
-            mode=mode,
+            include_details=include_details,
             duration_seconds=perf_counter() - started_at,
         ),
     )

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from time import perf_counter
 
-from ..domain import ExecutionMetadata, ExecutionMode, FeatureExecution
+from ..domain import ExecutionMetadata, FeatureExecution
 from ..geometry_analysis import WallAnalysisConfig, WallAnalysisError, analyze_wall_topology
 from .config import (
     DimensionConfig,
@@ -69,14 +69,14 @@ def generate_openings(
     request: OpeningGenerationRequest,
     *,
     registry: OpeningFeatureRegistry | None = None,
-    mode: ExecutionMode = ExecutionMode.PRODUCTION,
+    include_details: bool = False,
 ) -> OpeningGenerationExecution:
     """Generate openings on a finalized floor plan without mutating it."""
 
     if not isinstance(request, OpeningGenerationRequest):
         raise TypeError("request must be an OpeningGenerationRequest instance")
-    if not isinstance(mode, ExecutionMode):
-        raise TypeError("mode must be an ExecutionMode instance")
+    if not isinstance(include_details, bool):
+        raise TypeError("include_details must be a boolean.")
 
     started_at = perf_counter()
     try:
@@ -99,14 +99,14 @@ def generate_openings(
                 raw_status="INVALID_INPUT",
                 issues=(OpeningIssue("invalid_input", str(exc)),),
             )
-            if mode is ExecutionMode.DEBUG
+            if include_details
             else None
         )
         return FeatureExecution(
             result=result,
             details=details,
             metadata=ExecutionMetadata(
-                mode=mode,
+                include_details=include_details,
                 duration_seconds=perf_counter() - started_at,
             ),
         )
@@ -119,13 +119,13 @@ def generate_openings(
         request.floor_plan,
         built,
         request.config,
-        collect_details=mode is ExecutionMode.DEBUG,
+        collect_details=include_details,
     )
     return FeatureExecution(
         result=result,
         details=details,
         metadata=ExecutionMetadata(
-            mode=mode,
+            include_details=include_details,
             duration_seconds=perf_counter() - started_at,
         ),
     )

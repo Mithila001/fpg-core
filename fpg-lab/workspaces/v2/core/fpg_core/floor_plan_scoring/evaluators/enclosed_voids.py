@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from ...domain import ExecutionMode
 from ...geometry_analysis import detect_voids
 from ..context import ScoringContext
 from ..types import (
@@ -68,7 +67,7 @@ class EnclosedVoidsEvaluator(FloorPlanEvaluator):
                         area_tolerance=config.area_tolerance,
                         voids=(),
                     )
-                    if context.mode is ExecutionMode.DEBUG
+                    if context.include_details
                     else None
                 ),
             )
@@ -112,7 +111,7 @@ class EnclosedVoidsEvaluator(FloorPlanEvaluator):
                         for void in void_polygons
                     ),
                 )
-                if context.mode is ExecutionMode.DEBUG
+                if context.include_details
                 else None
             ),
         )

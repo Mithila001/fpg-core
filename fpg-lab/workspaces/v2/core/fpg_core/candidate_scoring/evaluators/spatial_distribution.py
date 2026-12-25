@@ -4,7 +4,6 @@ import math
 from collections.abc import Mapping
 from typing import Any
 
-from ...domain import ExecutionMode
 from ..context import ScoringContext
 from ..types import (
     EvaluationStatus,
@@ -40,7 +39,7 @@ class SpatialDistributionEvaluator(CandidateEvaluator):
         settings: Mapping[str, Any],
     ) -> EvaluatorResult:
         data = build_evaluation_data(context)
-        debug_enabled = context.mode is ExecutionMode.DEBUG
+        debug_enabled = context.include_details
 
         nnd_weight = setting_float(settings, "nnd_weight", 0.40)
         coverage_weight = setting_float(settings, "coverage_weight", 0.60)

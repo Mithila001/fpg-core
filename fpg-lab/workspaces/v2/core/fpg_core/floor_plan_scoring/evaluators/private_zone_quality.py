@@ -7,7 +7,7 @@ from math import fsum
 from statistics import mean
 from typing import Any
 
-from ...domain import ExecutionMode, RoomType
+from ...domain import RoomType
 from ..context import ScoringContext
 from ..exceptions import ScoringConfigurationError
 from ..types import (
@@ -155,5 +155,5 @@ class PrivateZoneQualityEvaluator(FloorPlanEvaluator):
                 )),
             ),
             visualization_payload={"routes": routes, "clearance": cfg.walking_clearance}
-            if context.mode is ExecutionMode.DEBUG else None,
+            if context.include_details else None,
         )

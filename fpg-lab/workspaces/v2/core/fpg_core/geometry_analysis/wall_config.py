@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+
+from ..exceptions import InvalidInputError
 from math import isfinite
 
 
@@ -18,5 +20,5 @@ class WallAnalysisConfig:
             raise ValueError("tolerance must be finite and positive")
 
 
-class WallAnalysisError(ValueError):
+class WallAnalysisError(InvalidInputError, ValueError):
     """Raised when wall topology cannot be derived from a floor plan."""

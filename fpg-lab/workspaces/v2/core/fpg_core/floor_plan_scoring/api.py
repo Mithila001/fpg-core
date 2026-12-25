@@ -6,7 +6,6 @@ from time import perf_counter
 
 from ..domain import (
     ExecutionMetadata,
-    ExecutionMode,
     FeatureExecution,
     FloorPlan,
     FloorPlanGenerationSpec,
@@ -140,7 +139,7 @@ def score_floor_plan(
     scoring_input: FloorPlanScoringInput,
     *,
     registry: EvaluatorRegistry | None = None,
-    mode: ExecutionMode = ExecutionMode.PRODUCTION,
+    include_details: bool = False,
 ) -> FloorPlanScoringExecution:
     """Score one completed floor plan without application-layer orchestration."""
 
@@ -148,8 +147,8 @@ def score_floor_plan(
         raise TypeError("scoring_input must be a FloorPlanScoringInput instance.")
     if registry is not None and not isinstance(registry, EvaluatorRegistry):
         raise TypeError("registry must be an EvaluatorRegistry instance or None.")
-    if not isinstance(mode, ExecutionMode):
-        raise TypeError("mode must be an ExecutionMode instance.")
+    if not isinstance(include_details, bool):
+        raise TypeError("include_details must be a boolean.")
 
     started_at = perf_counter()
     manager = FloorPlanScoreManager(
@@ -159,13 +158,13 @@ def score_floor_plan(
     result, details = manager.score(
         scoring_input.floor_plan,
         scoring_input.specification,
-        mode=mode,
+        include_details=include_details,
     )
     return FeatureExecution(
         result=result,
         details=details,
         metadata=ExecutionMetadata(
-            mode=mode,
+            include_details=include_details,
             duration_seconds=perf_counter() - started_at,
         ),
     )
@@ -176,7 +175,7 @@ def validate_scoring_input(
 ) -> None:
     """Validate the scoring input contract without requiring passing geometry."""
     ScoringContextFactory().build(
-        floor_plan, specification, mode=ExecutionMode.PRODUCTION
+        floor_plan, specification, include_details=False
     )
 
 
@@ -192,7 +191,7 @@ def diagnose_skipped_evaluators(
     registry: EvaluatorRegistry | None = None,
 ) -> tuple[EvaluatorDiagnostic, ...]:
     """Independently run gated evaluators from the matching official DEBUG execution."""
-    if official.metadata.mode is not ExecutionMode.DEBUG or official.details is None:
+    if not official.metadata.include_details or official.details is None:
         raise ValueError(
             "Diagnostics require the official DEBUG execution for this input."
         )

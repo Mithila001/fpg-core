@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from statistics import mean
 from typing import Any
 
-from ...domain import ExecutionMode, RoomType
+from ...domain import RoomType
 from ...geometry_analysis import DirectionalExposure, directional_exposure, is_rectilinear
 from ..context import NormalizedRoom, ScoringContext
 from ..exceptions import ScoringConfigurationError
@@ -128,7 +128,7 @@ class ExteriorExposureComplianceEvaluator(FloorPlanEvaluator):
         check("bathroom_front_exposure", "Bathrooms · no front exposure",
               _BATHROOMS, ("front",), 0.0, forbidden=True)
         applicable = [c for c in checks if c["passed"] is not None]
-        payload = {"checks": checks} if context.mode is ExecutionMode.DEBUG else None
+        payload = {"checks": checks} if context.include_details else None
         if not applicable:
             return EvaluatorResult(self.key, EvaluationStatus.NOT_APPLICABLE, None,
                                    visualization_payload=payload)
@@ -210,7 +210,7 @@ class RoomPlacementQualityEvaluator(FloorPlanEvaluator):
         group("bathroom_front_setback", "Bathroom front setback", cfg.bathroom_weight, baths,
               [(minx, setback), (maxx, setback)])
         applicable = [c for c in checks if c["score"] is not None and c["weight"] > 0]
-        payload = {"checks": checks} if context.mode is ExecutionMode.DEBUG else None
+        payload = {"checks": checks} if context.include_details else None
         if not applicable:
             return EvaluatorResult(self.key, EvaluationStatus.NOT_APPLICABLE, None,
                                    visualization_payload=payload)

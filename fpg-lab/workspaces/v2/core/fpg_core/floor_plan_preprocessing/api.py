@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from time import perf_counter
 
-from ..domain import ExecutionMetadata, ExecutionMode, FeatureExecution
+from ..domain import ExecutionMetadata, FeatureExecution
 from .contracts import PreprocessingExecution, PreprocessingInput
 from .pipeline import run_pipeline
 
@@ -14,7 +14,7 @@ __all__ = [
 def prepare_generation_input(
     input: PreprocessingInput,
     *,
-    mode: ExecutionMode = ExecutionMode.PRODUCTION,
+    include_details: bool = False,
 ) -> PreprocessingExecution:
     """Prepare one trusted generation specification without external side effects.
 
@@ -22,13 +22,13 @@ def prepare_generation_input(
     feature-specific preprocessing report through ``execution.details``.
     """
 
-    if not isinstance(mode, ExecutionMode):
-        raise TypeError("mode must be an ExecutionMode instance")
+    if not isinstance(include_details, bool):
+        raise TypeError("include_details must be a boolean.")
 
     started_at = perf_counter()
     result, details = run_pipeline(
         input,
-        collect_details=mode is ExecutionMode.DEBUG,
+        collect_details=include_details,
     )
     duration_seconds = perf_counter() - started_at
 
@@ -36,7 +36,7 @@ def prepare_generation_input(
         result=result,
         details=details,
         metadata=ExecutionMetadata(
-            mode=mode,
+            include_details=include_details,
             duration_seconds=duration_seconds,
         ),
     )

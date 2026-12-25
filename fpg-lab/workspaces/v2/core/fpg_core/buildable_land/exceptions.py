@@ -3,7 +3,10 @@ from __future__ import annotations
 from ..domain import BuildableSpaceErrorCode
 
 
-class BuildableLandError(Exception):
+from ..exceptions import CoreError
+
+
+class BuildableLandError(CoreError):
     def __init__(
         self,
         code: BuildableSpaceErrorCode,

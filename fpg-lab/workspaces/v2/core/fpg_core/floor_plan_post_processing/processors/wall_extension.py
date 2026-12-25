@@ -9,7 +9,7 @@ from shapely.geometry import LineString, Polygon, box
 from shapely.geometry.polygon import orient
 from shapely.ops import unary_union
 
-from ...domain import ExecutionMode, RoomRole, RoomType, RoomWidthAxis
+from ...domain import RoomRole, RoomType, RoomWidthAxis
 from ...geometry_analysis import (
     detect_recesses,
     exterior_profiles,
@@ -412,7 +412,7 @@ class WallExtensionProcessor(FloorPlanProcessor):
         original_geometry = {}
         old_contacts = {}
         failed_local_targets = {}
-        debug = context.mode is ExecutionMode.DEBUG
+        debug = context.include_details
         diagnostics, rejected, affected = [], Counter(), set()
         evaluated = transactions = rounds = rounds_exhausted = 0
         transaction_retries = failed_targets_skipped = early_pocket_rejections = 0

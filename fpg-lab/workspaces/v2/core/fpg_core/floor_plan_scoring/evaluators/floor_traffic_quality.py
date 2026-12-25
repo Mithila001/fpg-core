@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from statistics import mean
 
-from ...domain import ExecutionMode, RoomType
+from ...domain import RoomType
 from ..context import ScoringContext
 from ..exceptions import ScoringConfigurationError
 from ..types import (
@@ -85,7 +85,7 @@ class FloorTrafficQualityEvaluator(FloorPlanEvaluator):
     ) -> EvaluatorResult:
         config = typed_settings(settings, FloorTrafficQualitySettings, str(self.key))
         navigation = context._walking_navigation(config.walking_clearance)
-        debug = context.mode is ExecutionMode.DEBUG
+        debug = context.include_details
         weighted_scores = []
         weighted_distances = []
         weighted_detours = []

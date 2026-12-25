@@ -6,7 +6,6 @@ from dataclasses import dataclass
 from shapely.geometry.base import BaseGeometry
 from shapely.ops import linemerge
 
-from ...domain import ExecutionMode
 from ...geometry_analysis import detect_recesses, lines, polygons, shared_boundary
 from ..context import ScoringContext
 from ..exceptions import ScoringConfigurationError
@@ -90,7 +89,7 @@ class InwardRecessEvaluator(FloorPlanEvaluator):
 
     def evaluate(self, context: ScoringContext, settings: object) -> EvaluatorResult:
         config = typed_settings(settings, InwardRecessSettings, str(self.key))
-        debug = context.mode is ExecutionMode.DEBUG
+        debug = context.include_details
         union = context.room_union
         if union is None or union.is_empty or not union.is_valid:
             return EvaluatorResult(

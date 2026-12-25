@@ -14,12 +14,20 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from .config import (
         BuildableSpaceConfig,
+        CandidateCirculationConfig,
         CandidateSearchConfig,
+        FloorPlanQuantitiesConfig,
         FpgCoreConfig,
         FpgCoreConfigError,
+        PhysicalMetricsConfig,
+        PressureSolverConfig,
         PreprocessingConfig,
+        VentilationConfig,
+        WallAnalysisConfig,
+        create_default_fpg_core_config,
         validate_fpg_core_config,
     )
+    from .exceptions import CoreError, ExecutionError, InvalidConfigurationError, InvalidInputError
     from .floor_plan_preprocessing.config import canonical_aspect_ratio
     from .generation_defaults import compiled_generation_document, default_generation_document
 
@@ -30,10 +38,21 @@ except PackageNotFoundError:  # Source checkout without an installed distributio
 
 _EXPORTS: dict[str, tuple[str, str]] = {
     "BuildableSpaceConfig": (".config", "BuildableSpaceConfig"),
+    "CandidateCirculationConfig": (".config", "CandidateCirculationConfig"),
     "CandidateSearchConfig": (".config", "CandidateSearchConfig"),
+    "FloorPlanQuantitiesConfig": (".config", "FloorPlanQuantitiesConfig"),
     "FpgCoreConfig": (".config", "FpgCoreConfig"),
     "FpgCoreConfigError": (".config", "FpgCoreConfigError"),
+    "PhysicalMetricsConfig": (".config", "PhysicalMetricsConfig"),
+    "PressureSolverConfig": (".config", "PressureSolverConfig"),
     "PreprocessingConfig": (".config", "PreprocessingConfig"),
+    "VentilationConfig": (".config", "VentilationConfig"),
+    "WallAnalysisConfig": (".config", "WallAnalysisConfig"),
+    "create_default_fpg_core_config": (".config", "create_default_fpg_core_config"),
+    "CoreError": (".exceptions", "CoreError"),
+    "ExecutionError": (".exceptions", "ExecutionError"),
+    "InvalidConfigurationError": (".exceptions", "InvalidConfigurationError"),
+    "InvalidInputError": (".exceptions", "InvalidInputError"),
     "validate_fpg_core_config": (".config", "validate_fpg_core_config"),
     "default_generation_document": (".generation_defaults", "default_generation_document"),
     "compiled_generation_document": (".generation_defaults", "compiled_generation_document"),
@@ -46,10 +65,21 @@ _EXPORTS: dict[str, tuple[str, str]] = {
 __all__ = [
     "__version__",
     "BuildableSpaceConfig",
+    "CandidateCirculationConfig",
     "CandidateSearchConfig",
+    "FloorPlanQuantitiesConfig",
     "FpgCoreConfig",
     "FpgCoreConfigError",
+    "PhysicalMetricsConfig",
+    "PressureSolverConfig",
     "PreprocessingConfig",
+    "VentilationConfig",
+    "WallAnalysisConfig",
+    "create_default_fpg_core_config",
+    "CoreError",
+    "ExecutionError",
+    "InvalidConfigurationError",
+    "InvalidInputError",
     "validate_fpg_core_config",
     "canonical_aspect_ratio",
     "default_generation_document",

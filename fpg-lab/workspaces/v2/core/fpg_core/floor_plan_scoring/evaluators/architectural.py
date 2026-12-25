@@ -14,7 +14,7 @@ from typing import Any
 from shapely.geometry import LineString, box
 from shapely.ops import unary_union
 
-from ...domain import ExecutionMode, RoomType
+from ...domain import RoomType
 from ...geometry_analysis import detect_recesses, exterior_profile, polygons
 from ..context import ScoringContext
 from ..exceptions import ScoringConfigurationError
@@ -72,7 +72,7 @@ def _finding(code: str, message: str, *ids: str) -> ScoreFinding:
 def _result(key, context, score, findings, metrics, payload):
     return EvaluatorResult(
         key, EvaluationStatus.COMPLETED, clamp_score(score), tuple(findings),
-        tuple(metrics), payload if context.mode is ExecutionMode.DEBUG else None,
+        tuple(metrics), payload if context.include_details else None,
     )
 
 
@@ -124,7 +124,7 @@ class ExteriorShapeQualityEvaluator(FloorPlanEvaluator):
         parts = polygons(footprint)
         if not parts:
             return _not_applicable(self.key)
-        debug = context.mode is ExecutionMode.DEBUG
+        debug = context.include_details
         findings = []
         recesses = []
         severity_sum = 0.0
@@ -441,7 +441,7 @@ class ArchitecturalTrafficEvaluator(FloorPlanEvaluator):
         if occupied is None or occupied.is_empty or not occupied.is_valid:
             return _not_applicable(self.key)
         base = FloorTrafficQualityEvaluator().evaluate(
-            replace(context, mode=ExecutionMode.DEBUG), cfg.routes,
+            replace(context, include_details=True), cfg.routes,
             complete_bedroom_routes=cfg.complete_bedroom_routes,
         )
         payload = base.visualization_payload if isinstance(base.visualization_payload, dict) else {}
@@ -533,7 +533,7 @@ class ArchitecturalTrafficEvaluator(FloorPlanEvaluator):
         debug_payload = {"rules": payload.get("rules", []), "rooms": room_stats,
                          "clearance": cfg.routes.walking_clearance, "components": components,
                          "hallway_utilization": {"score": utilization, "rooms": halls}}
-        if context.mode is ExecutionMode.DEBUG:
+        if context.include_details:
             debug_payload["heatmap"] = _coverage_heatmap(footprints, occupied, cfg.heatmap_cell_size)
         return _result(self.key, context,
                        _weighted([(score, weight) for _, score, weight in components]),

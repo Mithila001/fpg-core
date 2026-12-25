@@ -125,3 +125,29 @@ rounding tile counts and apply area-based wastage. Bathroom wall tiles use
 interior bathroom faces through the configured tiling height. Skirting uses
 general-room interior face lengths after floor-level opening deductions; its
 metre values also expose feet conversions.
+
+## Shared V2 execution and configuration contracts
+
+V2 feature executions use `FeatureExecution(result, details, metadata)`. Details
+may be `None`; `ExecutionMetadata` records `include_details` and duration in
+seconds. Entry points that collect optional diagnostics accept
+`include_details: bool = False`. Candidate scoring retains its direct result
+contract and uses the same option for evaluator details. `ExecutionMode` is not
+part of the V2 contract.
+
+V2 shared errors are exported from `fpg_core`: `CoreError`, `InvalidInputError`,
+`InvalidConfigurationError`, and `ExecutionError`. Existing feature errors remain
+catchable by their specific classes and by the shared base/category that applies.
+
+`FpgCoreConfig` is still optional and feature operations still receive only their
+own configuration. It now has slots for candidate circulation, quantity, and
+ventilation configurations, plus the shared wall-analysis settings. The existing
+`buildable_space` section owns buildable-land and usable-land policies together to
+avoid keeping duplicate copies of the same setback, limit, or search values.
+`create_default_fpg_core_config(buildable_space, *, candidate_circulation=None)`
+constructs and validates built-in generation defaults,
+plus quantity and ventilation defaults. Buildable-space policy and candidate
+circulation routing policy remain supplied by the consumer; Core does not invent a
+default circulation policy. Consumers can construct `FpgCoreConfig` directly to
+provide custom feature configurations. Individual feature configs remain
+constructible without this aggregate.

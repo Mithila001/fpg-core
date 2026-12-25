@@ -11,7 +11,6 @@ from ..domain import (
     CandidateMap,
     CandidatePoint,
     ExecutionMetadata,
-    ExecutionMode,
     FeatureExecution,
     HallwayRoomCountRange,
     ResolvedCandidateGrid,
@@ -220,12 +219,12 @@ class CandidateSearchSession:
 def search_candidates(
     search_input: CandidateSearchInput,
     *,
-    mode: ExecutionMode = ExecutionMode.PRODUCTION,
+    include_details: bool = False,
 ) -> FeatureExecution[CandidateSearchResult, CandidateSearchDetails]:
     """Run the complete uniform-grid candidate search."""
 
-    if not isinstance(mode, ExecutionMode):
-        raise TypeError("mode must be an ExecutionMode instance.")
+    if not isinstance(include_details, bool):
+        raise TypeError("include_details must be a boolean.")
 
     started_at = perf_counter()
     session = CandidateSearchSession(search_input)
@@ -234,9 +233,9 @@ def search_candidates(
 
     return FeatureExecution(
         result=session.best_result(),
-        details=(session.debug_details() if mode is ExecutionMode.DEBUG else None),
+        details=(session.debug_details() if include_details else None),
         metadata=ExecutionMetadata(
-            mode=mode,
+            include_details=include_details,
             duration_seconds=perf_counter() - started_at,
         ),
     )

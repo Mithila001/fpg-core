@@ -7,7 +7,6 @@ from enum import Enum
 from typing import ClassVar, TypeAlias
 
 from ..domain import (
-    ExecutionMode,
     FeatureExecution,
     FloorPlan,
     FloorPlanGenerationSpec,
@@ -85,7 +84,7 @@ class PostProcessingRequest:
 
 @dataclass(frozen=True)
 class PostProcessingContext:
-    mode: ExecutionMode
+    include_details: bool
     specification: FloorPlanGenerationSpec | None
     floor_boundary: Polygon
     numeric: NumericPolicy

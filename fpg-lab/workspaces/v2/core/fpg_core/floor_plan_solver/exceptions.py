@@ -1,18 +1,21 @@
-class FloorPlanSolverError(Exception):
+from ..exceptions import CoreError, ExecutionError, InvalidConfigurationError, InvalidInputError
+
+
+class FloorPlanSolverError(CoreError):
     """Base exception for invalid solver input or configuration."""
 
 
-class InvalidSpecificationError(FloorPlanSolverError):
+class InvalidSpecificationError(FloorPlanSolverError, InvalidInputError):
     """Raised when the generation specification cannot form a valid model."""
 
 
-class InvalidProfileError(FloorPlanSolverError):
+class InvalidProfileError(FloorPlanSolverError, InvalidConfigurationError):
     """Raised when a generation profile is invalid."""
 
 
-class MissingSeedError(FloorPlanSolverError):
+class MissingSeedError(FloorPlanSolverError, InvalidInputError):
     """Raised when a profile requires seed data that was not supplied."""
 
 
-class UnknownConstraintError(InvalidProfileError):
+class UnknownConstraintError(InvalidProfileError, ExecutionError):
     """Raised when a profile refers to an unregistered constraint."""

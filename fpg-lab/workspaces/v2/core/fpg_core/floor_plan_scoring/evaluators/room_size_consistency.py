@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import Enum
 
-from ...domain import ExecutionMode, RoomType
+from ...domain import RoomType
 from ..context import NormalizedRoom, NormalizedRoomSpec, ScoringContext
 from ..exceptions import ScoringConfigurationError
 from ..types import (
@@ -236,7 +236,7 @@ class RoomSizeConsistencyEvaluator(FloorPlanEvaluator):
                 ],
                 "rules": [item.visual for item in scored_rules],
             }
-            if context.mode is ExecutionMode.DEBUG
+            if context.include_details
             else None,
         )
 
@@ -387,7 +387,7 @@ def _score_relation(
             "score": score,
             "penalty": 100.0 - score,
         }
-        if context.mode is ExecutionMode.DEBUG
+        if context.include_details
         else None,
     )
 
@@ -514,7 +514,7 @@ def _score_same_type(
             "score": score,
             "penalty": 100.0 - score,
         }
-        if context.mode is ExecutionMode.DEBUG
+        if context.include_details
         else None,
     )
 

@@ -4,7 +4,6 @@ import math
 from collections.abc import Collection, Mapping
 from typing import Any
 
-from ...domain import ExecutionMode
 from ..config import DEFAULT_VALID_ZONES, ZoneSuitabilityConfig
 from ..context import ScoringContext
 from ..types import (
@@ -37,7 +36,7 @@ class ZoneSuitabilityEvaluator(CandidateEvaluator):
     ) -> EvaluatorResult:
         data = build_evaluation_data(context)
         config = _read_config(settings)
-        debug_enabled = context.mode is ExecutionMode.DEBUG
+        debug_enabled = context.include_details
 
         scores: list[float] = []
         findings: list[ScoreFinding] = []

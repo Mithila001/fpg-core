@@ -6,7 +6,6 @@ from shapely.errors import ShapelyError
 from shapely.geometry import LineString, box
 from shapely.geometry.base import BaseGeometry
 
-from ...domain import ExecutionMode
 from ...geometry_analysis import is_rectilinear
 from ..context import ScoringContext
 from ..types import (
@@ -47,7 +46,7 @@ class GeometryIntegrityEvaluator(FloorPlanEvaluator):
         diagonal_polygon_count = 0
         containment_failure_count = 0
         overlap_count = 0
-        debug = context.mode is ExecutionMode.DEBUG
+        debug = context.include_details
         overlaps: dict[tuple[str, ...], BaseGeometry] = {}
 
         if (

@@ -39,7 +39,7 @@ from .circulation import (
     RouteCostBreakdown,
     RouteDistancePolicy,
 )
-from .execution import ExecutionMetadata, ExecutionMode, FeatureExecution
+from .execution import ExecutionMetadata, FeatureExecution
 from .floor_plan import (
     FloorPlan,
     FloorPlanOpening,
@@ -101,7 +101,6 @@ __all__ = [
     "EdgeClassification",
     "EdgeSetback",
     "ExecutionMetadata",
-    "ExecutionMode",
     "FeatureExecution",
     "FloorPlan",
     "FloorPlanGenerationSpec",

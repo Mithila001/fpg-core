@@ -8,7 +8,6 @@ from shapely.geometry import Polygon as ShapelyPolygon
 from ..domain import (
     BuildableSpaceErrorCode,
     ExecutionMetadata,
-    ExecutionMode,
     FeatureExecution,
     UsableLand,
 )
@@ -22,14 +21,14 @@ from .transform import build_road_aligned_transform
 def find_usable_land(
     usable_input: UsableLandInput,
     *,
-    mode: ExecutionMode = ExecutionMode.PRODUCTION,
+    include_details: bool = False,
 ) -> FeatureExecution[UsableLand, UsableLandDetails]:
     """Find the best road-aligned rectangle inside buildable land."""
 
     if not isinstance(usable_input, UsableLandInput):
         raise TypeError("usable_input must be a UsableLandInput instance.")
-    if not isinstance(mode, ExecutionMode):
-        raise TypeError("mode must be an ExecutionMode instance.")
+    if not isinstance(include_details, bool):
+        raise TypeError("include_details must be a boolean.")
 
     started_at = perf_counter()
     try:
@@ -92,14 +91,14 @@ def find_usable_land(
                 transform_x_axis=transform.x_axis,
                 transform_y_axis=transform.y_axis,
             )
-            if mode is ExecutionMode.DEBUG
+            if include_details
             else None
         )
         return FeatureExecution(
             result=result,
             details=details,
             metadata=ExecutionMetadata(
-                mode=mode,
+                include_details=include_details,
                 duration_seconds=perf_counter() - started_at,
             ),
         )

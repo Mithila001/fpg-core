@@ -5,7 +5,7 @@ import math
 from dataclasses import replace
 from time import perf_counter
 
-from ..domain import ExecutionMode, FloorPlan, RoomType
+from ..domain import FloorPlan, RoomType
 from .config import GridSnapConfig, HallwayMergeConfig, VerandaExpansionConfig, WallExtensionConfig
 from .contracts import (
     PipelineStatus,
@@ -158,10 +158,10 @@ def run_pipeline(
     request: PostProcessingRequest,
     registry: ProcessorRegistry,
     *,
-    mode: ExecutionMode,
+    include_details: bool,
 ) -> tuple[PostProcessingResult, PostProcessingDetails | None]:
     plan = request.floor_plan
-    collect_details = mode is ExecutionMode.DEBUG
+    collect_details = include_details
     executions: list[ProcessorExecution] = []
     try:
         _preflight(request, registry)
@@ -179,7 +179,7 @@ def run_pipeline(
         )
 
     context = PostProcessingContext(
-        mode=mode,
+        include_details=include_details,
         specification=request.specification,
         floor_boundary=plan.boundary,
         numeric=request.config.numeric,
