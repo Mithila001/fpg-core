@@ -25,3 +25,6 @@ project_structure.txt
 
 .playwright-mcp
 .test-tmp
+
+# Agent toolkit temporary investigations
+/.agents/toolkit/scratch/
