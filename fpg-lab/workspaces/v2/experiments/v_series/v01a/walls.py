@@ -2,10 +2,10 @@
 
 from math import sqrt
 
-from fpg_core.domain import FloorPlan, RoomType, WallKind, WallOrientation, WallSide
-from fpg_core.geometry_analysis import analyze_wall_topology
+from fpg_core.domain import FloorPlan, WallOrientation
+from fpg_core.floor_plan_quantities import FloorPlanQuantitiesConfig, derive_physical_geometry
 from pydantic import TypeAdapter
-from shapely.geometry import LineString, Point, Polygon
+from shapely.geometry import LineString, Point
 from shapely.ops import unary_union
 
 _PLAN = TypeAdapter(FloorPlan)
@@ -24,19 +24,16 @@ def wall_payload(plan, units):
     """Return analyzed centerlines and joined wall footprints in project units."""
     # Analyze room geometry independently of saved opening metadata.
     source = _PLAN.validate_python({**plan, "openings": []})
-    prepared = analyze_wall_topology(source)
-    walls = []
     thickness = 0.15 * units
-    half = thickness / 2
-    for wall in prepared.walls:
-        if wall.kind is WallKind.EXTERIOR:
-            room_type = prepared.rooms_by_id[wall.room_ids[0]].room_type
-            if room_type is RoomType.VERANDA or (
-                room_type is RoomType.GARAGE and wall.exterior_side is WallSide.SOUTH
-            ):
-                continue
-        fixed = wall.fixed_coordinate / prepared.scale
-        start, end = wall.start / prepared.scale, wall.end / prepared.scale
+    physical = derive_physical_geometry(
+        source, FloorPlanQuantitiesConfig(wall_thickness=thickness)
+    )
+    walls = []
+    scale = 10
+    for item in physical.walls:
+        wall = item.wall
+        fixed = wall.fixed_coordinate / scale
+        start, end = wall.start / scale, wall.end / scale
         ring = ([[start, fixed], [end, fixed]]
                 if wall.orientation is WallOrientation.HORIZONTAL
                 else [[fixed, start], [fixed, end]])
@@ -44,23 +41,8 @@ def wall_payload(plan, units):
             "id": wall.id, "ring": ring, "kind": wall.kind.value,
             "room_ids": list(wall.room_ids), "thickness": thickness,
         })
-    # Flat wall ends, with square junction patches only at connected endpoints.
-    lines = [LineString(wall["ring"]) for wall in walls]
-    footprints = [line.buffer(half, cap_style=2) for line in lines]
-    junctions = set()
-    for index, line in enumerate(lines):
-        for endpoint in (line.coords[0], line.coords[-1]):
-            point = Point(endpoint)
-            if any(other.distance(point) < 1e-8
-                   for i, other in enumerate(lines) if i != index):
-                junctions.add(endpoint)
-    footprints.extend(Point(point).buffer(half, cap_style=3) for point in junctions)
-    joined = unary_union(footprints)
-    # Use uncut walls so the slab continues beneath door and window openings.
-    foundation = unary_union([joined, *(
-        Polygon([(point.x, point.y) for point in room.boundary.points])
-        for room in source.rooms
-    )])
+    joined = physical.wall_footprint
+    foundation = physical.building_footprint
     # Partition the solid into full-height walls and opening-specific infill.
     # All elevations are metres; horizontal coordinates remain project units.
     openings = []
@@ -69,7 +51,7 @@ def wall_payload(plan, units):
         line = LineString([(start["x"], start["y"]), (end["x"], end["y"])])
         if line.length > 0:
             openings.append((opening, line, line.buffer(0.2 * units, cap_style=2)))
-    solid = joined.difference(unary_union([cut for _, _, cut in openings]))
+    solid = joined.difference(unary_union([cut for _, _, cut in openings])) if openings else joined
     result = []
 
     def add(shape, bottom, top, outline=True):
@@ -99,5 +81,8 @@ def wall_payload(plan, units):
                 ]).buffer(0.2 * units, cap_style=2)
                 add(infill.difference(narrow), low, high, outline=False)
         add(infill, 2.1, 2.8)
-    return {"walls": walls, "wall_footprints": result,
-            "foundation_footprints": _rings(foundation)}
+    return {
+        "walls": walls,
+        "wall_footprints": result,
+        "foundation_footprints": _rings(foundation),
+    }
