@@ -8,6 +8,7 @@ from math import hypot, isfinite, sqrt
 import numpy as np
 
 from .config import (
+    PhysicalMetricsConfig,
     PressureSolverConfig,
     VentilationConfig,
     WindDirection,
@@ -223,6 +224,7 @@ def _solve_component(
     lower, upper = min(external_values), max(external_values)
     pressures = np.full(len(internal_ids), sum(external_values) / len(external_values), dtype=float)
     iterations = 0
+    conservation_limit = PhysicalMetricsConfig().conservation_residual_tolerance_m3_s
 
     def evaluate(values: np.ndarray):
         return _residual_and_jacobian(
@@ -232,7 +234,11 @@ def _solve_component(
 
     for iteration in range(solver.max_iterations + 1):
         residual, jacobian, flows, incident = evaluate(pressures)
-        tolerance = solver.absolute_airflow_tolerance_m3_s + solver.relative_airflow_tolerance * incident
+        # A converged pressure solution must also pass default physical metrics validation.
+        tolerance = np.minimum(
+            solver.absolute_airflow_tolerance_m3_s + solver.relative_airflow_tolerance * incident,
+            conservation_limit,
+        )
         if np.all(np.abs(residual) <= tolerance):
             return dict(zip(internal_ids, map(float, pressures), strict=True)), iterations, dict(zip(internal_ids, map(float, residual), strict=True)), None
         if iteration == solver.max_iterations:

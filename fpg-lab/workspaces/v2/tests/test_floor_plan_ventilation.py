@@ -25,6 +25,7 @@ from fpg_core.floor_plan_ventilation import (
     NodeKind,
     NodePressureResult,
     OpeningCategory,
+    PhysicalMetricsConfig,
     PhysicalMetricsStatus,
     PreparedAirflowNetwork,
     PressureNetworkSolution,
@@ -556,3 +557,22 @@ def test_air_age_failure_marks_room_aggregate_partial(monkeypatch):
     assert result.status is AnalysisStatus.INCOMPLETE
     assert result.rooms[0].status is AggregateMetricStatus.PARTIAL
     assert WindDirection.FRONT in result.rooms[0].failed_directions
+
+
+@pytest.mark.parametrize("scenario", [VentilationScenario.NORMAL_USE, VentilationScenario.OPEN_HOUSE])
+def test_high_airflow_convergence_respects_metrics_conservation_limit(scenario):
+    prepared = pressure_test_network(2)
+    # Asymmetric large openings produce a nontrivial high-flow pressure solution.
+    prepared = replace(prepared, connections=tuple(
+        replace(connection, physical_area_m2=connection.physical_area_m2 * (12 if index == 0 else 8))
+        for index, connection in enumerate(prepared.connections)
+    ))
+    config = VentilationConfig(scenario=scenario)
+    # A deliberately loose relative criterion must not bypass conservation.
+    pressure = solve_airflow_network(
+        prepared, WindDirection.FRONT, config,
+        PressureSolverConfig(relative_airflow_tolerance=0.1),
+    )
+    assert pressure.status is ScenarioStatus.CONVERGED
+    assert pressure.maximum_conservation_residual_m3_s <= PhysicalMetricsConfig().conservation_residual_tolerance_m3_s
+    assert calculate_physical_metrics(prepared, pressure).status is PhysicalMetricsStatus.COMPLETE
