@@ -1,0 +1,12 @@
+---
+name: dev-toolkit
+description: Investigate Python environments, import or runtime errors, unfamiliar JSON data, module APIs and signatures, focused Python execution, and repository state using the existing development toolkit.
+---
+
+# Development toolkit
+
+Use `.agents/toolkit/cli.py` from the repository root with the intended Python interpreter. Choose `environment` for interpreter, working directory and import paths; `repository` for Git state; `data` for JSON or gzip JSON structure; `module` for imported APIs and signatures; and `run` for focused code, modules or scripts. Consult `.agents/toolkit/README.md` and subcommand `--help` for options. Use a simpler native command when sufficient.
+
+Inspect actual structures before assuming keys, attributes or schemas. Start with compact schema output, then use `--pointer`, `--limit`, `--depth` or bounded `--value` as needed; avoid exposing secrets. For import errors, verify the interpreter and working directory. Module inspection imports code and can have side effects; it does not activate project-specific runtime bootstraps, so use the existing launcher where needed.
+
+Execute the investigation and inspect its results. On failure, read the actual exception and make a justified correction before retrying. Respect repository permissions, avoid new dependencies, and keep temporary files in `.agents/toolkit/scratch/` unless the runtime requires otherwise; clean them up.
