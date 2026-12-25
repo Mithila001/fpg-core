@@ -242,13 +242,19 @@ def _solve_component(
         if np.all(np.abs(residual) <= tolerance):
             return dict(zip(internal_ids, map(float, pressures), strict=True)), iterations, dict(zip(internal_ids, map(float, residual), strict=True)), None
         if iteration == solver.max_iterations:
-            return None, iterations, None, "maximum_iterations"
+            return None, iterations, dict(zip(internal_ids, map(float, residual), strict=True)), "maximum_iterations"
+        diagonal = np.diag(jacobian)
+        if not np.all(np.isfinite(diagonal)) or np.any(diagonal <= 0):
+            return None, iterations, dict(zip(internal_ids, map(float, residual), strict=True)), "invalid_jacobian_scale"
+        scale = np.sqrt(diagonal)
+        scaled_jacobian = jacobian / np.outer(scale, scale)
         try:
-            update = np.linalg.solve(jacobian, -residual)
+            scaled_update = np.linalg.solve(scaled_jacobian, -residual / scale)
         except np.linalg.LinAlgError:
-            return None, iterations, None, "singular_jacobian"
+            return None, iterations, dict(zip(internal_ids, map(float, residual), strict=True)), "singular_jacobian"
+        update = scaled_update / scale
         if not np.all(np.isfinite(update)):
-            return None, iterations, None, "invalid_newton_update"
+            return None, iterations, dict(zip(internal_ids, map(float, residual), strict=True)), "invalid_newton_update"
         old_norm = float(np.max(np.abs(residual)))
         damping = 1.0
         accepted = False
@@ -263,7 +269,7 @@ def _solve_component(
             damping *= 0.5
         iterations += 1
         if not accepted:
-            return None, iterations, None, "line_search_failed"
+            return None, iterations, dict(zip(internal_ids, map(float, residual), strict=True)), "line_search_failed"
     return None, iterations, None, "solver_failed"
 
 
@@ -402,6 +408,7 @@ def solve_airflow_network(
             solved, iterations, component_residuals, failure_code = None, 0, None, "invalid_system"
             failure_message = str(exc)
         total_iterations += iterations
+        residuals.update(component_residuals or {})
         if solved is None:
             failed_nodes.update(internal_ids)
             failed_connections.update(connection.id for connection in component_connections)
@@ -417,7 +424,6 @@ def solve_airflow_network(
         for node_id, pressure in solved.items():
             pressures[node_id] = pressure
             references[node_id] = PressureReferenceStatus.SOLVED
-        residuals.update(component_residuals or {})
 
     connection_results = []
     calculated_flows: dict[str, float | None] = {}
