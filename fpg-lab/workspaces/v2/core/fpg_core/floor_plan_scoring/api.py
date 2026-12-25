@@ -208,7 +208,11 @@ def diagnose_skipped_evaluators(
     """Independently run gated evaluators from the matching official execution with details requested."""
     if not isinstance(scoring_input, FloorPlanScoringRequest):
         raise ScoringInputError("scoring_input must be a FloorPlanScoringRequest instance.")
-    if not isinstance(official, FloorPlanScoringExecution):
+    if (
+        not isinstance(official, FeatureExecution)
+        or not isinstance(official.result, FloorPlanScoringResult)
+        or (official.details is not None and not isinstance(official.details, FloorPlanScoringDetails))
+    ):
         raise ScoringInputError("official must be a FloorPlanScoringExecution instance.")
     if not isinstance(config, FloorPlanScoringConfig):
         raise ScoringConfigurationError("config must be a FloorPlanScoringConfig instance.")
