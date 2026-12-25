@@ -25,6 +25,13 @@ from fpg_core.floor_plan_quantities import (
     measure_interior_wall_lengths,
     measure_interior_wall_surfaces,
 )
+from fpg_core.geometry_analysis import WallAnalysisConfig
+
+
+def _derive_geometry(plan):
+    return derive_physical_geometry(
+        plan, DEFAULT_QUANTITIES_CONFIG, WallAnalysisConfig()
+    )
 
 
 def test_centered_exterior_walls_and_net_room_geometry():
@@ -67,7 +74,7 @@ def test_centered_exterior_walls_and_net_room_geometry():
         openings=[door],
     )
 
-    result = derive_physical_geometry(plan)
+    result = _derive_geometry(plan)
 
     assert result.coordinate_scale == 10
     assert result.walls
@@ -89,7 +96,9 @@ def test_centered_exterior_walls_and_net_room_geometry():
     assert len(measurements.openings) == 1
     assert measurements.opening_counts[0].count == 1
     assert measure_interior_wall_lengths(result).opening_deduction_m == 2
-    calculated = calculate_quantities(FloorPlanQuantityRequest(plan, DEFAULT_QUANTITIES_CONFIG))
+    calculated = calculate_quantities(
+        FloorPlanQuantityRequest(plan, DEFAULT_QUANTITIES_CONFIG, WallAnalysisConfig())
+    ).result
     materials = calculated.materials
     by_room = {room.room_id: room.net_area_m2 for room in measurements.floor_areas.rooms}
     assert materials.general_floor_tiles.net_coverage_area_m2 == by_room[living.id]
@@ -117,8 +126,9 @@ def test_centered_exterior_walls_and_net_room_geometry():
                 bathroom_floor_tile_wastage=0.15,
                 bathroom_wall_tile_wastage=0.25,
             ),
+            WallAnalysisConfig(),
         )
-    ).materials
+    ).result.materials
     assert configured.general_floor_tiles.wastage_fraction == 0.0
     assert configured.bathroom_floor_tiles.wastage_fraction == 0.15
     assert configured.bathroom_wall_tiles.wastage_fraction == 0.25
@@ -133,7 +143,7 @@ def test_exterior_faces_include_corner_extensions_once():
     )
     plan = FloorPlan(boundary=room.boundary, rooms=[room], openings=[])
 
-    geometry = derive_physical_geometry(plan)
+    geometry = _derive_geometry(plan)
     exterior = measure_architecture(plan, geometry, DEFAULT_QUANTITIES_CONFIG).exterior_walls
 
     assert sum(face.length_m for face in exterior.faces) == 20.6
@@ -167,7 +177,7 @@ def test_window_on_physical_wall_ignores_default_generation_eligibility():
     )
     plan = FloorPlan(boundary=room.boundary, rooms=[room], openings=[window])
 
-    geometry = derive_physical_geometry(plan)
+    geometry = _derive_geometry(plan)
 
     assert len(geometry.openings) == 1
     assert geometry.openings[0].wall_id
@@ -192,7 +202,7 @@ def test_opening_without_a_matching_physical_wall_is_rejected():
     plan = FloorPlan(boundary=room.boundary, rooms=[room], openings=[window])
 
     try:
-        derive_physical_geometry(plan)
+        _derive_geometry(plan)
     except FloorPlanQuantityError as exc:
         assert "unmatched" in str(exc)
     else:
@@ -217,7 +227,7 @@ def test_window_on_shared_living_veranda_wall_is_measured():
         rooms=[living, veranda], openings=[window],
     )
 
-    geometry = derive_physical_geometry(plan)
+    geometry = _derive_geometry(plan)
 
     assert len(geometry.openings) == 1
     assert set(geometry.openings[0].face_ids) == {
@@ -236,7 +246,7 @@ def test_window_with_unrelated_room_owner_is_rejected():
         Point(20, 40), Point(40, 40), (RoomId("unrelated"),),
     )
     try:
-        derive_physical_geometry(FloorPlan(room.boundary, [room], [window]))
+        _derive_geometry(FloorPlan(room.boundary, [room], [window]))
     except FloorPlanQuantityError as exc:
         assert "unmatched" in str(exc)
     else:
@@ -253,7 +263,7 @@ def test_window_on_omitted_garage_front_wall_is_rejected():
         Point(20, 0), Point(40, 0), (garage.id,),
     )
     try:
-        derive_physical_geometry(FloorPlan(garage.boundary, [garage], [window]))
+        _derive_geometry(FloorPlan(garage.boundary, [garage], [window]))
     except FloorPlanQuantityError as exc:
         assert "excluded exterior wall" in str(exc)
     else:
@@ -272,7 +282,7 @@ def test_ambiguous_wall_association_is_rejected():
         Point(20, 40), Point(40, 40), (room.id,),
     )
     plan = FloorPlan(room.boundary, [room], [window])
-    prepared = analyze_wall_topology(plan)
+    prepared = analyze_wall_topology(plan, WallAnalysisConfig())
     wall = next(
         wall
         for wall in prepared.walls
@@ -285,7 +295,7 @@ def test_ambiguous_wall_association_is_rejected():
         return_value=ambiguous,
     ):
         try:
-            derive_physical_geometry(plan)
+            _derive_geometry(plan)
         except FloorPlanQuantityError as exc:
             assert "ambiguous" in str(exc)
         else:
@@ -310,7 +320,7 @@ def test_window_on_shared_enclosed_room_wall_is_measured():
         rooms=[living, bedroom], openings=[window],
     )
 
-    geometry = derive_physical_geometry(plan)
+    geometry = _derive_geometry(plan)
 
     assert len(geometry.openings) == 1
     assert set(geometry.openings[0].face_ids) == {

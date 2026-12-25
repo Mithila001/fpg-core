@@ -412,7 +412,7 @@ class WallExtensionProcessor(FloorPlanProcessor):
         original_geometry = {}
         old_contacts = {}
         failed_local_targets = {}
-        debug = context.include_details
+        details_enabled = context.include_details
         diagnostics, rejected, affected = [], Counter(), set()
         evaluated = transactions = rounds = rounds_exhausted = 0
         transaction_retries = failed_targets_skipped = early_pocket_rejections = 0
@@ -421,7 +421,7 @@ class WallExtensionProcessor(FloorPlanProcessor):
         budget = config.max_candidate_evaluations
 
         def record(kind, room_id=None, shape=None, detail="", *, walls=(), **metrics):
-            if debug:
+            if details_enabled:
                 diagnostics.append(RepairDiagnostic(
                     kind, room_id, shape.bounds if shape is not None else None, detail,
                     tuple(shape.exterior.coords) if isinstance(shape, Polygon) else (),
@@ -432,7 +432,7 @@ class WallExtensionProcessor(FloorPlanProcessor):
                                     specs.get(room.id), rules.get(room.room_type), config)
 
         def snapshot(phase, analysis):
-            if not debug:
+            if not details_enabled:
                 return
             for room in rooms:
                 record("room_flexibility", room.id, shapes[room.id], phase=phase,

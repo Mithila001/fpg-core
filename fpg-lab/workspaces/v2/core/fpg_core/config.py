@@ -13,7 +13,7 @@ from .candidate_scoring.config import ScoringConfig as CandidateScoringConfig
 from .candidate_search.config import CandidateSearchConfig
 from .domain import SetbackProfile, UsableLandConstraints, ValidationLimits
 from .floor_plan_openings.profiles import OpeningGenerationProfile
-from .floor_plan_post_processing.config import PostProcessingProfile
+from .floor_plan_post_processing.config import FloorPlanPostProcessingConfig
 from .floor_plan_preprocessing.config import PreprocessingConfig
 from .floor_plan_quantities.config import FloorPlanQuantitiesConfig
 from .floor_plan_scoring.config import ScoringProfile as FloorPlanScoringConfig
@@ -63,7 +63,7 @@ class FpgCoreConfig:
     candidate_search: CandidateSearchConfig
     candidate_scoring: CandidateScoringConfig
     floor_plan_solver: ProfileCatalog
-    post_processing: PostProcessingProfile
+    post_processing: FloorPlanPostProcessingConfig
     openings: OpeningGenerationProfile
     floor_plan_scoring: FloorPlanScoringConfig
     candidate_circulation: CandidateCirculationConfig | None = None
@@ -170,7 +170,7 @@ def validate_fpg_core_config(config: FpgCoreConfig) -> None:
     from .floor_plan_post_processing.profiles import (
         create_default_registry as post_processing_registry,
     )
-    from .floor_plan_post_processing.validation import validate_profile
+    from .floor_plan_post_processing.validation import validate_config as validate_post_processing_config
     from .floor_plan_scoring.defaults import (
         create_default_registry as scoring_registry,
     )
@@ -207,6 +207,10 @@ def validate_fpg_core_config(config: FpgCoreConfig) -> None:
         raise FpgCoreConfigError(
             "ventilation.project_units_per_meter must match project_units_per_meter"
         )
+    if config.wall_analysis.coordinate_scale != config.project_units_per_meter:
+        raise FpgCoreConfigError(
+            "wall_analysis.coordinate_scale must match project_units_per_meter"
+        )
     candidate_search = config.candidate_search
     if candidate_search.max_grid_node_count < 9:
         raise FpgCoreConfigError(
@@ -235,7 +239,7 @@ def validate_fpg_core_config(config: FpgCoreConfig) -> None:
         config.floor_plan_solver.refinement_b,
     ):
         solver.validate_profile(profile)
-    validate_profile(config.post_processing)
+    validate_post_processing_config(config.post_processing)
     processor_registry = post_processing_registry()
     seen: set[str] = set()
     for use in config.post_processing.processors:

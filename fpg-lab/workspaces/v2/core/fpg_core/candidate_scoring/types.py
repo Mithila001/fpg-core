@@ -55,7 +55,7 @@ class ScoreFinding:
 
 @dataclass(frozen=True, slots=True)
 class ZoneSuitabilityPointDetails:
-    """DEBUG-only score calculation for one zone-scored candidate point."""
+    """Optional details for score calculation for one zone-scored candidate point."""
 
     point_id: str
     source_room_id: str
@@ -72,7 +72,7 @@ class ZoneSuitabilityPointDetails:
 
 @dataclass(frozen=True, slots=True)
 class ZoneSuitabilityRuleDetails:
-    """DEBUG-only normalized preferred cells for one room type."""
+    """Optional details for normalized preferred cells for one room type."""
 
     room_type: RoomType
     preferred_cells: tuple[tuple[int, int], ...]
@@ -80,7 +80,7 @@ class ZoneSuitabilityRuleDetails:
 
 @dataclass(frozen=True, slots=True)
 class ZoneSuitabilityDetails:
-    """Zone-suitability scoring and R&D data collected in DEBUG mode."""
+    """Zone-suitability scoring and R&D data collected in when details are requested."""
 
     floor_width: float
     floor_length: float
@@ -98,7 +98,7 @@ class ZoneSuitabilityDetails:
 
 @dataclass(frozen=True, slots=True)
 class SpatialDistributionPointDetails:
-    """DEBUG-only candidate point used by spatial-distribution scoring."""
+    """Optional details for candidate point used by spatial-distribution scoring."""
 
     point_id: str
     source_room_id: str
@@ -111,7 +111,7 @@ class SpatialDistributionPointDetails:
 
 @dataclass(frozen=True, slots=True)
 class SpatialDistributionDetails:
-    """Spatial-distribution scoring and R&D data collected in DEBUG mode."""
+    """Spatial-distribution scoring and R&D data collected in when details are requested."""
 
     floor_width: float
     floor_length: float
@@ -140,8 +140,8 @@ class ClearanceCorridorBounds:
 
 
 @dataclass(frozen=True, slots=True)
-class ClearanceCorridorDebug:
-    """Point-level exterior-clearance geometry collected in DEBUG mode."""
+class ClearanceCorridorDetails:
+    """Point-level exterior-clearance geometry collected in when details are requested."""
 
     rule_index: int
     point_id: str
@@ -189,12 +189,12 @@ class ExteriorClearanceRuleEvaluation:
 
 @dataclass(frozen=True, slots=True)
 class ExteriorClearanceDetails:
-    """Exterior-clearance scoring and R&D data collected in DEBUG mode."""
+    """Exterior-clearance scoring and R&D data collected in when details are requested."""
 
     floor_width: float
     floor_length: float
     rule_evaluations: tuple[ExteriorClearanceRuleEvaluation, ...]
-    corridors: tuple[ClearanceCorridorDebug, ...]
+    corridors: tuple[ClearanceCorridorDetails, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -202,7 +202,7 @@ class EvaluatorResult:
     """Standard result returned by every concrete evaluator.
 
     ``score`` uses the common 0..100 scale when status is COMPLETED. ``metrics``
-    and ``details`` are DEBUG-only and must be empty in PRODUCTION.
+    and ``details`` are Optional details for and must be empty when details were not requested.
     """
 
     evaluator_key: EvaluatorKey
@@ -245,8 +245,26 @@ class ScoringResult:
     passed_critical_checks: bool
     stopped_early: bool
     stop_reason: str | None
+    evaluator_results: tuple[EvaluatorScoreSummary, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class EvaluatorScoreSummary:
+    evaluator_key: EvaluatorKey
+    category: EvaluatorCategory
+    status: EvaluationStatus
+    raw_score: float | None
+    configured_weight: float
+    normalized_weight: float
+    contribution: float
+    threshold: float | None = None
+    passed_threshold: bool | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class CandidateScoringDetails:
+    findings: tuple[ScoreFinding, ...]
     evaluator_results: tuple[EvaluatorExecutionResult, ...]
-    findings: tuple[ScoreFinding, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

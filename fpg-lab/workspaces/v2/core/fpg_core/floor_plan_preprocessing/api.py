@@ -3,10 +3,45 @@ from __future__ import annotations
 from time import perf_counter
 
 from ..domain import ExecutionMetadata, FeatureExecution
-from .contracts import PreprocessingExecution, PreprocessingInput
+from .config import PreprocessingConfig
+from .contracts import (
+    PreparedGenerationInput,
+    PreprocessingExecution,
+    PreprocessingInput,
+    PreprocessingReport,
+    PreprocessingRequest,
+)
+from .exceptions import (
+    BusinessRuleError,
+    ContextValidationError,
+    FloorPreparationError,
+    FloorPlanPreprocessingError,
+    InputValidationError,
+    NormalizationError,
+    OutputValidationError,
+    ReferenceDataError,
+    RelationPreparationError,
+    RoomPreparationError,
+)
 from .pipeline import run_pipeline
 
 __all__ = [
+    "BusinessRuleError",
+    "ContextValidationError",
+    "FloorPreparationError",
+    "FloorPlanPreprocessingError",
+    "InputValidationError",
+    "NormalizationError",
+    "OutputValidationError",
+    "PreparedGenerationInput",
+    "PreprocessingConfig",
+    "PreprocessingExecution",
+    "PreprocessingInput",
+    "PreprocessingReport",
+    "PreprocessingRequest",
+    "ReferenceDataError",
+    "RelationPreparationError",
+    "RoomPreparationError",
     "prepare_generation_input",
 ]
 
@@ -18,7 +53,7 @@ def prepare_generation_input(
 ) -> PreprocessingExecution:
     """Prepare one trusted generation specification without external side effects.
 
-    PRODUCTION returns only the normal result. DEBUG additionally returns the
+    With details disabled, the operation returns the essential result only. With details requested, it also returns the
     feature-specific preprocessing report through ``execution.details``.
     """
 

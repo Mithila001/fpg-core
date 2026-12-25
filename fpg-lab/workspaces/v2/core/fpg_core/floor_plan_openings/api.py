@@ -25,8 +25,10 @@ from .contracts import (
 )
 from .exceptions import (
     OpeningConfigurationError,
+    OpeningExtractionError,
     OpeningGenerationError,
     OpeningInputError,
+    OpeningModelError,
 )
 from .model import build_opening_model
 from .profiles import (
@@ -52,6 +54,9 @@ __all__ = [
     "OpeningDiagnostics",
     "OpeningFeatureRegistry",
     "OpeningGenerationError",
+    "OpeningExtractionError",
+    "OpeningInputError",
+    "OpeningModelError",
     "OpeningGenerationExecution",
     "OpeningGenerationProfile",
     "OpeningGenerationRequest",
@@ -87,29 +92,10 @@ def generate_openings(
                 request.config.geometry.coordinate_scale, request.config.geometry.tolerance
             ),
         )
-    except (OpeningInputError, WallAnalysisError) as exc:
-        result = OpeningGenerationResult(
-            status=OpeningGenerationStatus.INVALID_INPUT,
-            floor_plan=None,
-            profile_name=request.config.name,
-            message=str(exc),
-        )
-        details = (
-            OpeningDiagnostics(
-                raw_status="INVALID_INPUT",
-                issues=(OpeningIssue("invalid_input", str(exc)),),
-            )
-            if include_details
-            else None
-        )
-        return FeatureExecution(
-            result=result,
-            details=details,
-            metadata=ExecutionMetadata(
-                include_details=include_details,
-                duration_seconds=perf_counter() - started_at,
-            ),
-        )
+    except OpeningInputError:
+        raise
+    except WallAnalysisError as exc:
+        raise OpeningInputError(f"floor plan wall analysis failed: {exc}") from exc
     built = build_opening_model(
         prepared,
         request.config,

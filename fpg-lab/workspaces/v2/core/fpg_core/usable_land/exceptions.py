@@ -3,7 +3,7 @@ from __future__ import annotations
 from ..domain import BuildableSpaceErrorCode
 
 
-from ..exceptions import CoreError
+from ..exceptions import CoreError, ExecutionError, InvalidInputError
 
 
 class UsableLandError(CoreError):
@@ -18,3 +18,11 @@ class UsableLandError(CoreError):
         self.code = code
         self.message = message
         self.details = details or {}
+
+
+class UsableLandInputError(UsableLandError, InvalidInputError):
+    """The supplied usable-land input violates its feature contract."""
+
+
+class UsableLandExecutionError(UsableLandError, ExecutionError):
+    """The usable-land search could not complete or validate its geometry."""

@@ -1,4 +1,4 @@
-from ..exceptions import CoreError, ExecutionError, InvalidConfigurationError, InvalidInputError
+from ..exceptions import CoreError, InvalidConfigurationError, InvalidInputError
 
 
 class FloorPlanSolverError(CoreError):
@@ -17,5 +17,5 @@ class MissingSeedError(FloorPlanSolverError, InvalidInputError):
     """Raised when a profile requires seed data that was not supplied."""
 
 
-class UnknownConstraintError(InvalidProfileError, ExecutionError):
-    """Raised when a profile refers to an unregistered constraint."""
+class UnknownConstraintError(InvalidProfileError):
+    """Raised when a supplied profile refers to an unregistered constraint."""

@@ -89,7 +89,7 @@ class InwardRecessEvaluator(FloorPlanEvaluator):
 
     def evaluate(self, context: ScoringContext, settings: object) -> EvaluatorResult:
         config = typed_settings(settings, InwardRecessSettings, str(self.key))
-        debug = context.include_details
+        details_enabled = context.include_details
         union = context.room_union
         if union is None or union.is_empty or not union.is_valid:
             return EvaluatorResult(
@@ -104,12 +104,12 @@ class InwardRecessEvaluator(FloorPlanEvaluator):
                     ),
                 ),
                 visualization_payload=InwardRecessVisualizationData(config, ())
-                if debug
+                if details_enabled
                 else None,
             )
 
         recesses = detect_recesses(
-            union, config.tolerance, include_section_entrances=debug
+            union, config.tolerance, include_section_entrances=details_enabled
         )
         findings: list[ScoreFinding] = []
         visuals: list[RecessVisualization] = []
@@ -163,7 +163,7 @@ class InwardRecessEvaluator(FloorPlanEvaluator):
                             config,
                         )
                     )
-                if debug:
+                if details_enabled:
                     section_visuals.append(
                         _visual(
                             context,
@@ -177,7 +177,7 @@ class InwardRecessEvaluator(FloorPlanEvaluator):
                             section.entrance,
                         )
                     )
-            if debug:
+            if details_enabled:
                 visuals.append(
                     RecessVisualization(
                         _visual(
@@ -208,7 +208,7 @@ class InwardRecessEvaluator(FloorPlanEvaluator):
                 ScoreMetric("violating_recess_count", violating_count),
                 ScoreMetric("maximum_depth_to_width_ratio", max_ratio),
             ),
-            InwardRecessVisualizationData(config, tuple(visuals)) if debug else None,
+            InwardRecessVisualizationData(config, tuple(visuals)) if details_enabled else None,
         )
 
 

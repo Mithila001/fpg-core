@@ -208,7 +208,7 @@ class CandidateSearchSession:
             completed_trials=self._completed_trials,
         )
 
-    def debug_details(self) -> CandidateSearchDetails:
+    def details(self) -> CandidateSearchDetails:
         return CandidateSearchDetails(
             grid=self._grid,
             optuna_trial_count=self.optuna_trial_count,
@@ -233,7 +233,7 @@ def search_candidates(
 
     return FeatureExecution(
         result=session.best_result(),
-        details=(session.debug_details() if include_details else None),
+        details=(session.details() if include_details else None),
         metadata=ExecutionMetadata(
             include_details=include_details,
             duration_seconds=perf_counter() - started_at,

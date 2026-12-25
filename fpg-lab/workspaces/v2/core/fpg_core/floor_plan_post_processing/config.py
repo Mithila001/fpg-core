@@ -118,9 +118,3 @@ class FloorPlanPostProcessingConfig:
     processors: tuple[ProcessorUse, ...]
     numeric: NumericPolicy = field(default_factory=NumericPolicy)
     reject_existing_openings: bool = True
-
-
-# Backward-compatible type name. New code should prefer
-# ``FloorPlanPostProcessingConfig`` because this object is configuration, while
-# named profiles are presets built from this configuration type.
-PostProcessingProfile = FloorPlanPostProcessingConfig

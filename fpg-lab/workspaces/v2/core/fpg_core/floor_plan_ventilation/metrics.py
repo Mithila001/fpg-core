@@ -196,14 +196,13 @@ def _weighted_fractions(
 def calculate_physical_metrics(
     network: PreparedAirflowNetwork,
     pressure_solution: PressureNetworkSolution,
-    config: PhysicalMetricsConfig | None = None,
+    config: PhysicalMetricsConfig,
 ) -> PhysicalMetricsResult:
     """Calculate renewal metrics from one completed directional pressure solution."""
     if not isinstance(network, PreparedAirflowNetwork):
         raise TypeError("network must be a PreparedAirflowNetwork")
     if not isinstance(pressure_solution, PressureNetworkSolution):
         raise TypeError("pressure_solution must be a PressureNetworkSolution")
-    config = PhysicalMetricsConfig() if config is None else config
     if not isinstance(config, PhysicalMetricsConfig):
         raise TypeError("config must be a PhysicalMetricsConfig")
 

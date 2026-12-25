@@ -24,15 +24,16 @@ from .evaluators import (
     ZoneSuitabilityEvaluator,
 )
 from .exceptions import EvaluatorExecutionError
-from .manager import CandidateScoreManager
 from .registry import EvaluatorRegistry
 from .types import (
     CandidateScoringInput,
+    CandidateScoringDetails,
     ClearanceCorridorBounds,
-    ClearanceCorridorDebug,
+    ClearanceCorridorDetails,
     EvaluationStatus,
     EvaluatorCategory,
     EvaluatorExecutionResult,
+    EvaluatorScoreSummary,
     EvaluatorKey,
     EvaluatorResult,
     ExteriorClearanceDetails,
@@ -50,10 +51,10 @@ from .types import (
 
 __all__ = [
     "CandidateEvaluator",
-    "CandidateScoreManager",
+    "CandidateScoringDetails",
     "CandidateScoringInput",
     "ClearanceCorridorBounds",
-    "ClearanceCorridorDebug",
+    "ClearanceCorridorDetails",
     "DEFAULT_VALID_ZONES",
     "CIRCULATION_QUALITY_KEY",
     "FUNCTIONAL_GROUP_PURITY_KEY",
@@ -63,6 +64,7 @@ __all__ = [
     "EvaluationStatus",
     "EvaluatorCategory",
     "EvaluatorExecutionResult",
+    "EvaluatorScoreSummary",
     "EvaluatorExecutionError",
     "EvaluatorKey",
     "EvaluatorRegistry",

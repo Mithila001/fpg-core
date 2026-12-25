@@ -11,8 +11,17 @@ from ..domain import (
     FeatureExecution,
     UsableLand,
 )
-from .contracts import UsableLandDetails, UsableLandInput
-from .exceptions import UsableLandError
+from .contracts import (
+    UsableLandDetails,
+    UsableLandInput,
+    UsableLandResult,
+    UsableLandStatus,
+)
+from .exceptions import (
+    UsableLandError,
+    UsableLandExecutionError,
+    UsableLandInputError,
+)
 from .geometry import geometry_tolerance
 from .search import find_best_local_rectangle
 from .transform import build_road_aligned_transform
@@ -22,13 +31,19 @@ def find_usable_land(
     usable_input: UsableLandInput,
     *,
     include_details: bool = False,
-) -> FeatureExecution[UsableLand, UsableLandDetails]:
+) -> FeatureExecution[UsableLandResult, UsableLandDetails]:
     """Find the best road-aligned rectangle inside buildable land."""
 
     if not isinstance(usable_input, UsableLandInput):
-        raise TypeError("usable_input must be a UsableLandInput instance.")
+        raise UsableLandInputError(
+            BuildableSpaceErrorCode.INVALID_REQUEST,
+            "usable_input must be a UsableLandInput instance.",
+        )
     if not isinstance(include_details, bool):
-        raise TypeError("include_details must be a boolean.")
+        raise UsableLandInputError(
+            BuildableSpaceErrorCode.INVALID_REQUEST,
+            "include_details must be a boolean.",
+        )
 
     started_at = perf_counter()
     try:
@@ -36,10 +51,26 @@ def find_usable_land(
         local_buildable = transform.to_local_polygon(
             usable_input.buildable_land.boundary
         )
-        candidate, evaluated = find_best_local_rectangle(
-            local_buildable,
-            usable_input.config,
-        )
+        try:
+            candidate, evaluated = find_best_local_rectangle(
+                local_buildable,
+                usable_input.config,
+            )
+        except UsableLandError as exc:
+            if exc.code is not BuildableSpaceErrorCode.NO_USABLE_LAND_FOUND:
+                raise
+            return FeatureExecution(
+                result=UsableLandResult(
+                    usable_land=None,
+                    status=UsableLandStatus.NO_USABLE_LAND,
+                    outcome_message=str(exc),
+                ),
+                details=None,
+                metadata=ExecutionMetadata(
+                    include_details=include_details,
+                    duration_seconds=perf_counter() - started_at,
+                ),
+            )
 
         tolerance = geometry_tolerance(local_buildable.points)
         buildable_shape = ShapelyPolygon(
@@ -59,7 +90,7 @@ def find_usable_land(
                 abs_tol=tolerance,
             )
         ):
-            raise UsableLandError(
+            raise UsableLandExecutionError(
                 BuildableSpaceErrorCode.USABLE_LAND_CALCULATION_FAILED,
                 "The selected usable rectangle failed final geometry validation.",
             )
@@ -69,7 +100,7 @@ def find_usable_land(
             not math.isfinite(point.x) or not math.isfinite(point.y)
             for point in world_boundary.points
         ):
-            raise UsableLandError(
+            raise UsableLandExecutionError(
                 BuildableSpaceErrorCode.USABLE_LAND_CALCULATION_FAILED,
                 "The selected usable rectangle has non-finite coordinates.",
             )
@@ -95,7 +126,7 @@ def find_usable_land(
             else None
         )
         return FeatureExecution(
-            result=result,
+            result=UsableLandResult(result, UsableLandStatus.COMPLETED),
             details=details,
             metadata=ExecutionMetadata(
                 include_details=include_details,
@@ -105,7 +136,7 @@ def find_usable_land(
     except UsableLandError:
         raise
     except (ArithmeticError, StopIteration, ValueError) as exc:
-        wrapped = UsableLandError(
+        wrapped = UsableLandExecutionError(
             BuildableSpaceErrorCode.USABLE_LAND_CALCULATION_FAILED,
             "Usable-land geometry calculation failed.",
         )

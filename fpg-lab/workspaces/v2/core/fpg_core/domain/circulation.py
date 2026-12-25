@@ -240,7 +240,7 @@ class CirculationRouteRule:
 
 @dataclass(frozen=True, slots=True)
 class HallwayClassification:
-    """Production-safe traffic classification for one hallway hint point."""
+    """Traffic classification for one hallway hint point."""
 
     room_id: RoomId
     hint_index: int

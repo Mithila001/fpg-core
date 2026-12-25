@@ -85,7 +85,7 @@ class FloorTrafficQualityEvaluator(FloorPlanEvaluator):
     ) -> EvaluatorResult:
         config = typed_settings(settings, FloorTrafficQualitySettings, str(self.key))
         navigation = context._walking_navigation(config.walking_clearance)
-        debug = context.include_details
+        details_enabled = context.include_details
         weighted_scores = []
         weighted_distances = []
         weighted_detours = []
@@ -196,7 +196,7 @@ class FloorTrafficQualityEvaluator(FloorPlanEvaluator):
                                 (source.id, route.destination_id),
                             )
                         )
-                    if debug:
+                    if details_enabled:
                         routes.append(
                             {
                                 "source_id": source.id,
@@ -216,7 +216,7 @@ class FloorTrafficQualityEvaluator(FloorPlanEvaluator):
                 weighted_scores.append((value, rule.weight))
                 weighted_distances.append((mean(distance_scores), rule.weight))
                 weighted_detours.append((mean(detour_scores), rule.weight))
-                if debug:
+                if details_enabled:
                     details.append({"rule": rule, "score": value, "routes": routes})
         if not weighted_scores:
             return EvaluatorResult(self.key, EvaluationStatus.NOT_APPLICABLE, None)
@@ -234,7 +234,7 @@ class FloorTrafficQualityEvaluator(FloorPlanEvaluator):
             metrics=(ScoreMetric("applicable_rule_count", len(weighted_scores)),
                      ScoreMetric("distance_score", clamp_score(distance_score)),
                      ScoreMetric("detour_score", clamp_score(detour_score)))
-            if debug
+            if details_enabled
             else (),
-            visualization_payload={"rules": details} if debug else None,
+            visualization_payload={"rules": details} if details_enabled else None,
         )

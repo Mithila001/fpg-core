@@ -15,6 +15,7 @@ from fpg_core.domain import (
     RoomId,
     RoomType,
 )
+from fpg_core.geometry_analysis import WallAnalysisConfig
 from fpg_core.floor_plan_ventilation import (
     AggregateMetricStatus,
     AirflowConnection,
@@ -43,6 +44,30 @@ from fpg_core.floor_plan_ventilation import (
 )
 
 
+
+def _prepare_network(plan, config=None):
+    config = VentilationConfig() if config is None else config
+    return prepare_airflow_network(plan, config, WallAnalysisConfig()).result
+
+
+def _solve_network(network, direction, config=None, solver_config=None):
+    config = VentilationConfig() if config is None else config
+    solver_config = PressureSolverConfig() if solver_config is None else solver_config
+    return solve_airflow_network(network, direction, config, solver_config)
+
+
+def _physical_metrics(network, pressure, config=None):
+    config = PhysicalMetricsConfig() if config is None else config
+    return calculate_physical_metrics(network, pressure, config)
+
+
+def _analyze_network(plan, config=None, solver_config=None):
+    config = VentilationConfig() if config is None else config
+    solver_config = PressureSolverConfig() if solver_config is None else solver_config
+    return analyze_natural_ventilation(
+        plan, config, solver_config, PhysicalMetricsConfig(), WallAnalysisConfig()
+    ).result
+
 def rectangle(x1, y1, x2, y2):
     return Polygon((Point(x1, y1), Point(x2, y1), Point(x2, y2), Point(x1, y2)))
 
@@ -67,7 +92,7 @@ def test_prepared_network_keeps_openings_and_segments_complex_hallway():
         ],
     )
 
-    network = prepare_airflow_network(plan)
+    network = _prepare_network(plan)
     hallway_nodes = [node for node in network.nodes if node.room_id == hallway.id]
     assert len(hallway_nodes) == 2
     assert all(node.kind is NodeKind.HALLWAY_SECTION and node.volume_m3 > 0 for node in hallway_nodes)
@@ -102,7 +127,7 @@ def test_normal_use_and_open_house_availability_are_distinct():
 def test_long_straight_hallway_subdivision_is_opt_in():
     hall = FloorPlanRoom(RoomId("long-hall"), RoomType.HALLWAY, "Hall", rectangle(0, 0, 40, 10))
     plan = FloorPlan(hall.boundary, [hall])
-    network = prepare_airflow_network(
+    network = _prepare_network(
         plan, VentilationConfig(max_straight_hallway_section_length_m=1.0)
     )
     assert len(network.nodes) == 4
@@ -148,7 +173,7 @@ def test_equal_openings_cross_ventilate_at_midpoint_pressure():
     boundary_pressures = exterior_boundary_pressures(prepared, WindDirection.FRONT, config)
     assert isclose(boundary_pressures["outside:front"], 1.44)
     assert isclose(boundary_pressures["outside:back"], -0.72)
-    result = solve_airflow_network(
+    result = _solve_network(
         prepared, WindDirection.FRONT, config
     )
     node = next(item for item in result.nodes if item.node_id == "room:0")
@@ -158,7 +183,7 @@ def test_equal_openings_cross_ventilate_at_midpoint_pressure():
     assert incoming.airflow_m3_s > 0 and outgoing.airflow_m3_s > 0
     assert isclose(incoming.airflow_m3_s, outgoing.airflow_m3_s, abs_tol=1e-8)
     assert result.maximum_conservation_residual_m3_s < 1e-8
-    metrics = calculate_physical_metrics(prepared, result)
+    metrics = _physical_metrics(prepared, result)
     room_metrics = next(metric for metric in metrics.nodes if metric.node_id == "room:0")
     airflow = result.connections[0].airflow_m3_s
     assert isclose(room_metrics.incoming_airflow_m3_s, airflow)
@@ -171,11 +196,11 @@ def test_equal_openings_cross_ventilate_at_midpoint_pressure():
 
 def test_two_room_air_age_includes_upstream_volume_and_no_direct_downstream_supply():
     prepared = pressure_test_network(2)
-    pressure = solve_airflow_network(
+    pressure = _solve_network(
         prepared, WindDirection.FRONT,
         VentilationConfig(scenario=VentilationScenario.OPEN_HOUSE),
     )
-    metrics = calculate_physical_metrics(prepared, pressure)
+    metrics = _physical_metrics(prepared, pressure)
     upstream, downstream = (metric for metric in metrics.nodes)
     door_flow = next(flow.airflow_m3_s for flow in pressure.connections if flow.connection_id == "door:0")
     assert downstream.direct_outdoor_inflow_m3_s == 0
@@ -190,14 +215,14 @@ def test_two_room_air_age_includes_upstream_volume_and_no_direct_downstream_supp
 
 def test_equal_pressure_zero_wind_closed_and_unreferenced_components():
     open_house = VentilationConfig(scenario=VentilationScenario.OPEN_HOUSE)
-    equal = solve_airflow_network(
+    equal = _solve_network(
         pressure_test_network(front=WindDirection.FRONT, back=WindDirection.FRONT),
         WindDirection.FRONT, open_house,
     )
     assert equal.status is ScenarioStatus.ZERO_FLOW
     assert all(connection.airflow_m3_s == 0 for connection in equal.connections)
 
-    calm = solve_airflow_network(
+    calm = _solve_network(
         pressure_test_network(), WindDirection.FRONT,
         replace(open_house, reference_wind_speed_mps=0),
     )
@@ -209,10 +234,10 @@ def test_equal_pressure_zero_wind_closed_and_unreferenced_components():
         (AirflowNode("room", NodeKind.ROOM, RoomId("room"), RoomType.LIVING_ROOM,
                      None, 20, 8),), (), (), 10,
     )
-    unreferenced = solve_airflow_network(disconnected, WindDirection.FRONT, open_house)
+    unreferenced = _solve_network(disconnected, WindDirection.FRONT, open_house)
     assert unreferenced.status is ScenarioStatus.UNREFERENCED
     assert unreferenced.nodes[0].pressure_pa is None
-    stagnant_metrics = calculate_physical_metrics(disconnected, unreferenced)
+    stagnant_metrics = _physical_metrics(disconnected, unreferenced)
     stagnant = stagnant_metrics.nodes[0]
     assert stagnant.air_age_status is MetricAvailability.STAGNANT
     assert stagnant.mean_air_age_s is None and stagnant.age_based_ach == 0
@@ -223,7 +248,7 @@ def test_equal_pressure_zero_wind_closed_and_unreferenced_components():
         replace(connection, category=OpeningCategory.MAIN_ENTRANCE)
         for connection in closed.connections
     )
-    closed_result = solve_airflow_network(
+    closed_result = _solve_network(
         replace(closed, connections=closed_connections), WindDirection.FRONT
     )
     assert closed_result.status is ScenarioStatus.UNREFERENCED
@@ -231,7 +256,7 @@ def test_equal_pressure_zero_wind_closed_and_unreferenced_components():
 
 
 def test_multi_node_solution_conserves_flow_and_reports_numerical_failure():
-    result = solve_airflow_network(
+    result = _solve_network(
         pressure_test_network(2), WindDirection.FRONT,
         VentilationConfig(scenario=VentilationScenario.OPEN_HOUSE),
         PressureSolverConfig(absolute_airflow_tolerance_m3_s=1e-9,
@@ -245,7 +270,7 @@ def test_multi_node_solution_conserves_flow_and_reports_numerical_failure():
     assert max(flows) - min(flows) < 1e-7
     assert result.maximum_conservation_residual_m3_s < 1e-7
 
-    failed = solve_airflow_network(
+    failed = _solve_network(
         pressure_test_network(2), WindDirection.FRONT,
         VentilationConfig(scenario=VentilationScenario.OPEN_HOUSE),
         PressureSolverConfig(max_iterations=1, relative_airflow_tolerance=0,
@@ -254,7 +279,7 @@ def test_multi_node_solution_conserves_flow_and_reports_numerical_failure():
     assert failed.status is ScenarioStatus.FAILED
     assert all(node.pressure_pa is None for node in failed.nodes if node.room_id is not None)
     assert failed.diagnostics
-    failed_metrics = calculate_physical_metrics(pressure_test_network(2), failed)
+    failed_metrics = _physical_metrics(pressure_test_network(2), failed)
     assert failed_metrics.status is PhysicalMetricsStatus.FAILED
     assert all(metric.metric_status is MetricAvailability.FAILED for metric in failed_metrics.nodes)
 
@@ -293,7 +318,7 @@ def test_source_tracing_handles_indirect_and_mixed_airflow_paths(outflow):
               for connection, flow in zip(connections, flows, strict=True)),
         (),
     )
-    result = calculate_physical_metrics(network, pressure)
+    result = _physical_metrics(network, pressure)
     assert result.status is PhysicalMetricsStatus.COMPLETE
     kitchen, bedroom = result.nodes
     kitchen_in = dict(kitchen.incoming_source_fractions)
@@ -338,7 +363,7 @@ def test_hallway_room_metrics_exclude_internal_passage_exchange():
               for connection, flow in zip(connections, connection_flows, strict=True)),
         (),
     )
-    result = calculate_physical_metrics(network, pressure)
+    result = _physical_metrics(network, pressure)
     hallway = result.rooms[0]
     assert hallway.section_node_ids == ("hall:0", "hall:1")
     assert hallway.volume_m3 == 4
@@ -381,7 +406,7 @@ def test_straight_hallway_resistance_is_distributed_across_sections():
         return PreparedAirflowNetwork(tuple(nodes), tuple(connections), (), 10)
 
     flows = [
-        solve_airflow_network(hallway_network(count), WindDirection.FRONT, config, tight_solver)
+        _solve_network(hallway_network(count), WindDirection.FRONT, config, tight_solver)
         .connections[0].airflow_m3_s
         for count in (2, 4)
     ]
@@ -391,14 +416,14 @@ def test_straight_hallway_resistance_is_distributed_across_sections():
 def test_prepared_configuration_is_reused_and_geometry_changes_rejected():
     hall = FloorPlanRoom(RoomId("hall"), RoomType.HALLWAY, "Hall", rectangle(0, 0, 40, 10))
     config = VentilationConfig(reference_wind_speed_mps=0, ceiling_height_m=3.0)
-    network = prepare_airflow_network(FloorPlan(hall.boundary, [hall]), config)
-    assert solve_airflow_network(network, WindDirection.FRONT).status is ScenarioStatus.ZERO_WIND
+    network = _prepare_network(FloorPlan(hall.boundary, [hall]), config)
+    assert _solve_network(network, WindDirection.FRONT, config).status is ScenarioStatus.ZERO_WIND
     with pytest.raises(ValueError, match="geometry configuration"):
-        solve_airflow_network(network, WindDirection.FRONT, replace(config, ceiling_height_m=3.1))
+        _solve_network(network, WindDirection.FRONT, replace(config, ceiling_height_m=3.1))
     with pytest.raises(ValueError, match="unit scale"):
-        solve_airflow_network(network, WindDirection.FRONT,
+        _solve_network(network, WindDirection.FRONT,
                               replace(config, project_units_per_meter=20))
-    result = solve_airflow_network(network, WindDirection.FRONT,
+    result = _solve_network(network, WindDirection.FRONT,
                                    replace(config, scenario=VentilationScenario.OPEN_HOUSE))
     assert result.scenario is VentilationScenario.OPEN_HOUSE
 
@@ -426,7 +451,7 @@ def test_high_level_analysis_reuses_one_network_and_runs_all_directions(monkeypa
     monkeypatch.setattr(ventilation_analysis, "prepare_airflow_network", prepare_once)
     weights = tuple((direction, (index + 1) / 36) for index, direction in enumerate(WindDirection))
     config = VentilationConfig(wind_direction_weights=weights)
-    result = analyze_natural_ventilation(_two_window_plan(), config)
+    result = _analyze_network(_two_window_plan(), config)
 
     assert result.status is AnalysisStatus.COMPLETE
     assert len(prepared) == 1
@@ -440,7 +465,7 @@ def test_high_level_analysis_reuses_one_network_and_runs_all_directions(monkeypa
     assert result.preparation_duration_s > 0
     assert result.total_duration_s >= result.preparation_duration_s
 
-    open_house = analyze_natural_ventilation(
+    open_house = _analyze_network(
         _two_window_plan(), replace(config, scenario=VentilationScenario.OPEN_HOUSE)
     )
     assert open_house.scenario is VentilationScenario.OPEN_HOUSE
@@ -465,7 +490,7 @@ def test_directional_aggregation_keeps_extrema_and_custom_weighted_mean():
 
 def test_stagnant_ages_are_unbounded_and_remain_valid():
     room = FloorPlanRoom(RoomId("room"), RoomType.LIVING_ROOM, "Room", rectangle(0, 0, 20, 20))
-    result = analyze_natural_ventilation(FloorPlan(room.boundary, [room]))
+    result = _analyze_network(FloorPlan(room.boundary, [room]))
     assert result.status is AnalysisStatus.COMPLETE
     aggregate = result.rooms[0]
     age = dict(aggregate.metric_summaries)["mean_air_age_s"]
@@ -483,7 +508,7 @@ def test_hallway_sections_retain_geometry_and_all_directional_metrics():
         Polygon((Point(0, 0), Point(20, 0), Point(20, 10), Point(30, 10),
                  Point(30, 20), Point(0, 20))),
     )
-    result = analyze_natural_ventilation(FloorPlan(hallway.boundary, [hallway]))
+    result = _analyze_network(FloorPlan(hallway.boundary, [hallway]))
     assert len(result.hallway_sections) == 2
     for section in result.hallway_sections:
         assert section.geometry is not None
@@ -501,7 +526,7 @@ def test_failed_direction_is_retained_and_marks_analysis_incomplete(monkeypatch)
         return result
 
     monkeypatch.setattr(ventilation_analysis, "solve_airflow_network", fail_back)
-    result = analyze_natural_ventilation(_two_window_plan())
+    result = _analyze_network(_two_window_plan())
     assert result.status is AnalysisStatus.INCOMPLETE
     assert len(result.directions) == 8
     failed = next(item for item in result.directions if item.wind_direction is WindDirection.BACK)
@@ -516,7 +541,7 @@ def test_failed_direction_is_retained_and_marks_analysis_incomplete(monkeypatch)
         (direction, 0.0 if direction is WindDirection.BACK else 1 / 7)
         for direction in WindDirection
     )
-    zero_weight_result = analyze_natural_ventilation(
+    zero_weight_result = _analyze_network(
         _two_window_plan(), VentilationConfig(wind_direction_weights=zero_weight)
     )
     assert zero_weight_result.status is AnalysisStatus.INCOMPLETE
@@ -542,8 +567,8 @@ def test_unbounded_age_maximum_has_no_finite_value():
 def test_air_age_failure_marks_room_aggregate_partial(monkeypatch):
     original_metrics = ventilation_analysis.calculate_physical_metrics
 
-    def fail_age(network, pressure):
-        result = original_metrics(network, pressure)
+    def fail_age(network, pressure, config):
+        result = original_metrics(network, pressure, config)
         if pressure.wind_direction is WindDirection.FRONT:
             return replace(result, status=PhysicalMetricsStatus.PARTIAL, rooms=tuple(
                 replace(room, air_age_status=MetricAvailability.FAILED,
@@ -553,7 +578,7 @@ def test_air_age_failure_marks_room_aggregate_partial(monkeypatch):
         return result
 
     monkeypatch.setattr(ventilation_analysis, "calculate_physical_metrics", fail_age)
-    result = analyze_natural_ventilation(_two_window_plan())
+    result = _analyze_network(_two_window_plan())
     assert result.status is AnalysisStatus.INCOMPLETE
     assert result.rooms[0].status is AggregateMetricStatus.PARTIAL
     assert WindDirection.FRONT in result.rooms[0].failed_directions
@@ -569,22 +594,24 @@ def test_high_airflow_convergence_respects_metrics_conservation_limit(scenario):
     ))
     config = VentilationConfig(scenario=scenario)
     # A deliberately loose relative criterion must not bypass conservation.
-    pressure = solve_airflow_network(
+    pressure = _solve_network(
         prepared, WindDirection.FRONT, config,
         PressureSolverConfig(relative_airflow_tolerance=0.1),
     )
     assert pressure.status is ScenarioStatus.CONVERGED
     assert pressure.maximum_conservation_residual_m3_s <= PhysicalMetricsConfig().conservation_residual_tolerance_m3_s
-    assert calculate_physical_metrics(prepared, pressure).status is PhysicalMetricsStatus.COMPLETE
+    assert _physical_metrics(prepared, pressure).status is PhysicalMetricsStatus.COMPLETE
 
 
 def test_garage_retains_network_metrics_but_has_no_room_assessment():
     prepared = pressure_test_network(2, room_types=[RoomType.GARAGE, RoomType.LIVING_ROOM])
-    pressure = solve_airflow_network(prepared, WindDirection.FRONT)
-    physical = calculate_physical_metrics(prepared, pressure)
+    pressure = _solve_network(prepared, WindDirection.FRONT)
+    physical = _physical_metrics(prepared, pressure)
     assert any(node.room_type is RoomType.GARAGE for node in physical.nodes)
     assert all(room.room_type is not RoomType.GARAGE for room in physical.rooms)
-    analysis = ventilation_analysis.analyze_prepared_airflow_network(prepared)
+    analysis = ventilation_analysis.analyze_prepared_airflow_network(
+        prepared, VentilationConfig(), PressureSolverConfig(), PhysicalMetricsConfig()
+    ).result
     assert all(room.room_type is not RoomType.GARAGE for room in analysis.rooms)
     assert any(node.room_type is RoomType.GARAGE for node in analysis.prepared_network.nodes)
 
@@ -595,14 +622,14 @@ def test_owner_only_living_veranda_window_connects_to_veranda():
     window = FloorPlanOpening(OpeningId("shared-window"), OpeningType.WINDOW,
                               OpeningPurpose.DAYLIGHT, Point(10, 10), Point(18, 10), (living.id,))
     plan = FloorPlan(rectangle(0, 0, 30, 40), [living, veranda], [window])
-    network = prepare_airflow_network(plan)
+    network = _prepare_network(plan)
     connection = next(c for c in network.connections if c.opening_id == "shared-window")
     assert connection.category is OpeningCategory.GENERAL_WINDOW
     assert {connection.start_node_id, connection.end_node_id} == {
         node.id for node in network.nodes if node.room_id in (living.id, veranda.id)
     }
     assert connection.orientation is None
-    veranda_owned = prepare_airflow_network(
+    veranda_owned = _prepare_network(
         replace(plan, openings=[replace(window, connected_room_ids=(veranda.id,))])
     )
     veranda_connection = next(
@@ -624,7 +651,7 @@ def test_owner_only_living_veranda_window_connects_to_veranda():
     from fpg_core.floor_plan_ventilation.exceptions import VentilationPreparationError
 
     with pytest.raises(VentilationPreparationError, match="room association disagrees"):
-        prepare_airflow_network(unrelated_plan)
+        _prepare_network(unrelated_plan)
 
 
 def test_owner_only_window_connects_both_enclosed_shared_wall_rooms():
@@ -636,7 +663,7 @@ def test_owner_only_window_connects_both_enclosed_shared_wall_rooms():
     )
     plan = FloorPlan(rectangle(0, 0, 40, 30), [living, bedroom], [window])
 
-    network = prepare_airflow_network(plan)
+    network = _prepare_network(plan)
     connection = next(item for item in network.connections if item.opening_id == "shared-window")
 
     assert {connection.start_node_id, connection.end_node_id} == {

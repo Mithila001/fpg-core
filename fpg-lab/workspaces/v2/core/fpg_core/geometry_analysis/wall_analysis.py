@@ -116,7 +116,7 @@ def _wall_id(wall: _AtomicWall) -> str:
 
 def analyze_wall_topology(
     floor_plan: FloorPlan,
-    config: WallAnalysisConfig = WallAnalysisConfig(),
+    config: WallAnalysisConfig,
 ) -> PreparedFloorPlan:
     scale = config.coordinate_scale
     raw: list[_RawSegment] = []

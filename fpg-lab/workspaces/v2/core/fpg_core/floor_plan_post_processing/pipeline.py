@@ -18,7 +18,14 @@ from .contracts import (
     ProcessorOutcome,
     ProcessorStatus,
 )
-from .exceptions import ConfigurationError, PostProcessingError, RollbackError
+from .exceptions import (
+    ConfigurationError,
+    PostProcessingError,
+    ProcessorError,
+    RollbackError,
+    ValidationError,
+)
+from ..exceptions import ExecutionError
 from .registry import ProcessorRegistry
 from .validation import validate_config, validate_floor_plan, validate_grid_alignment
 
@@ -160,7 +167,9 @@ def run_pipeline(
     *,
     include_details: bool,
 ) -> tuple[PostProcessingResult, PostProcessingDetails | None]:
-    plan = request.floor_plan
+    # Process only feature-owned data. FloorPlan contains mutable collections and
+    # nested domain objects, so a shallow copy would still leak mutations.
+    plan = copy.deepcopy(request.floor_plan)
     collect_details = include_details
     executions: list[ProcessorExecution] = []
     try:
@@ -170,13 +179,8 @@ def run_pipeline(
             tolerance=request.config.numeric.tolerance,
             reject_openings=request.config.reject_existing_openings,
         )
-    except Exception as exc:  # noqa: BLE001
-        code = exc.code if isinstance(exc, PostProcessingError) else "invalid_request"
-        failure = ProcessingFailure(code, str(exc))
-        return (
-            PostProcessingResult(PipelineStatus.FAILED, plan, failure),
-            PostProcessingDetails(()) if collect_details else None,
-        )
+    except PostProcessingError:
+        raise
 
     context = PostProcessingContext(
         include_details=include_details,
@@ -274,7 +278,7 @@ def run_pipeline(
                         ),
                     )
                 )
-        except Exception as exc:  # noqa: BLE001
+        except (ProcessorError, ValidationError) as exc:
             duration = 0.0
             if collect_details:
                 assert started is not None
@@ -324,6 +328,14 @@ def run_pipeline(
                     if collect_details
                     else None,
                 )
+        except Exception as exc:  # noqa: BLE001
+            try:
+                _restore(plan, snapshot)
+            except RollbackError as rollback_exc:
+                raise rollback_exc from exc
+            raise ExecutionError(
+                f"processor {use.processor_id} raised an unexpected error: {exc}"
+            ) from exc
 
     try:
         if grid_active:

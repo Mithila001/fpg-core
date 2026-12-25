@@ -13,9 +13,7 @@ class OpeningGenerationStatus(str, Enum):
     OPTIMAL = "optimal"
     FEASIBLE = "feasible"
     INFEASIBLE = "infeasible"
-    MODEL_INVALID = "model_invalid"
     UNKNOWN = "unknown"
-    INVALID_INPUT = "invalid_input"
 
     @property
     def has_solution(self) -> bool:

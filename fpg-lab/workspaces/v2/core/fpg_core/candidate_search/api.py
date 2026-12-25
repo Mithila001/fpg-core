@@ -13,8 +13,11 @@ from .models import (
     CandidateTrialResult,
 )
 from .optimizer import CandidateSearchSession, search_candidates
+from .exceptions import CandidateSearchError, CandidateSearchStateError
 
 __all__ = [
+    "CandidateSearchError",
+    "CandidateSearchStateError",
     "CandidateEvaluator",
     "CandidateSearchDetails",
     "CandidateSearchConfig",

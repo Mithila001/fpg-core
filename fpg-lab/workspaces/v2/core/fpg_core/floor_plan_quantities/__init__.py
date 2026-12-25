@@ -1,6 +1,6 @@
 """Physical geometry and configuration for floor-plan quantities."""
 
-from .calculator import calculate_quantities
+from .api import calculate_quantities
 from .config import DEFAULT_QUANTITIES_CONFIG, FloorPlanQuantitiesConfig, TileDimensions
 from .contracts import (
     ArchitecturalMeasurements,

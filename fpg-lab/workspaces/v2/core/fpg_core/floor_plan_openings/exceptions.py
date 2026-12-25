@@ -15,3 +15,7 @@ class OpeningInputError(OpeningGenerationError, InvalidInputError):
 
 class OpeningExtractionError(OpeningGenerationError, ExecutionError):
     """Raised when a solved model cannot be converted safely."""
+
+
+class OpeningModelError(OpeningGenerationError, ExecutionError):
+    """Raised when the generated optimization model is invalid."""

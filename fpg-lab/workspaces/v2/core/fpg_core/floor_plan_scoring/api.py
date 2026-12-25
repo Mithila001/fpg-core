@@ -122,6 +122,7 @@ from .types import (
     FUNCTIONAL_GROUP,
     EvaluationStatus,
     EvaluatorExecutionResult,
+    EvaluatorScoreSummary,
     EvaluatorKey,
     EvaluatorResult,
     FindingSeverity,
@@ -190,10 +191,10 @@ def diagnose_skipped_evaluators(
     *,
     registry: EvaluatorRegistry | None = None,
 ) -> tuple[EvaluatorDiagnostic, ...]:
-    """Independently run gated evaluators from the matching official DEBUG execution."""
+    """Independently run gated evaluators from the matching official execution with details requested."""
     if not official.metadata.include_details or official.details is None:
         raise ValueError(
-            "Diagnostics require the official DEBUG execution for this input."
+            "Diagnostics require the official execution with details requested for this input."
         )
     if official.result.passed_critical:
         return ()
@@ -261,6 +262,7 @@ __all__ = [
     "EvaluatorDiagnostic",
     "EvaluationStatus",
     "EvaluatorExecutionResult",
+    "EvaluatorScoreSummary",
     "EvaluatorKey",
     "EvaluatorRegistry",
     "EvaluatorResult",

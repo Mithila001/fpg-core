@@ -20,12 +20,13 @@ from ..domain import (
     WallOrientation,
     WallSide,
 )
+from ..geometry_analysis import WallAnalysisConfig
 from ..geometry_analysis import (
     analyze_wall_topology,
     matching_walls_for_opening,
     opening_room_ids_match_wall,
 )
-from .config import DEFAULT_QUANTITIES_CONFIG, FloorPlanQuantitiesConfig
+from .config import FloorPlanQuantitiesConfig
 from .contracts import (
     OpeningGeometry,
     PhysicalFloorPlanGeometry,
@@ -72,7 +73,8 @@ def _face_geometry(
 
 def derive_physical_geometry(
     floor_plan: FloorPlan,
-    config: FloorPlanQuantitiesConfig = DEFAULT_QUANTITIES_CONFIG,
+    config: FloorPlanQuantitiesConfig,
+    wall_analysis_config: WallAnalysisConfig,
 ) -> PhysicalFloorPlanGeometry:
     """Derive physical geometry without modifying the supplied completed plan.
 
@@ -83,7 +85,9 @@ def derive_physical_geometry(
         raise TypeError("floor_plan must be a FloorPlan")
     if not isinstance(config, FloorPlanQuantitiesConfig):
         raise TypeError("config must be a FloorPlanQuantitiesConfig")
-    prepared = analyze_wall_topology(floor_plan)
+    if not isinstance(wall_analysis_config, WallAnalysisConfig):
+        raise TypeError("wall_analysis_config must be a WallAnalysisConfig")
+    prepared = analyze_wall_topology(floor_plan, wall_analysis_config)
     rooms = {room.id: _room_shape(room) for room in floor_plan.rooms}
     walls = tuple(wall for wall in prepared.walls if not _is_omitted_wall(wall, prepared))
     half = config.wall_thickness / 2

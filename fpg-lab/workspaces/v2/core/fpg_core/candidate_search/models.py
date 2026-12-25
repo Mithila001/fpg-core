@@ -213,7 +213,7 @@ class CandidateSearchResult:
 
 @dataclass(frozen=True, slots=True)
 class CandidateSearchDetails:
-    """DEBUG-only grid and Optuna trial information."""
+    """Optional details for grid and Optuna trial information."""
 
     grid: ResolvedCandidateGrid
     optuna_trial_count: int

@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+from time import perf_counter
+
+from ..domain import ExecutionMetadata, FeatureExecution
+from ..exceptions import ExecutionError
 from math import ceil, hypot
 
 from shapely.geometry import LineString
@@ -10,27 +14,52 @@ from shapely.ops import unary_union
 
 from ..domain import FloorPlan, OpeningType, Point, Polygon, RoomId, RoomType, WallKind, WallOrientation, WallSide
 from ..geometry_analysis import (
+    WallAnalysisConfig,
+    WallAnalysisError,
     analyze_wall_topology,
     matching_walls_for_opening,
     opening_room_ids_match_wall,
 )
 from .config import (
     OpeningCategory,
+    PhysicalMetricsConfig,
+    PressureSolverConfig,
     VentilationConfig,
     WindDirection,
     classify_opening,
 )
 from .contracts import (
+    AnalysisStatus,
     AirflowConnection,
     AirflowNode,
     HallwaySection,
+    NaturalVentilationAnalysis,
     NodeKind,
     PreparationDiagnostic,
     PreparedAirflowNetwork,
 )
 from .exceptions import VentilationPreparationError
 
+__all__ = [
+    "AnalysisStatus",
+    "NaturalVentilationAnalysis",
+    "PhysicalMetricsConfig",
+    "PressureSolverConfig",
+    "PreparedAirflowNetwork",
+    "VentilationConfig",
+    "VentilationPreparationError",
+    "analyze_natural_ventilation",
+    "analyze_prepared_airflow_network",
+    "prepare_airflow_network",
+]
 
+
+def __getattr__(name: str):
+    if name in {"analyze_natural_ventilation", "analyze_prepared_airflow_network"}:
+        from . import analysis
+
+        return getattr(analysis, name)
+    raise AttributeError(name)
 def _shape(polygon: Polygon) -> ShapePolygon:
     return ShapePolygon([(point.x, point.y) for point in polygon.points])
 
@@ -134,18 +163,30 @@ def _section_axis(section: HallwaySection) -> str:
 
 
 def prepare_airflow_network(
-    floor_plan: FloorPlan, config: VentilationConfig | None = None
-) -> PreparedAirflowNetwork:
+    floor_plan: FloorPlan,
+    config: VentilationConfig,
+    wall_analysis_config: WallAnalysisConfig,
+    *,
+    include_details: bool = False,
+) -> FeatureExecution[PreparedAirflowNetwork, None]:
     """Prepare nodes and opening connections without calculating air pressure."""
     if not isinstance(floor_plan, FloorPlan):
         raise TypeError("floor_plan must be a FloorPlan")
-    config = VentilationConfig() if config is None else config
     if not isinstance(config, VentilationConfig):
         raise TypeError("config must be a VentilationConfig")
+    if not isinstance(wall_analysis_config, WallAnalysisConfig):
+        raise TypeError("wall_analysis_config must be a WallAnalysisConfig")
+    if not isinstance(include_details, bool):
+        raise TypeError("include_details must be a boolean")
+    started_at = perf_counter()
     try:
-        prepared = analyze_wall_topology(floor_plan)
-    except Exception as exc:
+        prepared = analyze_wall_topology(floor_plan, wall_analysis_config)
+    except WallAnalysisError as exc:
         raise VentilationPreparationError(f"floor plan wall analysis failed: {exc}") from exc
+    except Exception as exc:
+        raise ExecutionError(
+            f"unexpected wall analysis failure during ventilation preparation: {exc}"
+        ) from exc
 
     room_by_id = {room.id: room for room in floor_plan.rooms}
     if len(room_by_id) != len(floor_plan.rooms):
@@ -334,4 +375,8 @@ def prepare_airflow_network(
             0, WindDirection.FRONT, geometry, False, True,
         ))
 
-    return PreparedAirflowNetwork(tuple(nodes), tuple(connections), tuple(diagnostics), scale, config)
+    return FeatureExecution(
+        result=PreparedAirflowNetwork(tuple(nodes), tuple(connections), tuple(diagnostics), scale, config),
+        details=None,
+        metadata=ExecutionMetadata(include_details, perf_counter() - started_at),
+    )

@@ -38,6 +38,7 @@ from .profiles import (
     build_default_profiles,
 )
 from .runner import solve_built_model
+from .exceptions import FloorPlanSolverError, InvalidProfileError, InvalidSpecificationError
 
 __all__ = [
     "ConstraintRegistry",
@@ -48,6 +49,9 @@ __all__ = [
     "FloorPlanSolveResult",
     "FloorPlanSolver",
     "FloorPlanSolverConfig",
+    "FloorPlanSolverError",
+    "InvalidProfileError",
+    "InvalidSpecificationError",
     "GenerationProfile",
     "HardConstraintUse",
     "INITIAL_GENERATION_PROFILE",

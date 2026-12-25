@@ -71,32 +71,32 @@ class ReferenceDataError(FloorPlanPreprocessingError, InvalidConfigurationError)
     default_code = PreprocessingErrorCode.INVALID_REFERENCE_DATA
 
 
-class BusinessRuleError(FloorPlanPreprocessingError):
+class BusinessRuleError(FloorPlanPreprocessingError, InvalidInputError):
     stage = PreprocessingStage.BUSINESS_RULES
     default_code = PreprocessingErrorCode.INVALID_ROOM_COUNT
 
 
-class RoomPreparationError(FloorPlanPreprocessingError):
+class RoomPreparationError(FloorPlanPreprocessingError, InvalidConfigurationError):
     stage = PreprocessingStage.ROOM_PREPARATION
     default_code = PreprocessingErrorCode.MISSING_ROOM_REFERENCE
 
 
-class RelationPreparationError(FloorPlanPreprocessingError):
+class RelationPreparationError(FloorPlanPreprocessingError, InvalidInputError):
     stage = PreprocessingStage.RELATION_PREPARATION
     default_code = PreprocessingErrorCode.INVALID_ROOM_RELATION
 
 
-class FloorPreparationError(FloorPlanPreprocessingError):
+class FloorPreparationError(FloorPlanPreprocessingError, InvalidInputError):
     stage = PreprocessingStage.FLOOR_PREPARATION
     default_code = PreprocessingErrorCode.FLOOR_LIMITS_INSUFFICIENT
 
 
-class ContextValidationError(FloorPlanPreprocessingError):
+class ContextValidationError(FloorPlanPreprocessingError, ExecutionError):
     stage = PreprocessingStage.CONTEXT_VALIDATION
     default_code = PreprocessingErrorCode.INVALID_PREPARED_CONTEXT
 
 
-class OutputValidationError(FloorPlanPreprocessingError):
+class OutputValidationError(FloorPlanPreprocessingError, ExecutionError):
     stage = PreprocessingStage.OUTPUT_VALIDATION
     default_code = PreprocessingErrorCode.INVALID_PREPROCESSING_OUTPUT
 from ..exceptions import CoreError, ExecutionError, InvalidConfigurationError, InvalidInputError

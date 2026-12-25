@@ -33,16 +33,15 @@ class FloorPlanScoringInput:
 
 @dataclass(frozen=True, slots=True)
 class FloorPlanScoringDetails:
-    """DEBUG-only scoring breakdown and evaluator diagnostics."""
+    """Optional evaluator findings, metrics, and visualization payloads."""
 
-    group_results: tuple[ScoringGroupResult, ...]
     evaluator_results: tuple[EvaluatorExecutionResult, ...]
     findings: tuple[ScoreFinding, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
 class EvaluatorDiagnostic:
-    """Independent DEBUG attempt with no allocation in the official score."""
+    """Independent diagnostic attempt with no allocation in the official score."""
 
     evaluator_key: EvaluatorKey
     status: Literal["completed", "not_applicable", "unavailable", "failed"]

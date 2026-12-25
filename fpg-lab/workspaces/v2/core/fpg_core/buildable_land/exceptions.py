@@ -3,7 +3,7 @@ from __future__ import annotations
 from ..domain import BuildableSpaceErrorCode
 
 
-from ..exceptions import CoreError
+from ..exceptions import CoreError, ExecutionError, InvalidInputError
 
 
 class BuildableLandError(CoreError):
@@ -18,3 +18,11 @@ class BuildableLandError(CoreError):
         self.code = code
         self.message = message
         self.details = details or {}
+
+
+class BuildableLandInputError(BuildableLandError, InvalidInputError):
+    """The supplied land request violates the buildable-land contract."""
+
+
+class BuildableLandExecutionError(BuildableLandError, ExecutionError):
+    """Buildable-land geometry could not be computed or validated."""

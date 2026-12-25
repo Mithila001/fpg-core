@@ -29,7 +29,13 @@ if TYPE_CHECKING:
         OpeningGenerationStatus,
         OpeningIssue,
     )
-    from .exceptions import OpeningConfigurationError, OpeningGenerationError
+    from .exceptions import (
+        OpeningConfigurationError,
+        OpeningExtractionError,
+        OpeningGenerationError,
+        OpeningInputError,
+        OpeningModelError,
+    )
     from .profiles import (
         DEFAULT_OPENING_CONFIG,
         DEFAULT_OPENING_PROFILE,
@@ -62,6 +68,9 @@ _EXPORTS: dict[str, tuple[str, str]] = {
     "create_default_registry": (".registry", "create_default_registry"),
     "OpeningConfigurationError": (".exceptions", "OpeningConfigurationError"),
     "OpeningGenerationError": (".exceptions", "OpeningGenerationError"),
+    "OpeningInputError": (".exceptions", "OpeningInputError"),
+    "OpeningExtractionError": (".exceptions", "OpeningExtractionError"),
+    "OpeningModelError": (".exceptions", "OpeningModelError"),
 }
 
 __all__ = [
@@ -89,6 +98,9 @@ __all__ = [
     "create_default_registry",
     "OpeningConfigurationError",
     "OpeningGenerationError",
+    "OpeningInputError",
+    "OpeningExtractionError",
+    "OpeningModelError",
 ]
 
 

@@ -8,9 +8,11 @@ from .exceptions import EvaluatorExecutionError
 from .registry import EvaluatorRegistry
 from .types import (
     CandidateScoringInput,
+    CandidateScoringDetails,
     EvaluationStatus,
     EvaluatorCategory,
     EvaluatorExecutionResult,
+    EvaluatorScoreSummary,
     FindingSeverity,
     ScoreFinding,
     ScoringResult,
@@ -41,7 +43,7 @@ class CandidateScoreManager:
         scoring_input: CandidateScoringInput,
         *,
         include_details: bool = False,
-    ) -> ScoringResult:
+    ) -> tuple[ScoringResult, CandidateScoringDetails | None]:
         if not isinstance(include_details, bool):
             raise TypeError("include_details must be a boolean.")
 
@@ -93,13 +95,9 @@ class CandidateScoreManager:
                     execution_results,
                 )
             )
-            return ScoringResult(
-                total_score=0.0,
-                passed_critical_checks=False,
-                stopped_early=True,
-                stop_reason=reason,
-                evaluator_results=tuple(execution_results),
-                findings=tuple(manager_findings),
+            return self._package_result(
+                0.0, False, True, reason, execution_results, manager_findings,
+                include_details,
             )
 
         quality_executions = [self._execute(rule, context) for rule in quality_rules]
@@ -109,14 +107,47 @@ class CandidateScoreManager:
         total_score = sum(item.contribution for item in weighted_quality)
         total_score = min(100.0, max(0.0, total_score))
 
-        return ScoringResult(
-            total_score=total_score,
-            passed_critical_checks=True,
-            stopped_early=False,
-            stop_reason=None,
-            evaluator_results=tuple(execution_results),
-            findings=tuple(manager_findings),
+        return self._package_result(
+            total_score, True, False, None, execution_results, manager_findings,
+            include_details,
         )
+
+    @staticmethod
+    def _package_result(
+        total_score: float,
+        passed_critical_checks: bool,
+        stopped_early: bool,
+        stop_reason: str | None,
+        executions: list[EvaluatorExecutionResult],
+        findings: list[ScoreFinding],
+        include_details: bool,
+    ) -> tuple[ScoringResult, CandidateScoringDetails | None]:
+        result = ScoringResult(
+            total_score=total_score,
+            passed_critical_checks=passed_critical_checks,
+            stopped_early=stopped_early,
+            stop_reason=stop_reason,
+            evaluator_results=tuple(
+                EvaluatorScoreSummary(
+                    evaluator_key=item.evaluator_key,
+                    category=item.category,
+                    status=item.status,
+                    raw_score=item.raw_score,
+                    configured_weight=item.configured_weight,
+                    normalized_weight=item.normalized_weight,
+                    contribution=item.contribution,
+                    threshold=item.threshold,
+                    passed_threshold=item.passed_threshold,
+                )
+                for item in executions
+            ),
+        )
+        details = (
+            CandidateScoringDetails(tuple(findings), tuple(executions))
+            if include_details
+            else None
+        )
+        return result, details
 
     def _execute(
         self,

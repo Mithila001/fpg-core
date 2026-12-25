@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 from ..domain import BuildableSpaceErrorCode, FloorWidthAlignment, Point, Polygon
 from .config import UsableLandConfig
-from .exceptions import UsableLandError
+from .exceptions import UsableLandError, UsableLandExecutionError
 from .geometry import geometry_tolerance
 
 
@@ -81,7 +81,7 @@ def find_best_local_rectangle(
     last = math.floor((maximum_y + tolerance) / resolution)
     rows = tuple(index * resolution for index in range(first, last + 1))
     if len(rows) > config.maximum_sweep_lines:
-        raise UsableLandError(
+        raise UsableLandExecutionError(
             BuildableSpaceErrorCode.SEARCH_LIMIT_EXCEEDED,
             "The usable-land search exceeds the configured synchronous limit.",
             details={

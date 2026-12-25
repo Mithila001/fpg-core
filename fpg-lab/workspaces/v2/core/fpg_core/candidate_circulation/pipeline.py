@@ -23,7 +23,9 @@ from .contracts import (
     CandidateCirculationDetails,
     CandidateCirculationInput,
     CandidateCirculationResult,
+    CandidateCirculationStatus,
 )
+from .exceptions import CirculationPathNotFoundError
 from .domain import (
     CirculationPathDetails,
     HallwayRemovalReason,
@@ -33,6 +35,27 @@ from .domain import (
 )
 from .routing import ResolvedRoute, RoutingPassResult, run_routing_passes
 from .validation import ValidatedCirculationInput, validate_circulation_input
+
+
+def _no_feasible_circulation_execution(
+    validated: ValidatedCirculationInput,
+    message: str,
+    *,
+    include_details: bool,
+    started_at: float,
+) -> FeatureExecution[CandidateCirculationResult, CandidateCirculationDetails]:
+    return FeatureExecution(
+        result=CandidateCirculationResult(
+            candidate=validated.source.candidate,
+            status=CandidateCirculationStatus.NO_FEASIBLE_CIRCULATION,
+            outcome_message=message,
+        ),
+        details=None,
+        metadata=ExecutionMetadata(
+            include_details=include_details,
+            duration_seconds=perf_counter() - started_at,
+        ),
+    )
 
 
 def refine_candidate_circulation(
@@ -47,7 +70,12 @@ def refine_candidate_circulation(
 
     started_at = perf_counter()
     validated = validate_circulation_input(circulation_input)
-    routing_passes = run_routing_passes(validated)
+    try:
+        routing_passes = run_routing_passes(validated)
+    except CirculationPathNotFoundError as exc:
+        return _no_feasible_circulation_execution(
+            validated, str(exc), include_details=include_details, started_at=started_at
+        )
     initial_final_pass = routing_passes[-1]
     unused_keys = {
         point_key
@@ -55,7 +83,12 @@ def refine_candidate_circulation(
         if traffic_class is HallwayTrafficClass.UNUSED
     }
 
-    consolidation = consolidate_hallways(validated, unused_keys=unused_keys)
+    try:
+        consolidation = consolidate_hallways(validated, unused_keys=unused_keys)
+    except CirculationPathNotFoundError as exc:
+        return _no_feasible_circulation_execution(
+            validated, str(exc), include_details=include_details, started_at=started_at
+        )
     if consolidation is None:
         consolidated_keys: set[str] = set()
         final_validated = (
@@ -63,11 +96,16 @@ def refine_candidate_circulation(
             if unused_keys
             else validated
         )
-        final_pass = (
-            run_routing_passes(final_validated)[-1]
-            if unused_keys
-            else initial_final_pass
-        )
+        try:
+            final_pass = (
+                run_routing_passes(final_validated)[-1]
+                if unused_keys
+                else initial_final_pass
+            )
+        except CirculationPathNotFoundError as exc:
+            return _no_feasible_circulation_execution(
+                validated, str(exc), include_details=include_details, started_at=started_at
+            )
         cleaned_points = tuple(
             indexed.point
             for indexed in validated.indexed_points

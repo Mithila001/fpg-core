@@ -104,7 +104,7 @@ class FloorSelection:
 
 @dataclass(frozen=True, slots=True)
 class CandidateGridSelection:
-    """DEBUG explanation of the grid prepared for downstream features."""
+    """Optional explanation of the grid prepared for downstream features."""
 
     floor_width: int
     floor_length: int
@@ -157,7 +157,7 @@ CandidateSearchSpaceSelection = CandidateGridSelection
 
 @dataclass(frozen=True, slots=True)
 class PreprocessingReport:
-    """Debug-only preprocessing decisions and normalized input information."""
+    """Optional-detail preprocessing decisions and normalized input information."""
 
     normalizations: tuple[NormalizationRecord, ...]
     room_decisions: tuple[RoomDecision, ...]
@@ -176,7 +176,7 @@ class PreprocessingReport:
 
 @dataclass(frozen=True, slots=True)
 class PreparedGenerationInput:
-    """Production result shared with Candidate Search and later generation stages.
+    """Essential result shared with Candidate Search and later generation stages.
 
     ``generation_spec`` contains every possible hallway room up to the configured
     maximum. Candidate Search activates a subset of those hallway IDs. Call

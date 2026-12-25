@@ -5,7 +5,7 @@ import math
 from shapely.geometry import Polygon as ShapelyPolygon
 
 from ..domain import FloorPlan, RoomId, RoomRole
-from .config import FloorPlanPostProcessingConfig, PostProcessingProfile
+from .config import FloorPlanPostProcessingConfig
 from .exceptions import ConfigurationError, ValidationError
 from .geometry import normalize_polygon, to_shapely
 
@@ -34,12 +34,6 @@ def validate_config(config: FloorPlanPostProcessingConfig) -> None:
         raise ConfigurationError(
             "a configuration cannot contain a processor more than once"
         )
-
-
-def validate_profile(profile: PostProcessingProfile) -> None:
-    """Backward-compatible alias for callers using the old profile terminology."""
-
-    validate_config(profile)
 
 
 def validate_floor_plan(

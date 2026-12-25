@@ -1,6 +1,5 @@
 """Shared physical geometry measurements, independent of feature policy."""
 
-from .wall_analysis import analyze_wall_topology
 from .wall_config import WallAnalysisConfig, WallAnalysisError
 
 from .api import (
@@ -12,6 +11,7 @@ from .api import (
     RoomShapeMeasurements,
     Section,
     boundary_distance,
+    analyze_wall_topology,
     detect_recesses,
     detect_voids,
     directional_exposure,

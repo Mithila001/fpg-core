@@ -124,7 +124,7 @@ class ExteriorShapeQualityEvaluator(FloorPlanEvaluator):
         parts = polygons(footprint)
         if not parts:
             return _not_applicable(self.key)
-        debug = context.include_details
+        details_enabled = context.include_details
         findings = []
         recesses = []
         severity_sum = 0.0
@@ -141,7 +141,7 @@ class ExteriorShapeQualityEvaluator(FloorPlanEvaluator):
             # Microscopic indentations do not get the same weight as deep bays.
             severity *= min(1.0, recess.depth / cfg.short_wall_length)
             severity_sum += severity
-            if debug:
+            if details_enabled:
                 recesses.append({
                     "rings": [list(p.exterior.coords) for p in polygons(recess.polygon)],
                     "entrance": list(recess.entrance.coords), "width": width,
@@ -179,7 +179,7 @@ class ExteriorShapeQualityEvaluator(FloorPlanEvaluator):
                 new = keys - seen_steps
                 seen_steps.update(keys)
                 local_excess += min(excess, len(new))
-                if debug:
+                if details_enabled:
                     clusters.append({
                         "direction": direction, "step_count": len(group),
                         "excess": excess,
@@ -436,7 +436,7 @@ class ArchitecturalTrafficEvaluator(FloorPlanEvaluator):
     def evaluate(self, context: ScoringContext, settings: object) -> EvaluatorResult:
         cfg = typed_settings(settings, self.settings_type, str(self.key))
         # Compute routes once using the common clearance-aware engine. Route
-        # diagnostics are needed internally even in production for interference.
+        # diagnostics are needed internally even in normal operation for interference.
         occupied = context.room_union
         if occupied is None or occupied.is_empty or not occupied.is_valid:
             return _not_applicable(self.key)
@@ -530,14 +530,14 @@ class ArchitecturalTrafficEvaluator(FloorPlanEvaluator):
                                              hall["room_id"]))
         if not any(weight > 0 for _, _, weight in components):
             return _not_applicable(self.key)
-        debug_payload = {"rules": payload.get("rules", []), "rooms": room_stats,
+        details_payload = {"rules": payload.get("rules", []), "rooms": room_stats,
                          "clearance": cfg.routes.walking_clearance, "components": components,
                          "hallway_utilization": {"score": utilization, "rooms": halls}}
         if context.include_details:
-            debug_payload["heatmap"] = _coverage_heatmap(footprints, occupied, cfg.heatmap_cell_size)
+            details_payload["heatmap"] = _coverage_heatmap(footprints, occupied, cfg.heatmap_cell_size)
         return _result(self.key, context,
                        _weighted([(score, weight) for _, score, weight in components]),
-                       findings, metrics, debug_payload)
+                       findings, metrics, details_payload)
 
 
 @dataclass(frozen=True, slots=True)

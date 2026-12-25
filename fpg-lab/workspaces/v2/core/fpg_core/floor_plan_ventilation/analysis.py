@@ -6,9 +6,10 @@ from dataclasses import replace
 from math import isfinite
 from time import perf_counter
 
-from ..domain import FloorPlan, RoomId, RoomType
+from ..domain import ExecutionMetadata, FeatureExecution, FloorPlan, RoomId, RoomType
+from ..geometry_analysis import WallAnalysisConfig
 from .api import prepare_airflow_network
-from .config import PressureSolverConfig, VentilationConfig, WindDirection
+from .config import PhysicalMetricsConfig, PressureSolverConfig, VentilationConfig, WindDirection
 from .contracts import (
     AggregatedHallwaySectionMetrics,
     AggregatedRoomPhysicalMetrics,
@@ -262,15 +263,22 @@ def _hallway_section_aggregates(
 
 def analyze_prepared_airflow_network(
     network: PreparedAirflowNetwork,
-    config: VentilationConfig | None = None,
-    solver_config: PressureSolverConfig | None = None,
-) -> NaturalVentilationAnalysis:
+    config: VentilationConfig,
+    solver_config: PressureSolverConfig,
+    metrics_config: PhysicalMetricsConfig,
+    *,
+    include_details: bool = False,
+) -> FeatureExecution[NaturalVentilationAnalysis, None]:
     """Analyze one reusable prepared network in all eight wind directions."""
     started = perf_counter()
     if not isinstance(network, PreparedAirflowNetwork):
         raise TypeError("network must be a PreparedAirflowNetwork")
-    effective_config = (network.preparation_config or VentilationConfig()) if config is None else config
-    effective_solver_config = PressureSolverConfig() if solver_config is None else solver_config
+    effective_config = config
+    effective_solver_config = solver_config
+    if not isinstance(metrics_config, PhysicalMetricsConfig):
+        raise TypeError("metrics_config must be a PhysicalMetricsConfig")
+    if not isinstance(include_details, bool):
+        raise TypeError("include_details must be a boolean")
     if not isinstance(effective_config, VentilationConfig):
         raise TypeError("config must be a VentilationConfig")
     if not isinstance(effective_solver_config, PressureSolverConfig):
@@ -283,7 +291,7 @@ def analyze_prepared_airflow_network(
     for direction in WindDirection:
         direction_started = perf_counter()
         pressure = solve_airflow_network(network, direction, effective_config, effective_solver_config)
-        physical = calculate_physical_metrics(network, pressure)
+        physical = calculate_physical_metrics(network, pressure, metrics_config)
         is_complete = (
             pressure.status is not ScenarioStatus.FAILED
             and physical.status is PhysicalMetricsStatus.COMPLETE
@@ -337,7 +345,7 @@ def analyze_prepared_airflow_network(
                 room.room_id,
                 room.section_node_ids,
             ))
-    return NaturalVentilationAnalysis(
+    result = NaturalVentilationAnalysis(
         status=status,
         scenario=effective_config.scenario,
         ventilation_config=effective_config,
@@ -352,27 +360,52 @@ def analyze_prepared_airflow_network(
         directional_analysis_duration_s=perf_counter() - directional_started,
         total_duration_s=perf_counter() - started,
     )
+    return FeatureExecution(
+        result=result,
+        details=None,
+        metadata=ExecutionMetadata(include_details, perf_counter() - started),
+    )
 
 
 def analyze_natural_ventilation(
     floor_plan: FloorPlan,
-    config: VentilationConfig | None = None,
-    solver_config: PressureSolverConfig | None = None,
-) -> NaturalVentilationAnalysis:
+    config: VentilationConfig,
+    solver_config: PressureSolverConfig,
+    metrics_config: PhysicalMetricsConfig,
+    wall_analysis_config: WallAnalysisConfig,
+    *,
+    include_details: bool = False,
+) -> FeatureExecution[NaturalVentilationAnalysis, None]:
     """Prepare a finalized floor plan once and analyze eight wind directions."""
     started = perf_counter()
-    effective_config = VentilationConfig() if config is None else config
-    effective_solver_config = PressureSolverConfig() if solver_config is None else solver_config
+    effective_config = config
+    effective_solver_config = solver_config
     if not isinstance(effective_config, VentilationConfig):
         raise TypeError("config must be a VentilationConfig")
     if not isinstance(effective_solver_config, PressureSolverConfig):
         raise TypeError("solver_config must be a PressureSolverConfig")
+    if not isinstance(metrics_config, PhysicalMetricsConfig):
+        raise TypeError("metrics_config must be a PhysicalMetricsConfig")
+    if not isinstance(wall_analysis_config, WallAnalysisConfig):
+        raise TypeError("wall_analysis_config must be a WallAnalysisConfig")
+    if not isinstance(include_details, bool):
+        raise TypeError("include_details must be a boolean")
     preparation_started = perf_counter()
-    network = prepare_airflow_network(floor_plan, effective_config)
+    network_execution = prepare_airflow_network(
+        floor_plan, effective_config, wall_analysis_config
+    )
     preparation_duration = perf_counter() - preparation_started
-    analysis = analyze_prepared_airflow_network(network, effective_config, effective_solver_config)
-    return replace(
-        analysis,
+    analysis_execution = analyze_prepared_airflow_network(
+        network_execution.result, effective_config, effective_solver_config, metrics_config,
+        include_details=include_details,
+    )
+    result = replace(
+        analysis_execution.result,
         preparation_duration_s=preparation_duration,
         total_duration_s=perf_counter() - started,
+    )
+    return FeatureExecution(
+        result=result,
+        details=None,
+        metadata=ExecutionMetadata(include_details, perf_counter() - started),
     )

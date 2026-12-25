@@ -110,7 +110,7 @@ class RoomRelationshipQualityEvaluator(FloorPlanEvaluator):
         config = typed_settings(
             settings, RoomRelationshipQualitySettings, str(self.key)
         )
-        debug = context.include_details
+        details_enabled = context.include_details
         weighted_scores = []
         details = []
         for rule in config.proximity_rules:
@@ -139,7 +139,7 @@ class RoomRelationshipQualityEvaluator(FloorPlanEvaluator):
                 distance, target_id = nearest
                 score = rule.score(distance)
                 scores.append(score)
-                if debug:
+                if details_enabled:
                     pairs.append(
                         {
                             "source_id": source.room_id,
@@ -151,7 +151,7 @@ class RoomRelationshipQualityEvaluator(FloorPlanEvaluator):
             if scores:
                 score = mean(scores)
                 weighted_scores.append((score, rule.weight))
-                if debug:
+                if details_enabled:
                     details.append(
                         {
                             "kind": "proximity",
@@ -179,7 +179,7 @@ class RoomRelationshipQualityEvaluator(FloorPlanEvaluator):
             )
             score = cluster_rule.score(distance)
             weighted_scores.append((score, cluster_rule.weight))
-            if debug:
+            if details_enabled:
                 details.append(
                     {
                         "kind": "clustering",
@@ -202,7 +202,7 @@ class RoomRelationshipQualityEvaluator(FloorPlanEvaluator):
             EvaluationStatus.COMPLETED,
             clamp_score(score),
             metrics=(ScoreMetric("applicable_rule_count", len(weighted_scores)),)
-            if debug
+            if details_enabled
             else (),
-            visualization_payload={"rules": details} if debug else None,
+            visualization_payload={"rules": details} if details_enabled else None,
         )

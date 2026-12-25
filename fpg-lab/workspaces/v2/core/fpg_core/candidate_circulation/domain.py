@@ -16,14 +16,14 @@ GridNode = CirculationGridNode
 
 
 class HallwayRemovalReason(StrEnum):
-    """Why a hallway hint was removed from the production candidate."""
+    """Why a hallway hint was removed from the returned candidate."""
 
     UNUSED = "unused"
     CONSOLIDATED = "consolidated"
 
 
 class HallwayConsolidationDecision(StrEnum):
-    """DEBUG result of testing one nearby hallway for safe removal."""
+    """Optional record of testing one nearby hallway for safe removal."""
 
     REMOVED = "removed"
     KEPT_ROUTE_UNAVAILABLE = "kept_route_unavailable"
@@ -51,7 +51,7 @@ class HallwayTrafficDetails:
 
 @dataclass(frozen=True, slots=True)
 class RoutingPassDetails:
-    """DEBUG snapshot of one routing and hallway-classification pass."""
+    """Optional snapshot of one routing and hallway-classification pass."""
 
     pass_number: int
     classifications_changed_from_previous: bool
@@ -73,7 +73,7 @@ class RemovedHallwayPointDetails:
 
 @dataclass(frozen=True, slots=True)
 class HallwayConsolidationAttemptDetails:
-    """DEBUG record of one route-verified hallway consolidation attempt."""
+    """Optional record of one route-verified hallway consolidation attempt."""
 
     point_key: str
     nearby_point_keys: tuple[str, ...]

@@ -7,12 +7,14 @@ from enum import StrEnum
 from math import isclose, isfinite
 
 from ...domain import RoomId, RoomType
+from ...geometry_analysis import WallAnalysisConfig
 from ...floor_plan_ventilation import (
     AggregatedRoomPhysicalMetrics,
     AnalysisStatus,
     DirectionAnalysisStatus,
     MetricAvailability,
     NaturalVentilationAnalysis,
+    PhysicalMetricsConfig,
     PressureSolverConfig,
     RoomPhysicalMetrics,
     VentilationConfig,
@@ -148,6 +150,8 @@ class NaturalVentilationEvaluatorSettings:
     )
     ventilation_config: VentilationConfig = field(default_factory=VentilationConfig)
     solver_config: PressureSolverConfig = field(default_factory=PressureSolverConfig)
+    metrics_config: PhysicalMetricsConfig = field(default_factory=PhysicalMetricsConfig)
+    wall_analysis_config: WallAnalysisConfig = field(default_factory=WallAnalysisConfig)
 
     def __post_init__(self) -> None:
         if not isinstance(self.scoring_config, NaturalVentilationScoringConfig):
@@ -156,6 +160,10 @@ class NaturalVentilationEvaluatorSettings:
             raise ScoringConfigurationError("ventilation_config must be a VentilationConfig.")
         if not isinstance(self.solver_config, PressureSolverConfig):
             raise ScoringConfigurationError("solver_config must be a PressureSolverConfig.")
+        if not isinstance(self.metrics_config, PhysicalMetricsConfig):
+            raise ScoringConfigurationError("metrics_config must be a PhysicalMetricsConfig.")
+        if not isinstance(self.wall_analysis_config, WallAnalysisConfig):
+            raise ScoringConfigurationError("wall_analysis_config must be a WallAnalysisConfig.")
 
 
 DEFAULT_NATURAL_VENTILATION_SETTINGS = NaturalVentilationEvaluatorSettings()
@@ -307,12 +315,11 @@ def _physical_findings(analysis: NaturalVentilationAnalysis) -> tuple[ScoreFindi
 
 def score_natural_ventilation_analysis(
     analysis: NaturalVentilationAnalysis,
-    config: NaturalVentilationScoringConfig | None = None,
+    config: NaturalVentilationScoringConfig,
 ) -> NaturalVentilationEvaluation:
     """Apply architectural scoring rules to an existing physical analysis."""
     if not isinstance(analysis, NaturalVentilationAnalysis):
         raise TypeError("analysis must be a NaturalVentilationAnalysis.")
-    config = NaturalVentilationScoringConfig() if config is None else config
     if not isinstance(config, NaturalVentilationScoringConfig):
         raise TypeError("config must be a NaturalVentilationScoringConfig.")
     direction_ids = tuple(item.wind_direction for item in analysis.directions)
@@ -539,8 +546,9 @@ class NaturalVentilationEvaluator(FloorPlanEvaluator):
                 visualization_payload=details,
             )
         analysis = analyze_natural_ventilation(
-            context.floor_plan, config.ventilation_config, config.solver_config
-        )
+            context.floor_plan, config.ventilation_config, config.solver_config,
+            config.metrics_config, config.wall_analysis_config,
+        ).result
         details = score_natural_ventilation_analysis(analysis, config.scoring_config)
         return EvaluatorResult(
             self.key,

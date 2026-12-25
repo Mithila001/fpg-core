@@ -107,10 +107,15 @@ from fpg_core.floor_plan_quantities import (
     FloorPlanQuantityRequest,
     calculate_quantities,
 )
+from fpg_core.geometry_analysis import WallAnalysisConfig
 
-result = calculate_quantities(
-    FloorPlanQuantityRequest(completed_floor_plan, DEFAULT_QUANTITIES_CONFIG)
+execution = calculate_quantities(
+    FloorPlanQuantityRequest(
+        completed_floor_plan, DEFAULT_QUANTITIES_CONFIG, WallAnalysisConfig()
+    ),
+    include_details=False,
 )
+result = execution.result
 ```
 
 `FloorPlanQuantitiesConfig` keeps separate `general_floor_tile_wastage`,
@@ -128,12 +133,12 @@ metre values also expose feet conversions.
 
 ## Shared V2 execution and configuration contracts
 
-V2 feature executions use `FeatureExecution(result, details, metadata)`. Details
-may be `None`; `ExecutionMetadata` records `include_details` and duration in
-seconds. Entry points that collect optional diagnostics accept
-`include_details: bool = False`. Candidate scoring retains its direct result
-contract and uses the same option for evaluator details. `ExecutionMode` is not
-part of the V2 contract.
+V2 substantial feature operations use `FeatureExecution(result, details,
+metadata)`. Details may be `None`; `ExecutionMetadata` records `include_details`
+and duration in seconds. Candidate scoring, quantity calculation, ventilation
+network preparation and ventilation analysis return this envelope. Lightweight
+geometry measurements keep their direct typed returns. `ExecutionMode` is not
+part of the V2 Core contract.
 
 V2 shared errors are exported from `fpg_core`: `CoreError`, `InvalidInputError`,
 `InvalidConfigurationError`, and `ExecutionError`. Existing feature errors remain
@@ -151,3 +156,18 @@ circulation routing policy remain supplied by the consumer; Core does not invent
 default circulation policy. Consumers can construct `FpgCoreConfig` directly to
 provide custom feature configurations. Individual feature configs remain
 constructible without this aggregate.
+
+Quantity requests explicitly supply both `FloorPlanQuantitiesConfig` and
+`WallAnalysisConfig`. Ventilation preparation explicitly receives both
+`VentilationConfig` and `WallAnalysisConfig`; analysis of a prepared network
+also receives `PressureSolverConfig` and `PhysicalMetricsConfig`. Prepared
+networks remain reusable. Candidate circulation reports an unavailable required
+route as a `NO_FEASIBLE_CIRCULATION` result. Invalid opening inputs raise
+`OpeningInputError`; invalid solver models and extraction defects raise typed
+execution errors. Post-processing works on a deep copy and returns the changed
+floor plan in its result, leaving the supplied plan untouched.
+
+Land stages also keep expected failures in their results. Buildable land reports
+`NO_BUILDABLE_LAND` when valid setbacks leave no area; usable land reports
+`NO_USABLE_LAND` when no rectangle satisfies the configured dimensions. Invalid
+inputs and unexpected geometry failures remain typed exceptions.

@@ -1,7 +1,7 @@
 """Exceptions raised by candidate circulation refinement."""
 
 
-from ..exceptions import CoreError, ExecutionError, InvalidInputError
+from ..exceptions import CoreError, InvalidInputError
 
 
 class CandidateCirculationError(CoreError):
@@ -16,5 +16,5 @@ class GridAlignmentError(CandidateCirculationInputError):
     """Raised when a hint point does not align with the configured grid."""
 
 
-class CirculationPathNotFoundError(CandidateCirculationError, ExecutionError):
-    """Raised when a configured route cannot be resolved on the grid."""
+class CirculationPathNotFoundError(CandidateCirculationError):
+    """Internal signal that a valid candidate has no route for a configured rule."""

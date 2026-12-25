@@ -121,11 +121,11 @@ def validate_evaluator_result(
     if not include_details:
         if result.metrics:
             raise EvaluatorContractError(
-                f"Evaluator '{expected_key}' returned DEBUG metrics in PRODUCTION."
+                f"Evaluator '{expected_key}' returned optional metrics when details were not requested."
             )
         if result.details is not None:
             raise EvaluatorContractError(
-                f"Evaluator '{expected_key}' returned DEBUG details in PRODUCTION."
+                f"Evaluator '{expected_key}' returned optional details when details were not requested."
             )
 
     if result.status is EvaluationStatus.COMPLETED:

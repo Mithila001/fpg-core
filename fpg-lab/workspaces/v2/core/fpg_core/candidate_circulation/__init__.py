@@ -3,6 +3,7 @@ from .api import (
     CandidateCirculationDetails,
     CandidateCirculationInput,
     CandidateCirculationResult,
+    CandidateCirculationStatus,
     CirculationPathDetails,
     CirculationRouteRule,
     CirculationTrafficClass,
@@ -26,7 +27,6 @@ from .api import (
 from .exceptions import (
     CandidateCirculationError,
     CandidateCirculationInputError,
-    CirculationPathNotFoundError,
     GridAlignmentError,
 )
 
@@ -37,9 +37,9 @@ __all__ = [
     "CandidateCirculationInput",
     "CandidateCirculationInputError",
     "CandidateCirculationResult",
+    "CandidateCirculationStatus",
     "CirculationPathDetails",
     "CirculationTrafficClass",
-    "CirculationPathNotFoundError",
     "CirculationRouteRule",
     "DestinationSelection",
     "GridAlignmentError",

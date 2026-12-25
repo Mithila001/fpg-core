@@ -13,8 +13,17 @@ from ..domain import (
     Polygon,
 )
 from .classification import classify_edges
-from .contracts import BuildableLandDetails, BuildableLandInput, BuildableLandResult
-from .exceptions import BuildableLandError
+from .contracts import (
+    BuildableLandDetails,
+    BuildableLandInput,
+    BuildableLandResult,
+    BuildableLandStatus,
+)
+from .exceptions import (
+    BuildableLandError,
+    BuildableLandExecutionError,
+    BuildableLandInputError,
+)
 from .geometry import (
     clip_half_plane,
     dot,
@@ -26,6 +35,28 @@ from .setbacks import resolve_setbacks
 from .validation import normalize_land_request
 
 
+def _execution(
+    land,
+    buildable_land,
+    classifications,
+    *,
+    include_details: bool,
+    started_at: float,
+    status: BuildableLandStatus = BuildableLandStatus.COMPLETED,
+    outcome_message: str | None = None,
+) -> FeatureExecution[BuildableLandResult, BuildableLandDetails]:
+    return FeatureExecution(
+        result=BuildableLandResult(
+            buildable_land, land, status=status, outcome_message=outcome_message
+        ),
+        details=BuildableLandDetails(classifications) if include_details else None,
+        metadata=ExecutionMetadata(
+            include_details=include_details,
+            duration_seconds=perf_counter() - started_at,
+        ),
+    )
+
+
 def calculate_buildable_land(
     buildable_input: BuildableLandInput,
     *,
@@ -34,9 +65,15 @@ def calculate_buildable_land(
     """Validate a land request, apply setbacks, and calculate buildable land."""
 
     if not isinstance(buildable_input, BuildableLandInput):
-        raise TypeError("buildable_input must be a BuildableLandInput instance.")
+        raise BuildableLandInputError(
+            BuildableSpaceErrorCode.INVALID_REQUEST,
+            "buildable_input must be a BuildableLandInput instance.",
+        )
     if not isinstance(include_details, bool):
-        raise TypeError("include_details must be a boolean.")
+        raise BuildableLandInputError(
+            BuildableSpaceErrorCode.INVALID_REQUEST,
+            "include_details must be a boolean.",
+        )
 
     started_at = perf_counter()
     try:
@@ -58,9 +95,14 @@ def calculate_buildable_land(
             constraints.append((normal, constant))
             clipped = clip_half_plane(clipped, normal, constant, tolerance)
             if len(clipped) < 3:
-                raise BuildableLandError(
-                    BuildableSpaceErrorCode.SETBACK_ELIMINATES_BUILDABLE_LAND,
-                    "The configured setbacks eliminate the buildable land.",
+                return _execution(
+                    land,
+                    None,
+                    classifications,
+                    include_details=include_details,
+                    started_at=started_at,
+                    status=BuildableLandStatus.NO_BUILDABLE_LAND,
+                    outcome_message="The configured setbacks eliminate the buildable land.",
                 )
 
         boundary = Polygon(clipped)
@@ -69,9 +111,14 @@ def calculate_buildable_land(
             not math.isfinite(point.x) or not math.isfinite(point.y)
             for point in boundary.points
         ):
-            raise BuildableLandError(
-                BuildableSpaceErrorCode.SETBACK_ELIMINATES_BUILDABLE_LAND,
-                "The configured setbacks do not leave a positive buildable area.",
+            return _execution(
+                land,
+                None,
+                classifications,
+                include_details=include_details,
+                started_at=started_at,
+                status=BuildableLandStatus.NO_BUILDABLE_LAND,
+                outcome_message="The configured setbacks do not leave a positive buildable area.",
             )
 
         for point in boundary.points:
@@ -79,7 +126,7 @@ def calculate_buildable_land(
                 dot(point, normal) < constant - tolerance
                 for normal, constant in constraints
             ):
-                raise BuildableLandError(
+                raise BuildableLandExecutionError(
                     BuildableSpaceErrorCode.BUILDABLE_LAND_CALCULATION_FAILED,
                     "The calculated buildable land violates a setback constraint.",
                 )
@@ -95,7 +142,7 @@ def calculate_buildable_land(
             or not buildable_shape.equals(buildable_shape.convex_hull)
             or not original_shape.buffer(tolerance).covers(buildable_shape)
         ):
-            raise BuildableLandError(
+            raise BuildableLandExecutionError(
                 BuildableSpaceErrorCode.BUILDABLE_LAND_CALCULATION_FAILED,
                 "The calculated buildable land failed geometry validation.",
             )
@@ -105,27 +152,17 @@ def calculate_buildable_land(
             area=area,
             edge_setbacks=setbacks,
         )
-        result = BuildableLandResult(
-            buildable_land=buildable_land,
-            normalized_land=land,
-        )
-        details = (
-            BuildableLandDetails(edge_classifications=classifications)
-            if include_details
-            else None
-        )
-        return FeatureExecution(
-            result=result,
-            details=details,
-            metadata=ExecutionMetadata(
-                include_details=include_details,
-                duration_seconds=perf_counter() - started_at,
-            ),
+        return _execution(
+            land,
+            buildable_land,
+            classifications,
+            include_details=include_details,
+            started_at=started_at,
         )
     except BuildableLandError:
         raise
     except (ArithmeticError, KeyError, StopIteration, ValueError) as exc:
-        wrapped = BuildableLandError(
+        wrapped = BuildableLandExecutionError(
             BuildableSpaceErrorCode.BUILDABLE_LAND_CALCULATION_FAILED,
             "Buildable-land geometry calculation failed.",
         )
