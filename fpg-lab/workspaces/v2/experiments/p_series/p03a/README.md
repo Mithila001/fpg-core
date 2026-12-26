@@ -44,6 +44,26 @@ units. The bundled `requirements.default.toml` and
 `requirements.average.toml` seed the Full and Average presets. Named local
 profiles and presets may differ from those bundled defaults.
 
+P-03-A evaluates the completed floor plan after opening generation. Its functional
+weights are exterior shape 17, room size 17, room relationships 8.5, floor traffic
+12.75, private zone 8.5, living space 8.5, room placement 12.75, and natural
+ventilation 15 (total 100). Natural ventilation uses the V2 Core evaluator and its
+existing eight-direction analysis. Hallways, verandas and garages remain in the
+airflow network but do not receive direct room scores. Ventilation calculation
+failures score zero and include an error finding; valid stagnant airflow remains a
+calculated low score. No eligible rooms is not applicable. The Evaluation view
+shows eligible room scores, weighted average age-based ACH, target ACH and
+reliability. Its room colors use an absolute red-to-yellow-to-green 0–100 scale;
+failed analyses show no room colors. The profile dialog exposes ventilation enable
+and weight controls, while evaluator-specific settings remain in the existing
+configuration document.
+
+Active evaluation profile version 5 applies the current functional weights and
+adds the ventilation evaluator while retaining existing evaluator settings and
+enable choices. The bundled Full and Average requirement presets keep their room
+requirements and remain independent of evaluation settings; the additional m house
+preset is unchanged.
+
 Each small, medium and large room sizing variant stores `min_width`,
 `max_width`, `min_area` and `max_area` in its `sizes` entry. Compilation
 preserves these limits. The garage minimum length and veranda aspect ratio

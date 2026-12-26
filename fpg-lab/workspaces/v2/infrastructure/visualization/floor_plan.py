@@ -394,7 +394,7 @@ _SCRIPT = r"""
     }
     for(const room of d.rooms) {
       trace(s,room.ring);
-      c.fillStyle=room.color+(room.id===s.hover?"85":d.opening_mode?"30":"45");c.fill();
+      c.fillStyle=room.color+(room.id===s.hover?"85":room.fill_alpha??(d.opening_mode?"30":"45"));c.fill();
       c.strokeStyle=d.opening_mode?"#83909d":room.color;
       c.lineWidth=room.id===s.hover?2.5:1.5;c.stroke();
     }

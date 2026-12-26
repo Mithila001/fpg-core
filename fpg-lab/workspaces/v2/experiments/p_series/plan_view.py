@@ -83,6 +83,14 @@ def format_area(area, units=10):
     return f"{area / (units * units):.2f} m²"
 
 
+def ventilation_color(score):
+    stops = ((0, (229, 115, 115)), (50, (244, 211, 94)), (100, (104, 196, 139)))
+    lower, upper = (stops[0], stops[1]) if score <= 50 else (stops[1], stops[2])
+    fraction = (max(0.0, min(100.0, score)) - lower[0]) / (upper[0] - lower[0])
+    rgb = tuple(round(a + fraction * (b - a)) for a, b in zip(lower[1], upper[1], strict=True))
+    return "#" + "".join(f"{value:02x}" for value in rgb)
+
+
 class ResultCanvas(FloorPlanCanvas):
     def show_plan(self, plan, document, case_name, scoring_details, *, message):
         self.show_geometry(result_payload(plan, document, case_name, scoring_details, message))
@@ -93,15 +101,20 @@ class ResultCanvas(FloorPlanCanvas):
         self.show_geometry(payload)
 
     def show_evaluation(self, plan, document, case_name, *, overlays=(), heatmap=None,
-                        coverage=None, message=""):
+                        coverage=None, room_scores=None, message=""):
         payload = result_payload(plan, document, case_name, {}, message)
         if plan:
             payload["opening_mode"] = True
             payload["overlays"] = list(overlays)
             payload["heatmap"] = heatmap
             for room in payload.get("rooms", []):
+                score = (room_scores or {}).get(room["id"])
+                if score is not None:
+                    room["color"] = ventilation_color(score)
+                    room["fill_alpha"] = "70"
+                    room["evaluation_detail"] = f"Ventilation {score:.0f}/100"
                 info = (coverage or {}).get(room["id"])
-                if info is not None:
+                if info is not None and score is None:
                     ratio = min(1.0, max(0.0, info["coverage_ratio"]))
                     transit = info["private_transit_ratio"]
                     room["color"] = "#e57385" if transit > 0 else (

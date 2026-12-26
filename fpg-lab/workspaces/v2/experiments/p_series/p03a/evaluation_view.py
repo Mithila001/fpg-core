@@ -18,12 +18,14 @@ EVALUATORS = {
     "private_zone_quality": "Private Zone Quality",
     "living_space_quality": "Space Allocation Quality",
     "room_placement_quality": "Room Placement Quality",
+    "natural_ventilation": "Natural Ventilation",
 }
 COMPLIANCE = "exterior_exposure_compliance"
 PLACEMENT = "room_placement_quality"
 CRITICAL_KEYS = {"geometry_integrity", "enclosed_voids", "inward_recess", COMPLIANCE}
 TRAFFIC = "architectural_floor_traffic_quality"
 PRIVACY = "private_zone_quality"
+VENTILATION = "natural_ventilation"
 EXTERIOR = "exterior_shape_quality"
 ROUTE_COLORS = ("#79d7a6", "#8cb9ff", "#f1cf76", "#c7a5fb", "#71cbd3", "#e6a2c4")
 RECESS_VIOLATIONS = {
@@ -58,6 +60,16 @@ def score_label(row):
         return "Pass" if row["passed_threshold"] else "Fail"
     value = row.get("raw_score")
     return f"{value:.1f}" if isinstance(value, (int, float)) else "—"
+
+
+def ventilation_room_scores(payload):
+    if payload.get("status") != "completed":
+        return {}
+    return {
+        room["room_id"]: room["score"]
+        for room in payload.get("rooms", [])
+        if room.get("eligible") and isinstance(room.get("score"), (int, float))
+    }
 
 
 def route_rows(payload):
@@ -410,8 +422,10 @@ class EvaluationView:
             overlays = []
         heatmap = payload.get("heatmap") if is_traffic and mode == "Heatmap" else None
         coverage = {r["room_id"]: r for r in payload.get("rooms", [])} if is_traffic and mode == "Coverage" else None
+        room_scores = ventilation_room_scores(payload) if key == VENTILATION else None
         self.canvas.show_evaluation(self.plan, self.document, (self.case or {}).get("name"),
                                     overlays=overlays, heatmap=heatmap, coverage=coverage,
+                                    room_scores=room_scores,
                                     message="No completed opening layout available")
         legend = "Hover to inspect · Wheel to zoom · Drag to pan"
         if key == EXTERIOR:
@@ -424,6 +438,8 @@ class EvaluationView:
             legend = "Green: qualifying exposure · Pink: failed check · Amber: nonqualifying alternative"
         elif key == PLACEMENT:
             legend = "Green: preferred placement · Amber: penalty · Blue dashed line: position threshold"
+        elif key == VENTILATION:
+            legend = "Red: low ventilation · Yellow: moderate · Green: high · Absolute score scale 0–100"
         elif is_traffic and mode == "Hallways":
             legend = "Green: used by traffic or privacy routes · Pink: unused hallway"
         elif is_privacy:
@@ -456,6 +472,8 @@ class EvaluationView:
                 return
             if row.get("passed_threshold") is None and not row.get("diagnostic"):
                 _item("Contribution", f"{row.get('contribution', 0):.1f} points")
+            if key == VENTILATION:
+                _item("Configured functional weight", f"{row.get('configured_weight', 0):g}")
             findings = row.get("findings", [])
             if findings:
                 with ui.expansion(f"Findings ({len(findings)})", value=True).props("dense").classes("w-full"):
@@ -613,6 +631,25 @@ class EvaluationView:
                             _item("Mean trip coverage", f"{room['mean_trip_coverage']:.2f} trips")
                         if room["private_transit_ratio"]:
                             _item("Unrelated transit", f"{room['private_transit_ratio']:.1%}", color="text-rose-300")
+            elif key == VENTILATION and payload.get("status") == "completed":
+                analysis_rooms = {
+                    room["room_id"]: room for room in (payload.get("analysis") or {}).get("rooms", [])
+                }
+                with ui.expansion("Room ventilation", value=True).props("dense").classes("w-full"):
+                    for room in payload.get("rooms", []):
+                        if not room.get("eligible"):
+                            continue
+                        physical = analysis_rooms.get(room["room_id"], {})
+                        summaries = dict(physical.get("metric_summaries", []))
+                        ach = (summaries.get("age_based_ach") or {}).get("weighted_mean")
+                        ui.label(self.names.get(room["room_id"], room["room_id"])).classes(
+                            "text-xs font-medium"
+                        )
+                        _item("Room score", f"{room['score']:.1f}/100")
+                        _item("Weighted average age-based ACH",
+                              f"{ach:.2f}" if isinstance(ach, (int, float)) else "Unavailable")
+                        _item("Target ACH", f"{room['target_age_based_ach']:.1f}")
+                        _item("Reliability", f"{room['reliability_score']:.0f}%")
             with ui.expansion("Measurements", value=key in ("geometry_integrity", "enclosed_voids", "living_space_quality")).props("dense").classes("w-full"):
                 for metric in row.get("metrics", []):
                     if key == "inward_recess" and metric["name"] in (

@@ -9,7 +9,7 @@ from fpg_lab.foundation.configuration import experiment_settings, merge_settings
 from .sizing import SIZING_VERSION, without_derived_fields
 
 OPENING_GENERATION_VERSION = 4
-EVALUATION_VERSION = 4
+EVALUATION_VERSION = 5
 
 
 def default_profile(*, layered=False):
@@ -340,6 +340,15 @@ def upgrade_profile(payload, default):
                 traffic = next(r for r in upgraded["evaluators"] if r["key"] == "architectural_floor_traffic_quality")
                 privacy = next(r for r in upgraded["evaluators"] if r["key"] == "private_zone_quality")
                 privacy["settings"]["walking_clearance"] = traffic["settings"]["routes"]["walking_clearance"]
+            result["floor_plan_scoring"] = upgraded
+        elif version == 4 and previous:
+            previous_by_key = {rule["key"]: rule for rule in previous}
+            upgraded = deepcopy(default["floor_plan_scoring"])
+            for rule in upgraded["evaluators"]:
+                old = previous_by_key.get(rule["key"])
+                if old is not None:
+                    rule["settings"] = deepcopy(old["settings"])
+                    rule["enabled"] = old["enabled"]
             result["floor_plan_scoring"] = upgraded
         else:
             result["floor_plan_scoring"] = deepcopy(default["floor_plan_scoring"])

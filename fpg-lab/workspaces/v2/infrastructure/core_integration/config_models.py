@@ -772,6 +772,11 @@ class LivingSpaceQualityEvaluatorDocument(FloorEvaluatorBaseDocument):
     settings: LivingSpaceQualitySettings
 
 
+class NaturalVentilationEvaluatorDocument(FloorEvaluatorBaseDocument):
+    key: Literal["natural_ventilation"]
+    settings: dict[str, Any] = Field(default_factory=dict)
+
+
 FloorEvaluatorDocument = Annotated[
     GeometryIntegrityEvaluatorDocument
     | EnclosedVoidsEvaluatorDocument
@@ -788,7 +793,8 @@ FloorEvaluatorDocument = Annotated[
     | PrivateZoneQualityEvaluatorDocument
     | ExteriorExposureComplianceEvaluatorDocument
     | RoomPlacementQualityEvaluatorDocument
-    | LivingSpaceQualityEvaluatorDocument,
+    | LivingSpaceQualityEvaluatorDocument
+    | NaturalVentilationEvaluatorDocument,
     Field(discriminator="key"),
 ]
 

@@ -3,6 +3,7 @@ from copy import deepcopy
 from types import SimpleNamespace
 from typing import cast
 
+import fpg_core.floor_plan_scoring.evaluators.natural_ventilation as ventilation
 from experiments.p_series.p03a.configuration import default_profile, upgrade_profile
 from experiments.p_series.p03a.evaluation_view import (
     COMPLIANCE,
@@ -14,13 +15,33 @@ from experiments.p_series.p03a.evaluation_view import (
     evaluation_overlays,
     evaluation_rows,
     score_label,
+    ventilation_room_scores,
 )
 from experiments.p_series.p03a.runtime import Runtime
+from experiments.p_series.plan_view import ventilation_color
+from fpg_core.domain import RoomType
+from fpg_core.floor_plan_scoring.config import ScoringGroupRule
 from fpg_core.floor_plan_scoring.context import ScoringContext
 from fpg_core.floor_plan_scoring.evaluators import (
     InwardRecessEvaluator,
     InwardRecessSettings,
+    NaturalVentilationEvaluator,
+    NaturalVentilationEvaluatorSettings,
     inward_recess,
+)
+from fpg_core.floor_plan_scoring.evaluators.natural_ventilation import (
+    NaturalVentilationEvaluation,
+    VentilationEvaluationStatus,
+)
+from fpg_core.floor_plan_scoring.manager import FloorPlanScoreManager
+from fpg_core.floor_plan_scoring.types import (
+    FUNCTIONAL_GROUP,
+    EvaluationStatus,
+    EvaluatorExecutionResult,
+    EvaluatorKey,
+    FindingSeverity,
+    GroupKey,
+    ScoreFinding,
 )
 from shapely.geometry import LineString, box
 
@@ -36,17 +57,129 @@ def test_default_profile_and_upgrade(tmp_path):
     runtime = Runtime(tmp_path)
     try:
         profile = runtime.validate_profile(default)
-        assert profile.payload["ma2"]["evaluation_version"] == 4
+        assert profile.payload["ma2"]["evaluation_version"] == 5
         config = runtime.codec.decode_floor_scoring(profile.payload["floor_plan_scoring"])
         assert config.critical_gates_only
         assert {rule.key for rule in config.evaluators} == set(EVALUATORS)
         assert all(rule.enabled for rule in config.evaluators)
+        assert sum(rule.key == "natural_ventilation" for rule in config.evaluators) == 1
+        functional_weights = {str(rule.key): rule.weight for rule in config.evaluators
+                              if rule.group_key == "functional"}
+        assert functional_weights == {
+            "exterior_shape_quality": 17,
+            "room_size_quality": 17,
+            "architectural_room_relationship_quality": 8.5,
+            "architectural_floor_traffic_quality": 12.75,
+            "private_zone_quality": 8.5,
+            "living_space_quality": 8.5,
+            "room_placement_quality": 12.75,
+            "natural_ventilation": 15,
+        }
+        ventilation_rule = next(rule for rule in config.evaluators
+                                if rule.key == "natural_ventilation")
+        assert isinstance(ventilation_rule.settings, NaturalVentilationEvaluatorSettings)
+        customized = deepcopy(profile.payload["floor_plan_scoring"])
+        custom_rule = next(item for item in customized["evaluators"]
+                           if item["key"] == "natural_ventilation")
+        custom_rule["settings"] = {"scoring_config": {"reliability_threshold": 0.75}}
+        custom_config = runtime.codec.decode_floor_scoring(customized)
+        custom_ventilation = next(rule for rule in custom_config.evaluators
+                                  if rule.key == "natural_ventilation")
+        assert custom_ventilation.settings.scoring_config.reliability_threshold == 0.75
         recess = next(rule for rule in config.evaluators if rule.key == "inward_recess")
         assert recess.group_key == "critical" and recess.minimum_score == 100
         assert recess.settings.minimum_width == 10
         assert sum(rule.weight for rule in config.evaluators if rule.group_key == "functional") == 100
     finally:
         runtime.close()
+
+
+def test_ventilation_failure_scores_zero_and_keeps_its_weight(monkeypatch):
+    def fail(*_args, **_kwargs):
+        raise ArithmeticError("solver did not converge")
+
+    monkeypatch.setattr(ventilation, "analyze_natural_ventilation", fail)
+    context = cast(ScoringContext, SimpleNamespace(
+        rooms=(SimpleNamespace(room_type=RoomType.BEDROOM),), floor_plan=None,
+    ))
+    result = NaturalVentilationEvaluator().evaluate(
+        context, NaturalVentilationEvaluatorSettings()
+    )
+    assert result.status is EvaluationStatus.COMPLETED
+    assert result.score == 0
+    assert result.findings[0].code == "VENTILATION_COMPUTATION_FAILED"
+    failed = EvaluatorExecutionResult(
+        EvaluatorKey("natural_ventilation"), FUNCTIONAL_GROUP, result.status,
+        result.score, 15, findings=result.findings,
+    )
+    successful = EvaluatorExecutionResult(
+        EvaluatorKey("other_functional"), FUNCTIONAL_GROUP, EvaluationStatus.COMPLETED,
+        100, 85,
+    )
+    weighted, _ = FloorPlanScoreManager._score_group(
+        ScoringGroupRule(GroupKey("functional")), [failed, successful], 100,
+        failed=False,
+    )
+    assert weighted[0].normalized_weight == 0.15
+    assert weighted[0].contribution == 0
+
+
+def test_ventilation_without_eligible_rooms_is_not_applicable(monkeypatch):
+    def unexpected(*_args, **_kwargs):
+        raise AssertionError("analysis should not run")
+
+    monkeypatch.setattr(ventilation, "analyze_natural_ventilation", unexpected)
+    context = cast(
+        ScoringContext,
+        SimpleNamespace(rooms=(SimpleNamespace(room_type=RoomType.HALLWAY),)),
+    )
+    result = NaturalVentilationEvaluator().evaluate(
+        context, NaturalVentilationEvaluatorSettings()
+    )
+    assert result.status is EvaluationStatus.NOT_APPLICABLE
+    assert result.score is None
+
+
+def test_incomplete_ventilation_analysis_scores_zero_without_room_results(monkeypatch):
+    settings = NaturalVentilationEvaluatorSettings()
+    monkeypatch.setattr(
+        ventilation, "analyze_natural_ventilation",
+        lambda *_args, **_kwargs: SimpleNamespace(result=object()),
+    )
+    monkeypatch.setattr(
+        ventilation, "score_natural_ventilation_analysis",
+        lambda *_args, **_kwargs: NaturalVentilationEvaluation(
+            VentilationEvaluationStatus.INCOMPLETE, None, None, None, None, 0, (),
+            None, settings.scoring_config,
+            (ScoreFinding("VENTILATION_INCOMPLETE", "A wind direction failed.", FindingSeverity.ERROR),),
+        ),
+    )
+    context = cast(ScoringContext, SimpleNamespace(
+        rooms=(SimpleNamespace(room_type=RoomType.BEDROOM),), floor_plan=None,
+    ))
+    result = NaturalVentilationEvaluator().evaluate(context, settings)
+    assert result.status is EvaluationStatus.COMPLETED
+    assert result.score == 0
+    details = cast(NaturalVentilationEvaluation, result.visualization_payload)
+    assert details.status is VentilationEvaluationStatus.INCOMPLETE
+    assert details.rooms == ()
+
+
+def test_ventilation_heatmap_uses_absolute_room_scores_and_hides_failures():
+    payload = {
+        "status": "completed",
+        "rooms": [
+            {"room_id": "bedroom_1", "eligible": True, "score": 0},
+            {"room_id": "kitchen_1", "eligible": True, "score": 100},
+            {"room_id": "hallway_1", "eligible": False, "score": None},
+        ],
+    }
+    assert ventilation_room_scores(payload) == {"bedroom_1": 0, "kitchen_1": 100}
+    assert ventilation_color(0) == "#e57373"
+    assert ventilation_color(50) == "#f4d35e"
+    assert ventilation_color(100) == "#68c48b"
+    payload["status"] = "incomplete"
+    assert ventilation_room_scores(payload) == {}
 
 
 def test_overlay_modes_are_independent():
@@ -164,11 +297,11 @@ def test_privacy_upgrade_preserves_existing_traffic_thresholds():
     route_rules[:] = [rule for rule in route_rules if rule["rule_id"] != "bedroom_bedroom"]
     route_rules[0]["preferred_maximum_distance"] = 71
     upgraded = upgrade_profile(previous, default)
-    assert upgraded["ma2"]["evaluation_version"] == 4
+    assert upgraded["ma2"]["evaluation_version"] == 5
     by_key = {rule["key"]: rule for rule in upgraded["floor_plan_scoring"]["evaluators"]}
-    assert by_key[TRAFFIC]["weight"] == 15
-    assert by_key[PRIVACY]["weight"] == 10
-    assert by_key[PLACEMENT]["weight"] == 15
+    assert by_key[TRAFFIC]["weight"] == 12.75
+    assert by_key[PRIVACY]["weight"] == 8.5
+    assert by_key[PLACEMENT]["weight"] == 12.75
     assert by_key[COMPLIANCE]["minimum_score"] == 100
     assert by_key[TRAFFIC]["settings"]["hallway_utilization_weight"] == 20
     assert by_key[TRAFFIC]["settings"]["routes"]["route_rules"][0]["preferred_maximum_distance"] == 71
@@ -190,7 +323,7 @@ def test_version_three_upgrade_preserves_other_evaluators_and_enables_recess_pol
     ]
     upgraded = upgrade_profile(previous, default)
     by_key = {rule["key"]: rule for rule in upgraded["floor_plan_scoring"]["evaluators"]}
-    assert upgraded["ma2"]["evaluation_version"] == 4
+    assert upgraded["ma2"]["evaluation_version"] == 5
     assert not by_key[TRAFFIC]["enabled"]
     assert by_key[TRAFFIC]["settings"]["walking_clearance"] == 4
     assert by_key["inward_recess"]["enabled"]

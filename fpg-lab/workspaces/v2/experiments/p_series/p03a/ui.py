@@ -181,6 +181,12 @@ async def main_page(runtime, *, standalone=False):
         inward_minimum_score = ui.number("Minimum passing score", min=0, max=100, precision=0).props(
             "outlined dense"
         ).classes("w-full")
+        ui.separator()
+        ui.label("Functional evaluator · Natural Ventilation").classes("text-base font-semibold")
+        ventilation_enabled = ui.checkbox("Enable evaluator")
+        ventilation_weight = ui.number("Functional weight", min=0.01, precision=2).props(
+            "outlined dense"
+        ).classes("w-full")
         ui.label("Grid, zoning, and evaluator controls take precedence over the JSON values when saving.").classes("text-xs lab-muted")
         profile_editor = ui.json_editor({"content": {"json": {}}}).classes(
             "nicegui-json-editor w-full h-[55vh]")
@@ -209,6 +215,12 @@ async def main_page(runtime, *, standalone=False):
             inward_width.value = recess_rule["settings"]["minimum_width"]
             inward_levels.value = recess_rule["settings"]["max_recess_levels"]
             inward_minimum_score.value = recess_rule["minimum_score"]
+            ventilation_rule = next(
+                item for item in document["floor_plan_scoring"]["evaluators"]
+                if item["key"] == "natural_ventilation"
+            )
+            ventilation_enabled.value = ventilation_rule["enabled"]
+            ventilation_weight.value = ventilation_rule["weight"]
             set_editor(profile_editor, document)
             profile_error.set_text("")
             profile_dialog.open()
@@ -237,6 +249,12 @@ async def main_page(runtime, *, standalone=False):
                 minimum_width=inward_width.value,
                 max_recess_levels=int(inward_levels.value),
             )
+            ventilation_rule = next(
+                item for item in payload["floor_plan_scoring"]["evaluators"]
+                if item["key"] == "natural_ventilation"
+            )
+            ventilation_rule["enabled"] = ventilation_enabled.value
+            ventilation_rule["weight"] = ventilation_weight.value
             name = (profile_name.value or "").strip()
             expected = profile_draft["expected"] if name == profile_draft["name"] else None
             name = await run.io_bound(runtime.save_profile, name, payload, expected)

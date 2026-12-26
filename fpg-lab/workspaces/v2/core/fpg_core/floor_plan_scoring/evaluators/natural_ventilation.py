@@ -7,7 +7,6 @@ from enum import StrEnum
 from math import isclose, isfinite
 
 from ...domain import RoomId, RoomType
-from ...geometry_analysis import WallAnalysisConfig
 from ...floor_plan_ventilation import (
     AggregatedRoomPhysicalMetrics,
     AnalysisStatus,
@@ -21,8 +20,9 @@ from ...floor_plan_ventilation import (
     WindDirection,
     analyze_natural_ventilation,
 )
+from ...geometry_analysis import WallAnalysisConfig
 from ..context import ScoringContext
-from ..exceptions import ScoringConfigurationError
+from ..exceptions import ScoringConfigurationError, ScoringInputError
 from ..types import (
     EvaluationStatus,
     EvaluatorKey,
@@ -31,7 +31,6 @@ from ..types import (
     ScoreFinding,
     ScoreMetric,
 )
-from ..exceptions import ScoringConfigurationError, ScoringInputError
 from .base import FloorPlanEvaluator
 from .common import clamp_score, typed_settings
 
@@ -546,21 +545,46 @@ class NaturalVentilationEvaluator(FloorPlanEvaluator):
                 details.findings,
                 visualization_payload=details,
             )
-        analysis = analyze_natural_ventilation(
-            context.floor_plan, config.ventilation_config, config.solver_config,
-            config.metrics_config, config.wall_analysis_config,
-        ).result
-        details = score_natural_ventilation_analysis(analysis, config.scoring_config)
+        try:
+            analysis = analyze_natural_ventilation(
+                context.floor_plan, config.ventilation_config, config.solver_config,
+                config.metrics_config, config.wall_analysis_config,
+            ).result
+            details = score_natural_ventilation_analysis(analysis, config.scoring_config)
+        except (AssertionError, MemoryError):
+            raise
+        except Exception as exc:
+            return self._failed_result(config, str(exc))
+        if details.status is VentilationEvaluationStatus.INCOMPLETE:
+            reason = "; ".join(finding.message for finding in details.findings) or "Ventilation analysis was incomplete."
+            return self._failed_result(config, reason, analysis)
+        if details.status is VentilationEvaluationStatus.NOT_APPLICABLE:
+            return EvaluatorResult(
+                self.key, EvaluationStatus.NOT_APPLICABLE, None, details.findings,
+                visualization_payload=details,
+            )
         return EvaluatorResult(
             self.key,
-            (EvaluationStatus.COMPLETED if details.status is VentilationEvaluationStatus.COMPLETED
-             else EvaluationStatus.NOT_APPLICABLE),
+            EvaluationStatus.COMPLETED,
             details.overall_score,
             details.findings,
             metrics=(
                 (ScoreMetric("overall_ventilation_score", details.overall_score, "score_0_100"),)
                 if details.overall_score is not None else ()
             ),
+            visualization_payload=details,
+        )
+
+    def _failed_result(self, config, reason, analysis=None) -> EvaluatorResult:
+        message = f"Natural ventilation computation failed: {reason}"
+        details = NaturalVentilationEvaluation(
+            VentilationEvaluationStatus.INCOMPLETE, 0.0, None, None, None, 0, (),
+            analysis, config.scoring_config,
+            (ScoreFinding("VENTILATION_COMPUTATION_FAILED", message, FindingSeverity.ERROR),),
+        )
+        return EvaluatorResult(
+            self.key, EvaluationStatus.COMPLETED, 0.0, details.findings,
+            metrics=(ScoreMetric("overall_ventilation_score", 0.0, "score_0_100"),),
             visualization_payload=details,
         )
 
