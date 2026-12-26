@@ -91,10 +91,14 @@ coverage measures clearance-buffered preset trips, not people or furniture.
 Heatmap resolution is bounded for large floor plans; exact polygon coverage
 and transit scores are independent of heatmap cell resolution.
 
-Evaluation settings belong to MA1's JSON profile. Active profiles adopt the new
-scoring configuration once via `ma1.evaluation_version` (now 3). Version 1/2
-profiles preserve existing tuned thresholds and enabled flags while adopting
-the new default score allocation and sub-score weights. Historical records
+Evaluation settings belong to MA1's JSON profile. The local configuration
+editor exposes Inward Recess enablement, ratio, minimum width, shared nesting
+and branching limit, and critical minimum passing score. Active profiles adopt
+the new scoring configuration once via `ma1.evaluation_version` (now 4).
+Version 1/2 profiles preserve existing tuned thresholds and enabled flags while
+adopting the new default score allocation and sub-score weights; version 3
+profiles retain other evaluator settings and receive the finalized inward
+recess policy. Historical records
 are not rescored automatically. Evaluation status, duration and diagnostics
 are stored with the existing compressed run results.
 

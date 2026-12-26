@@ -9,7 +9,7 @@ from fpg_lab.foundation.configuration import experiment_settings, merge_settings
 from .sizing import SIZING_VERSION, without_derived_fields
 
 OPENING_GENERATION_VERSION = 4
-EVALUATION_VERSION = 3
+EVALUATION_VERSION = 4
 
 
 def default_profile(*, layered=False):
@@ -306,16 +306,22 @@ def upgrade_profile(payload, default):
         # Preserve tuned thresholds from active v1/v2 profiles. Adopt the new
         # explicit score allocation and independent critical gate.
         previous = (result.get("floor_plan_scoring") or {}).get("evaluators", [])
-        if version in (1, 2) and previous:
+        if version in (1, 2, 3) and previous:
             previous_by_key = {rule["key"]: rule for rule in previous}
             upgraded = deepcopy(default["floor_plan_scoring"])
             for rule in upgraded["evaluators"]:
                 old = previous_by_key.get(rule["key"])
                 if old is None:
                     continue
+                if version == 3 and rule["key"] == "inward_recess":
+                    continue
                 settings = deepcopy(old["settings"])
                 rule["settings"].update(settings)
                 rule["enabled"] = old["enabled"]
+                if version == 3:
+                    rule["minimum_score"] = old.get("minimum_score", rule["minimum_score"])
+                    rule["weight"] = old.get("weight", rule["weight"])
+                    rule["order"] = old.get("order", rule["order"])
                 if rule["key"] == "architectural_floor_traffic_quality":
                     traffic = rule["settings"]
                     traffic.update(route_weight=80, interference_weight=0,

@@ -1,14 +1,15 @@
 """Inspect completed architectural evaluation without recomputing any scores."""
 from nicegui import ui
 
+from experiments.p_series.plan_view import ResultCanvas
 from fpg_lab.ui.components import action_button, json_panel
 
-from experiments.p_series.plan_view import ResultCanvas
 from .openings import OPENING_STAGE
 
 EVALUATORS = {
     "geometry_integrity": "Geometry Integrity",
     "enclosed_voids": "Enclosed Voids",
+    "inward_recess": "Inward Recess",
     "exterior_exposure_compliance": "Exterior Exposure Compliance",
     "exterior_shape_quality": "Exterior Shape Quality",
     "room_size_quality": "Room Size Quality",
@@ -20,7 +21,7 @@ EVALUATORS = {
 }
 COMPLIANCE = "exterior_exposure_compliance"
 PLACEMENT = "room_placement_quality"
-CRITICAL_KEYS = {"geometry_integrity", "enclosed_voids", COMPLIANCE}
+CRITICAL_KEYS = {"geometry_integrity", "enclosed_voids", "inward_recess", COMPLIANCE}
 TRAFFIC = "architectural_floor_traffic_quality"
 PRIVACY = "private_zone_quality"
 EXTERIOR = "exterior_shape_quality"

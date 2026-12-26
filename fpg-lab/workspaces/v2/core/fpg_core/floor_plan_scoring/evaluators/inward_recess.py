@@ -58,6 +58,7 @@ class RecessVisualization:
 @dataclass(frozen=True, slots=True)
 class InwardRecessSettings:
     max_depth_to_width_ratio: float = 1.0
+    minimum_width: float = 10.0
     max_recess_levels: int = 1
     tolerance: float = 1e-6
 
@@ -65,6 +66,7 @@ class InwardRecessSettings:
         require_positive(
             self.max_depth_to_width_ratio, "Maximum inward-recess depth-to-width ratio"
         )
+        require_positive(self.minimum_width, "Minimum inward-recess width")
         if type(self.max_recess_levels) is not int or self.max_recess_levels < 1:
             raise ScoringConfigurationError(
                 "Maximum inward-recess levels must be a positive integer."
@@ -221,6 +223,8 @@ def _violations(
     codes = []
     if depth - config.max_depth_to_width_ratio * width > config.tolerance:
         codes.append("INWARD_RECESS_DEPTH_TO_WIDTH_EXCEEDED")
+    if config.minimum_width - width > config.tolerance:
+        codes.append("INWARD_RECESS_WIDTH_BELOW_MINIMUM")
     if level > config.max_recess_levels:
         codes.append("INWARD_RECESS_TOO_MANY_LEVELS")
     return tuple(codes)
@@ -304,6 +308,9 @@ def _findings(
         "INWARD_RECESS_DEPTH_TO_WIDTH_EXCEEDED": (
             f"depth-to-width ratio {ratio:.6g} exceeds {config.max_depth_to_width_ratio:.6g}"
         ),
+        "INWARD_RECESS_WIDTH_BELOW_MINIMUM": (
+            f"width {width:.6g} is below the minimum {config.minimum_width:.6g} units"
+        ),
         "INWARD_RECESS_TOO_MANY_LEVELS": (
             f"nesting level {level} exceeds {config.max_recess_levels}"
         ),
@@ -315,6 +322,7 @@ def _findings(
     metrics: tuple[ScoreMetric, ...] = (
         ScoreMetric("recess_index", recess_index),
         ScoreMetric("width", width, "units"),
+        ScoreMetric("minimum_width", config.minimum_width, "units"),
         ScoreMetric("depth", depth, "units"),
         ScoreMetric("area", shape.area, "square_units"),
         ScoreMetric("depth_to_width_ratio", ratio),

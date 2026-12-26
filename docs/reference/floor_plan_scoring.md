@@ -336,7 +336,7 @@ Critical evaluators, all requiring score `100`:
 |---|---:|---|
 | `geometry_integrity` | 10 | tolerance `1e-6` |
 | `enclosed_voids` | 30 | area tolerance `1e-6` |
-| `inward_recess` | 40 | maximum depth-to-width ratio `1.0`, maximum levels and branches `1`, tolerance `1e-6` |
+| `inward_recess` | 40 | maximum depth-to-width ratio `1.0`, minimum width `10` project units, maximum levels and branches `1`, tolerance `1e-6` |
 
 Functional evaluators:
 
@@ -410,11 +410,11 @@ For saved Lab profiles, follow the [revision 3 migration](../../fpg-lab/docs/DEV
 
 ## Inward recesses
 
-`InwardRecessSettings(max_depth_to_width_ratio=1.0, max_recess_levels=1,
-tolerance=1e-6)` applies to the rectilinear union of the rooms. The ratio must be
-finite and positive, the level limit a positive integer, and the numerical
-tolerance finite and nonnegative. Replace `maximum_length` in code and saved
-profiles with the new settings. There is no absolute depth cap.
+`InwardRecessSettings(max_depth_to_width_ratio=1.0, minimum_width=10.0,
+max_recess_levels=1, tolerance=1e-6)` applies to the rectilinear union of the
+rooms. The ratio and minimum width must be finite and positive, the level limit
+a positive integer, and the numerical tolerance finite and nonnegative. There
+is no minimum or maximum depth.
 
 Horizontal and vertical sweeps measure connected empty space bounded on both
 transverse sides and fed by a single exterior entrance. An ordinary L corner
@@ -427,9 +427,11 @@ Overall depth is the farthest inward distance from the entrance along the
 sweep axis, and overall width is the entrance length. A section spans successive
 slices of the same width along one path. Its depth is its span along that axis,
 and its width is the transverse passage width. Both the overall region and its
-sections fail proportionality when `depth - max_depth_to_width_ratio * width >
-tolerance`, in project units. A 10-unit opening with 10 units of depth passes
-the default rule, while a depth of 20 fails.
+sections fail when width is below `minimum_width - tolerance` or when
+`depth - max_depth_to_width_ratio * width > tolerance`, in project units. A
+5-unit-wide, 4-unit-deep recess fails for width; a 10-unit-wide, 3-unit-deep
+recess passes; and a 10-unit-wide, 11-unit-deep recess fails the ratio rule.
+Ten project units equal one metre.
 
 The entrance section is level 1. A strict inward contraction or a split
 increments the level along the connected path. A widening can start another
@@ -444,13 +446,14 @@ one fork cannot be counted twice. The same configuration limit applies
 independently to maximum nesting level and branch count within each recess.
 
 A violation scores 0, and a passing result scores 100. Findings report
-`INWARD_RECESS_DEPTH_TO_WIDTH_EXCEEDED`, `INWARD_RECESS_TOO_MANY_LEVELS`, or
+`INWARD_RECESS_WIDTH_BELOW_MINIMUM`, `INWARD_RECESS_DEPTH_TO_WIDTH_EXCEEDED`,
+`INWARD_RECESS_TOO_MANY_LEVELS`, or
 `INWARD_RECESS_TOO_MANY_BRANCHES`. They include contributing physical room IDs
 and measurements, indexed to the recess and, where applicable, its section.
 
 The DEBUG `InwardRecessVisualizationData` includes the applied settings and each
 recess's entrance line, inward axis vector, branch count, region, and sections.
-Width, depth, area, ratio, level, direction, parent section indices, and violation codes are
+Width, minimum width, depth, area, ratio, level, direction, parent section indices, and violation codes are
 available on the region and sections. Indices start at zero. Each polygon is
 represented by closed rings in plan coordinates, exterior first and any holes
 afterward. Room contacts give line coordinates and shared lengths for each
@@ -625,7 +628,7 @@ Floor-plan scoring uses structured `ScoreFinding` values instead of free-form wa
 | `GroupKey` | constant/type alias | `NewType instance` | NewType creates simple unique types with almost zero runtime overhead. |
 | `GroupStatus` | enum | `COMPLETED='completed'; FAILED='failed'; NOT_APPLICABLE='not_applicable'; SKIPPED='skipped'` | Documented in the corresponding feature/shared section. |
 | `InwardRecessEvaluator` | class/interface/registry | `()` | Documented in the corresponding feature/shared section. |
-| `InwardRecessSettings` | dataclass/contract | `(max_depth_to_width_ratio=1.0, max_recess_levels=1, tolerance=1e-6)` | Proportion, nesting and branch limits, and numerical tolerance. |
+| `InwardRecessSettings` | dataclass/contract | `(max_depth_to_width_ratio=1.0, minimum_width=10.0, max_recess_levels=1, tolerance=1e-6)` | Proportion, physical minimum width, shared nesting and branch limits, and numerical tolerance. |
 | `InwardRecessVisualizationData` | dataclass/contract | `(settings, recesses)` | DEBUG payload for the inward-recess evaluator. |
 | `RecessRoomBoundary` | dataclass/contract | `(room_id, segments, shared_length)` | Physical room boundary shared with a recess region or section. |
 | `RecessSectionVisualization` | dataclass/contract | `(polygons, width, depth, area, depth_to_width_ratio, level, parent_indices, direction, room_boundaries, violation_codes, entrances=())` | Geometry and evaluation measurements for one region or section. |

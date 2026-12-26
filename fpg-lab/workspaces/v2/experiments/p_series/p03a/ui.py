@@ -3,23 +3,29 @@ import asyncio
 import json
 from copy import deepcopy
 
+from infrastructure.visualization.floor_plan import install
 from nicegui import run, ui
 
-from .diagnostics import analyze_run, diagnostic_target, solver_outcomes
-from .flow import prepare, retry, start
-from .sizing import SIZE_CATEGORIES
-from .export import export_stage
-from .configuration import default_profile
-from fpg_lab.ui.components import (
-    action_button, editor_value, json_panel, notify_error, set_editor, shell,
-)
-from infrastructure.visualization.floor_plan import install
 from experiments.p_series.plan_view import ResultCanvas
+from fpg_lab.ui.components import (
+    action_button,
+    editor_value,
+    json_panel,
+    notify_error,
+    set_editor,
+    shell,
+)
+from fpg_lab.ui.result_layout import ResultWorkspace
+
+from .configuration import default_profile
+from .diagnostics import analyze_run, diagnostic_target, solver_outcomes
 from .evaluation_view import EvaluationView
+from .export import export_stage
+from .flow import prepare, retry, start
 from .opening_view import OpeningView
 from .openings import OPENING_STAGE
 from .post_process_view import PostProcessView
-from fpg_lab.ui.result_layout import ResultWorkspace
+from .sizing import SIZE_CATEGORIES
 
 
 def _completion_sound(previous_status, current_status):
@@ -157,6 +163,24 @@ async def main_page(runtime, *, standalone=False):
         with ui.row().classes("items-center"):
             zoning_enabled = ui.switch("Enable hard room zoning")
             configure_zoning = action_button("Configure Room Zoning", role="general").props("no-caps")
+        ui.separator()
+        ui.label("Critical evaluator · Inward Recess").classes("text-base font-semibold")
+        inward_enabled = ui.checkbox("Enable evaluator")
+        inward_ratio = ui.number("Maximum depth-to-width ratio", min=0.01, precision=3).props(
+            "outlined dense"
+        ).classes("w-full")
+        inward_width = ui.number("Minimum recess width (project units)", min=0.01, precision=2).props(
+            "outlined dense"
+        ).classes("w-full")
+        ui.label("10 project units = 1 m. The width rule applies to each entrance and detected section.").classes(
+            "text-xs lab-muted"
+        )
+        inward_levels = ui.number(
+            "Maximum recess levels (nesting and branching)", min=1, precision=0
+        ).props("outlined dense").classes("w-full")
+        inward_minimum_score = ui.number("Minimum passing score", min=0, max=100, precision=0).props(
+            "outlined dense"
+        ).classes("w-full")
         ui.label("Grid and zoning controls take precedence over the JSON values when saving.").classes("text-xs lab-muted")
         profile_editor = ui.json_editor({"content": {"json": {}}}).classes(
             "nicegui-json-editor w-full h-[55vh]")
@@ -176,6 +200,15 @@ async def main_page(runtime, *, standalone=False):
                           if item["key"] == "room_zoning")
             profile_draft["zoning"] = deepcopy(zoning["settings"])
             zoning_enabled.value = zoning["settings"]["enabled"]
+            recess_rule = next(
+                item for item in document["floor_plan_scoring"]["evaluators"]
+                if item["key"] == "inward_recess"
+            )
+            inward_enabled.value = recess_rule["enabled"]
+            inward_ratio.value = recess_rule["settings"]["max_depth_to_width_ratio"]
+            inward_width.value = recess_rule["settings"]["minimum_width"]
+            inward_levels.value = recess_rule["settings"]["max_recess_levels"]
+            inward_minimum_score.value = recess_rule["minimum_score"]
             set_editor(profile_editor, document)
             profile_error.set_text("")
             profile_dialog.open()
@@ -193,6 +226,17 @@ async def main_page(runtime, *, standalone=False):
             constraints = payload["floor_plan_solver"]["initial"]["hard_constraints"]
             constraints[:] = [item for item in constraints if item["key"] != "room_zoning"]
             constraints.append({"key": "room_zoning", "settings": zoning})
+            recess_rule = next(
+                item for item in payload["floor_plan_scoring"]["evaluators"]
+                if item["key"] == "inward_recess"
+            )
+            recess_rule["enabled"] = inward_enabled.value
+            recess_rule["minimum_score"] = inward_minimum_score.value
+            recess_rule["settings"].update(
+                max_depth_to_width_ratio=inward_ratio.value,
+                minimum_width=inward_width.value,
+                max_recess_levels=int(inward_levels.value),
+            )
             name = (profile_name.value or "").strip()
             expected = profile_draft["expected"] if name == profile_draft["name"] else None
             name = await run.io_bound(runtime.save_profile, name, payload, expected)

@@ -1,14 +1,14 @@
-from experiments.p_series.p03a.configuration import default_profile
 """Profile and visualization contracts for the P03A evaluation workspace."""
 from copy import deepcopy
+from types import SimpleNamespace
+from typing import cast
 
-from fpg_lab.foundation.configuration import read_config
-from experiments.p_series.p03a.configuration import upgrade_profile
+from experiments.p_series.p03a.configuration import default_profile, upgrade_profile
 from experiments.p_series.p03a.evaluation_view import (
-    EVALUATORS,
     COMPLIANCE,
-    PLACEMENT,
+    EVALUATORS,
     EXTERIOR,
+    PLACEMENT,
     PRIVACY,
     TRAFFIC,
     evaluation_overlays,
@@ -16,7 +16,13 @@ from experiments.p_series.p03a.evaluation_view import (
     score_label,
 )
 from experiments.p_series.p03a.runtime import Runtime
-from experiments.p_series.p03a.storage import ROOT, read_json
+from fpg_core.floor_plan_scoring.context import ScoringContext
+from fpg_core.floor_plan_scoring.evaluators import (
+    InwardRecessEvaluator,
+    InwardRecessSettings,
+    inward_recess,
+)
+from shapely.geometry import LineString, box
 
 
 def test_default_profile_and_upgrade(tmp_path):
@@ -30,11 +36,14 @@ def test_default_profile_and_upgrade(tmp_path):
     runtime = Runtime(tmp_path)
     try:
         profile = runtime.validate_profile(default)
-        assert profile.payload["ma2"]["evaluation_version"] == 3
+        assert profile.payload["ma2"]["evaluation_version"] == 4
         config = runtime.codec.decode_floor_scoring(profile.payload["floor_plan_scoring"])
         assert config.critical_gates_only
         assert {rule.key for rule in config.evaluators} == set(EVALUATORS)
         assert all(rule.enabled for rule in config.evaluators)
+        recess = next(rule for rule in config.evaluators if rule.key == "inward_recess")
+        assert recess.group_key == "critical" and recess.minimum_score == 100
+        assert recess.settings.minimum_width == 10
         assert sum(rule.weight for rule in config.evaluators if rule.group_key == "functional") == 100
     finally:
         runtime.close()
@@ -100,7 +109,7 @@ def test_privacy_upgrade_preserves_existing_traffic_thresholds():
     route_rules[:] = [rule for rule in route_rules if rule["rule_id"] != "bedroom_bedroom"]
     route_rules[0]["preferred_maximum_distance"] = 71
     upgraded = upgrade_profile(previous, default)
-    assert upgraded["ma2"]["evaluation_version"] == 3
+    assert upgraded["ma2"]["evaluation_version"] == 4
     by_key = {rule["key"]: rule for rule in upgraded["floor_plan_scoring"]["evaluators"]}
     assert by_key[TRAFFIC]["weight"] == 15
     assert by_key[PRIVACY]["weight"] == 10
@@ -110,6 +119,56 @@ def test_privacy_upgrade_preserves_existing_traffic_thresholds():
     assert by_key[TRAFFIC]["settings"]["routes"]["route_rules"][0]["preferred_maximum_distance"] == 71
     assert by_key[TRAFFIC]["settings"]["complete_bedroom_routes"]
     assert upgrade_profile(upgraded, default) == upgraded
+
+
+def test_version_three_upgrade_preserves_other_evaluators_and_enables_recess_policy():
+    default = default_profile()
+    previous = deepcopy(default)
+    previous["ma2"]["evaluation_version"] = 3
+    traffic = next(rule for rule in previous["floor_plan_scoring"]["evaluators"]
+                   if rule["key"] == TRAFFIC)
+    traffic["enabled"] = False
+    traffic["settings"]["walking_clearance"] = 4
+    previous["floor_plan_scoring"]["evaluators"] = [
+        rule for rule in previous["floor_plan_scoring"]["evaluators"]
+        if rule["key"] != "inward_recess"
+    ]
+    upgraded = upgrade_profile(previous, default)
+    by_key = {rule["key"]: rule for rule in upgraded["floor_plan_scoring"]["evaluators"]}
+    assert upgraded["ma2"]["evaluation_version"] == 4
+    assert not by_key[TRAFFIC]["enabled"]
+    assert by_key[TRAFFIC]["settings"]["walking_clearance"] == 4
+    assert by_key["inward_recess"]["enabled"]
+    assert by_key["inward_recess"]["settings"]["minimum_width"] == 10
+
+
+def test_inward_recess_minimum_width_checks_overall_and_sections(monkeypatch):
+    settings = InwardRecessSettings(minimum_width=10)
+    section = SimpleNamespace(polygon=box(0, 0, 5, 2), width=5, depth=2, level=1,
+                              parents=(), direction=(0, 1), entrance=None)
+    recess = SimpleNamespace(polygon=box(0, 0, 12, 2), entrance=LineString(((0, 0), (12, 0))),
+                             depth=2, sections=(section,), branch_count=1,
+                             direction=(0, 1))
+    monkeypatch.setattr(inward_recess, "detect_recesses", lambda *_args, **_kwargs: (recess,))
+    context = SimpleNamespace(room_union=box(0, 0, 12, 4), include_details=False, rooms=())
+    result = InwardRecessEvaluator().evaluate(cast(ScoringContext, context), settings)
+    assert result.score == 0
+    assert [finding.code for finding in result.findings] == ["INWARD_RECESS_WIDTH_BELOW_MINIMUM"]
+    assert result.findings[0].metrics[1].value == 5
+
+
+def test_inward_recess_width_and_ratio_policy_boundaries():
+    from fpg_core.floor_plan_scoring.evaluators.inward_recess import _violations
+
+    settings = InwardRecessSettings()
+    assert _violations(4, 5, 1, settings) == ("INWARD_RECESS_WIDTH_BELOW_MINIMUM",)
+    assert _violations(3, 9, 1, settings) == ("INWARD_RECESS_WIDTH_BELOW_MINIMUM",)
+    assert _violations(3, 10, 1, settings) == ()
+    assert _violations(10, 10, 1, settings) == ()
+    assert _violations(11, 10, 1, settings) == ("INWARD_RECESS_DEPTH_TO_WIDTH_EXCEEDED",)
+    assert _violations(3, 15, 1, settings) == ()
+    assert _violations(20, 20, 1, settings) == ()
+    assert _violations(25, 20, 1, settings) == ("INWARD_RECESS_DEPTH_TO_WIDTH_EXCEEDED",)
 
 
 def test_privacy_route_overlay():
