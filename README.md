@@ -43,7 +43,13 @@ The package provides independent computational features and shared domain contra
 
 ## Installation
 
-Requires Python 3.11 or newer. Install from a repository checkout in your Python environment:
+Requires Python 3.11 or newer. Install a published wheel from [GitHub Releases](https://github.com/Mithila001/fpg-core/releases). For example, once v0.3.0 is published:
+
+```bash
+python -m pip install https://github.com/Mithila001/fpg-core/releases/download/v0.3.0/fpg_core-0.3.0-py3-none-any.whl
+```
+
+Release downloads follow repository access permissions. Alternatively, install from a repository checkout:
 
 ```bash
 git clone https://github.com/Mithila001/fpg-core.git
@@ -51,7 +57,7 @@ cd fpg-core
 python -m pip install .
 ```
 
-The distribution is named `fpg-core` and the import package is `fpg_core`. Installation does not require FPG Lab. Version 0.3.0 identifies the package source; publication to a package index is not assumed.
+The distribution is named `fpg-core` and the import package is `fpg_core`. Installation does not require FPG Lab. Packages are distributed through GitHub Releases, not a Python package index.
 
 ## Documentation
 
