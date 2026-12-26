@@ -8,13 +8,16 @@ description: Investigate Python environments, import or runtime errors, unfamili
 Use `.agents/toolkit/cli.py` from the repository root with the intended Python interpreter. Choose `environment` for interpreter, working directory and import paths; `repository` for Git state; `data` for JSON or supported compressed JSON structure; `module` for imported APIs and signatures; and `run` for focused code, modules or scripts. Consult `.agents/toolkit/README.md` and subcommand `--help` for options. Use a simpler native command when sufficient.
 
 For Python changes, resolve the intended implementation before checking. Use
-`check --target core` for `src/fpg_core`, `--target lab` for Lab, and
-`--target v2-core` for `fpg-lab/workspaces/v2/core/fpg_core`. Pass the changed
-files relative to the selected project; `check` chooses that project's
-interpreter and Ruff/mypy configuration. It runs both tools by default; use
-`--ruff-only` or `--mypy-only` for a focused pass. V2 checks set mypy's module
-search path to Workspace V2 so imports named `fpg_core` resolve to the intended
-copy. Do not infer V2 type resolution from the editor workspace paths.
+`check --target core` for Main Core, `--target lab` for shared Lab code,
+and the workspace ID (e.g. `--target v1` or `--target v2`) for a workspace's
+Core, experiments and infrastructure. Future workspaces with the same layout
+are supported without new target definitions. Pass changed files relative to
+the selected project (Lab for workspace targets). The command selects the
+interpreter, configuration and mypy module search path, rejects cross-target
+files, and reports per-tool status. It runs both tools by default; use
+`--ruff-only` or `--mypy-only` for a focused pass. Do not infer workspace
+type resolution from editor paths. For changes spanning targets, check each
+context separately.
 
 Use this verification sequence for code changes:
 

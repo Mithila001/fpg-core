@@ -153,7 +153,7 @@ def main():
     run.add_argument("--timeout", type=int, default=60)
     run.add_argument("args", nargs=argparse.REMAINDER)
     check = commands.add_parser("check", help="Run focused Ruff and mypy checks")
-    check.add_argument("--target", choices=("core", "lab", "v2-core"), required=True)
+    check.add_argument("--target", required=True, help="core, lab, or a Lab workspace ID (e.g. v1, v2)")
     check.add_argument("--ruff-only", action="store_true", help="Run Ruff only")
     check.add_argument("--mypy-only", action="store_true", help="Run mypy only")
     check.add_argument("--timeout", type=int, default=120)
@@ -232,24 +232,44 @@ def main():
             raise ValueError("Timeout must be positive")
         if args.ruff_only and args.mypy_only:
             raise ValueError("Choose at most one of --ruff-only and --mypy-only")
-        project = ROOT if args.target == "core" else ROOT / "fpg-lab"
+        lab = ROOT / "fpg-lab"
+        workspaces = lab / "workspaces"
+        target = "v2" if args.target == "v2-core" else args.target
+        project = ROOT if target == "core" else lab
+        workspace = None
+        if target not in ("core", "lab"):
+            if Path(target).name != target or target in (".", ".."):
+                raise ValueError("Expected a Lab workspace ID")
+            workspace = inside(workspaces / target)
+            if (workspace.parent != workspaces.resolve()
+                    or not (workspace / "workspace.toml").is_file()
+                    or not (workspace / "core" / "fpg_core" / "__init__.py").is_file()):
+                raise ValueError(f"Unknown or unsupported Lab workspace: {target}")
         interpreter = project / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
         if not interpreter.is_file():
             raise FileNotFoundError(f"Interpreter not found for {args.target}: {interpreter}")
         config = project / "pyproject.toml"
-        target_root = (project / "workspaces" / "v2" / "core"
-                       if args.target == "v2-core" else project).resolve()
-        files = [str(Path(project / name).resolve()) for name in args.files]
+        target_root = workspace or project
+        files = [str(inside(project / name)) for name in args.files]
         for path in files:
-            if not Path(path).is_relative_to(target_root):
-                raise ValueError(f"File must remain inside the {args.target} source: {path}")
-            if not Path(path).is_file() or Path(path).suffix != ".py":
+            file = Path(path)
+            if (not file.is_relative_to(target_root)
+                    or (target == "core" and file.is_relative_to(lab))
+                    or (target == "lab" and file.is_relative_to(workspaces))):
+                raise ValueError(f"File must remain inside the {target} source: {path}")
+            if not file.is_file() or file.suffix != ".py":
                 raise ValueError(f"Expected an existing Python file: {path}")
         tools = (["ruff"] if args.ruff_only else ["mypy"] if args.mypy_only
                  else ["ruff", "mypy"])
         env = {**os.environ, "PYTHONIOENCODING": "utf-8"}
-        if args.target == "v2-core":
-            env["MYPYPATH"] = str(project / "workspaces" / "v2" / "core")
+        core_path = workspace / "core" if workspace else ROOT / "src"
+        search_paths = [core_path]
+        if project == lab:
+            search_paths.append(lab / "src")
+        env["MYPYPATH"] = os.pathsep.join(map(str, search_paths))
+        env.pop("PYTHONPATH", None)
+        print(f"Target: {target}\nInterpreter: {interpreter}\nConfiguration: {config}"
+              f"\nMYPYPATH: {env['MYPYPATH']}\nFiles: {len(files)}", flush=True)
         failed = False
         for tool in tools:
             command = [str(interpreter), "-m", tool]
@@ -257,22 +277,24 @@ def main():
                 command += ["check", "--config", str(config), "--output-format", "concise"]
             else:
                 command += ["--config-file", str(config), "--no-error-summary"]
-            if tool == "mypy" and args.target == "v2-core":
+            if tool == "mypy" and workspace is not None:
                 command += ["--no-incremental"]
             command += files
-            print(f"[{args.target} {tool}] {' '.join(command[1:])}")
+            print(f"[{target} {tool}] {' '.join(command[1:])}", flush=True)
             try:
                 result = subprocess.run(command, cwd=project, env=env, text=True,
                                         encoding="utf-8", errors="replace",
                                         capture_output=True, timeout=args.timeout)
             except subprocess.TimeoutExpired:
                 print(f"{tool} timed out after {args.timeout}s", file=sys.stderr)
+                print(f"{tool}: TIMEOUT", flush=True)
                 failed = True
                 continue
             if result.stdout:
                 print(result.stdout, end="")
             if result.stderr:
                 print(result.stderr, end="", file=sys.stderr)
+            print(f"{tool}: {'FAIL' if result.returncode else 'PASS'}", flush=True)
             if result.returncode:
                 if "No module named" in result.stderr:
                     print(f"{tool} is missing from {interpreter}", file=sys.stderr)

@@ -14,15 +14,21 @@ python .agents/toolkit/cli.py run --code "import sys; print(sys.executable)"
 python .agents/toolkit/cli.py --cwd fpg-lab run --module fpg_lab -- --help
 python .agents/toolkit/cli.py check --target core src/fpg_core/config.py
 python .agents/toolkit/cli.py check --target lab src/fpg_lab/cli/__main__.py
-python .agents/toolkit/cli.py check --target v2-core workspaces/v2/core/fpg_core/config.py
+python .agents/toolkit/cli.py check --target v2 workspaces/v2/core/fpg_core/floor_plan_openings/model.py
+python .agents/toolkit/cli.py check --target v2 workspaces/v2/experiments/p_series/p03a/configuration.py
 ```
 
 `check` runs Ruff and mypy against the listed Python files using the selected
 project's virtual environment and `pyproject.toml`. `core` selects the root
-Core; `lab` selects Lab; `v2-core` selects the Workspace V2 Core under Lab and
-sets mypy's module search path to that implementation. File paths are relative
-to the selected project and must stay inside it; V2 Core paths must remain
-inside `workspaces/v2/core`. Use
+Core; `lab` selects shared Lab code outside workspaces; a workspace ID such as
+`v1` or `v2` selects that workspace's Core, experiments and infrastructure.
+Workspace IDs are resolved from existing directories containing workspace.toml
+and core/fpg_core; future workspaces following this layout need no CLI changes.
+The old `v2-core` target remains an alias for `v2`. Paths are relative to the
+selected project (Lab for workspace targets). Cross-target files are rejected.
+mypy uses the selected Core source and Lab source where applicable, rather
+than inherited import paths. The report includes interpreter, configuration,
+module search path, file count and per-tool status. Use
 `--ruff-only` or `--mypy-only` to run one tool. The command does not run pytest;
 use `run --module pytest -- ...` for focused runtime checks, for example:
 
