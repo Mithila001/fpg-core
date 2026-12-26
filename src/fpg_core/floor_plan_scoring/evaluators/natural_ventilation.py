@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from enum import StrEnum
 from math import isclose, isfinite
+from typing import cast
 
 from ...domain import RoomId, RoomType
 from ...floor_plan_ventilation import (
@@ -254,7 +255,7 @@ def _room_findings(
         ))
     valid_scores = tuple(item for item in directions if item.score is not None)
     cutoff = 100.0 * config.reliability_threshold
-    if valid_scores and reliable and any(item.score < cutoff for item in valid_scores):
+    if valid_scores and reliable and any(cast(float, item.score) < cutoff for item in valid_scores):
         findings.append(ScoreFinding(
             "VENTILATION_DIRECTION_DEPENDENT",
             f"{room_type.value} '{room_id}' meets its renewal threshold in some wind directions but not others.",
@@ -356,7 +357,7 @@ def score_natural_ventilation_analysis(
                 and status is not MetricAvailability.FAILED
             )
             score = (
-                clamp_score(100.0 * min(1.0, age / rule.target_age_based_ach))
+                clamp_score(100.0 * min(1.0, cast(float, age) / rule.target_age_based_ach))
                 if rule.eligible and available and rule.target_age_based_ach is not None
                 else None
             )
@@ -397,7 +398,7 @@ def score_natural_ventilation_analysis(
                 )
                 if not positive_weight_unavailable else None
             )
-            worst = min(valid_scores, key=lambda item: item.score) if len(valid_scores) == len(WindDirection) else None
+            worst = min(valid_scores, key=lambda item: cast(float, item.score)) if len(valid_scores) == len(WindDirection) else None
             reliable_directions = tuple(
                 item.wind_direction for item in direction_tuple if item.meets_reliability_threshold is True
             )
@@ -417,7 +418,7 @@ def score_natural_ventilation_analysis(
             if complete and weighted_mean is not None and worst is not None and reliability is not None:
                 score = clamp_score(
                     config.mean_directional_score_weight * weighted_mean
-                    + config.worst_direction_score_weight * worst.score
+                    + config.worst_direction_score_weight * cast(float, worst.score)
                     + config.reliability_score_weight * reliability
                 )
             required_metrics_available = required_metrics_available and complete
@@ -489,9 +490,10 @@ def score_natural_ventilation_analysis(
         room_mean = None
         overall_score = None
         if len(scored_rooms) == len(eligible_rooms):
-            importance_sum = sum(item.importance_weight for item in eligible_rooms)
+            importance_sum = sum(cast(float, item.importance_weight) for item in eligible_rooms)
             room_mean = sum(
-                item.score * item.importance_weight for item in eligible_rooms
+                cast(float, item.score) * cast(float, item.importance_weight)
+                for item in eligible_rooms
             ) / importance_sum
             if required_metrics_available and weakest_score is not None:
                 overall_score = clamp_score(

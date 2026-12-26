@@ -6,7 +6,7 @@ from decimal import ROUND_CEILING, Decimal
 from enum import Enum
 from math import isfinite
 from types import MappingProxyType
-from typing import Any
+from typing import Any, cast
 
 from .exceptions import InvalidProfileError
 from .exposure_config import validate_exposure_settings
@@ -52,8 +52,9 @@ class HardConstraintUse:
             if not isinstance(special, Mapping) or set(special) - {"garage_minimum_length", "veranda_ratio", "side_exposure"}:
                 raise InvalidProfileError("Invalid special room dimensions")
             length = special.get("garage_minimum_length")
+            numeric_length = cast(int | float, length)
             ratio = special.get("veranda_ratio")
-            if (type(length) not in (int, float) or not isfinite(length) or length <= 0
+            if (type(length) not in (int, float) or not isfinite(numeric_length) or numeric_length <= 0
                     or not isinstance(ratio, Mapping) or set(ratio) != {"min_ratio", "max_ratio"}
                     or any(type(ratio[k]) not in (int, float) or not isfinite(ratio[k]) for k in ratio)
                     or not 1 <= ratio["min_ratio"] <= ratio["max_ratio"]

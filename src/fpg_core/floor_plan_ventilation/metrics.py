@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import defaultdict, deque
 from math import isfinite
+from typing import cast
 
 import numpy as np
 
@@ -403,7 +404,7 @@ def calculate_physical_metrics(
                 MetricAvailability.FAILED,
             ))
             continue
-        volume = node.volume_m3
+        volume = cast(float, node.volume_m3)
         stagnant = node.id not in reachable
         age_status = (
             MetricAvailability.FAILED if node.id in age_failed
@@ -517,22 +518,32 @@ def calculate_physical_metrics(
             mean_age, age_ach = None, 0.0
             age_status = MetricAvailability.STAGNANT
         else:
-            mean_age = sum(member.mean_air_age_s * member.volume_m3 for member in members) / volume
+            mean_age = sum(
+                cast(float, member.mean_air_age_s) * cast(float, member.volume_m3)
+                for member in members
+            ) / cast(float, volume)
             age_ach = 3600.0 / mean_age if mean_age > 0 else None
             age_status = MetricAvailability.AVAILABLE if age_ach is not None else MetricAvailability.FAILED
 
-        incoming_contributions = []
+        incoming_contributions: list[
+            tuple[float, tuple[tuple[RoomType, float | None], ...]]
+        ] = []
         for directed_flow in boundary_in:
+            fractions: tuple[tuple[RoomType, float | None], ...]
             if nodes[directed_flow.source_node_id].kind is NodeKind.EXTERIOR:
                 fractions = tuple((category, 0.0) for category in _SOURCE_TYPES)
             else:
                 fractions = node_metric_by_id[directed_flow.source_node_id].outgoing_source_fractions
             incoming_contributions.append((directed_flow.airflow_m3_s, fractions))
-        outgoing_contributions = [
+        outgoing_contributions: list[
+            tuple[float, tuple[tuple[RoomType, float | None], ...]]
+        ] = [
             (directed_flow.airflow_m3_s, node_metric_by_id[directed_flow.source_node_id].outgoing_source_fractions)
             for directed_flow in boundary_out
         ]
         source_failed_member = any(member.source_status is MetricAvailability.FAILED for member in members)
+        incoming_fraction: tuple[tuple[RoomType, float | None], ...]
+        outgoing_fraction: tuple[tuple[RoomType, float | None], ...]
         if flow_failed or source_failed_member:
             incoming_fraction = outgoing_fraction = tuple((category, None) for category in _SOURCE_TYPES)
             source_status = MetricAvailability.FAILED
