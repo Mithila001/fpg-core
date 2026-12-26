@@ -60,21 +60,24 @@ def render() -> str:
         "",
         "A field marked **Required** has no dataclass constructor default. A field marked **Factory** is created per instance. Feature-level built-in profiles may override constructor defaults and are linked below. Values and constraints not enforced by Core are not presented as guarantees.",
         "",
-        "Use [`default_generation_document()`](../API_GUIDE.md#generation-defaults) for an editable computational document, `decode_fpg_core_config()` for a validated aggregate (with consumer-supplied buildable-space policy), and the feature reference for independently constructed configurations. Full and Average requirements are documented in [requirement presets](requirements.md).",
+        "Use [`default_generation_document()`](../API_GUIDE.md#generation-defaults) for the authored generation document, whose preprocessing and solver values may be compiled from `generation_policy`. Use `default_fpg_core_config_document(buildable_space)` for a fresh complete snapshot of effective defaults, then `decode_fpg_core_config_snapshot()` to reconstruct it after consumer edits. The snapshot includes required consumer-owned buildable-space policy; `candidate_circulation` is `null` unless a consumer supplies one. Feature references document independent constructors and low-level constructor defaults. Full and Average requirements are documented in [requirement presets](requirements.md).",
         "",
     ]
+    seen_models: set[type] = set()
     for module_name, feature, doc in MODULES:
         module = importlib.import_module(module_name)
         models = sorted(
-            (value for value in vars(module).values()
+            {value for value in vars(module).values()
              if isinstance(value, type)
              and value.__module__ == module_name
              and is_dataclass(value)
-             and any(part in value.__name__ for part in NAME_PARTS)),
+             and any(part in value.__name__ for part in NAME_PARTS)
+             and value not in seen_models},
             key=lambda item: item.__name__,
         )
         if not models:
             continue
+        seen_models.update(models)
         lines.extend([f"## {feature}", "", f"[Field behavior, units, and validation]({doc})", ""])
         for model in models:
             lines.extend([f"### `{model.__name__}`", "",
@@ -112,6 +115,8 @@ def render() -> str:
         "| Generation document | `default_generation_document()` | none; returns a fresh editable document |",
         "| Compiled generation document | `compiled_generation_document(document=None)` | optional authored document; returns compiled derived values |",
         "| Aggregate | `create_default_fpg_core_config(buildable_space, ...)` | required `BuildableSpaceConfig`; optional candidate circulation |",
+        "| Complete aggregate snapshot | `default_fpg_core_config_document(buildable_space, ...)` | fresh JSON-compatible effective settings, including consumer buildable-space policy |",
+        "| Snapshot reconstruction | `decode_fpg_core_config_snapshot(document)` | complete serialized aggregate snapshot; unknown or missing fields are rejected |",
         "| Full / Average requirements | `requirement_document(name)` / `requirement_preset(name)` | preset name; document result is fresh and editable |",
         "| Custom requirement | `decode_requirement_document(document, config=None)` | requirement document; optional preprocessing policy |",
         "",

@@ -10,7 +10,17 @@ from email.parser import Parser
 from pathlib import Path, PurePosixPath
 
 
-def check_archive(path: Path) -> None:
+def _project_version() -> str:
+    project = tomllib.loads(
+        (Path(__file__).resolve().parents[1] / "pyproject.toml").read_text(
+            encoding="utf-8"
+        )
+    )
+    return project["project"]["version"]
+
+
+def check_archive(path: Path, expected_version: str | None = None) -> None:
+    expected_version = expected_version or _project_version()
     if path.suffix == ".whl":
         with zipfile.ZipFile(path) as archive:
             names = archive.namelist()
@@ -37,7 +47,7 @@ def check_archive(path: Path) -> None:
     )
     message = Parser().parsestr(metadata)
     assert message["Name"] == "fpg-core", path
-    assert message["Version"] == "0.3.0", path
+    assert message["Version"] == expected_version, path
     required_resources = {
         "generation_defaults.toml",
         "requirements.default.toml",
@@ -76,12 +86,13 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", nargs="?", type=Path, default=Path("dist"))
     args = parser.parse_args()
+    expected_version = _project_version()
     wheels = list(args.directory.glob("fpg_core-*.whl"))
     sources = list(args.directory.glob("fpg_core-*.tar.gz"))
     if not wheels or not sources:
         parser.error("Build both Core wheel and source archive first: python -m build")
     for path in sorted(wheels + sources):
-        check_archive(path)
+        check_archive(path, expected_version)
         print(f"Core-only distribution verified: {path.name}")
 
 

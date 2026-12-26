@@ -197,7 +197,7 @@ Candidate Scoring communicates non-fatal observations through structured `ScoreF
 
 ## Public Export Inventory
 
-### `fpg_core.candidate_scoring` exports (47)
+### `fpg_core.candidate_scoring` exports (48)
 
 | Export | Kind | Exact contract/value | Coverage |
 |---|---|---|---|
@@ -245,6 +245,7 @@ Candidate Scoring communicates non-fatal observations through structured `ScoreF
 | `ZoneSuitabilityRuleDetails` | `room_type`, `preferred_cells` |
 | `create_default_config` | `zone_suitability_config` |
 | `create_default_registry` | no arguments |
+| `decode_scoring_config` | `document` |
 | `evaluate_candidate` | `scoring_input`, `registry`, `config`, `context_factory`, `include_details` |
 
 ## API Compatibility

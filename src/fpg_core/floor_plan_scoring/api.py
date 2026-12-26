@@ -30,7 +30,6 @@ from .defaults import (
     create_default_profile,
     create_default_registry,
     decode_scoring_config,
-    official_generation_scoring,
 )
 from .evaluators import (
     BEDROOM_QUALITY_KEY,
@@ -346,7 +345,6 @@ __all__ = [
     "create_default_profile",
     "create_default_registry",
     "decode_scoring_config",
-    "official_generation_scoring",
     "diagnose_skipped_evaluators",
     "score_floor_plan",
     "ScoringConfigurationError",

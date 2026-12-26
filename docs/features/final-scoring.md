@@ -12,7 +12,7 @@ Default room-size preferences use the same 12 upper-bound relationships as the s
 
 **Feasibility-aware thresholds:** the room-size evaluator reads permitted area ranges from the supplied generation spec and relaxes impossible ratios to the closest achievable boundary. For example, if living is `200..250` and kitchen is `220..260`, a configured kitchen/living max of `0.80` is infeasible; the effective max becomes `220 / 250 = 0.88`. Penalization is gradual beyond effective thresholds, not a new hard constraint. `RoomAreaAggregation` supports `MIN`, `AVERAGE`, `MAX`, and `TOTAL`.
 
-`LivingRoomBalanceEvaluator` and `BedroomQualityEvaluator` are enabled by default with weight 1 each; the former checks living-area balance and the latter bedroom area compliance and consistency. Bedroom spread also affects room-size consistency. `FloorPlanScoringConfig` defines groups/evaluators and `EvaluatorRegistry` provides custom evaluators. Keep stable evaluator keys and structured finding codes when evolving the feature.
+The effective generation profile is loaded from the authored scoring document without a second enable-state override. In particular, `architectural_floor_traffic_quality` and `private_zone_quality` retain their configured enabled states and weights. `FloorPlanScoringConfig` defines groups/evaluators and `EvaluatorRegistry` provides custom evaluators. Keep stable evaluator keys and structured finding codes when evolving the feature.
 
 The [inward recess contract](../reference/floor_plan_scoring.md#inward-recesses)
 defines the opening, proportion, and topology rules. The sweep cuts the room

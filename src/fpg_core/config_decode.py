@@ -3,13 +3,16 @@
 from collections.abc import Mapping
 from dataclasses import fields, is_dataclass
 from enum import Enum
+from math import isfinite
 from types import UnionType
 from typing import Any, Literal, Union, get_args, get_origin, get_type_hints
 
 
 def decode_dataclass(model: type, payload: object):
-    if not is_dataclass(model) or not isinstance(payload, dict):
+    if not is_dataclass(model) or not isinstance(payload, Mapping):
         raise TypeError(f"Expected an object for {model.__name__}")
+    if any(not isinstance(key, str) for key in payload):
+        raise TypeError("Configuration object keys must be strings")
     hints = get_type_hints(model)
     values = {}
     known = {item.name for item in fields(model) if item.init}
@@ -38,7 +41,7 @@ def _decode(annotation: Any, value: Any):
                 errors.append(exc)
         raise ValueError(f"Value does not match {annotation}: {errors[-1]}")
     if origin is Literal:
-        if value not in args:
+        if not any(type(value) is type(option) and value == option for option in args):
             raise ValueError(f"Expected one of {args!r}")
         return value
     if origin is tuple:
@@ -55,11 +58,11 @@ def _decode(annotation: Any, value: Any):
         result = (_decode(args[0], item) for item in value)
         return origin(result)
     if origin in (dict, Mapping):
-        if not isinstance(value, dict):
+        if not isinstance(value, Mapping):
             raise TypeError("Expected an object")
         return {_decode(args[0], key): _decode(args[1], item) for key, item in value.items()}
-    if annotation is Any or annotation is object:
-        return value
+    if annotation in (Any, object):
+        raise TypeError("Untyped configuration values require a feature decoder")
     if isinstance(annotation, type) and issubclass(annotation, Enum):
         return annotation(value)
     if isinstance(annotation, type) and is_dataclass(annotation):
@@ -68,8 +71,16 @@ def _decode(annotation: Any, value: Any):
         if type(value) is not bool:
             raise TypeError("Expected a boolean")
         return value
-    if annotation in (int, float, str):
-        if type(value) not in (int, float, str) or (annotation is int and type(value) is not int):
+    if annotation is int:
+        if type(value) is not int:
             raise TypeError(f"Expected {annotation.__name__}")
-        return annotation(value)
-    return value
+        return value
+    if annotation is float:
+        if type(value) not in (int, float) or not isfinite(value):
+            raise TypeError("Expected a finite number")
+        return float(value)
+    if annotation is str:
+        if type(value) is not str:
+            raise TypeError("Expected a string")
+        return value
+    raise TypeError(f"Unsupported configuration type: {annotation!r}")

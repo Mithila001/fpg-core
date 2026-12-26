@@ -19,7 +19,7 @@
   "modules": {
     "fpg_core": {
       "source": "src/fpg_core/__init__.py",
-      "export_count": 28,
+      "export_count": 30,
       "exports": [
         "__version__",
         "BuildableSpaceConfig",
@@ -37,6 +37,8 @@
         "configuration_to_document",
         "decode_configuration_document",
         "decode_fpg_core_config",
+        "decode_fpg_core_config_snapshot",
+        "default_fpg_core_config_document",
         "CoreError",
         "ExecutionError",
         "InvalidConfigurationError",
@@ -103,7 +105,7 @@
     },
     "fpg_core.candidate_scoring": {
       "source": "src/fpg_core/candidate_scoring/__init__.py",
-      "export_count": 47,
+      "export_count": 48,
       "exports": [
         "CandidateEvaluator",
         "CandidateScoringDetails",
@@ -150,6 +152,7 @@
         "ZoneSuitabilityRuleDetails",
         "create_default_config",
         "create_default_registry",
+        "decode_scoring_config",
         "evaluate_candidate",
         "validate_scoring_config"
       ]
@@ -420,7 +423,7 @@
     },
     "fpg_core.floor_plan_scoring": {
       "source": "src/fpg_core/floor_plan_scoring/__init__.py",
-      "export_count": 114,
+      "export_count": 113,
       "exports": [
         "EXTERIOR_EXPOSURE_COMPLIANCE_KEY",
         "ROOM_PLACEMENT_QUALITY_KEY",
@@ -531,7 +534,6 @@
         "create_default_profile",
         "create_default_registry",
         "decode_scoring_config",
-        "official_generation_scoring",
         "diagnose_skipped_evaluators",
         "score_floor_plan",
         "validate_scoring_config",

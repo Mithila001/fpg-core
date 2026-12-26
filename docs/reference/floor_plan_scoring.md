@@ -95,11 +95,12 @@ one enabled `critical` group acts as the gate before later groups.
 
 Built-in group keys are `critical`, `functional`, `aesthetic`, and `extra`.
 
-## Opt-in architectural quality
+## Architectural and functional quality
 
-The default registry also includes architectural evaluators that are not enabled
-by the default configuration. Consumer-authored configurations can supply their own
-quality weights and thresholds. Set `critical_gates_only=True` to allocate no
+The default configuration preserves the enabled state and weights from the authored
+generation document, including architectural traffic and private-zone quality.
+Consumer-authored configurations can supply their own quality weights and thresholds.
+Set `critical_gates_only=True` to allocate no
 points to the critical group: failure returns zero and skips the quality
 groups; success allocates the full score to applicable quality evaluators.
 
@@ -582,7 +583,7 @@ Floor-plan scoring uses structured `ScoreFinding` values instead of free-form wa
 
 ## Public Export Inventory
 
-### `fpg_core.floor_plan_scoring` exports (114)
+### `fpg_core.floor_plan_scoring` exports (113)
 
 | Export | Kind | Exact contract/value | Coverage |
 |---|---|---|---|
@@ -715,4 +716,3 @@ This document targets the current repository source tree, including entries list
 | `EvaluatorScoreSummary` | `evaluator_key`, `group_key`, `status`, `raw_score`, `configured_weight`, `normalized_weight`, `contribution`, `threshold`, `passed_threshold` |
 | `FloorPlanScoringRequest` | `floor_plan`, `specification` |
 | `decode_scoring_config` | `document` |
-| `official_generation_scoring` | `config` |

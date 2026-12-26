@@ -98,11 +98,31 @@ and cross-stage values. Consumers own orchestration budgets and retries.
 `compiled_generation_document(document)` compiles a fresh copy of an authored
 document, including room sizing and cross-stage dimensional requirements.
 `decode_fpg_core_config(document, buildable_space=...)` converts an edited
-generation document into validated typed Core settings; the buildable-space
-policy is required because it belongs to the consumer. `configuration_to_document`
-and `decode_configuration_document(Model, document)` serialize and decode typed
-dataclass configuration values. Documents use JSON-compatible dictionaries,
-arrays, scalar values, and enum string values; unknown typed fields are rejected.
+authored generation document into validated typed Core settings; the
+buildable-space policy is required because it belongs to the consumer.
+`default_fpg_core_config_document(buildable_space, ...)` returns a fresh,
+complete snapshot of effective aggregate settings, including candidate scoring,
+quantities, ventilation, metrics, and wall analysis. Candidate circulation is
+`None` unless the consumer supplies a policy. `configuration_to_document(config)`
+serializes that snapshot, and `decode_fpg_core_config_snapshot(document)` restores
+it. `decode_fpg_core_config` also recognizes snapshots by their `schema_version`;
+the two document contracts remain distinct because authored generation policies
+contain values that are compiled into derived settings. `decode_configuration_document`
+supports typed feature configs and delegates `FpgCoreConfig` snapshots to the
+aggregate decoder. Documents use JSON-compatible dictionaries, arrays, scalar
+values, and enum string values; unknown or malformed fields are rejected.
+
+```python
+from fpg_core import (
+    decode_fpg_core_config_snapshot,
+    default_fpg_core_config_document,
+)
+
+document = default_fpg_core_config_document(buildable_space)
+document["candidate_search"]["trial_count"] = 80
+config = decode_fpg_core_config_snapshot(document)
+```
+
 The generic decoder rejects models with `Any`-typed settings because those need
 their feature registry decoder to restore setting types. Feature-specific
 configuration decoders remain the preferred way to customize a single feature.

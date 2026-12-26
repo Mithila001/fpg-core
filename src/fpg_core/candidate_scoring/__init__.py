@@ -1,4 +1,4 @@
-from .api import evaluate_candidate, validate_scoring_config
+from .api import decode_scoring_config, evaluate_candidate, validate_scoring_config
 from .config import (
     DEFAULT_VALID_ZONES,
     EvaluatorRule,
@@ -95,6 +95,7 @@ __all__ = [
     "ZoneSuitabilityRuleDetails",
     "create_default_config",
     "create_default_registry",
+    "decode_scoring_config",
     "evaluate_candidate",
     "validate_scoring_config",
 ]

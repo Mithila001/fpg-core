@@ -7,10 +7,21 @@ See the [consumer guide](../API_GUIDE.md) for integration and units.
 `FpgCoreConfig` is an optional immutable aggregation boundary; individual operations
 still receive only their feature config. `create_default_fpg_core_config` builds a
 validated aggregate around the consumer's required `BuildableSpaceConfig`.
-`decode_fpg_core_config(document, buildable_space=...)` compiles and validates an
-edited generation document. `configuration_to_document` and
-`decode_configuration_document(Model, document)` encode and decode supported typed
-dataclass configuration values without persistence or profile selection:
+`default_generation_document()` is the authored generation-stage document;
+`compiled_generation_document()` resolves its derived sizing and cross-stage
+values. `decode_fpg_core_config(document, buildable_space=...)` compiles and
+validates an edited authored document.
+
+`default_fpg_core_config_document(buildable_space, ...)` instead returns a fresh,
+complete snapshot of the effective aggregate, including all typed feature
+sections. It includes consumer-owned buildable-space policy and records
+`candidate_circulation` as `null` unless supplied. Serialize the snapshot with
+`configuration_to_document(config)` and restore it with
+`decode_fpg_core_config_snapshot(document)`. `decode_fpg_core_config` also accepts
+this snapshot form, identified by `schema_version`; it does not compile snapshot
+values a second time. `decode_configuration_document(FpgCoreConfig, document)`
+uses the same snapshot decoder. Feature settings with registry-owned types use
+their feature decoders. These APIs do not persist or select profiles:
 
 ```python
 FpgCoreConfig(
@@ -56,7 +67,7 @@ available through `available_requirement_presets`, `requirement_document`, and
 `requirement_preset`; `decode_requirement_document` validates consumer-authored
 documents into the existing `PreprocessingRequest` contract.
 
-### `fpg_core` exports (28)
+### `fpg_core` exports (30)
 
 | Export | Contract |
 |---|---|
@@ -67,7 +78,9 @@ documents into the existing `PreprocessingRequest` contract.
 | `validate_fpg_core_config` | `config` |
 | `configuration_to_document` | `value` |
 | `decode_configuration_document` | `model`, `document` |
-| `decode_fpg_core_config` | `document`, `buildable_space` |
+| `decode_fpg_core_config` | `document`, optional `buildable_space`; snapshots carry their own policy |
+| `decode_fpg_core_config_snapshot` | `document` |
+| `default_fpg_core_config_document` | `buildable_space`, `candidate_circulation` |
 | `compiled_generation_document` | `document` |
 | `default_generation_document` | no arguments |
 | `available_requirement_presets` | no arguments |

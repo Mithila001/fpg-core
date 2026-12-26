@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from dataclasses import replace
-
 from ..config_decode import decode_dataclass
 from ..generation_defaults import default_generation_document
 from .config import (
@@ -84,19 +82,8 @@ def decode_scoring_config(document) -> FloorPlanScoringConfig:
     )
 
 
-def official_generation_scoring(config: FloorPlanScoringConfig) -> FloorPlanScoringConfig:
-    """Keep supplemental circulation and privacy checks available for diagnosis."""
-    supplemental = {
-        "floor_traffic_quality", "architectural_floor_traffic_quality", "private_zone_quality",
-    }
-    return replace(config, evaluators=tuple(
-        replace(rule, enabled=False) if rule.key in supplemental else rule
-        for rule in config.evaluators
-    ))
-
-
-DEFAULT_FLOOR_PLAN_SCORING_CONFIG = official_generation_scoring(
-    decode_scoring_config(default_generation_document()["floor_plan_scoring"])
+DEFAULT_FLOOR_PLAN_SCORING_CONFIG = decode_scoring_config(
+    default_generation_document()["floor_plan_scoring"]
 )
 
 

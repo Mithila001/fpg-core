@@ -98,6 +98,3 @@ def test_invalid_maximum(value):
             "front_wall_setback",
             {"rules": [{"room_types": [RoomType.GARAGE], "maximum_setback": value}]},
         )
-
-
-\r\n

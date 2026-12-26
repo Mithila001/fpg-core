@@ -5,7 +5,7 @@ from time import perf_counter
 from ..domain import ExecutionMetadata, FeatureExecution
 from .config import ScoringConfig
 from .context import ScoringContextFactory
-from .defaults import create_default_registry
+from .defaults import create_default_registry, decode_scoring_config
 from .exceptions import (
     EvaluatorExecutionError,
     ScoringConfigurationError,
@@ -31,6 +31,7 @@ __all__ = [
     "ScoringConfig",
     "ScoringResult",
     "evaluate_candidate",
+    "decode_scoring_config",
     "validate_scoring_config",
 ]
 

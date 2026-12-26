@@ -80,33 +80,19 @@ def create_default_fpg_core_config(
     candidate_circulation: CandidateCirculationConfig | None = None,
 ) -> FpgCoreConfig:
     """Construct the built-in aggregate around consumer-owned land policies."""
-    from .candidate_scoring.defaults import create_default_config as candidate_scoring
-    from .floor_plan_openings.profiles import decode_opening_config
-    from .floor_plan_post_processing.profiles import decode_post_processing_profile
-    from .floor_plan_preprocessing.config import default_preprocessing_config
-    from .floor_plan_scoring.defaults import create_default_config as floor_scoring
-    from .floor_plan_solver.profiles import build_default_profiles
+    from .configuration_api import decode_fpg_core_config
     from .generation_defaults import default_generation_document
 
-    document = default_generation_document()
-    config = FpgCoreConfig(
-        schema_version=2,
-        project_units_per_meter=10,
-        buildable_space=buildable_space,
-        preprocessing=default_preprocessing_config(),
-        candidate_search=CandidateSearchConfig(),
-        candidate_scoring=candidate_scoring(),
-        floor_plan_solver=build_default_profiles(),
-        post_processing=decode_post_processing_profile(document["post_processing"]),
-        openings=decode_opening_config(
-            document["generation_policy"]["opening_generation"]
-        ),
-        floor_plan_scoring=floor_scoring(),
-        candidate_circulation=candidate_circulation,
-        ventilation=VentilationConfig(project_units_per_meter=10),
+    config = decode_fpg_core_config(
+        default_generation_document(), buildable_space=buildable_space
     )
-    validate_fpg_core_config(config)
-    return config
+    if candidate_circulation is None:
+        return config
+    from dataclasses import replace
+
+    configured = replace(config, candidate_circulation=candidate_circulation)
+    validate_fpg_core_config(configured)
+    return configured
 
 
 def _finite_positive(label: str, value: float) -> None:

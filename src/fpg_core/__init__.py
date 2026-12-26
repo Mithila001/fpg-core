@@ -31,6 +31,8 @@ if TYPE_CHECKING:
         configuration_to_document,
         decode_configuration_document,
         decode_fpg_core_config,
+        decode_fpg_core_config_snapshot,
+        default_fpg_core_config_document,
     )
     from .exceptions import (
         CoreError,
@@ -71,6 +73,12 @@ _EXPORTS: dict[str, tuple[str, str]] = {
     "configuration_to_document": (".configuration_api", "configuration_to_document"),
     "decode_configuration_document": (".configuration_api", "decode_configuration_document"),
     "decode_fpg_core_config": (".configuration_api", "decode_fpg_core_config"),
+    "decode_fpg_core_config_snapshot": (
+        ".configuration_api", "decode_fpg_core_config_snapshot"
+    ),
+    "default_fpg_core_config_document": (
+        ".configuration_api", "default_fpg_core_config_document"
+    ),
     "CoreError": (".exceptions", "CoreError"),
     "ExecutionError": (".exceptions", "ExecutionError"),
     "InvalidConfigurationError": (".exceptions", "InvalidConfigurationError"),
@@ -105,6 +113,8 @@ __all__ = [
     "configuration_to_document",
     "decode_configuration_document",
     "decode_fpg_core_config",
+    "decode_fpg_core_config_snapshot",
+    "default_fpg_core_config_document",
     "CoreError",
     "ExecutionError",
     "InvalidConfigurationError",

@@ -1,6 +1,31 @@
 from typing import Any
 
 
+def test_solver_and_scoring_keep_their_current_room_size_policies():
+    from fpg_core.domain import DEFAULT_ROOM_SIZE_PAIRS
+    from fpg_core.floor_plan_scoring.defaults import create_default_config
+    from fpg_core.floor_plan_scoring.evaluators.architectural import (
+        ROOM_SIZE_QUALITY_KEY,
+    )
+    from fpg_core.floor_plan_solver.constraints.s_room_size_relations import (
+        DEFAULT_CROSS_TYPE_RULES,
+        DEFAULT_SAME_TYPE_RULES,
+    )
+
+    assert len(DEFAULT_CROSS_TYPE_RULES) == len(DEFAULT_ROOM_SIZE_PAIRS)
+    assert {
+        (rule["compared_type"], rule["reference_type"])
+        for rule in DEFAULT_CROSS_TYPE_RULES
+    } == set(DEFAULT_ROOM_SIZE_PAIRS)
+    assert DEFAULT_SAME_TYPE_RULES
+
+    scoring = create_default_config()
+    rule = next(item for item in scoring.evaluators if item.key == ROOM_SIZE_QUALITY_KEY)
+    assert rule.enabled
+    assert rule.settings.relative.relation_rules
+    assert rule.settings.relative.consistency_rules
+
+
 def test_proportionality_penalties_and_validation():
     from types import SimpleNamespace
 

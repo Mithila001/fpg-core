@@ -4,7 +4,7 @@ This catalog is generated from the current public Core configuration dataclasses
 
 A field marked **Required** has no dataclass constructor default. A field marked **Factory** is created per instance. Feature-level built-in profiles may override constructor defaults and are linked below. Values and constraints not enforced by Core are not presented as guarantees.
 
-Use [`default_generation_document()`](../API_GUIDE.md#generation-defaults) for an editable computational document, `decode_fpg_core_config()` for a validated aggregate (with consumer-supplied buildable-space policy), and the feature reference for independently constructed configurations. Full and Average requirements are documented in [requirement presets](requirements.md).
+Use [`default_generation_document()`](../API_GUIDE.md#generation-defaults) for the authored generation document, whose preprocessing and solver values may be compiled from `generation_policy`. Use `default_fpg_core_config_document(buildable_space)` for a fresh complete snapshot of effective defaults, then `decode_fpg_core_config_snapshot()` to reconstruct it after consumer edits. The snapshot includes required consumer-owned buildable-space policy; `candidate_circulation` is `null` unless a consumer supplies one. Feature references document independent constructors and low-level constructor defaults. Full and Average requirements are documented in [requirement presets](requirements.md).
 
 ## Package aggregate
 
@@ -73,31 +73,6 @@ Use [`default_generation_document()`](../API_GUIDE.md#generation-defaults) for a
 |---|---|---|
 | `label` | `str` | **Required** |
 | `canonical_value` | `float` | **Required** |
-
-### `PreprocessingConfig`
-
-| Field | Type | Constructor default |
-|---|---|---|
-| `room_count_rules` | `tuple[RoomCountRule, ...]` | **Required** |
-| `supported_aspect_ratios` | `tuple[AspectRatioRule, ...]` | **Required** |
-| `room_sizes` | `tuple[RoomSizeReference, ...]` | **Required** |
-| `room_relations` | `tuple[RoomRelationReference, ...]` | **Required** |
-| `mandatory_room_types` | `tuple[RoomType, ...]` | **Required** |
-| `floor_area_buffer` | `float` | **Required** |
-| `hallway_area_buffer` | `float` | **Required** |
-| `max_hallway_room_count` | `int` | **Required** |
-| `hallway_min_width` | `float` | **Required** |
-| `candidate_search_grid_spacing` | `int` | **Required** |
-| `default_room_size` | `str` | **Required** |
-| `max_aspect_residual_units` | `float` | **Required** |
-| `min_aspect_ratio` | `float` | 0.5 |
-| `max_aspect_ratio` | `float` | 2.0 |
-| `room_size_strategy` | `RoomSizeSelectionStrategy` | 'majority' |
-| `size_normalization_exclusions` | `tuple[RoomType, ...]` | (<RoomType.HALLWAY: 'hallway'>,) |
-| `excess_attached_bathrooms` | `ExcessAttachedBathroomPolicy` | 'reject' |
-| `required_area_buffer` | `float \| None` | None |
-| `hallway_max_width` | `float \| None` | None |
-| `garage_minimum_length` | `float \| None` | None |
 
 ### `PreprocessingConfig`
 
@@ -545,14 +520,6 @@ Use [`default_generation_document()`](../API_GUIDE.md#generation-defaults) for a
 | `evaluators` | `tuple[EvaluatorRule, ...]` | **Required** |
 | `critical_gates_only` | `bool` | False |
 
-### `FloorPlanScoringConfig`
-
-| Field | Type | Constructor default |
-|---|---|---|
-| `groups` | `tuple[ScoringGroupRule, ...]` | **Required** |
-| `evaluators` | `tuple[EvaluatorRule, ...]` | **Required** |
-| `critical_gates_only` | `bool` | False |
-
 ### `ScoringGroupRule`
 
 | Field | Type | Constructor default |
@@ -667,6 +634,8 @@ config = decode_configuration_document(CandidateSearchConfig, document)
 | Generation document | `default_generation_document()` | none; returns a fresh editable document |
 | Compiled generation document | `compiled_generation_document(document=None)` | optional authored document; returns compiled derived values |
 | Aggregate | `create_default_fpg_core_config(buildable_space, ...)` | required `BuildableSpaceConfig`; optional candidate circulation |
+| Complete aggregate snapshot | `default_fpg_core_config_document(buildable_space, ...)` | fresh JSON-compatible effective settings, including consumer buildable-space policy |
+| Snapshot reconstruction | `decode_fpg_core_config_snapshot(document)` | complete serialized aggregate snapshot; unknown or missing fields are rejected |
 | Full / Average requirements | `requirement_document(name)` / `requirement_preset(name)` | preset name; document result is fresh and editable |
 | Custom requirement | `decode_requirement_document(document, config=None)` | requirement document; optional preprocessing policy |
 

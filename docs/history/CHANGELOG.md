@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add complete effective Core configuration snapshots with typed aggregate
+  reconstruction; restore the research document's floor-traffic and private-zone
+  scoring enable states, and reject unsafe generic configuration coercions.
+- Deduplicate configuration reference models and derive distribution version checks
+  from `pyproject.toml`.
 - Complete the 0.3.0 consumer documentation catalog and requirement reference;
   expose the quantity-configuration exception from its feature root; add
   distribution checks for the three packaged TOML resources and promote focused

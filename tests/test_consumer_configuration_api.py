@@ -4,20 +4,31 @@ import pytest
 
 from fpg_core import (
     BuildableSpaceConfig,
+    FpgCoreConfig,
     available_requirement_presets,
     configuration_to_document,
     create_default_fpg_core_config,
     decode_configuration_document,
     decode_fpg_core_config,
+    decode_fpg_core_config_snapshot,
     decode_requirement_document,
+    default_fpg_core_config_document,
     default_generation_document,
     requirement_document,
     requirement_preset,
 )
+from fpg_core.candidate_circulation import (
+    CandidateCirculationConfig,
+    RoutingCostProfile,
+)
 from fpg_core.candidate_search import CandidateSearchConfig
 from fpg_core.domain import (
+    CirculationRouteRule,
+    CirculationTrafficClass,
+    DestinationSelection,
     LandSide,
     RoadType,
+    RoomType,
     SetbackCalculationMode,
     SetbackProfile,
     UsableLandConstraints,
@@ -55,6 +66,112 @@ def test_typed_aggregate_defaults_keep_constraint_settings_immutable():
     with pytest.raises(TypeError):
         first.floor_plan_solver.initial.hard_constraints[0].settings["consumer_marker"] = 1
     assert "consumer_marker" not in second.floor_plan_solver.initial.hard_constraints[0].settings
+
+
+def test_complete_aggregate_snapshot_round_trips_customized_feature_settings():
+    document = default_fpg_core_config_document(_buildable_space())
+    assert set(document) == {
+        "schema_version", "project_units_per_meter", "buildable_space",
+        "preprocessing", "candidate_search", "candidate_scoring",
+        "floor_plan_solver", "post_processing", "openings", "floor_plan_scoring",
+        "candidate_circulation", "floor_plan_quantities", "ventilation",
+        "ventilation_solver", "ventilation_metrics", "wall_analysis",
+    }
+    assert document["candidate_circulation"] is None
+    document["candidate_search"]["trial_count"] = 37
+    document["candidate_scoring"]["evaluator_rules"][0]["settings"][
+        "zone_config"
+    ]["falloff_multiplier"] = 2.25
+    traffic = next(
+        rule for rule in document["floor_plan_scoring"]["evaluators"]
+        if rule["key"] == "architectural_floor_traffic_quality"
+    )
+    traffic["weight"] = 14.0
+
+    decoded = decode_fpg_core_config_snapshot(document)
+    assert decoded.candidate_search.trial_count == 37
+    zone_rule = decoded.candidate_scoring.evaluator_rules[0]
+    assert zone_rule.settings["zone_config"].falloff_multiplier == 2.25
+    decoded_traffic = next(
+        rule for rule in decoded.floor_plan_scoring.evaluators
+        if rule.key == traffic["key"]
+    )
+    assert decoded_traffic.enabled
+    assert decoded_traffic.weight == 14.0
+    assert decode_fpg_core_config(document) == decoded
+    assert decode_configuration_document(FpgCoreConfig, document) == decoded
+    assert configuration_to_document(decoded) == document
+
+    circulation = CandidateCirculationConfig(
+        costs=RoutingCostProfile(1, 2, 3, 4, 5),
+        route_rules=(
+            CirculationRouteRule(
+                id=1,
+                name="bedroom-to-living",
+                source_room_type=RoomType.BEDROOM,
+                destination_room_type=RoomType.LIVING_ROOM,
+                destination_selection=DestinationSelection.ALL_MATCHING,
+                traffic_class=CirculationTrafficClass.PRIVATE,
+                allowed_transit_room_types=(RoomType.HALLWAY,),
+                importance_weight=1.0,
+            ),
+        ),
+        always_traversable_room_types=(RoomType.LIVING_ROOM,),
+        max_routing_passes=4,
+    )
+    circulation_document = default_fpg_core_config_document(
+        _buildable_space(), candidate_circulation=circulation
+    )
+    restored = decode_fpg_core_config_snapshot(circulation_document)
+    assert restored.candidate_circulation == circulation
+
+
+def test_aggregate_default_snapshot_is_fresh_and_matches_recommended_scoring():
+    first = default_fpg_core_config_document(_buildable_space())
+    second = default_fpg_core_config_document(_buildable_space())
+    first["candidate_scoring"]["evaluator_rules"][0]["settings"][
+        "zone_config"
+    ]["falloff_multiplier"] = 9.0
+    assert second["candidate_scoring"]["evaluator_rules"][0]["settings"][
+        "zone_config"
+    ]["falloff_multiplier"] != 9.0
+
+    authored = default_generation_document()["floor_plan_scoring"]["evaluators"]
+    authored_rules = {rule["key"]: rule for rule in authored}
+    effective = create_default_fpg_core_config(_buildable_space()).floor_plan_scoring
+    effective_rules = {str(rule.key): rule for rule in effective.evaluators}
+    assert set(authored_rules) == set(effective_rules)
+    assert all(
+        (rule["enabled"], rule["weight"])
+        == (effective_rules[key].enabled, effective_rules[key].weight)
+        for key, rule in authored_rules.items()
+    )
+
+
+def test_aggregate_snapshot_decoder_rejects_malformed_typed_settings():
+    document = default_fpg_core_config_document(_buildable_space())
+    document["candidate_search"]["trial_count"] = "37"
+    with pytest.raises(TypeError, match="Expected int"):
+        decode_fpg_core_config_snapshot(document)
+
+    document = default_fpg_core_config_document(_buildable_space())
+    document["candidate_scoring"]["evaluator_rules"][0]["settings"][
+        "zone_config"
+    ]["falloff_multiplier"] = float("nan")
+    with pytest.raises(TypeError, match="finite"):
+        decode_fpg_core_config_snapshot(document)
+
+    document = default_fpg_core_config_document(_buildable_space())
+    document["unexpected"] = True
+    with pytest.raises(ValueError, match="Unknown"):
+        decode_fpg_core_config_snapshot(document)
+
+
+def test_generic_configuration_decoder_rejects_coercion_and_non_finite_numbers():
+    with pytest.raises(TypeError, match="Expected int"):
+        decode_configuration_document(CandidateSearchConfig, {"trial_count": "37"})
+    with pytest.raises((TypeError, ValueError)):
+        decode_configuration_document(CandidateSearchConfig, {"random_seed": True})
 
 
 def test_typed_configuration_serialization_round_trips_and_rejects_unknown_fields():
