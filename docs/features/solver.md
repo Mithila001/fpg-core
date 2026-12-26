@@ -1,6 +1,9 @@
 # CP-SAT floor-plan solver
 
-Call `generate_floor_plan(FloorPlanSolveRequest(specification=..., config=..., candidate_hints=..., existing_floor_plan=...), include_details=...)` through `fpg_core.floor_plan_solver`. The `FloorPlanSolver` class accepts an optional custom `ConstraintRegistry`.
+Call `generate_floor_plan(request, config=config, include_details=True)` through
+`fpg_core.floor_plan_solver`. `FloorPlanSolveRequest` carries the specification
+and optional seed data. `FloorPlanSolver` accepts an optional custom
+`ConstraintRegistry`.
 
 The model assigns each supplied room position and dimension variables; candidate hints suggest initial placements, while refinement uses an existing plan as a seed. Weighted soft penalties guide feasible solutions.
 
@@ -22,15 +25,17 @@ Every room supplied in `FloorPlanGenerationSpec.rooms` must be placed. The solve
 | `bathroom_hallway_shared_wall` | Limit bathroom contact with hallways while allowing one unrestricted side |
 | `front_wall_setback` | Relative maximum distance from the foremost room edge, independent of boundary exposure |
 
-`fully_shared_wall` is registered for explicit use but is not enabled in the built-in profiles. Hard constraints determine feasibility and may not be relaxed to improve the objective. Room-size proportionality is a soft preference.
+`fully_shared_wall` is available as a hard constraint for explicit use and is
+included as a soft preference in the packaged profiles. Hard constraints
+determine feasibility. Room-size proportionality is a soft preference.
 
 The [solver contract](../reference/floor_plan_solver.md#authoring-a-soft-constraint) defines the 0..100 combined penalty and 0..10 weight. The soft objective combines weighted penalties: `room_relations`, `room_size_relations`, `floor_cluster_position`, `dead_space`, `hallway_efficiency`, `bathroom_depth`, `exterior_wall_exposure`, and (in refinement) `seed_stability`. Exterior exposure uses unobstructed paths from room walls toward the generation boundary, which need not coincide with the wall. A minimum-length requirement refers to one continuous segment. Only rooms block these paths; FULL_SPAN clearance, openings, and post-processing are separate concerns. Shared CP-SAT geometry allows room policies to compose exposure while keeping their settings configurable. `hallway_efficiency` measures perimeter minus shared walls, a different quantity.
 
 | Built-in profile | Seed | Default time limit | Position/size tolerance |
 | --- | --- | --- | --- |
-| Initial generation | Optional candidate hints | 5 seconds | Not applicable |
-| Refinement A | Existing plan required | 2 seconds | 10 project units |
-| Refinement B | Existing plan required | 2 seconds | 5 project units |
+| Initial generation | Seed source `none` | 3 seconds | N/A |
+| Refinement A | Existing plan required | 5 seconds | 30 / 20 project units |
+| Refinement B | Existing plan required | 4 seconds | 5 / 20 project units |
 
 See the [solver reference](../reference/floor_plan_solver.md#built-in-profile-construction) for profile configuration.
 
@@ -59,7 +64,11 @@ room-specific adapter only when it has an additional condition such as the
 living-room/veranda rule. Run the focused Core solver tests and Core static
 checks after changes.
 
-Built-in profiles: `INITIAL_GENERATION_PROFILE` (candidate hints), `REFINEMENT_A_PROFILE` and `REFINEMENT_B_PROFILE` (existing floor-plan seed, with tighter stabilization). Construct tuned versions using `build_default_profiles(DefaultProfileSettings(...))`; default time limits are 5 seconds initial, 2 seconds per refinement. Maintain bounded solves and configurable seeds.
+The above profiles are exported as `INITIAL_GENERATION_PROFILE`,
+`REFINEMENT_A_PROFILE`, and `REFINEMENT_B_PROFILE`. Tune the packaged settings
+by editing the authored generation document or replacing fields on the typed
+configs. The [solver reference](../reference/floor_plan_solver.md#built-in-profile-construction)
+also documents the programmatic profile builder with `DefaultProfileSettings`.
 
 ## Front wall setback design rationale
 

@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-from ..config_decode import decode_dataclass
+from collections.abc import Mapping
+
+from ..config_decode import decode_dataclass, validate_portable_settings
 from ..generation_defaults import default_generation_document
 from .config import (
     EvaluatorRule,
@@ -31,7 +33,9 @@ from .evaluators.room_placement import (
     ExteriorExposureComplianceEvaluator,
     RoomPlacementQualityEvaluator,
 )
+from .exceptions import ScoringConfigurationError
 from .registry import EvaluatorRegistry
+from .validation import validate_config
 
 DEFAULT_GEOMETRY_TOLERANCE = 1e-6
 
@@ -60,9 +64,13 @@ def create_default_registry() -> EvaluatorRegistry:
     )
 
 
-def decode_scoring_config(document) -> FloorPlanScoringConfig:
+def decode_scoring_config(document: object) -> FloorPlanScoringConfig:
     from .types import EvaluatorKey, GroupKey
 
+    if not isinstance(document, Mapping):
+        raise ScoringConfigurationError("Floor-plan scoring config must be an object.")
+    if document.keys() - {"groups", "evaluators", "critical_gates_only"}:
+        raise ScoringConfigurationError("Floor-plan scoring config has unknown fields.")
     registry = create_default_registry()
     evaluators = []
     for item in document["evaluators"]:
@@ -73,13 +81,17 @@ def decode_scoring_config(document) -> FloorPlanScoringConfig:
         if registry.contains(options["key"]):
             settings_type = registry.get(options["key"]).settings_type
             options["settings"] = decode_dataclass(settings_type, item["settings"])
+        else:
+            validate_portable_settings(item["settings"])
         evaluators.append(EvaluatorRule(**options))
-    return FloorPlanScoringConfig(
+    config = FloorPlanScoringConfig(
         groups=tuple(ScoringGroupRule(**{**item, "key": GroupKey(item["key"])})
                      for item in document["groups"]),
         evaluators=tuple(evaluators),
         critical_gates_only=document.get("critical_gates_only", False),
     )
+    validate_config(config, registry)
+    return config
 
 
 DEFAULT_FLOOR_PLAN_SCORING_CONFIG = decode_scoring_config(

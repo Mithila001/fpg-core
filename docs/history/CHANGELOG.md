@@ -5,6 +5,8 @@
 - Add complete effective Core configuration snapshots with typed aggregate
   reconstruction; restore the research document's floor-traffic and private-zone
   scoring enable states, and reject unsafe generic configuration coercions.
+- Validate scoring control and portable setting values, along with typed document
+  settings for preprocessing, solver stages, and post-processing.
 - Deduplicate configuration reference models and derive distribution version checks
   from `pyproject.toml`.
 - Complete the 0.3.0 consumer documentation catalog and requirement reference;
@@ -32,6 +34,12 @@
 - Added opt-in architectural quality evaluators and `critical_gates_only` scoring. MA1 adopts them after successful openings, with a new Evaluation view; other experiment defaults remain unchanged.
 
 ### Breaking changes
+
+- Remove `fpg_core.floor_plan_scoring.official_generation_scoring()`. It
+  silently disabled `floor_traffic_quality`,
+  `architectural_floor_traffic_quality`, and `private_zone_quality`. Set
+  `EvaluatorRule.enabled` directly on the typed configuration or edit
+  `floor_plan_scoring.evaluators[*].enabled` in a configuration document.
 
 - Lab stores editable experiment configuration as TOML and writes new results
   below per-series run directories. The [Lab development guide](../../fpg-lab/docs/DEVELOPMENT.md)

@@ -16,8 +16,8 @@ in with and without details, after cleanup. Intermediate passes remain `include_
 
 ```python
 refine_candidate_circulation(
-    circulation_input: CandidateCirculationInput,
-    *,
+    request: CandidateCirculationRequest,
+    *, config: CandidateCirculationConfig,
     include_details: bool = False,
 ) -> FeatureExecution[CandidateCirculationResult, CandidateCirculationDetails]
 ```
@@ -30,9 +30,8 @@ enums, hallway cleanup configuration and `include_details=True` contracts, compa
 ## Inputs
 
 ```python
-CandidateCirculationInput(
+CandidateCirculationRequest(
     candidate: CandidateMap,
-    config: CandidateCirculationConfig,
     room_relations: tuple[RoomRelationSpec, ...] | None = None,
 )
 ```
@@ -46,11 +45,11 @@ For `ASSIGNED_RELATION`, provide the prepared specification's `room_relations`.
 Each source room must have exactly one target of the configured destination type,
 and no target may be assigned twice. Missing or ambiguous assignments raise
 `CandidateCirculationInputError`; a valid but blocked assignment raises
-`CirculationPathNotFoundError`. A rule with no source rooms produces no routes.
+`CandidateCirculationError`. A rule with no source rooms produces no routes.
 
 All routing passes, including hallway consolidation reruns, use interior grid nodes
 only. An edge hint is invalid input; if interior obstacles block a required route,
-the feature raises `CirculationPathNotFoundError`. The perimeter bias still applies
+the feature raises `CandidateCirculationError`. The perimeter bias still applies
 to allowed interior nodes.
 
 ## Configuration
@@ -265,7 +264,7 @@ HallwayConsolidationAttemptDetails(
 Bad input/configuration can raise `TypeError`, `ValueError`, or
 `CandidateCirculationInputError`. Off-grid or grid-consistency problems raise
 `GridAlignmentError`. A configured route that cannot satisfy reachability, including
-a required-transit rule, raises `CirculationPathNotFoundError`.
+a required-transit rule, raises `CandidateCirculationError`.
 
 A rejected consolidation attempt is not a feature failure; the hallway is simply kept
 and the reason is available in `include_details=True` details.
@@ -318,12 +317,10 @@ Candidate Circulation has no separate warning collection. In ``include_details=T
 | `CandidateCirculationConfig` | `costs`, `route_rules`, `always_traversable_room_types`, `max_routing_passes`, `hallway_consolidation` |
 | `CandidateCirculationDetails` | `circulation_efficiency_score`, `routing_pass_count`, `grid_node_count`, `passes`, `final_hallway_traffic`, `removed_hallway_points`, `hallway_consolidation_attempts` |
 | `CandidateCirculationError` | exception | `constructor has no separately inspectable signature` | Base exception for candidate circulation failures. |
-| `CandidateCirculationInput` | dataclass/contract | `(candidate, config, room_relations=None)` | Candidate map, circulation policy and optional prepared relations. |
 | `CandidateCirculationInputError` | exception | `constructor has no separately inspectable signature` | Raised when the circulation input or configuration is invalid. |
 | `CandidateCirculationResult` | `candidate`, `hallway_classifications`, `final_circulation`, `status`, `outcome_message` |
 | `CirculationPathDetails` | dataclass/contract | `(rule_id, rule_name, traffic_class, destination_selection, allowed_transit_room_types, required_transit_room_types, required_transit_point_keys, importance_weight, source_point_key, source_room_id, source_room_type, destination_point_key, destination_room_id, destination_room_type, nodes, step_count, manhattan_step_count, detour_step_count, turn_count, manhattan_reference_cost, costs, path_efficiency_score, distance_policy=None)` | Production and `include_details=True` resolved route, costs and optional distance policy. |
 | `CirculationTrafficClass` | enum | `PUBLIC='public'; PRIVATE='private'` | Architectural traffic carried by a configured route. |
-| `CirculationPathNotFoundError` | exception | `constructor has no separately inspectable signature` | Raised when a configured route cannot be resolved on the grid. |
 | `CirculationRouteRule` | dataclass/contract | `(id, name, source_room_type, destination_room_type, destination_selection, traffic_class, allowed_transit_room_types, importance_weight, required_transit_room_types=(), allow_global_transit=True, distance_policy=None)` | Shared typed routing rule. |
 | `DestinationSelection` | enum | `ALL_MATCHING='all_matching'; LOWEST_COST_MATCH='lowest_cost_match'; ASSIGNED_RELATION='assigned_relation'` | Determines which matching destinations a route rule selects. |
 | `GridAlignmentError` | exception | `constructor has no separately inspectable signature` | Raised when a hint point does not align with the configured grid. |

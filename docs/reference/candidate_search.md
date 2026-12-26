@@ -15,10 +15,12 @@ build_candidate_grid(*, grid: ResolvedCandidateGrid,
                      max_grid_node_count: int) -> ResolvedCandidateGrid
 build_candidate_search_targets(specification: FloorPlanGenerationSpec
                               ) -> tuple[CandidateSearchTarget, ...]
-search_candidates(search_input: CandidateSearchInput, *,
+search_candidates(request: CandidateSearchRequest, *,
+                  evaluator: Callable[[CandidateMap], float], config: CandidateSearchConfig,
                   include_details: bool = False
                  ) -> FeatureExecution[CandidateSearchResult, CandidateSearchDetails]
-CandidateSearchSession(search_input: CandidateSearchInput)
+CandidateSearchSession(search_input: CandidateSearchRequest, *,
+                       evaluator: Callable[[CandidateMap], float], config: CandidateSearchConfig)
 ```
 
 All are exported from `fpg_core.candidate_search`. The session exposes
@@ -32,9 +34,8 @@ properties, plus `ask_next_trial() -> CandidateSuggestion`,
 
 ## Inputs
 
-- `CandidateSearchInput(targets, grid, hallway_room_count_range, evaluator, config)`
-  requires unique targets and a callable `CandidateMap -> float` returning a finite
-  score. The grid and hallway range are processing input; `config` controls search.
+- `CandidateSearchRequest(targets, grid, hallway_room_count_range)` requires unique
+  targets. Pass `evaluator=` as a callable `CandidateMap -> float` returning a finite score. The grid and hallway range are processing input; `config` controls search.
 - `CandidateSearchTarget(room_id, room_type=None)` uses a non-empty string ID.
 - `CandidateSearchConfig(trial_count=500, max_grid_node_count=250_000,
   random_seed=None)`: counts are positive integers; max nodes is at least 9; the
@@ -118,9 +119,8 @@ Candidate Search has no structured warning collection. In ``include_details=True
 | `CandidateSearchConfig` | `trial_count`, `max_grid_node_count`, `random_seed` |
 | `CandidateSearchDetails` | `grid`, `optuna_trial_count`, `completed_trial_count` |
 | `CandidateSearchError` | exception | `constructor has no separately inspectable signature` | Base exception for candidate-search execution failures. |
-| `CandidateSearchInput` | dataclass/contract | `(targets: 'tuple[CandidateSearchTarget, ...]', grid: 'ResolvedCandidateGrid', hallway_room_count_range: 'HallwayRoomCountRange', evaluator: 'CandidateEvaluator', config: 'CandidateSearchConfig') -> None` | Processing input and execution dependency for one Candidate Search. |
 | `CandidateSearchResult` | `candidate`, `score`, `completed_trials` |
-| `CandidateSearchSession` | class/interface/registry | `(search_input: 'CandidateSearchInput') -> 'None'` | Incremental Optuna-backed uniform-grid candidate search. |
+| `CandidateSearchSession` | class/interface/registry | `(search_input: 'CandidateSearchRequest', *, evaluator, config) -> None` | Incremental Optuna-backed uniform-grid candidate search. |
 | `CandidateSearchSpace` | dataclass/contract | `(origin_x: 'Coordinate', origin_y: 'Coordinate', width: 'int', length: 'int', grid_spacing: 'int') -> None` | Centered, divisible Candidate Search rectangle in floor coordinates. |
 | `CandidateSearchStateError` | exception | `constructor has no separately inspectable signature` | Raised when session methods are called in an invalid order or state. |
 | `CandidateSearchTarget` | `room_id`, `room_type` |

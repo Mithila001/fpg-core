@@ -1,9 +1,8 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from math import isfinite
 
-from ..config_decode import decode_dataclass
+from ..config_decode import decode_dataclass, validate_portable_settings
 from ..domain import LandSide, RoomType
 from .config import (
     EvaluatorRule,
@@ -126,13 +125,13 @@ def decode_scoring_config(document: object) -> ScoringConfig:
     if not isinstance(raw_rules, (list, tuple)):
         raise ScoringConfigurationError("evaluator_rules must be an array")
     fail_fast = document.get("fail_fast_on_critical_failure", True)
-    if type(fail_fast) is not bool:
-        raise ScoringConfigurationError("fail_fast_on_critical_failure must be a boolean")
     registry = create_default_registry()
     rules = []
     for index, raw in enumerate(raw_rules):
         if not isinstance(raw, Mapping):
             raise ScoringConfigurationError(f"evaluator_rules[{index}] must be an object")
+        if any(not isinstance(name, str) for name in raw):
+            raise ScoringConfigurationError(f"evaluator_rules[{index}] keys must be strings")
         unknown = raw.keys() - {
             "key", "category", "enabled", "order", "weight", "minimum_score", "settings"
         }
@@ -156,11 +155,14 @@ def decode_scoring_config(document: object) -> ScoringConfig:
                 f"evaluator_rules[{index}].settings must be an object with string keys"
             )
         settings = dict(settings)
+        typed_setting = None
         if key == ZONE_SUITABILITY_KEY and "zone_config" in settings:
+            typed_setting = "zone_config"
             settings["zone_config"] = decode_dataclass(
                 ZoneSuitabilityConfig, settings["zone_config"]
             )
         elif key == EXTERIOR_CLEARANCE_KEY and "rules" in settings:
+            typed_setting = "rules"
             if not isinstance(settings["rules"], (list, tuple)):
                 raise ScoringConfigurationError(
                     f"evaluator_rules[{index}].settings.rules must be an array"
@@ -169,9 +171,10 @@ def decode_scoring_config(document: object) -> ScoringConfig:
                 decode_dataclass(ExteriorClearanceRule, rule)
                 for rule in settings["rules"]
             )
-        else:
-            _validate_portable_settings(settings)
         try:
+            for name, value in settings.items():
+                if name != typed_setting:
+                    validate_portable_settings(value)
             rules.append(
                 EvaluatorRule(
                     key=key,
@@ -195,25 +198,3 @@ def decode_scoring_config(document: object) -> ScoringConfig:
 
     validate_scoring_config(config, registry)
     return config
-
-
-def _validate_portable_settings(value: object) -> None:
-    if value is None or type(value) in (str, bool, int):
-        return
-    if type(value) is float:
-        if not isfinite(value):
-            raise ScoringConfigurationError("Configuration numbers must be finite")
-        return
-    if isinstance(value, Mapping):
-        if any(not isinstance(key, str) for key in value):
-            raise ScoringConfigurationError("Configuration object keys must be strings")
-        for item in value.values():
-            _validate_portable_settings(item)
-        return
-    if isinstance(value, (list, tuple)):
-        for item in value:
-            _validate_portable_settings(item)
-        return
-    raise ScoringConfigurationError(
-        f"Unsupported candidate scoring setting: {type(value).__name__}"
-    )

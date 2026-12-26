@@ -26,11 +26,16 @@ MODULES = (
     ("fpg_core.floor_plan_post_processing.config", "Floor Plan Post-Processing", "floor_plan_post_processing.md#configuration"),
     ("fpg_core.floor_plan_openings.config", "Floor Plan Openings", "floor_plan_openings.md#configuration"),
     ("fpg_core.floor_plan_scoring.config", "Floor Plan Scoring", "floor_plan_scoring.md#configuration"),
+    ("fpg_core.floor_plan_scoring", "Floor Plan Scoring Evaluators", "floor_plan_scoring.md#architectural-and-functional-quality"),
     ("fpg_core.floor_plan_quantities.config", "Floor Plan Quantities", "floor_plan_quantities.md#configuration"),
     ("fpg_core.floor_plan_ventilation.config", "Floor Plan Ventilation", "floor_plan_ventilation.md#defaults-and-units"),
     ("fpg_core.geometry_analysis.wall_config", "Geometry Analysis", "geometry_analysis.md#wall-analysis-configuration"),
 )
 NAME_PARTS = ("Config", "Policy", "Profile", "Rule", "Settings", "Catalog")
+NESTED_MODELS = {
+    "HardConstraintUse", "ProcessorUse", "RoomRelationReference",
+    "RoomSizeReference", "SoftConstraintUse", "TileDimensions",
+}
 
 
 def _type_name(annotation: object) -> str:
@@ -60,7 +65,7 @@ def render() -> str:
         "",
         "A field marked **Required** has no dataclass constructor default. A field marked **Factory** is created per instance. Feature-level built-in profiles may override constructor defaults and are linked below. Values and constraints not enforced by Core are not presented as guarantees.",
         "",
-        "Use [`default_generation_document()`](../API_GUIDE.md#generation-defaults) for the authored generation document, whose preprocessing and solver values may be compiled from `generation_policy`. Use `default_fpg_core_config_document(buildable_space)` for a fresh complete snapshot of effective defaults, then `decode_fpg_core_config_snapshot()` to reconstruct it after consumer edits. The snapshot includes required consumer-owned buildable-space policy; `candidate_circulation` is `null` unless a consumer supplies one. Feature references document independent constructors and low-level constructor defaults. Full and Average requirements are documented in [requirement presets](requirements.md).",
+        "See [configuration ownership and effective defaults](shared_contracts.md#package-wide-aggregate-configuration) for each aggregate section, project scales, and the authored generation policy. The [consumer workflow](../API_GUIDE.md#generation-defaults) shows how to edit a complete snapshot and pass the reconstructed settings to a Core operation. Full and Average room requirements are documented in [requirement presets](requirements.md).",
         "",
     ]
     seen_models: set[type] = set()
@@ -69,9 +74,12 @@ def render() -> str:
         models = sorted(
             {value for value in vars(module).values()
              if isinstance(value, type)
-             and value.__module__ == module_name
+             and (value.__module__ == module_name
+                  or (module_name == "fpg_core.floor_plan_scoring"
+                      and value.__module__.startswith(f"{module_name}.evaluators.")))
              and is_dataclass(value)
-             and any(part in value.__name__ for part in NAME_PARTS)
+             and (value.__name__ in NESTED_MODELS
+                  or any(part in value.__name__ for part in NAME_PARTS))
              and value not in seen_models},
             key=lambda item: item.__name__,
         )

@@ -21,6 +21,9 @@ from fpg_core.candidate_circulation import (
     CandidateCirculationConfig,
     RoutingCostProfile,
 )
+from fpg_core.candidate_scoring.exceptions import (
+    ScoringConfigurationError as CandidateScoringConfigurationError,
+)
 from fpg_core.candidate_search import CandidateSearchConfig
 from fpg_core.domain import (
     CirculationRouteRule,
@@ -33,6 +36,12 @@ from fpg_core.domain import (
     SetbackProfile,
     UsableLandConstraints,
     ValidationLimits,
+)
+from fpg_core.floor_plan_post_processing import (
+    ConfigurationError as PostProcessingConfigurationError,
+)
+from fpg_core.floor_plan_scoring import (
+    ScoringConfigurationError as FloorPlanScoringConfigurationError,
 )
 from fpg_core.floor_plan_solver.profiles import ProfileCatalog
 
@@ -82,6 +91,9 @@ def test_complete_aggregate_snapshot_round_trips_customized_feature_settings():
     document["candidate_scoring"]["evaluator_rules"][0]["settings"][
         "zone_config"
     ]["falloff_multiplier"] = 2.25
+    document["candidate_scoring"]["evaluator_rules"][0]["settings"]["extra"] = {
+        "nested": [False, 2.5, None],
+    }
     traffic = next(
         rule for rule in document["floor_plan_scoring"]["evaluators"]
         if rule["key"] == "architectural_floor_traffic_quality"
@@ -164,6 +176,73 @@ def test_aggregate_snapshot_decoder_rejects_malformed_typed_settings():
     document = default_fpg_core_config_document(_buildable_space())
     document["unexpected"] = True
     with pytest.raises(ValueError, match="Unknown"):
+        decode_fpg_core_config_snapshot(document)
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("enabled", "false"),
+        ("order", True),
+        ("order", 1.5),
+        ("weight", True),
+        ("weight", "1.0"),
+        ("weight", float("inf")),
+        ("minimum_score", True),
+        ("minimum_score", "100"),
+        ("minimum_score", float("nan")),
+    ],
+)
+@pytest.mark.parametrize(
+    ("section", "rules", "error"),
+    [
+        ("candidate_scoring", "evaluator_rules", CandidateScoringConfigurationError),
+        ("floor_plan_scoring", "evaluators", FloorPlanScoringConfigurationError),
+    ],
+)
+def test_scoring_snapshot_rejects_invalid_rule_controls(field, value, section, rules, error):
+    document = default_fpg_core_config_document(_buildable_space())
+    document[section][rules][0][field] = value
+    with pytest.raises(error):
+        decode_fpg_core_config_snapshot(document)
+
+
+@pytest.mark.parametrize("index", [0, 1])
+def test_candidate_typed_settings_do_not_bypass_portable_value_validation(index):
+    document = default_fpg_core_config_document(_buildable_space())
+    settings = document["candidate_scoring"]["evaluator_rules"][index]["settings"]
+    settings["extra"] = {"nested": [float("nan")]}
+    with pytest.raises(CandidateScoringConfigurationError, match="finite"):
+        decode_fpg_core_config_snapshot(document)
+
+
+@pytest.mark.parametrize(
+    ("field", "value"), [("enabled", "false"), ("order", True), ("weight", "1")]
+)
+def test_floor_plan_scoring_snapshot_rejects_invalid_group_controls(field, value):
+    document = default_fpg_core_config_document(_buildable_space())
+    document["floor_plan_scoring"]["groups"][0][field] = value
+    with pytest.raises(FloorPlanScoringConfigurationError):
+        decode_fpg_core_config_snapshot(document)
+
+
+@pytest.mark.parametrize(
+    ("path", "error"),
+    [
+        (("preprocessing", "room_count_rules", 0, "client_selectable"), TypeError),
+        (("floor_plan_solver", "initial", "solver", "cp_model_presolve"), TypeError),
+        (("floor_plan_solver", "initial", "seed", "apply_hints"), TypeError),
+        (("post_processing", "processors", 0, "required"), PostProcessingConfigurationError),
+        (("post_processing", "processors", 2, "config", "enabled"), TypeError),
+    ],
+)
+def test_configuration_snapshot_rejects_string_flags(path, error):
+    document = default_fpg_core_config_document(_buildable_space())
+    section = document
+    for key in path[:-1]:
+        section = section[key]
+    section[path[-1]] = "false"
+    with pytest.raises(error, match="boolean"):
         decode_fpg_core_config_snapshot(document)
 
 

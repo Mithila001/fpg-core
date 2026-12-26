@@ -1,6 +1,9 @@
 # Door and window generation
 
-Call `generate_openings(OpeningGenerationRequest(floor_plan=..., config=...), include_details=...)` from `fpg_core.floor_plan_openings`. The supplied finalized plan **must not already contain openings**. The source is not mutated; a successful result contains a copied plan with interior doors, exterior doors, and windows.
+Call `generate_openings(OpeningGenerationRequest(floor_plan), config=config, include_details=True)`
+from `fpg_core.floor_plan_openings`. Supply a finalized plan without openings.
+A successful result contains a copied plan with interior doors, exterior doors,
+and windows.
 
 ## Model rules
 

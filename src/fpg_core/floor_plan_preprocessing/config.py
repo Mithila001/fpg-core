@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from enum import Enum
 from math import isfinite
 
+from ..config_decode import decode_dataclass
 from ..domain import (
     ConstraintStrength,
     HallwayRoomCountRange,
@@ -120,35 +121,17 @@ def canonical_aspect_ratio(
 
 def decode_preprocessing_config(document) -> PreprocessingConfig:
     options = dict(document)
-    options["room_count_rules"] = tuple(
-        RoomCountRule(**{**item, "room_type": RoomType(item["room_type"])})
-        for item in options["room_count_rules"]
-    )
-    options["supported_aspect_ratios"] = tuple(
-        AspectRatioRule(**item) for item in options["supported_aspect_ratios"]
-    )
-    options["room_sizes"] = tuple(
-        RoomSizeReference(**{**item, "room_type": RoomType(item["room_type"])})
-        for item in options["room_sizes"]
-    )
+    # Document relations require known enum values even though Python callers
+    # can construct references with strings for later normalization.
     options["room_relations"] = tuple(
-        RoomRelationReference(
-            source_room_type=RoomType(item["source_room_type"]),
-            target_room_types=tuple(map(RoomType, item["target_room_types"])),
-            match_policy=MatchPolicy(item["match_policy"]),
-            strength=ConstraintStrength(item["strength"]),
-            required=item.get("required", True),
-        )
+        {
+            **item,
+            "match_policy": MatchPolicy(item["match_policy"]),
+            "strength": ConstraintStrength(item["strength"]),
+        }
         for item in options.get("room_relations", ())
     )
-    options["mandatory_room_types"] = tuple(map(RoomType, options["mandatory_room_types"]))
-    if "size_normalization_exclusions" in options:
-        options["size_normalization_exclusions"] = tuple(map(RoomType, options["size_normalization_exclusions"]))
-    if "room_size_strategy" in options:
-        options["room_size_strategy"] = RoomSizeSelectionStrategy(options["room_size_strategy"])
-    if "excess_attached_bathrooms" in options:
-        options["excess_attached_bathrooms"] = ExcessAttachedBathroomPolicy(options["excess_attached_bathrooms"])
-    return PreprocessingConfig(**options)
+    return decode_dataclass(PreprocessingConfig, options)
 
 
 def default_preprocessing_config() -> PreprocessingConfig:

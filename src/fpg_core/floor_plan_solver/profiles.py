@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from ..config_decode import decode_dataclass
 from ..domain import RoomType
 from .config import (
     FloorPlanSolverConfig,
@@ -248,8 +249,6 @@ def decode_solver_profiles(document) -> ProfileCatalog:
         return value
 
     def stage(item):
-        seed = dict(item.get("seed", {}))
-        seed["source"] = SeedSource(seed.get("source", "none"))
         return FloorPlanSolverConfig(
             name=item["name"],
             hard_constraints=tuple(
@@ -260,9 +259,9 @@ def decode_solver_profiles(document) -> ProfileCatalog:
                 SoftConstraintUse(use["key"], use["weight"], settings(use.get("settings", {}), use["key"]))
                 for use in item["soft_constraints"]
             ),
-            solver=SolverConfig(**item.get("solver", {})),
-            preparation=PreparationConfig(**item.get("preparation", {})),
-            seed=SeedPolicy(**seed),
+            solver=decode_dataclass(SolverConfig, item.get("solver", {})),
+            preparation=decode_dataclass(PreparationConfig, item.get("preparation", {})),
+            seed=decode_dataclass(SeedPolicy, item.get("seed", {})),
             hallway_count_range=item.get("hallway_count_range"),
         )
 

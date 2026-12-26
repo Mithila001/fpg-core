@@ -13,39 +13,45 @@ candidate points before room geometry exists.
 
 ```python
 evaluate_candidate(
-    scoring_input: CandidateScoringInput,
+    scoring_input: CandidateScoringRequest,
     *, registry: EvaluatorRegistry,
     config: ScoringConfig,
     context_factory: ScoringContextFactory | None = None,
     include_details: bool = False,
-) -> ScoringResult
+) -> FeatureExecution[ScoringResult, CandidateScoringDetails]
 
 create_default_registry() -> EvaluatorRegistry
 create_default_config(*, zone_suitability_config=None) -> ScoringConfig
 ```
 
-The feature root also exports evaluator keys/classes, registry/manager/context
+The feature root also exports evaluator keys/classes, registry/context
 extension contracts, rules/settings, result/finding/status contracts, and `include_details=True` detail
 types.
 
-`CandidateScoreManager(registry, config, context_factory=None)` is the reusable
-object form; its operation is `score(scoring_input, *,
-include_details=False) -> ScoringResult`.
 `ScoringContextFactory.build(scoring_input) -> ScoringContext` constructs
 the normalized evaluator context. Registry method signatures are in the extension
 section.
 
 ## Inputs
 
-`CandidateScoringInput(specification, candidate, hallway_classifications=(), final_circulation=None)` requires
+`CandidateScoringRequest(specification, candidate, hallway_classifications=(), final_circulation=None)` requires
 typed matching contracts and unique hallway classification identities. Each
 `EvaluatorRule(key, category, enabled=True, order=0, weight=1.0,
 minimum_score=None, settings={})` selects a registered evaluator.
 
 ## Configuration
 
-- `ScoringConfig.evaluator_rules` must be non-empty and unique. Enabled quality rules
-  need positive weights; critical rules need a 0..100 `minimum_score`.
+Start with `create_default_config()`. Serialize with `configuration_to_document`
+and use this feature's `decode_scoring_config(document)` to restore built-in
+evaluator settings.
+
+- `ScoringConfig.evaluator_rules` must be non-empty with unique keys. Quality rules
+  need positive weights and at least one must be enabled. Critical rules need a
+  0..100 `minimum_score`. `enabled`
+  is boolean and `order` is an integer. `weight` and populated `minimum_score`
+  values are finite numbers and exclude booleans. The decoder restores typed
+  `zone_config` and exterior-clearance `rules`. Additional settings use portable
+  scalars, arrays, or string-keyed objects.
 - `fail_fast_on_critical_failure=True` skips later evaluation after a failed critical
   threshold. Not-applicable quality evaluators are excluded and remaining weights
   normalized. Evaluator exceptions and explicit error results raise
@@ -202,10 +208,8 @@ Candidate Scoring communicates non-fatal observations through structured `ScoreF
 | Export | Kind | Exact contract/value | Coverage |
 |---|---|---|---|
 | `CandidateEvaluator` | class/interface/registry | `()` | Contract implemented by every candidate-scoring evaluator. |
-| `CandidateScoreManager` | class/interface/registry | `(registry: 'EvaluatorRegistry', config: 'ScoringConfig', context_factory: 'ScoringContextFactory \| None' = None) -> 'None'` | Runs configured evaluator stages and calculates the final score. |
-| `CandidateScoringInput` | dataclass/contract | `(specification: 'FloorPlanGenerationSpec', candidate: 'CandidateMap', hallway_classifications: 'tuple[HallwayClassification, ...]' = (), final_circulation: 'FinalCirculation | None' = None) -> None` | One generation specification, candidate, and optional hallway tags. |
+| `CandidateScoringRequest` | dataclass/contract | `(specification: 'FloorPlanGenerationSpec', candidate: 'CandidateMap', hallway_classifications: 'tuple[HallwayClassification, ...]' = (), final_circulation: 'FinalCirculation | None' = None) -> None` | One generation specification, candidate, and optional hallway tags. |
 | `ClearanceCorridorBounds` | `min_x`, `min_y`, `max_x`, `max_y` |
-| `ClearanceCorridorDebug` | dataclass/contract | `(rule_index: 'int', point_id: 'str', source_room_id: 'str', room_name: 'str', room_type: 'RoomType', hint_x: 'float', hint_y: 'float', direction: 'LandSide', bounds: 'ClearanceCorridorBounds', blocker_point_ids: 'tuple[str, ...]', blocker_room_ids: 'tuple[str, ...]', is_clear: 'bool', selected_for_score: 'bool') -> None` | Point-level exterior-clearance geometry collected in `include_details=True` mode. |
 | `DEFAULT_VALID_ZONES` | constant/type alias | `mappingproxy instance` | Documented in the corresponding feature/shared section. |
 | `CIRCULATION_QUALITY_KEY` | constant/type alias | `'circulation_quality'` | Final circulation evaluator key. |
 | `FUNCTIONAL_GROUP_PURITY_KEY` | constant/type alias | `'functional_group_purity'` | Group purity evaluator key. |

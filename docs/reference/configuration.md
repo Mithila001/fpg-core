@@ -4,7 +4,7 @@ This catalog is generated from the current public Core configuration dataclasses
 
 A field marked **Required** has no dataclass constructor default. A field marked **Factory** is created per instance. Feature-level built-in profiles may override constructor defaults and are linked below. Values and constraints not enforced by Core are not presented as guarantees.
 
-Use [`default_generation_document()`](../API_GUIDE.md#generation-defaults) for the authored generation document, whose preprocessing and solver values may be compiled from `generation_policy`. Use `default_fpg_core_config_document(buildable_space)` for a fresh complete snapshot of effective defaults, then `decode_fpg_core_config_snapshot()` to reconstruct it after consumer edits. The snapshot includes required consumer-owned buildable-space policy; `candidate_circulation` is `null` unless a consumer supplies one. Feature references document independent constructors and low-level constructor defaults. Full and Average requirements are documented in [requirement presets](requirements.md).
+See [configuration ownership and effective defaults](shared_contracts.md#package-wide-aggregate-configuration) for each aggregate section, project scales, and the authored generation policy. The [consumer workflow](../API_GUIDE.md#generation-defaults) shows how to edit a complete snapshot and pass the reconstructed settings to a Core operation. Full and Average room requirements are documented in [requirement presets](requirements.md).
 
 ## Package aggregate
 
@@ -108,6 +108,27 @@ Use [`default_generation_document()`](../API_GUIDE.md#generation-defaults) for t
 | `maximum` | `int` | **Required** |
 | `client_selectable` | `bool` | True |
 
+### `RoomRelationReference`
+
+| Field | Type | Constructor default |
+|---|---|---|
+| `source_room_type` | `RoomType` | **Required** |
+| `target_room_types` | `tuple[RoomType, ...]` | **Required** |
+| `match_policy` | `MatchPolicy \| str` | **Required** |
+| `strength` | `ConstraintStrength \| str` | **Required** |
+| `required` | `bool` | True |
+
+### `RoomSizeReference`
+
+| Field | Type | Constructor default |
+|---|---|---|
+| `room_type` | `RoomType` | **Required** |
+| `size` | `str` | **Required** |
+| `min_width` | `float` | **Required** |
+| `max_width` | `float` | **Required** |
+| `min_area` | `float` | **Required** |
+| `max_area` | `float` | **Required** |
+
 ## Candidate Search
 
 [Field behavior, units, and validation](candidate_search.md#configuration)
@@ -208,6 +229,13 @@ Use [`default_generation_document()`](../API_GUIDE.md#generation-defaults) for t
 | `seed` | `SeedPolicy` | Factory |
 | `hallway_count_range` | `tuple[int, int] \| None` | None |
 
+### `HardConstraintUse`
+
+| Field | Type | Constructor default |
+|---|---|---|
+| `key` | `str` | **Required** |
+| `settings` | `Mapping[str, Any]` | Factory |
+
 ### `PreparationConfig`
 
 | Field | Type | Constructor default |
@@ -224,6 +252,14 @@ Use [`default_generation_document()`](../API_GUIDE.md#generation-defaults) for t
 | `apply_hints` | `bool` | True |
 | `position_tolerance` | `float \| None` | None |
 | `size_tolerance` | `float \| None` | None |
+
+### `SoftConstraintUse`
+
+| Field | Type | Constructor default |
+|---|---|---|
+| `key` | `str` | **Required** |
+| `weight` | `float` | **Required** |
+| `settings` | `Mapping[str, Any]` | Factory |
 
 ### `SolverConfig`
 
@@ -324,6 +360,15 @@ Use [`default_generation_document()`](../API_GUIDE.md#generation-defaults) for t
 
 | Field | Type | Constructor default |
 |---|---|---|
+
+### `ProcessorUse`
+
+| Field | Type | Constructor default |
+|---|---|---|
+| `processor_id` | `str` | **Required** |
+| `config` | `object` | **Required** |
+| `required` | `bool` | False |
+| `validate_after` | `bool` | False |
 
 ### `RectilinearSimplificationConfig`
 
@@ -529,6 +574,252 @@ Use [`default_generation_document()`](../API_GUIDE.md#generation-defaults) for t
 | `order` | `int` | 0 |
 | `weight` | `float` | 1.0 |
 
+## Floor Plan Scoring Evaluators
+
+[Field behavior, units, and validation](floor_plan_scoring.md#architectural-and-functional-quality)
+
+### `ArchitecturalRelationshipSettings`
+
+| Field | Type | Constructor default |
+|---|---|---|
+| `relationships` | `RoomRelationshipQualitySettings` | **Required** |
+| `reference_span` | `float` | 100.0 |
+| `minimum_scale` | `float` | 0.8 |
+| `maximum_scale` | `float` | 1.6 |
+
+### `ArchitecturalTrafficSettings`
+
+| Field | Type | Constructor default |
+|---|---|---|
+| `routes` | `FloorTrafficQualitySettings` | **Required** |
+| `route_weight` | `float` | 70.0 |
+| `interference_weight` | `float` | 30.0 |
+| `private_coverage_zero_ratio` | `float` | 0.3 |
+| `heatmap_cell_size` | `float` | 2.0 |
+| `complete_bedroom_routes` | `bool` | False |
+| `hallway_utilization_weight` | `float` | 0.0 |
+
+### `BedroomQualitySettings`
+
+| Field | Type | Constructor default |
+|---|---|---|
+| `area_compliance_weight` | `float` | **Required** |
+| `consistency_weight` | `float` | **Required** |
+| `full_spread_penalty_ratio` | `float` | **Required** |
+| `maximum_spread_penalty` | `float` | **Required** |
+
+### `EnclosedVoidsSettings`
+
+| Field | Type | Constructor default |
+|---|---|---|
+| `area_tolerance` | `float` | **Required** |
+
+### `ExteriorExposureComplianceSettings`
+
+| Field | Type | Constructor default |
+|---|---|---|
+| `rear_minimum_length` | `float` | 10.0 |
+| `bathroom_minimum_length` | `float` | 10.0 |
+| `bedroom_minimum_length` | `float` | 20.0 |
+| `kitchen_minimum_length` | `float` | 20.0 |
+| `tolerance` | `float` | 1e-06 |
+
+### `ExteriorShapeQualitySettings`
+
+| Field | Type | Constructor default |
+|---|---|---|
+| `preferred_recess_ratio` | `float` | 1.0 |
+| `short_wall_length` | `float` | 10.0 |
+| `significant_step` | `float` | 1.0 |
+| `local_turn_allowance` | `int` | 2 |
+| `preferred_excess_turns` | `float` | 4.0 |
+| `zero_excess_turns` | `float` | 18.0 |
+| `reference_span` | `float` | 100.0 |
+| `preferred_perimeter_ratio` | `float` | 1.2 |
+| `zero_perimeter_ratio` | `float` | 1.8 |
+| `recess_weight` | `float` | 35.0 |
+| `local_weight` | `float` | 30.0 |
+| `overall_weight` | `float` | 20.0 |
+| `perimeter_weight` | `float` | 15.0 |
+
+### `FloorTrafficQualitySettings`
+
+| Field | Type | Constructor default |
+|---|---|---|
+| `route_rules` | `tuple[FloorTrafficRule, ...]` | () |
+| `walking_clearance` | `float` | 3.0 |
+| `ideal_detour_ratio` | `float` | 1.3 |
+| `zero_score_detour_ratio` | `float` | 2.5 |
+| `distance_weight` | `float` | 0.8 |
+| `detour_weight` | `float` | 0.2 |
+
+### `FloorTrafficRule`
+
+| Field | Type | Constructor default |
+|---|---|---|
+| `rule_id` | `str` | **Required** |
+| `preferred_maximum_distance` | `float` | **Required** |
+| `zero_score_distance` | `float` | **Required** |
+| `weight` | `float` | 1.0 |
+| `enabled` | `bool` | True |
+| `source_type` | `RoomType` | **Required** |
+| `target_type` | `RoomType` | **Required** |
+
+### `GeometryIntegritySettings`
+
+| Field | Type | Constructor default |
+|---|---|---|
+| `tolerance` | `float` | **Required** |
+
+### `InwardRecessSettings`
+
+| Field | Type | Constructor default |
+|---|---|---|
+| `max_depth_to_width_ratio` | `float` | 1.0 |
+| `minimum_width` | `float` | 10.0 |
+| `max_recess_levels` | `int` | 1 |
+| `tolerance` | `float` | 1e-06 |
+
+### `LivingRoomBalanceSettings`
+
+| Field | Type | Constructor default |
+|---|---|---|
+| `maximum_excess_ratio` | `float` | **Required** |
+
+### `LivingSpaceQualitySettings`
+
+| Field | Type | Constructor default |
+|---|---|---|
+| `minimum_share` | `float` | 0.12 |
+| `maximum_share` | `float` | 0.35 |
+| `zero_below_share` | `float` | 0.04 |
+| `zero_above_share` | `float` | 0.65 |
+| `living_balance_weight` | `float` | 1.0 |
+| `hallway_balance_weight` | `float` | 0.0 |
+| `preferred_hallway_ratio` | `float` | 0.5 |
+| `zero_score_hallway_ratio` | `float` | 1.0 |
+
+### `NaturalVentilationEvaluatorSettings`
+
+| Field | Type | Constructor default |
+|---|---|---|
+| `scoring_config` | `NaturalVentilationScoringConfig` | Factory |
+| `ventilation_config` | `VentilationConfig` | Factory |
+| `solver_config` | `PressureSolverConfig` | Factory |
+| `metrics_config` | `PhysicalMetricsConfig` | Factory |
+| `wall_analysis_config` | `WallAnalysisConfig` | Factory |
+
+### `NaturalVentilationScoringConfig`
+
+| Field | Type | Constructor default |
+|---|---|---|
+| `room_rules` | `tuple[VentilationRoomRule, ...]` | nested value; see feature reference |
+| `reliability_threshold` | `float` | 0.8 |
+| `mean_directional_score_weight` | `float` | 0.6 |
+| `worst_direction_score_weight` | `float` | 0.25 |
+| `reliability_score_weight` | `float` | 0.15 |
+| `weighted_room_mean_weight` | `float` | 0.75 |
+| `weakest_room_weight` | `float` | 0.25 |
+| `insufficient_renewal_score_threshold` | `float` | 80.0 |
+| `source_attribution_fraction_threshold` | `float` | 0.25 |
+
+### `PrivateZoneQualitySettings`
+
+| Field | Type | Constructor default |
+|---|---|---|
+| `walking_clearance` | `float` | 3.0 |
+| `dining_penalty` | `float` | 15.0 |
+| `living_penalty` | `float` | 30.0 |
+| `other_room_penalty` | `float` | 35.0 |
+
+### `RoomClusteringRule`
+
+| Field | Type | Constructor default |
+|---|---|---|
+| `rule_id` | `str` | **Required** |
+| `preferred_maximum_distance` | `float` | **Required** |
+| `zero_score_distance` | `float` | **Required** |
+| `weight` | `float` | 1.0 |
+| `enabled` | `bool` | True |
+| `room_types` | `tuple[RoomType, ...]` | **Required** |
+
+### `RoomPlacementQualitySettings`
+
+| Field | Type | Constructor default |
+|---|---|---|
+| `kitchen_rear_fraction` | `float` | 0.5 |
+| `dining_minimum_length` | `float` | 20.0 |
+| `bathroom_front_setback` | `float` | 20.0 |
+| `kitchen_weight` | `float` | 40.0 |
+| `dining_weight` | `float` | 30.0 |
+| `bathroom_weight` | `float` | 30.0 |
+
+### `RoomProximityRule`
+
+| Field | Type | Constructor default |
+|---|---|---|
+| `rule_id` | `str` | **Required** |
+| `preferred_maximum_distance` | `float` | **Required** |
+| `zero_score_distance` | `float` | **Required** |
+| `weight` | `float` | 1.0 |
+| `enabled` | `bool` | True |
+| `source_type` | `RoomType` | **Required** |
+| `target_type` | `RoomType` | **Required** |
+
+### `RoomRelationshipQualitySettings`
+
+| Field | Type | Constructor default |
+|---|---|---|
+| `proximity_rules` | `tuple[RoomProximityRule, ...]` | () |
+| `clustering_rules` | `tuple[RoomClusteringRule, ...]` | () |
+
+### `RoomSizeConsistencySettings`
+
+| Field | Type | Constructor default |
+|---|---|---|
+| `relation_rules` | `tuple[RoomSizeRelationRule, ...]` | () |
+| `consistency_rules` | `tuple[RoomTypeConsistencyRule, ...]` | () |
+| `default_full_penalty_ratio_delta` | `float` | 0.5 |
+
+### `RoomSizeQualitySettings`
+
+| Field | Type | Constructor default |
+|---|---|---|
+| `relative` | `RoomSizeConsistencySettings` | **Required** |
+| `area_weight` | `float` | 40.0 |
+| `relative_weight` | `float` | 60.0 |
+
+### `RoomSizeRelationRule`
+
+| Field | Type | Constructor default |
+|---|---|---|
+| `reference_type` | `RoomType` | **Required** |
+| `compared_type` | `RoomType` | **Required** |
+| `min_ratio` | `float \| None` | None |
+| `max_ratio` | `float \| None` | None |
+| `reference_aggregation` | `RoomAreaAggregation` | 'max' |
+| `compared_aggregation` | `RoomAreaAggregation` | 'max' |
+| `weight` | `float` | 1.0 |
+| `full_penalty_ratio_delta` | `float \| None` | None |
+
+### `RoomTypeConsistencyRule`
+
+| Field | Type | Constructor default |
+|---|---|---|
+| `room_type` | `RoomType` | **Required** |
+| `maximum_spread_ratio` | `float` | **Required** |
+| `weight` | `float` | 1.0 |
+| `full_penalty_ratio_delta` | `float \| None` | None |
+
+### `VentilationRoomRule`
+
+| Field | Type | Constructor default |
+|---|---|---|
+| `room_type` | `RoomType` | **Required** |
+| `eligible` | `bool` | **Required** |
+| `target_age_based_ach` | `float \| None` | None |
+| `importance_weight` | `float \| None` | None |
+
 ## Floor Plan Quantities
 
 [Field behavior, units, and validation](floor_plan_quantities.md#configuration)
@@ -553,6 +844,13 @@ Use [`default_generation_document()`](../API_GUIDE.md#generation-defaults) for t
 | `bathroom_floor_tile_wastage` | `float` | 0.1 |
 | `bathroom_wall_tile_wastage` | `float` | 0.1 |
 | `skirting_wastage` | `float` | 0.1 |
+
+### `TileDimensions`
+
+| Field | Type | Constructor default |
+|---|---|---|
+| `width` | `float` | **Required** |
+| `length` | `float` | **Required** |
 
 ## Floor Plan Ventilation
 

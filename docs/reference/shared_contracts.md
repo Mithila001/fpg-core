@@ -20,29 +20,44 @@ sections. It includes consumer-owned buildable-space policy and records
 `decode_fpg_core_config_snapshot(document)`. `decode_fpg_core_config` also accepts
 this snapshot form, identified by `schema_version`; it does not compile snapshot
 values a second time. `decode_configuration_document(FpgCoreConfig, document)`
-uses the same snapshot decoder. Feature settings with registry-owned types use
-their feature decoders. These APIs do not persist or select profiles:
+uses the same snapshot decoder. The [field catalog](configuration.md) lists
+constructor fields and types. The table below traces the value of each section
+when Core builds the default aggregate and where to customize it.
 
-```python
-FpgCoreConfig(
-    schema_version: int,
-    project_units_per_meter: int,
-    buildable_space: BuildableSpaceConfig,
-    preprocessing: PreprocessingConfig,
-    candidate_search: CandidateSearchConfig,
-    candidate_scoring: candidate_scoring.ScoringConfig,
-    floor_plan_solver: floor_plan_solver.ProfileCatalog,
-    post_processing: floor_plan_post_processing.FloorPlanPostProcessingConfig,
-    openings: floor_plan_openings.OpeningGenerationProfile,
-    floor_plan_scoring: floor_plan_scoring.FloorPlanScoringConfig,
-    candidate_circulation: candidate_circulation.CandidateCirculationConfig | None = None,
-    floor_plan_quantities: FloorPlanQuantitiesConfig = ...,
-    ventilation: VentilationConfig = ...,
-    ventilation_solver: PressureSolverConfig = ...,
-    ventilation_metrics: PhysicalMetricsConfig = ...,
-    wall_analysis: WallAnalysisConfig = ...,
-)
-```
+| Section | Effective source and configuration route |
+|---|---|
+| `buildable_space` | Supply the consumer's setbacks and limits to `BuildableLandConfig` and convert the usable-land constraints with `UsableLandConfig.from_constraints`. [Buildable land](buildable_land.md#configuration), [usable land](usable_land.md#configuration). |
+| `preprocessing` | The compiled authored document supplies the policy returned by `default_preprocessing_config()`. Use `decode_preprocessing_config` for the standalone section. [Preprocessing](floor_plan_preprocessing.md#configuration). |
+| `candidate_search`, `floor_plan_quantities` | Use the typed constructor defaults, optional sections in the authored document, or edits in the effective snapshot. [Search](candidate_search.md#configuration), [quantities](floor_plan_quantities.md#configuration). |
+| `candidate_circulation` | Supply a typed policy with routing costs and route rules. The aggregate default is `None`. [Circulation](candidate_circulation.md#configuration). |
+| `candidate_scoring` | Use `create_default_config()` from the feature root or edit a portable section with its `decode_scoring_config`. [Candidate scoring](candidate_scoring.md#configuration). |
+| `floor_plan_solver` | The compiled authored document supplies the three stages in `DEFAULT_PROFILES`. Use `decode_solver_profiles` on a stage catalog or choose a typed stage. [Solver profiles](floor_plan_solver.md#built-in-profile-construction). |
+| `post_processing` | The authored document supplies `INITIAL_GENERATION_PROFILE`. Use `decode_post_processing_profile` to restore built-in processor settings. [Post-processing](floor_plan_post_processing.md#configuration). |
+| `openings` | Authored `generation_policy.opening_generation` supplies `DEFAULT_OPENING_CONFIG`. Use `decode_opening_config` for a standalone section. [Openings](floor_plan_openings.md#configuration). |
+| `floor_plan_scoring` | The authored scoring section supplies `DEFAULT_FLOOR_PLAN_SCORING_CONFIG`. Use the final scoring feature's `decode_scoring_config` for that section. [Final scoring](floor_plan_scoring.md#configuration). |
+| `ventilation`, `ventilation_solver`, `ventilation_metrics` | Use `VentilationConfig`, `PressureSolverConfig`, and `PhysicalMetricsConfig`. The aggregate supplies the project unit conversion for preparation and uses constructor defaults for the other settings. [Ventilation](floor_plan_ventilation.md#defaults-and-units), [pressure solver](floor_plan_ventilation.md#pressure-and-airflow-solver), [physical metrics](floor_plan_ventilation.md#physical-airflow-metrics). |
+| `wall_analysis` | `WallAnalysisConfig` uses the project scale in the default aggregate. Standalone callers supply their own wall analysis settings. [Wall analysis](geometry_analysis.md#wall-analysis-configuration). |
+
+The packaged project convention is 10 units per metre. In an effective snapshot,
+keep `ventilation.project_units_per_meter` and `wall_analysis.coordinate_scale`
+equal to `project_units_per_meter` as required by aggregate validation. When
+changing the project unit, convert length and area policies and input geometry
+consistently. Solver preparation and opening geometry have separate integer
+quantization scales. Natural ventilation evaluator settings are nested inside the
+scoring profile and need their own coordinated updates when changing its scale.
+
+In an authored document, `generation_policy.room_sizing` supplies small, medium,
+and large room limits, aspect-ratio ranges, garage dimensions, veranda
+proportions, and hallway width and area limits. The compiler checks authored hallway
+length categories for consistency. Compilation uses it
+to populate preprocessing room references and solver dimension rules.
+`minimum_coverage_ratio` fills the solver coverage constraint,
+`veranda_side_exposure` feeds veranda geometry rules, and
+`opening_generation.main_entrance_policy` contributes the solver's minimum
+veranda/living overlap. Edit the authoritative policy for these values before
+compiling. Edit the resolved feature sections directly when using a snapshot,
+and keep dependent sections consistent when adjusting related dimensions.
+[Preprocessing configuration](floor_plan_preprocessing.md#configuration), [solver configuration](floor_plan_solver.md#configuration), [opening configuration](floor_plan_openings.md#configuration).
 
 `validate_fpg_core_config(config) -> None` accepts only `FpgCoreConfig`, requires
 `schema_version == 2` and positive `project_units_per_meter`, then validates all
@@ -51,8 +66,9 @@ zero; buildable vertex limits of at least four with a positive coordinate cap;
 candidate grids capped at no fewer than nine nodes; unique/consistent preprocessing
 rules, ratios, and size ranges; known solver constraints; valid ordered processors;
 known opening features/constraints; and known floor-plan scoring groups/evaluators.
-It returns `None` on success and raises `FpgCoreConfigError` (a `ValueError`) on
-failure. It does not load configuration from disk or the environment.
+It returns `None` on success. Aggregate consistency failures can raise
+`FpgCoreConfigError` (a `ValueError`), and delegated validation can raise
+feature-specific errors. Feature operations also validate their own inputs.
 
 `BuildableSpaceConfig(active_profile, usable_land_constraints, validation_limits)`
 collects the three shared buildable/usable-land policies. The package-root
@@ -71,7 +87,10 @@ documents into the existing `PreprocessingRequest` contract.
 
 | Export | Contract |
 |---|---|
+| `__version__` | Installed package version, with a source-checkout fallback |
+| `CoreError`, `InvalidInputError`, `InvalidConfigurationError`, `ExecutionError` | Shared exception families |
 | `BuildableSpaceConfig` | `active_profile`, `usable_land_constraints`, `validation_limits` |
+| `CandidateSearchConfig`, `CandidateCirculationConfig`, `PreprocessingConfig`, `FloorPlanQuantitiesConfig`, `VentilationConfig`, `PressureSolverConfig`, `PhysicalMetricsConfig`, `WallAnalysisConfig` | Canonical feature classes re-exported for aggregate consumers. [Configuration field catalog](configuration.md). |
 | `FpgCoreConfigError` | Aggregate configuration validation error |
 | `FpgCoreConfig` | `schema_version`, `project_units_per_meter`, `buildable_space`, `preprocessing`, `candidate_search`, `candidate_scoring`, `floor_plan_solver`, `post_processing`, `openings`, `floor_plan_scoring`, `candidate_circulation`, `floor_plan_quantities`, `ventilation`, `ventilation_solver`, `ventilation_metrics`, `wall_analysis` |
 | `create_default_fpg_core_config` | `buildable_space`, `candidate_circulation` |
@@ -87,6 +106,7 @@ documents into the existing `PreprocessingRequest` contract.
 | `decode_requirement_document` | `document`, `config` |
 | `requirement_document` | `name` |
 | `requirement_preset` | `name`, `config` |
+| `canonical_aspect_ratio` | `value`, `rules`, keyword-only `tolerance=1e-6` |
 
 ## Shared Domain Contract Reference
 
@@ -274,35 +294,7 @@ like a room connection. Consumers rendering physical doors must distinguish
 its purpose. Geometry-changing post-processing
 mutates the supplied `FloorPlan`; opening generation and both scoring features do not.
 
-## Shared Public Export Inventory
-| `__version__` | Public export; see its feature contract above. |
-| `CandidateCirculationConfig` | Public export; see its feature contract above. |
-| `CandidateSearchConfig` | Public export; see its feature contract above. |
-| `FloorPlanQuantitiesConfig` | Public export; see its feature contract above. |
-| `PhysicalMetricsConfig` | Public export; see its feature contract above. |
-| `PressureSolverConfig` | Public export; see its feature contract above. |
-| `PreprocessingConfig` | Public export; see its feature contract above. |
-| `VentilationConfig` | Public export; see its feature contract above. |
-| `WallAnalysisConfig` | Public export; see its feature contract above. |
-| `CoreError` | Public export; see its feature contract above. |
-| `ExecutionError` | Public export; see its feature contract above. |
-| `InvalidConfigurationError` | Public export; see its feature contract above. |
-| `InvalidInputError` | Public export; see its feature contract above. |
-| `canonical_aspect_ratio` | Public export; see its feature contract above. |
-
-### `fpg_core` exports (8)
-
-| Export | Kind | Exact contract/value | Coverage |
-|---|---|---|---|
-| `__version__` | constant/type alias | `'0.3.0'` | Documented in the corresponding feature/shared section. |
-| `BuildableSpaceConfig` | dataclass/contract | `(active_profile: 'SetbackProfile', usable_land_constraints: 'UsableLandConstraints', validation_limits: 'ValidationLimits') -> None` | BuildableSpaceConfig(active_profile: 'SetbackProfile', usable_land_constraints: 'UsableLandConstraints', validation_limits: 'ValidationLimits') |
-| `CandidateSearchConfig` | dataclass/contract | `(trial_count: 'int' = 500, max_grid_node_count: 'int' = 250000, random_seed: 'int \| None' = None) -> None` | Reusable controls for how Candidate Search performs a search. |
-| `FpgCoreConfig` | dataclass/contract | `(schema_version: 'int', project_units_per_meter: 'int', buildable_space: 'BuildableSpaceConfig', preprocessing: 'PreprocessingConfig', candidate_search: 'CandidateSearchConfig', candidate_scoring: 'CandidateScoringConfig', floor_plan_solver: 'ProfileCatalog', post_processing: 'PostProcessingProfile', openings: 'OpeningGenerationProfile', floor_plan_scoring: 'FloorPlanScoringConfig') -> None` | FpgCoreConfig(schema_version: 'int', project_units_per_meter: 'int', buildable_space: 'BuildableSpaceConfig', preprocessing: 'PreprocessingConfig', candidate_search: 'CandidateSearchConfig', candidate_scoring: 'CandidateScoringConfig', floor_plan_solver: 'ProfileCatalog', post_processing: 'PostProcessingProfile', openings: 'OpeningGenerationProfile', floor_plan_scoring: 'FloorPlanScoringConfig') |
-| `FpgCoreConfigError` | exception | `constructor has no separately inspectable signature` | Documented in the corresponding feature/shared section. |
-| `PreprocessingConfig` | dataclass/contract | `(room_count_rules: 'tuple[RoomCountRule, ...]', supported_aspect_ratios: 'tuple[AspectRatioRule, ...]', room_sizes: 'tuple[RoomSizeReference, ...]', room_relations: 'tuple[RoomRelationReference, ...]', mandatory_room_types: 'tuple[RoomType, ...]', floor_area_buffer: 'float', hallway_area_buffer: 'float', max_hallway_room_count: 'int', hallway_min_width: 'float', candidate_search_grid_spacing: 'int', default_room_size: 'str', max_aspect_residual_units: 'float', min_aspect_ratio: 'float' = 0.5, max_aspect_ratio: 'float' = 2.0, room_size_strategy: 'RoomSizeSelectionStrategy' = <RoomSizeSelectionStrategy.MAJORITY: 'majority'>, size_normalization_exclusions: 'tuple[RoomType, ...]' = (<RoomType.HALLWAY: 'hallway'>,), excess_attached_bathrooms: 'ExcessAttachedBathroomPolicy' = <ExcessAttachedBathroomPolicy.REJECT: 'reject'>) -> None` | PreprocessingConfig(room_count_rules: 'tuple[RoomCountRule, ...]', supported_aspect_ratios: 'tuple[AspectRatioRule, ...]', room_sizes: 'tuple[RoomSizeReference, ...]', room_relations: 'tuple[RoomRelationReference, ...]', mandatory_room_types: 'tuple[RoomType, ...]', floor_area_buffer: 'float', hallway_area_buffer: 'float', max_hallway_room_count: 'int', hallway_min_width: 'float', candidate_search_grid_spacing: 'int', default_room_size: 'str', max_aspect_residual_units: 'float', min_aspect_ratio: 'float' = 0.5, max_aspect_ratio: 'float' = 2.0, room_size_strategy: 'RoomSizeSelectionStrategy' = <RoomSizeSelectionStrategy.MAJORITY: 'majority'>, size_normalization_exclusions: 'tuple[RoomType, ...]' = (<RoomType.HALLWAY: 'hallway'>,), excess_attached_bathrooms: 'ExcessAttachedBathroomPolicy' = <ExcessAttachedBathroomPolicy.REJECT: 'reject'>) |
-| `validate_fpg_core_config` | function | `validate_fpg_core_config(config: 'FpgCoreConfig') -> 'None'` | Documented in the corresponding feature/shared section. |
-| `canonical_aspect_ratio` | function | `canonical_aspect_ratio(value: 'float', rules: 'tuple[AspectRatioRule, ...]', *, tolerance: 'float' = 1e-06) -> 'float \| None'` | Documented in the corresponding feature/shared section. |
-
+## Shared Domain Export Inventory
 
 ### `fpg_core.domain` exports (69)
 

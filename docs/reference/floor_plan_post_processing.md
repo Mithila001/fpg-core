@@ -14,7 +14,8 @@ profile.
 ```python
 post_process_floor_plan(
     request: PostProcessingRequest,
-    *, registry: ProcessorRegistry | None = None,
+    *, config: FloorPlanPostProcessingConfig,
+    registry: ProcessorRegistry | None = None,
     include_details: bool = False,
 ) -> PostProcessingExecution
 ```
@@ -26,7 +27,7 @@ It also exports every built-in processor configuration class.
 
 ## Inputs
 
-`PostProcessingRequest(floor_plan, config, specification=None)`. The plan boundary
+`PostProcessingRequest(floor_plan, specification=None)`. The plan boundary
 and room polygons must be canonical, rooms must have unique IDs and names, standard
 rooms may not overlap or leave the floor, parent/redirect/opening references must be
 valid, and identity redirects must be acyclic. The specification is optional context
@@ -37,13 +38,14 @@ Post-processing does not inherit or revalidate solver constraints.
 ## Configuration
 
 - `FloorPlanPostProcessingConfig(name, processors, numeric=NumericPolicy(),
-  reject_existing_openings=True)`. `PostProcessingProfile` is a compatibility alias.
+  reject_existing_openings=True)`.
 - `NumericPolicy(tolerance=1e-6, grid_size=1.0)` requires positive values. Tolerance
   controls geometric comparisons/validation; grid size is the default snap interval.
 - Each `ProcessorUse(processor_id, config, required=False,
   validate_after=False)` must resolve in the registry, use the processor's exact
   config type, appear once, and follow prerequisites. A required failure terminates
-  the profile; `validate_after` checks the mutated plan immediately.
+  the profile; `validate_after` checks the mutated plan immediately. The two flags
+  and `reject_existing_openings` require boolean values.
 - The built-in profile uses `remove_placeholder_rooms`, `grid_snap`,
   `veranda_expansion`, `wall_extension`, `exterior_boundary_regularization`,
   `hallway_merge`, and `rectilinear_simplification` in that order.
@@ -228,7 +230,6 @@ Post-processing uses structured processor outcomes rather than a separate warnin
 | `PostProcessingDetails` | `executions` |
 | `PostProcessingError` | exception | `constructor has no separately inspectable signature` | Base error for the standalone post-processing component. |
 | `PostProcessingExecution` | constant/type alias | `_GenericAlias instance` | Documented in the corresponding feature/shared section. |
-| `PostProcessingProfile` | dataclass/contract | `(name: 'str', processors: 'tuple[ProcessorUse, ...]', numeric: 'NumericPolicy' = <factory>, reject_existing_openings: 'bool' = True) -> None` | Complete reusable configuration for floor-plan post-processing. |
 | `PostProcessingRequest` | `floor_plan`, `specification` |
 | `PostProcessingResult` | `status`, `floor_plan`, `failure` |
 | `ProcessingFailure` | `code`, `message`, `processor_id` |

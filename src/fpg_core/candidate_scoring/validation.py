@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import math
 
+from ..config_decode import is_finite_number
 from .config import EvaluatorRule, ScoringConfig
 from .exceptions import (
     EvaluatorContractError,
@@ -36,6 +37,8 @@ def validate_scoring_config(
     config: ScoringConfig,
     registry: EvaluatorRegistry,
 ) -> None:
+    if type(config.fail_fast_on_critical_failure) is not bool:
+        raise ScoringConfigurationError("fail_fast_on_critical_failure must be a boolean.")
     seen_keys: set[str] = set()
     enabled_quality_weight = 0.0
 
@@ -89,9 +92,18 @@ def _validate_rule(rule: EvaluatorRule) -> None:
     if not str(rule.key).strip():
         raise ScoringConfigurationError("Evaluator key cannot be empty.")
 
-    if not math.isfinite(rule.weight) or rule.weight < 0:
+    if type(rule.enabled) is not bool:
+        raise ScoringConfigurationError(f"Evaluator '{rule.key}' enabled must be a boolean.")
+    if type(rule.order) is not int:
+        raise ScoringConfigurationError(f"Evaluator '{rule.key}' order must be an integer.")
+    if not is_finite_number(rule.weight) or rule.weight < 0:
         raise ScoringConfigurationError(
             f"Evaluator '{rule.key}' has an invalid weight: {rule.weight}."
+        )
+
+    if rule.minimum_score is not None and not is_finite_number(rule.minimum_score):
+        raise ScoringConfigurationError(
+            f"Evaluator '{rule.key}' minimum_score must be a finite number or None."
         )
 
     if rule.category is EvaluatorCategory.CRITICAL:

@@ -8,6 +8,35 @@ from types import UnionType
 from typing import Any, Literal, Union, get_args, get_origin, get_type_hints
 
 
+def is_finite_number(value: object) -> bool:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    try:
+        return isfinite(value)
+    except OverflowError:
+        return False
+
+
+def validate_portable_settings(value: object) -> None:
+    if value is None or type(value) in (str, bool, int):
+        return
+    if type(value) is float:
+        if not isfinite(value):
+            raise ValueError("Configuration numbers must be finite")
+        return
+    if isinstance(value, Mapping):
+        if any(not isinstance(key, str) for key in value):
+            raise TypeError("Configuration object keys must be strings")
+        for item in value.values():
+            validate_portable_settings(item)
+        return
+    if isinstance(value, (list, tuple)):
+        for item in value:
+            validate_portable_settings(item)
+        return
+    raise TypeError(f"Unsupported configuration setting: {type(value).__name__}")
+
+
 def decode_dataclass(model: type, payload: object):
     if not is_dataclass(model) or not isinstance(payload, Mapping):
         raise TypeError(f"Expected an object for {model.__name__}")
@@ -76,7 +105,7 @@ def _decode(annotation: Any, value: Any):
             raise TypeError(f"Expected {annotation.__name__}")
         return value
     if annotation is float:
-        if type(value) not in (int, float) or not isfinite(value):
+        if type(value) not in (int, float) or not is_finite_number(value):
             raise TypeError("Expected a finite number")
         return float(value)
     if annotation is str:

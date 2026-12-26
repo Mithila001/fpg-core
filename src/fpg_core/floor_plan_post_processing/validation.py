@@ -25,6 +25,11 @@ def validate_grid_alignment(floor_plan: FloorPlan, *, grid_size: float, toleranc
 def validate_config(config: FloorPlanPostProcessingConfig) -> None:
     if not config.name.strip():
         raise ConfigurationError("configuration name cannot be empty")
+    if type(config.reject_existing_openings) is not bool or any(
+        type(use.required) is not bool or type(use.validate_after) is not bool
+        for use in config.processors
+    ):
+        raise ConfigurationError("reject_existing_openings, required, and validate_after must be booleans")
     if not math.isfinite(config.numeric.tolerance) or config.numeric.tolerance <= 0:
         raise ConfigurationError("geometry tolerance must be positive")
     if not math.isfinite(config.numeric.grid_size) or config.numeric.grid_size <= 0:

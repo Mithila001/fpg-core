@@ -51,6 +51,19 @@ surface.
 
 Optional package-wide aggregation is documented in [shared contracts](reference/shared_contracts.md#package-wide-aggregate-configuration).
 
+## Getting started
+
+1. Define a parcel polygon and its entry road, then provide your setback profile
+   and validation limits to calculate the buildable envelope. If you need a
+   rectangular floor envelope, pass both returned land objects to the usable-land
+   operation with your minimum width and length. [Parcel example](reference/buildable_land.md#usage-example), [usable-land example](reference/usable_land.md#usage-example).
+2. Supply room requirements as a typed `PreprocessingRequest` or decode a preset
+   or your own requirement document. Choose floor limits that fit your selected
+   envelope and keep the request's lengths in one project unit. [Requirements](reference/requirements.md), [typed preprocessing example](reference/floor_plan_preprocessing.md#usage-example).
+3. Choose the operations your application needs from the feature index. Pass
+   each operation its feature configuration, then consume the returned payload
+   and check any feature-specific status before handing it onward. [Feature documentation](#feature-documentation-index), [execution results](#execution-envelopes).
+
 ## Global Units and Geometry Conventions
 
 - The package does not impose metres, feet, or another physical unit. All coordinates,
@@ -60,6 +73,8 @@ Optional package-wide aggregation is documented in [shared contracts](reference/
 - Points use Cartesian `(x, y)` coordinates. `Polygon.points` is the ordered boundary;
   feature validators state when closure, orientation, convexity, rectilinearity, or
   grid alignment is required.
+- In the local floor-plan frame, x increases rightward and y increases from
+  front to back. For screen diagrams with front at the bottom, flip y when drawing.
 - Solver `coordinate_scale` values convert project coordinates into integer CP-SAT
   units. Larger scales preserve more fractional precision and increase model size.
 - `RoomId`, `OpeningId`, `EvaluatorKey`, and `GroupKey` are `NewType` string identities:
@@ -74,8 +89,7 @@ Features returning `FeatureExecution[TResult, TDetails]` return `result`,
 `details`, and `metadata`. `metadata` is
 `ExecutionMetadata(include_details: bool, duration_seconds: float)`. The
 `include_details` argument controls collection of optional diagnostics and detail
-payloads; it does not change the result type. Candidate Scoring returns its scoring
-result directly and uses the same boolean to control evaluator detail collection.
+payloads; it does not change the result type.
 `details` is `None` when `include_details=False`; it contains feature-specific
 diagnostics when enabled. `metadata` always records the flag and elapsed time.
 
@@ -91,9 +105,9 @@ active P-03-A `research-default` profile after room sizing compilation: initial,
 refinement A, and refinement B solver limits are 3, 5, and 4 seconds; opening
 generation is limited to 5 seconds. P-03-A's 20-second initial limit is a consumer
 execution override and is not part of the Core default. The authored document
-contains preprocessing, constraint, post-processing, evaluation, opening and
-ventilation settings. `compiled_generation_document()` resolves derived sizing
-and cross-stage values. Consumers own orchestration budgets and retries.
+contains preprocessing, solver constraints, post-processing, final scoring and
+shared generation policies. The scoring section includes settings for its
+natural ventilation evaluator. Consumers own orchestration budgets and retries.
 
 `compiled_generation_document(document)` compiles a fresh copy of an authored
 document, including room sizing and cross-stage dimensional requirements.
@@ -104,28 +118,48 @@ buildable-space policy is required because it belongs to the consumer.
 complete snapshot of effective aggregate settings, including candidate scoring,
 quantities, ventilation, metrics, and wall analysis. Candidate circulation is
 `None` unless the consumer supplies a policy. `configuration_to_document(config)`
-serializes that snapshot, and `decode_fpg_core_config_snapshot(document)` restores
+serializes a typed aggregate to a snapshot, and `decode_fpg_core_config_snapshot(document)` restores
 it. `decode_fpg_core_config` also recognizes snapshots by their `schema_version`;
 the two document contracts remain distinct because authored generation policies
 contain values that are compiled into derived settings. `decode_configuration_document`
 supports typed feature configs and delegates `FpgCoreConfig` snapshots to the
-aggregate decoder. Documents use JSON-compatible dictionaries, arrays, scalar
-values, and enum string values; unknown or malformed fields are rejected.
+aggregate decoder. The snapshot requires every top-level section and uses
+JSON-compatible dictionaries, arrays, scalars, and enum values. Individual
+feature decoders enforce their own field and settings contracts.
+
+This example uses `profile` and `config.validation_limits` from the
+[Buildable Land example](reference/buildable_land.md#usage-example).
 
 ```python
 from fpg_core import (
+    BuildableSpaceConfig,
     decode_fpg_core_config_snapshot,
+    decode_requirement_document,
     default_fpg_core_config_document,
+    requirement_document,
 )
+from fpg_core.domain import UsableLandConstraints
+from fpg_core.floor_plan_preprocessing import prepare_generation_input
 
+buildable_space = BuildableSpaceConfig(
+    profile, UsableLandConstraints(30, 40, 1, 1000), config.validation_limits
+)
 document = default_fpg_core_config_document(buildable_space)
-document["candidate_search"]["trial_count"] = 80
-config = decode_fpg_core_config_snapshot(document)
+document["preprocessing"]["candidate_search_grid_spacing"] = 4
+effective = decode_fpg_core_config_snapshot(document)
+request = decode_requirement_document(
+    requirement_document("average"), config=effective.preprocessing
+)
+prepared = prepare_generation_input(request, config=effective.preprocessing).result
 ```
 
-The generic decoder rejects models with `Any`-typed settings because those need
-their feature registry decoder to restore setting types. Feature-specific
-configuration decoders remain the preferred way to customize a single feature.
+For typed Python customization, start from the feature's published constructor
+or default and use `dataclasses.replace` to edit frozen configs. For document
+customization, use the feature decoder when settings depend on evaluator,
+processor, or constraint identifiers. Fully typed configs can use
+`decode_configuration_document`. The catalog and shared contracts list the
+available routes and identify the source of each effective default.
+[Configuration catalog](reference/configuration.md), [configuration ownership](reference/shared_contracts.md#package-wide-aggregate-configuration).
 
 Core also packages the P-03-A Full and Average room requirement documents; see
 the [requirement document reference](reference/requirements.md).
@@ -308,28 +342,27 @@ surfaces; consumers may catch the documented feature-root base class.
 | Feature | Public default/profile | Exact role and important values |
 |---|---|---|
 | Candidate Scoring | `create_default_config()` | enables zone suitability, exterior clearance, circulation quality, spatial occupancy, and functional group purity, each with weight 1.0; spatial distribution is disabled |
-| Floor Plan Solver | `DEFAULT_PROFILES`; three named constants | packaged generation defaults: `initial_generation` 3 s, `refinement_a` 5 s, `refinement_b` 4 s; initial uses optional candidate hints, refinements require an existing plan. All use coordinate scale 1 and have the configured hard/soft rules documented in the [solver reference](reference/floor_plan_solver.md). |
+| Floor Plan Solver | `DEFAULT_PROFILES`; three named constants | Packaged limits are 3 s for initial generation, 5 s for refinement A, and 4 s for refinement B. Initial generation uses seed source `none`; refinements require an existing plan. [Solver profiles](reference/floor_plan_solver.md#built-in-profile-construction). |
 | Post-Processing | `INITIAL_GENERATION_PROFILE` | packaged processor order, numeric tolerance/grid, room-type policies and opening rejection behavior are documented in the [post-processing reference](reference/floor_plan_post_processing.md). |
 | Openings | `DEFAULT_OPENING_CONFIG` / `DEFAULT_OPENING_PROFILE` | packaged name `ma1-openings-v2`; features `interior_doors`, `exterior_doors`, `windows`; room access, entrance, connection and placement policies; 5 s, one worker, seed 0 |
-| Floor Plan Scoring | `DEFAULT_FLOOR_PLAN_SCORING_CONFIG` / `DEFAULT_SCORING_PROFILE` | critical group: geometry integrity, enclosed voids, inward recess, each threshold 100; functional group: room size consistency, room relationship quality, floor traffic quality, living room balance, and bedroom quality. Natural ventilation is registered but remains opt-in; see the [scoring reference](reference/floor_plan_scoring.md#natural-ventilation-evaluator) |
+| Floor Plan Scoring | `DEFAULT_FLOOR_PLAN_SCORING_CONFIG` / `DEFAULT_SCORING_PROFILE` | Four strict critical gates followed by architectural quality, including traffic, private-zone quality and natural ventilation. [Effective scoring defaults](reference/floor_plan_scoring.md#effective-default-scoring-config). |
 
-Buildable Land, Usable Land, Preprocessing, Candidate Search, and Candidate
-Circulation intentionally ship no universal jurisdiction/project profile. Their
-consumer supplies domain policy. Defaults shown in individual constructors are
-package defaults, not building-code recommendations.
+Buildable Land, Usable Land, and Candidate Circulation require consumer domain
+policy. Preprocessing supplies `default_preprocessing_config()`; Candidate
+Search supplies `CandidateSearchConfig()`. Defaults provide package baselines
+for project calibration.
 
 ## Compatibility Aliases and Legacy Surfaces
 
 | Compatibility name | Canonical surface | Behavioral difference / migration |
 |---|---|---|
-| `PreprocessingPolicy`, `PreprocessingReferenceData` | `PreprocessingConfig` | identical runtime class; use `PreprocessingConfig` in new code |
+| `PreprocessingPolicy` | `PreprocessingConfig` | identical runtime class |
 | `CandidateSearchSpaceSelection` | `CandidateGridSelection` | identical runtime class; search-space properties are derived views |
 | `CandidateSearchSpace` | `ResolvedCandidateGrid` | legacy origin/size/spacing description; execution requires the resolved grid |
 | circulation `TrafficClass` | `CirculationTrafficClass` | identical enum object |
 | circulation `GridNode` | `CirculationGridNode` | identical dataclass object |
-| `GenerationProfile` | `FloorPlanSolverConfig` | identical runtime class; request field is `config`, not the removed `profile` keyword |
+| `GenerationProfile` | `FloorPlanSolverConfig` | identical runtime class |
 | `ConstraintRegistry.validate_profile()` | `.validate_config()` | same validation; retained for source compatibility |
-| `PostProcessingProfile` | `FloorPlanPostProcessingConfig` | identical runtime class |
 | `OpeningGenerationProfile` | `FloorPlanOpeningsConfig` | identical type alias |
 | `DEFAULT_OPENING_PROFILE` | `DEFAULT_OPENING_CONFIG` | same object |
 | `ScoringProfile` | `FloorPlanScoringConfig` | identical runtime class |
@@ -342,7 +375,7 @@ The principal migration changes recorded for 0.3.0 are:
 | Previous use | Current use |
 |---|---|
 | Feature calls with `ExecutionMode` | Pass `include_details=True` to collect details; metadata records that boolean. |
-| `FloorPlanSolveRequest(profile=...)` | Use `FloorPlanSolveRequest(..., config=...)`; `FloorPlanSolveResult.profile_name` remains. |
+| `FloorPlanSolveRequest(profile=...)` | Pass `config=` to `generate_floor_plan` alongside the request. |
 | Post-processing coupled to solver config | Supply the shared generation specification and independent post-processing config. |
 | Named legacy exposure constraint settings | Use the generic exposure constraint with explicit `rules`; retired keys/settings are rejected. |
 | Consumer-owned saved profiles assumed to load in Core | Core exposes typed configs and documents, not saved-profile migration or persistence. Validate/recreate consumer-owned profiles against current public contracts. |
@@ -359,13 +392,13 @@ consumer configuration. Core does not automatically migrate consumer profiles.
 - [ ] Preserve room IDs, candidate grids, source-edge indexes, and identity redirects
   across compatible features.
 - [ ] Handle every returned status separately from raised exceptions.
-- [ ] Do not assume DEBUG details exist in PRODUCTION.
+- [ ] Pass `include_details=True` when you need optional diagnostics.
 - [ ] Respect mutation behavior: post-processing mutates its `FloorPlan`; opening
   generation returns a copy; scoring/search inputs are not mutated.
 - [ ] Set solver/search seeds and a single solver worker where repeatable tests matter.
 - [ ] Calibrate jurisdiction/domain parameters; package defaults are not regulations.
 
-Public root and domain exports are listed in [shared contracts](reference/shared_contracts.md#shared-public-export-inventory).
+Public root and domain exports are listed in [shared contracts](reference/shared_contracts.md).
 
 ## API Versioning and Compatibility
 

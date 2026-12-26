@@ -1,6 +1,8 @@
 # Floor-plan post-processing
 
-`post_process_floor_plan(PostProcessingRequest(floor_plan=..., config=..., specification=...), include_details=...)` runs a configured sequence of geometry processors. Unlike several other features, the supplied `FloorPlan` is the **working mutable object**.
+`post_process_floor_plan(PostProcessingRequest(floor_plan, specification), config=config)`
+runs a configured sequence of geometry processors on the supplied mutable
+`FloorPlan`.
 
 ## Pipeline and defaults
 
@@ -9,9 +11,10 @@
 1. `remove_placeholder_rooms` (required, validate after)
 2. `grid_snap` (required, validate after)
 3. `veranda_expansion`
-3. `wall_extension`
-4. `hallway_merge`
-5. `rectilinear_simplification`
+4. `wall_extension`
+5. `exterior_boundary_regularization`
+6. `hallway_merge`
+7. `rectilinear_simplification`
 
 The order matters; do not reorder processors based only on names. Each `ProcessorUse` specifies its typed config, `required` status, and `validate_after`. The profile also owns numeric tolerance/grid policy and whether existing openings are rejected. Geometry-changing profiles normally reject input plans with openings, so use post-processing **before** opening generation.
 
@@ -25,8 +28,7 @@ repair, but solver configuration and solver constraints are not inherited. See t
 
 - Successful processors can mutate the source plan. The pipeline snapshots before each processor, restoring on failure.
 - Required failure stops the pipeline; optional failure may let later processors continue. The result contains a structured `PipelineStatus`, floor plan, and optional failure.
-- `DEBUG` captures per-processor execution, timing, affected room IDs, identity redirects, failure, and rollback. Preserve identity redirects when merging hallways and removing placeholders.
-- `PostProcessingProfile` is a compatibility alias for `FloorPlanPostProcessingConfig`; prefer `config=` on requests.
+- `include_details=True` captures per-processor execution, timing, affected room IDs, identity redirects, failure, and rollback. Preserve identity redirects when merging hallways and removing placeholders.
 
 Custom `FloorPlanProcessor` implementations register through `ProcessorRegistry` and declare IDs, typed config, and prerequisites. Keep validators and rollback behavior aligned with every geometry-changing processor.
 

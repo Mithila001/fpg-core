@@ -1,20 +1,11 @@
 from __future__ import annotations
 
-from ..domain import RoomType
+from ..config_decode import decode_dataclass
 from ..generation_defaults import default_generation_document
 from .config import (
-    ExteriorBoundaryRegularizationConfig,
-    ExteriorStepPolicy,
     FloorPlanPostProcessingConfig,
-    GridSnapConfig,
-    HallwayMergeConfig,
     NumericPolicy,
-    PlaceholderRemovalConfig,
     ProcessorUse,
-    RectilinearSimplificationConfig,
-    VerandaExpansionConfig,
-    WallExtensionConfig,
-    WallExtensionRule,
 )
 from .processors import (
     ExteriorBoundaryRegularizationProcessor,
@@ -26,48 +17,35 @@ from .processors import (
 )
 from .processors.veranda_expansion import VerandaExpansionProcessor
 from .registry import ProcessorRegistry
+from .validation import validate_config
 
 
 # A named, reusable configuration preset. The "PROFILE" name is retained because
 # profiles are useful presets; the request itself exposes this value as ``config``.
 def decode_post_processing_profile(document) -> FloorPlanPostProcessingConfig:
-    def wall_extension(config):
-        options = dict(config)
-        options["rules"] = tuple(
-            WallExtensionRule(**{**rule, "room_type": RoomType(rule["room_type"])})
-            for rule in options.get("rules", ())
-        )
-        options["exterior_steps"] = tuple(
-            ExteriorStepPolicy(**step) for step in options.get("exterior_steps", ())
-        )
-        return WallExtensionConfig(**options)
-
-    constructors = {
-        "remove_placeholder_rooms": lambda config: PlaceholderRemovalConfig(),
-        "grid_snap": lambda config: GridSnapConfig(**config),
-        "veranda_expansion": lambda config: VerandaExpansionConfig(**config),
-        "wall_extension": wall_extension,
-        "exterior_boundary_regularization": lambda config: ExteriorBoundaryRegularizationConfig(**config),
-        "hallway_merge": lambda config: HallwayMergeConfig(**config),
-        "rectilinear_simplification": lambda config: RectilinearSimplificationConfig(),
-    }
-    return FloorPlanPostProcessingConfig(
-        name=document["name"],
-        processors=tuple(
+    registry = create_default_registry()
+    processors = []
+    for use in document["processors"]:
+        processor_id = use["processor_id"]
+        settings = use["config"]
+        if processor_id == "wall_extension":
+            settings = {"rules": (), "exterior_steps": (), **settings}
+        processors.append(
             ProcessorUse(
-                use["processor_id"], constructors[use["processor_id"]](use["config"]),
-                required=use["required"], validate_after=use["validate_after"],
+                processor_id,
+                decode_dataclass(registry.resolve(processor_id).config_type, settings),
+                required=use["required"],
+                validate_after=use["validate_after"],
             )
-            for use in document["processors"]
-        ),
-        numeric=NumericPolicy(**document["numeric"]),
+        )
+    config = FloorPlanPostProcessingConfig(
+        name=document["name"],
+        processors=tuple(processors),
+        numeric=decode_dataclass(NumericPolicy, document["numeric"]),
         reject_existing_openings=document["reject_existing_openings"],
     )
-
-
-INITIAL_GENERATION_PROFILE = decode_post_processing_profile(
-    default_generation_document()["post_processing"]
-)
+    validate_config(config)
+    return config
 
 
 def create_default_registry() -> ProcessorRegistry:
@@ -82,3 +60,8 @@ def create_default_registry() -> ProcessorRegistry:
             RectilinearSimplificationProcessor(),
         )
     )
+
+
+INITIAL_GENERATION_PROFILE = decode_post_processing_profile(
+    default_generation_document()["post_processing"]
+)

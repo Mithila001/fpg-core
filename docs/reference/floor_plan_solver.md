@@ -156,19 +156,19 @@ config.with_soft_constraints(*uses)
 
 The shipped default profiles enable:
 
-| Key | Exact built-in settings / behavior |
+| Key | Selected built-in settings and behavior |
 |---|---|
 | `aspect_ratio` | min `0.60`, max `1.80`; hallways excluded from this rule; garage override `0.45..0.70`; veranda override `1.20..3.50` |
 | `room_relations` | enforces `HARD` specification relations; `minimum_overlap=10` |
 | `attached_bathroom_pairing` | minimum shared wall `10`; attached-bathroom type paired with bedroom type |
-| `minimum_coverage` | `ratio=0.6` |
+| `minimum_coverage` | Compiled `ratio=0.8` from `generation_policy.minimum_coverage_ratio` |
 | `hallway_connectivity` | `minimum_overlap=10`; hallway type must touch an anchor type and a non-hallway/non-anchor destination; default anchor is living room |
-| `hallway_dimensions` | corridor width is `10..10`; long dimension is capped at half the non-hallway room span, configurable by orientation; optional `maximum_length` adds an absolute cap |
+| `hallway_dimensions` | Corridor width is `10..12` project units; the long dimension is capped at half the non-hallway room span, configurable by orientation. Optional `maximum_length` adds an absolute cap. |
 | `hallway_parallel_overlap` | projected overlap caps for same-orientation hallways: horizontal `40`, vertical `30` units, even when offset |
 | `hallway_shared_wall` | hallway pairs may touch/connect, but their collinear shared-wall overlap may not exceed `maximum_shared_wall=12.0` project units; corner-only contact has zero shared-wall length |
-| `exterior_wall_exposure` | Back exposure for at least one hallway or kitchen, full front and side exposure for garages, and full front exposure for verandas |
+| `exterior_wall_exposure` | Back exposure for at least one hallway or kitchen, front and side exposure for garages, front exposure for verandas, and exterior access for bedrooms, kitchens and bathrooms. Bathrooms cannot have front exposure. |
 | `living_room_front` | Full front exposure for living rooms when no veranda is supplied |
-| `front_wall_setback` | Maximum setback from the frontmost room wall: garage 10, veranda 5, living room 10 project units when no veranda is supplied |
+| `front_wall_setback` | Maximum setback from the frontmost room wall is 30 project units for a garage or veranda, and 10 for a living room when no veranda is supplied. |
 
 
 The generic `boundary_placement` rule remains available for explicit boundary placement. `front_anchor` is no longer registered. Exterior exposure means an unobstructed perpendicular path to the generation boundary; contact with that boundary is not required. Only rooms obstruct these paths. The hard back rule and soft kitchen rule require one continuous exposed segment of at least 10 project units in the default profiles. Veranda and living-room rules require the entire front wall; the living-room rule applies only when there is no veranda. Garage exposure is limited to the projections of its own walls, so the old adjacent-front-corner restriction no longer applies. Openings and post-processing use separate behavior and may not preserve these solver-stage exposure results.
@@ -506,10 +506,12 @@ resulting profiles. The no-argument `build_default_profiles()` and public profil
 constants instead load the packaged generation document: solver limits are 3,
 5, and 4 seconds, as listed in the [consumer guide](../API_GUIDE.md#built-in-defaults-and-profiles-reference).
 
-The shipped weights are all 1.0. Initial generation enables the seven core
-preferences from `room_relations` through `exterior_wall_exposure` in the table
-above. Refinement A adds `seed_stability`, and Refinement B also drops
-`floor_cluster_position`. The optional `room_center_line` is off in all three.
+Use `compiled_generation_document()["floor_plan_solver"]` to inspect each
+packaged stage's exact constraint settings and weights. Initial generation
+uses seed source `none`. Both refinements require an existing plan and enable
+`seed_stability`. `room_center_line` has weight zero in all three stages.
+Use `decode_solver_profiles(document)` on the compiled stage catalog after
+edits, or edit the typed profiles directly.
 
 ## Recommended values
 
@@ -671,7 +673,7 @@ This document targets the current repository source tree, including entries list
 
 ## Room zoning
 
-The registered `room_zoning` hard constraint is opt-in. Supply
+The packaged initial stage enables `room_zoning`. To configure it, supply
 `HardConstraintUse("room_zoning", {"enabled": True, "rules": [{"room_type": "kitchen", "prohibited": [0, 1, 2]}]})`.
 Room types are unique `RoomType` values and prohibited cells are unique integers
 from 0 to 8; all nine cannot be prohibited. Missing room types are unrestricted.
@@ -680,8 +682,8 @@ from 0 to 8; all nine cannot be prohibited. Missing room types are unrestricted.
 and `ALL_ZONES` expose the grid. Rows run from front (0) to back (2), columns
 from left (0) to right (2). Equal thirds use the prepared floor dimensions.
 Boundaries belong to the cell on their back/right side. Only the room center is
-constrained, so its walls can extend into prohibited cells. Add the constraint
-only to the stages that should enforce it; built-in profiles do not enable it.
+constrained, so its walls can extend into prohibited cells. Add it to any
+additional stages that should enforce it.
 
 | Export | Contract |
 |---|---|

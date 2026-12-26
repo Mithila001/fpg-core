@@ -14,6 +14,7 @@ required door-network access, and door placement priorities are consumer-configu
 generate_openings(
     request: OpeningGenerationRequest,
     *,
+    config: FloorPlanOpeningsConfig,
     registry: OpeningFeatureRegistry | None = None,
     include_details: bool = False,
 ) -> OpeningGenerationExecution
@@ -28,7 +29,6 @@ for `FloorPlanOpeningsConfig` and `DEFAULT_OPENING_CONFIG`.
 ```python
 OpeningGenerationRequest(
     floor_plan: FloorPlan,
-    config: FloorPlanOpeningsConfig,
 )
 ```
 

@@ -6,8 +6,7 @@
 
 Scores completed room geometry against its generation specification and returns a
 0..100 quality score plus structured findings. Critical geometry checks remain hard
-gates. The default functional scoring uses room-size consistency, room relationship
-quality, living-room balance and bedroom quality.
+gates. The packaged profile enables architectural quality and natural ventilation.
 
 Physical measurements are supplied by [Geometry Analysis](geometry_analysis.md); scoring retains specification validation, tolerances, evaluation and diagnostic payloads. Proximity uses boundary distance, while clustering uses centroid distance.
 
@@ -15,20 +14,23 @@ Physical measurements are supplied by [Geometry Analysis](geometry_analysis.md);
 
 ```python
 score_floor_plan(
-    scoring_input: FloorPlanScoringInput,
+    scoring_input: FloorPlanScoringRequest,
     *,
+    config: FloorPlanScoringConfig,
     registry: EvaluatorRegistry | None = None,
     include_details: bool = False,
 ) -> FloorPlanScoringExecution
 
 create_default_config() -> FloorPlanScoringConfig
+decode_scoring_config(document) -> FloorPlanScoringConfig
 create_default_registry() -> EvaluatorRegistry
 validate_scoring_input(floor_plan: FloorPlan, specification: FloorPlanGenerationSpec) -> None
 validate_scoring_config(config: FloorPlanScoringConfig) -> None
 diagnose_skipped_evaluators(
-    scoring_input: FloorPlanScoringInput,
+    scoring_input: FloorPlanScoringRequest,
     official: FloorPlanScoringExecution,
     *,
+    config: FloorPlanScoringConfig,
     registry: EvaluatorRegistry | None = None,
 ) -> tuple[EvaluatorDiagnostic, ...]
 
@@ -43,10 +45,9 @@ create_default_profile() -> ScoringProfile
 ## Inputs
 
 ```python
-FloorPlanScoringInput(
+FloorPlanScoringRequest(
     floor_plan: FloorPlan,
     specification: FloorPlanGenerationSpec,
-    config: FloorPlanScoringConfig,
 )
 ```
 
@@ -88,9 +89,10 @@ FloorPlanScoringConfig(
 )
 ```
 
-An enabled critical evaluator requires a `minimum_score` in `0..100`; non-critical
-evaluators must not define one. Enabled group/evaluator weights must be finite and
-positive. Keys must be unique, each enabled group must have an enabled evaluator, and
+Every critical evaluator requires a finite numeric `minimum_score` in `0..100`.
+Other evaluators use `None`. Group and evaluator `enabled` fields are booleans,
+`order` values are integers, and weights are finite positive numbers. Numeric
+controls exclude booleans. Keys must be unique, each enabled group must have an enabled evaluator, and
 one enabled `critical` group acts as the gate before later groups.
 
 Built-in group keys are `critical`, `functional`, `aesthetic`, and `extra`.
@@ -126,11 +128,8 @@ available to custom configurations.
 
 ## Natural ventilation evaluator
 
-`natural_ventilation` is registered as an independent functional evaluator, but
-it is not present in `DEFAULT_FLOOR_PLAN_SCORING_CONFIG` and is not run by the
-ordinary generation or scoring defaults. Registering it makes it available to
-custom profiles and direct evaluator calls; it does not change existing score
-allocations or gates.
+`natural_ventilation` is enabled in the packaged profile. Its settings include
+physical preparation, pressure solver, physical metrics, and wall analysis configs.
 
 The evaluator runs the standalone eight-direction physical analysis once, then
 scores its age-based equivalent ACH results. Physical airflow and source tracing
@@ -322,38 +321,24 @@ calculations. The scorer also adjusts impossible thresholds using the supplied
 room specifications; sharing default values does not guarantee identical scores
 or automatically synchronize custom rules.
 
-## Exact default scoring config
+## Effective default scoring config
 
-`DEFAULT_FLOOR_PLAN_SCORING_CONFIG` / `create_default_config()` contains two groups:
+`create_default_config()` and `DEFAULT_FLOOR_PLAN_SCORING_CONFIG` use the packaged
+`floor_plan_scoring` section. `critical_gates_only` is enabled. Geometry integrity,
+enclosed voids, inward recess, and exterior exposure compliance must each score
+100. The functional group combines exterior shape, room size, architectural
+relationships and traffic, private zones, living space, room placement, and
+natural ventilation. The configured weights are normalized over applicable
+evaluators.
 
-```text
-critical   order=10, weight=1.0
-functional order=20, weight=1.0
-```
-
-Critical evaluators, all requiring score `100`:
-
-| Evaluator | Order | Exact settings |
-|---|---:|---|
-| `geometry_integrity` | 10 | tolerance `1e-6` |
-| `enclosed_voids` | 30 | area tolerance `1e-6` |
-| `inward_recess` | 40 | maximum depth-to-width ratio `1.0`, minimum width `10` project units, maximum levels and branches `1`, tolerance `1e-6` |
-
-Functional evaluators:
-
-| Evaluator | Order | Weight | Exact settings |
-|---|---:|---:|---|
-| `room_size_consistency` | 10 | `2.0` | exact rules listed above |
-| `room_relationship_quality` | 20 | `1.0` | four configurable distance rules |
-| `floor_traffic_quality` | 25 | `1.0` | clearance `3`, distance and detour weights `0.8` and `0.2` |
-| `living_room_balance` | 30 | `1.0` | maximum excess ratio `2.0` |
-| `bedroom_quality` | 40 | `1.0` | area compliance weight `3.0`, consistency weight `1.0`, full spread penalty ratio `0.5`, maximum spread penalty `40.0` |
-
-Living-room balance penalizes combined living area exceeding the combined area of
-other rooms. Bedroom quality scores bedroom area compliance and area spread.
-Both are non-critical, and are not applicable when their room type is absent.
-Bedroom spread is also evaluated by room-size consistency, so it can affect both
-scores. Saved consumer profiles receive these rules in revision 6.
+Inspect `default_generation_document()["floor_plan_scoring"]` for exact order,
+weights, thresholds, and settings. Edit the document and call this feature's
+`decode_scoring_config(document)` to restore typed settings and validate the
+profile. In Python, use `dataclasses.replace` on the configuration and selected
+`EvaluatorRule` entries. A rule runs when it and its group are enabled, subject to
+the critical gate and evaluator applicability. Floor Traffic Quality and the
+standalone room-size consistency, living-room balance, and bedroom quality
+evaluators are available in the built-in registry.
 
 ## Floor Traffic Quality
 
@@ -466,11 +451,8 @@ official findings.
 
 ## Recommended values
 
-Use `create_default_config()` as the canonical baseline. The three critical checks are
-strict 100-point gates. The default functional allocation gives
-`room_size_consistency` twice the configured weight of each other functional evaluator before
-normalization. Treat the built-in room-size ratios as package preferences that can be
-replaced by project-specific values.
+Use `create_default_config()` for the [effective scoring defaults](#effective-default-scoring-config).
+Room-size ratios can be replaced with project-specific values.
 
 ## Outputs
 
@@ -538,6 +520,8 @@ If no critical evaluator is applicable, the manager raises `EvaluatorExecutionEr
 
 ## Usage example
 
+This example uses `rectangle` from the [reusable fixtures](../API_GUIDE.md#reusable-example-fixtures).
+
 ```python
 from fpg_core.domain import FloorPlan, FloorPlanRoom, FloorPlanGenerationSpec, FloorSpec, RoomId, RoomSizeSpec, RoomSpec, RoomType
 from fpg_core.floor_plan_openings import DEFAULT_OPENING_CONFIG, OpeningGenerationRequest, generate_openings
@@ -572,10 +556,9 @@ score = execution.result.total_score
 
 ## Important behavioral notes
 
-Scoring does not mutate the plan or generation specification. Floor Traffic Quality uses openings to find walking paths. The old `FloorPlanScoringInput(..., profile=...)`
-constructor form is no longer valid; use `config=`. Compatibility profile helper names
-remain available only as aliases for the configuration object/helper.
-
+Scoring preserves the plan and generation specification. Traffic, privacy, and
+ventilation evaluators use finalized openings. Pass the policy as `config=` on
+the operation.
 
 ## Warnings / diagnostics
 
@@ -603,7 +586,7 @@ Floor-plan scoring uses structured `ScoreFinding` values instead of free-form wa
 | `FloorTrafficRule` | `source_type`, `target_type` |
 | `ROOM_RELATIONSHIP_QUALITY_KEY` | constant/type alias | `'room_relationship_quality'` | Built-in functional evaluator key. |
 | `LIVING_ROOM_BALANCE_KEY` | constant/type alias | `'living_room_balance'` | Documented in the corresponding feature/shared section. |
-| `NATURAL_VENTILATION_KEY` | constant/type alias | `'natural_ventilation'` | Registered functional evaluator key; not enabled in the default profile. |
+| `NATURAL_VENTILATION_KEY` | constant/type alias | `'natural_ventilation'` | Functional evaluator key, enabled in the packaged profile. |
 | `ROOM_SIZE_CONSISTENCY_KEY` | constant/type alias | `'room_size_consistency'` | Stable key for the configurable room-size consistency evaluator. |
 | `BedroomQualityEvaluator` | class/interface/registry | `()` | Documented in the corresponding feature/shared section. |
 | `BedroomQualitySettings` | `area_compliance_weight`, `consistency_weight`, `full_spread_penalty_ratio`, `maximum_spread_penalty` |
@@ -624,7 +607,6 @@ Floor-plan scoring uses structured `ScoreFinding` values instead of free-form wa
 | `FloorPlanScoringDetails` | `evaluator_results`, `findings` |
 | `FloorPlanScoringError` | exception | `constructor has no separately inspectable signature` | Base exception for the floor-plan scoring package. |
 | `FloorPlanScoringExecution` | constant/type alias | `_GenericAlias instance` | Documented in the corresponding feature/shared section. |
-| `FloorPlanScoringInput` | dataclass/contract | `(floor_plan: 'FloorPlan', specification: 'FloorPlanGenerationSpec', config: 'FloorPlanScoringConfig') -> None` | Request-specific scoring data plus reusable scoring configuration. |
 | `FloorPlanScoringResult` | `total_score`, `passed_critical`, `critical_failure`, `group_results`, `evaluator_results` |
 | `GeometryIntegrityEvaluator` | class/interface/registry | `()` | Documented in the corresponding feature/shared section. |
 | `GeometryIntegritySettings` | `tolerance` |
@@ -642,7 +624,7 @@ Floor-plan scoring uses structured `ScoreFinding` values instead of free-form wa
 | `DEFAULT_VENTILATION_ROOM_RULES` | tuple/contract | `tuple of VentilationRoomRule` | Explicit eligible targets and excluded room types. |
 | `DirectionalRoomVentilationScore` | `wind_direction`, `weight`, `direction_status`, `age_based_ach`, `target_age_based_ach`, `score`, `meets_reliability_threshold`, `physical_metric_status`, `physical_metrics` |
 | `NaturalVentilationEvaluation` | `status`, `overall_score`, `importance_weighted_room_mean`, `weakest_room_score`, `weakest_room_id`, `eligible_room_count`, `rooms`, `analysis`, `scoring_config`, `findings` |
-| `NaturalVentilationEvaluator` | class/interface/registry | `()` | Registered functional evaluator; inactive in default scoring. |
+| `NaturalVentilationEvaluator` | class/interface/registry | `()` | Functional evaluator enabled in the packaged profile. |
 | `NaturalVentilationEvaluatorSettings` | `scoring_config`, `ventilation_config`, `solver_config`, `metrics_config`, `wall_analysis_config` |
 | `NaturalVentilationScoringConfig` | `room_rules`, `reliability_threshold`, `mean_directional_score_weight`, `worst_direction_score_weight`, `reliability_score_weight`, `weighted_room_mean_weight`, `weakest_room_weight`, `insufficient_renewal_score_threshold`, `source_attribution_fraction_threshold` |
 | `RoomVentilationEvaluation` | `room_id`, `room_type`, `eligible`, `target_age_based_ach`, `importance_weight`, `directional_scores`, `weighted_mean_directional_score`, `worst_direction_score`, `worst_direction`, `reliability_score`, `reliable_directions`, `unreliable_directions`, `unavailable_directions`, `score`, `complete`, `findings` |
@@ -675,31 +657,31 @@ Floor-plan scoring uses structured `ScoreFinding` values instead of free-form wa
 | `validate_scoring_config` | `config` |
 | `validate_scoring_input` | `floor_plan`, `specification` |
 
-| `ARCHITECTURAL_RELATIONSHIP_KEY` | constant/type alias | See [Opt-in architectural quality](#opt-in-architectural-quality). | architectural_room_relationship_quality |
-| `ARCHITECTURAL_TRAFFIC_KEY` | constant/type alias | See [Opt-in architectural quality](#opt-in-architectural-quality). | architectural_floor_traffic_quality |
-| `EXTERIOR_SHAPE_QUALITY_KEY` | constant/type alias | See [Opt-in architectural quality](#opt-in-architectural-quality). | exterior_shape_quality |
-| `LIVING_SPACE_QUALITY_KEY` | constant/type alias | See [Opt-in architectural quality](#opt-in-architectural-quality). | living_space_quality |
-| `ROOM_SIZE_QUALITY_KEY` | constant/type alias | See [Opt-in architectural quality](#opt-in-architectural-quality). | room_size_quality |
-| `ArchitecturalRelationshipEvaluator` | class/interface | See [Opt-in architectural quality](#opt-in-architectural-quality). | Size-aware proximity and clustering. |
+| `ARCHITECTURAL_RELATIONSHIP_KEY` | constant/type alias | See [Architectural and functional quality](#architectural-and-functional-quality). | architectural_room_relationship_quality |
+| `ARCHITECTURAL_TRAFFIC_KEY` | constant/type alias | See [Architectural and functional quality](#architectural-and-functional-quality). | architectural_floor_traffic_quality |
+| `EXTERIOR_SHAPE_QUALITY_KEY` | constant/type alias | See [Architectural and functional quality](#architectural-and-functional-quality). | exterior_shape_quality |
+| `LIVING_SPACE_QUALITY_KEY` | constant/type alias | See [Architectural and functional quality](#architectural-and-functional-quality). | living_space_quality |
+| `ROOM_SIZE_QUALITY_KEY` | constant/type alias | See [Architectural and functional quality](#architectural-and-functional-quality). | room_size_quality |
+| `ArchitecturalRelationshipEvaluator` | class/interface | See [Architectural and functional quality](#architectural-and-functional-quality). | Size-aware proximity and clustering. |
 | `ArchitecturalRelationshipSettings` | `relationships`, `reference_span`, `minimum_scale`, `maximum_scale` |
-| `ArchitecturalTrafficEvaluator` | class/interface | See [Opt-in architectural quality](#opt-in-architectural-quality). | Walking routes, coverage and private transit. |
+| `ArchitecturalTrafficEvaluator` | class/interface | See [Architectural and functional quality](#architectural-and-functional-quality). | Walking routes, coverage and private transit. |
 | `ArchitecturalTrafficSettings` | `routes`, `route_weight`, `interference_weight`, `private_coverage_zero_ratio`, `heatmap_cell_size`, `complete_bedroom_routes`, `hallway_utilization_weight` |
-| `ExteriorShapeQualityEvaluator` | class/interface | See [Opt-in architectural quality](#opt-in-architectural-quality). | Gradual footprint complexity and recess assessment. |
+| `ExteriorShapeQualityEvaluator` | class/interface | See [Architectural and functional quality](#architectural-and-functional-quality). | Gradual footprint complexity and recess assessment. |
 | `ExteriorShapeQualitySettings` | `preferred_recess_ratio`, `short_wall_length`, `significant_step`, `local_turn_allowance`, `preferred_excess_turns`, `zero_excess_turns`, `reference_span`, `preferred_perimeter_ratio`, `zero_perimeter_ratio`, `recess_weight`, `local_weight`, `overall_weight`, `perimeter_weight` |
-| `LivingSpaceQualityEvaluator` | class/interface | See [Opt-in architectural quality](#opt-in-architectural-quality). | Two-sided residential living-space allocation. |
+| `LivingSpaceQualityEvaluator` | class/interface | See [Architectural and functional quality](#architectural-and-functional-quality). | Two-sided residential living-space allocation. |
 | `LivingSpaceQualitySettings` | `minimum_share`, `maximum_share`, `zero_below_share`, `zero_above_share`, `living_balance_weight`, `hallway_balance_weight`, `preferred_hallway_ratio`, `zero_score_hallway_ratio` |
-| `RoomSizeQualityEvaluator` | class/interface | See [Opt-in architectural quality](#opt-in-architectural-quality). | Combined area compliance and relative-size quality. |
+| `RoomSizeQualityEvaluator` | class/interface | See [Architectural and functional quality](#architectural-and-functional-quality). | Combined area compliance and relative-size quality. |
 | `RoomSizeQualitySettings` | `relative`, `area_weight`, `relative_weight` |
 
-| `PRIVATE_ZONE_QUALITY_KEY` | constant/type alias | See [Opt-in architectural quality](#opt-in-architectural-quality). | private_zone_quality |
-| `PrivateZoneQualityEvaluator` | class/interface | See [Opt-in architectural quality](#opt-in-architectural-quality). | Independent cumulative room-exposure scoring. |
+| `PRIVATE_ZONE_QUALITY_KEY` | constant/type alias | See [Architectural and functional quality](#architectural-and-functional-quality). | private_zone_quality |
+| `PrivateZoneQualityEvaluator` | class/interface | See [Architectural and functional quality](#architectural-and-functional-quality). | Independent cumulative room-exposure scoring. |
 | `PrivateZoneQualitySettings` | `walking_clearance`, `dining_penalty`, `living_penalty`, `other_room_penalty` |
 
-| `EXTERIOR_EXPOSURE_COMPLIANCE_KEY` | constant/type alias | See [Opt-in architectural quality](#opt-in-architectural-quality). | exterior_exposure_compliance |
-| `ROOM_PLACEMENT_QUALITY_KEY` | constant/type alias | See [Opt-in architectural quality](#opt-in-architectural-quality). | room_placement_quality |
-| `ExteriorExposureComplianceEvaluator` | class/interface | See [Opt-in architectural quality](#opt-in-architectural-quality). | Binary exterior compliance with per-room findings. |
+| `EXTERIOR_EXPOSURE_COMPLIANCE_KEY` | constant/type alias | See [Architectural and functional quality](#architectural-and-functional-quality). | exterior_exposure_compliance |
+| `ROOM_PLACEMENT_QUALITY_KEY` | constant/type alias | See [Architectural and functional quality](#architectural-and-functional-quality). | room_placement_quality |
+| `ExteriorExposureComplianceEvaluator` | class/interface | See [Architectural and functional quality](#architectural-and-functional-quality). | Binary exterior compliance with per-room findings. |
 | `ExteriorExposureComplianceSettings` | `rear_minimum_length`, `bathroom_minimum_length`, `bedroom_minimum_length`, `kitchen_minimum_length`, `tolerance` |
-| `RoomPlacementQualityEvaluator` | class/interface | See [Opt-in architectural quality](#opt-in-architectural-quality). | Independent geometric placement preferences. |
+| `RoomPlacementQualityEvaluator` | class/interface | See [Architectural and functional quality](#architectural-and-functional-quality). | Independent geometric placement preferences. |
 | `RoomPlacementQualitySettings` | `kitchen_rear_fraction`, `dining_minimum_length`, `bathroom_front_setback`, `kitchen_weight`, `dining_weight`, `bathroom_weight` |
 
 Within one scoring execution the context lazily reuses directional exposure
