@@ -83,6 +83,9 @@ in Evaluation. The canvas toolbar can hide or restore all openings without
 changing the stored plan or evaluation overlays. Select an evaluator in the
 right panel.
 Void and exterior views highlight measured regions and wall-step clusters.
+Inward Recess colors passing regions and sections green and violations pink;
+its dashed entrance overlays, applied width and ratio limits, recess counts,
+section measurements and findings appear in the existing inspector.
 Traffic provides a selectable route view, aggregate heatmap and room coverage
 view. Private Zone Quality uses its own route selector, privacy-colored paths
 and per-trip room penalty breakdowns. The remaining evaluators retain the ordinary plan canvas and show

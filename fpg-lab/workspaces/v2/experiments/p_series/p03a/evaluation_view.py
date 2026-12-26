@@ -26,6 +26,12 @@ TRAFFIC = "architectural_floor_traffic_quality"
 PRIVACY = "private_zone_quality"
 EXTERIOR = "exterior_shape_quality"
 ROUTE_COLORS = ("#79d7a6", "#8cb9ff", "#f1cf76", "#c7a5fb", "#71cbd3", "#e6a2c4")
+RECESS_VIOLATIONS = {
+    "INWARD_RECESS_WIDTH_BELOW_MINIMUM": "width below minimum",
+    "INWARD_RECESS_DEPTH_TO_WIDTH_EXCEEDED": "depth-to-width ratio exceeded",
+    "INWARD_RECESS_TOO_MANY_LEVELS": "nesting limit exceeded",
+    "INWARD_RECESS_TOO_MANY_BRANCHES": "branch limit exceeded",
+}
 
 
 def evaluation_rows(case):
@@ -89,6 +95,52 @@ def evaluation_overlays(key, payload, routes=(), selected_route="all", selected_
             for ring in cluster["short_walls"]:
                 append(ring, "#f5b971", f"Short wall · cluster {i}", detail,
                        closed=False, line_width=3)
+    elif key == "inward_recess":
+        for i, recess in enumerate(payload.get("recesses") or (), 1):
+            region = recess.get("region") or {}
+            sections = recess.get("sections") or ()
+            codes = set(region.get("violation_codes") or ())
+            for section in sections:
+                codes.update(section.get("violation_codes") or ())
+            color = "#f38ba8" if codes else "#79d7a6"
+            reasons = ", ".join(
+                RECESS_VIOLATIONS.get(code, code.replace("_", " ").lower())
+                for code in sorted(codes)
+            )
+
+            def measurement(shape):
+                return (f"Width {shape.get('width', 0) / 10:.2f} m Â· "
+                        f"depth {shape.get('depth', 0) / 10:.2f} m Â· "
+                        f"area {shape.get('area', 0) / 100:.2f} mÂ² Â· "
+                        f"ratio {shape.get('depth_to_width_ratio', 0):.2f} Â· "
+                        f"level {shape.get('level', 0)}")
+
+            detail = measurement(region) + f" Â· {recess.get('branch_count', 0)} branches"
+            if reasons:
+                detail += f" Â· {reasons}"
+            for polygon in region.get("polygons") or ():
+                if polygon:
+                    append(polygon[0], color, f"Inward recess {i}", detail, fill_alpha="32")
+            append(recess.get("entrance"), color, f"Inward recess {i} entrance", detail,
+                   closed=False, line_width=2.5, dashed=True)
+            for section_index, section in enumerate(sections, 1):
+                section_codes = section.get("violation_codes") or ()
+                section_color = "#f38ba8" if section_codes else "#79d7a6"
+                section_detail = measurement(section)
+                if section_codes:
+                    section_detail += " Â· " + ", ".join(
+                        RECESS_VIOLATIONS.get(code, code.replace("_", " ").lower())
+                        for code in sorted(section_codes)
+                    )
+                for polygon in section.get("polygons") or ():
+                    if polygon:
+                        append(polygon[0], section_color,
+                               f"Recess {i} section {section_index}", section_detail,
+                               fill_alpha="58", line_width=2.5)
+                for entrance_index, entrance in enumerate(section.get("entrances") or (), 1):
+                    append(entrance, section_color,
+                           f"Recess {i} section {section_index} entrance {entrance_index}",
+                           section_detail, closed=False, line_width=2, dashed=True)
     elif key in (COMPLIANCE, PLACEMENT):
         for check in payload.get("checks", []):
             if selected_check is not None and check["id"] != selected_check:
@@ -364,6 +416,8 @@ class EvaluationView:
         legend = "Hover to inspect · Wheel to zoom · Drag to pan"
         if key == EXTERIOR:
             legend = "Yellow: acceptable recess · Pink: problematic recess / turns · Orange: short walls"
+        elif key == "inward_recess":
+            legend = "Green: passing recess / section · Pink: validation violation · Dashed: entrance"
         elif key == "enclosed_voids":
             legend = "Pink: enclosed void · Yellow: below area tolerance"
         elif key == COMPLIANCE:
@@ -416,6 +470,47 @@ class EvaluationView:
                     with ui.expansion("Recess measurements", value=False).props("dense").classes("w-full"):
                         for i, recess in enumerate(payload["recesses"], 1):
                             _item(f"Recess {i}", f"{recess['width']/10:.1f} × {recess['depth']/10:.1f} m · ratio {recess['ratio']:.2f}")
+            elif key == "inward_recess":
+                settings = payload.get("settings") or {}
+                if "minimum_width" in settings:
+                    _item("Minimum recess width", f"{settings['minimum_width'] / 10:.2f} m")
+                if "max_depth_to_width_ratio" in settings:
+                    _item("Maximum depth-to-width ratio", f"{settings['max_depth_to_width_ratio']:.3g}")
+                metrics = {metric["name"]: metric["value"] for metric in row.get("metrics", [])}
+                if "recess_count" in metrics:
+                    _item("Detected recesses", int(metrics["recess_count"]))
+                if "violating_recess_count" in metrics:
+                    _item("Violating recesses", int(metrics["violating_recess_count"]))
+                recesses = payload.get("recesses") or ()
+                if recesses:
+                    with ui.expansion("Recess measurements", value=True).props("dense").classes("w-full"):
+                        for i, recess in enumerate(recesses, 1):
+                            region = recess.get("region") or {}
+                            violated = bool(region.get("violation_codes")) or any(
+                                section.get("violation_codes")
+                                for section in recess.get("sections") or ()
+                            )
+                            _item(f"Recess {i}", "Violation" if violated else "Pass",
+                                  color="text-rose-300" if violated else "text-green-300")
+                            _item("Entrance width / depth",
+                                  f"{region.get('width', 0) / 10:.2f} m / "
+                                  f"{region.get('depth', 0) / 10:.2f} m")
+                            _item("Recess area", f"{region.get('area', 0) / 100:.2f} mÂ²")
+                            _item("Depth-to-width ratio",
+                                  f"{region.get('depth_to_width_ratio', 0):.3g}")
+                            _item("Nesting / branches",
+                                  f"{region.get('level', 0)} / {recess.get('branch_count', 0)}")
+                            for section_index, section in enumerate(recess.get("sections") or (), 1):
+                                section_violated = bool(section.get("violation_codes"))
+                                _item(
+                                    f"Section {section_index}",
+                                    f"{'Violation' if section_violated else 'Pass'} · "
+                                    f"{section.get('width', 0) / 10:.2f} × "
+                                    f"{section.get('depth', 0) / 10:.2f} m · "
+                                    f"ratio {section.get('depth_to_width_ratio', 0):.3g} · "
+                                    f"level {section.get('level', 0)}",
+                                    color="text-rose-300" if section_violated else "text-green-300",
+                                )
             elif key in (COMPLIANCE, PLACEMENT):
                 for check in payload.get("checks", []):
                     label = check["label"]
@@ -520,6 +615,10 @@ class EvaluationView:
                             _item("Unrelated transit", f"{room['private_transit_ratio']:.1%}", color="text-rose-300")
             with ui.expansion("Measurements", value=key in ("geometry_integrity", "enclosed_voids", "living_space_quality")).props("dense").classes("w-full"):
                 for metric in row.get("metrics", []):
+                    if key == "inward_recess" and metric["name"] in (
+                        "recess_count", "violating_recess_count"
+                    ):
+                        continue
                     _item(metric["name"].replace("_", " ").replace(".", " · "), _metric_value(metric))
             # Do not duplicate the large heatmap in another browser widget.
             raw = {**row, "visualization_payload": {k: v for k, v in payload.items() if k != "heatmap"}} if is_traffic else row

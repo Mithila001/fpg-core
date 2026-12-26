@@ -181,7 +181,7 @@ async def main_page(runtime, *, standalone=False):
         inward_minimum_score = ui.number("Minimum passing score", min=0, max=100, precision=0).props(
             "outlined dense"
         ).classes("w-full")
-        ui.label("Grid and zoning controls take precedence over the JSON values when saving.").classes("text-xs lab-muted")
+        ui.label("Grid, zoning, and evaluator controls take precedence over the JSON values when saving.").classes("text-xs lab-muted")
         profile_editor = ui.json_editor({"content": {"json": {}}}).classes(
             "nicegui-json-editor w-full h-[55vh]")
         profile_error = ui.label().classes("text-sm text-rose-300 whitespace-pre-wrap")

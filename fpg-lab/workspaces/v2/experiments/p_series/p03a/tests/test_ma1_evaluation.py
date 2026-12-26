@@ -66,6 +66,61 @@ def test_overlay_modes_are_independent():
     assert not evaluation_overlays(TRAFFIC, {"clearance": 3}, routes, "1")
 
 
+def test_inward_recess_overlays_distinguish_region_and_violating_section():
+    ring = [[10, 10], [10, 40], [30, 40], [30, 10], [10, 10]]
+    payload = {"recesses": [{
+        "region": {"polygons": [[ring]], "width": 20, "depth": 30,
+                   "depth_to_width_ratio": 1.5, "level": 1,
+                   "violation_codes": ["INWARD_RECESS_DEPTH_TO_WIDTH_EXCEEDED"]},
+        "entrance": [[10, 40], [30, 40]], "branch_count": 1,
+        "sections": [{"polygons": [[ring]], "width": 5, "depth": 2,
+                      "depth_to_width_ratio": .4, "level": 2,
+                      "violation_codes": ["INWARD_RECESS_WIDTH_BELOW_MINIMUM"],
+                      "entrances": [[[10, 40], [15, 40]]]}],
+    }]}
+    overlays = evaluation_overlays("inward_recess", payload)
+    assert [overlay["color"] for overlay in overlays] == [
+        "#f38ba8", "#f38ba8", "#f38ba8", "#f38ba8"
+    ]
+    assert overlays[0]["ring"] == ring
+    assert overlays[1]["dashed"] and overlays[1]["closed"] is False
+    assert "ratio exceeded" in overlays[0]["detail"]
+    assert "width below minimum" in overlays[2]["detail"]
+    assert "0.50 m" in overlays[2]["detail"]
+
+
+def test_inward_recess_acceptance_and_empty_payload_overlays():
+    ring = [[0, 0], [0, 10], [10, 10], [10, 0], [0, 0]]
+    payload = {"recesses": [{
+        "region": {"polygons": [[ring]], "width": 10, "depth": 5,
+                   "depth_to_width_ratio": .5, "level": 1, "violation_codes": []},
+        "entrance": [[0, 10], [10, 10]], "branch_count": 1, "sections": [],
+    }]}
+    overlays = evaluation_overlays("inward_recess", payload)
+    assert len(overlays) == 2
+    assert all(overlay["color"] == "#79d7a6" for overlay in overlays)
+    assert evaluation_overlays("inward_recess", {}) == []
+
+
+def test_inward_recess_rejected_result_keeps_visualization_details():
+    payload = {"settings": {"minimum_width": 10, "max_depth_to_width_ratio": 1},
+               "recesses": [{"region": {"width": 5}, "sections": []}]}
+    case = {"scoring": {"result": {"evaluator_results": [{
+        "evaluator_key": "inward_recess", "status": "completed", "raw_score": 0,
+        "passed_threshold": False, "findings": [{"message": "width below minimum"}],
+    }]}, "details": {"evaluator_results": [{
+        "evaluator_key": "inward_recess", "metrics": [
+            {"name": "recess_count", "value": 1},
+            {"name": "violating_recess_count", "value": 1},
+        ], "visualization_payload": payload,
+    }]}}}
+    row = evaluation_rows(case)["inward_recess"]
+    assert score_label(row) == "Fail"
+    assert row["visualization_payload"] == payload
+    assert row["metrics"][1]["value"] == 1
+    assert row["findings"][0]["message"] == "width below minimum"
+
+
 def test_independent_diagnostic_does_not_replace_official_validity():
     case = {
         "scoring": {"result": {"passed_critical": False}, "details": {"evaluator_results": [
