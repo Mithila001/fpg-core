@@ -28,32 +28,18 @@ class HallwayParallelOverlapConstraint:
         hallways = [
             r for r in context.room_variables.values() if r.room.room_type in types
         ]
+        if len(hallways) < 2:
+            return
+        orientations = []
+        for hallway in hallways:
+            horizontal = context.model.NewBoolVar(context.new_name("horizontal", hallway.room.id_key))
+            context.model.Add(hallway.width >= hallway.length).OnlyEnforceIf(horizontal)
+            context.model.Add(hallway.width < hallway.length).OnlyEnforceIf(horizontal.Not())
+            orientations.append(horizontal)
         for i, first in enumerate(hallways):
-            for second in hallways[i + 1 :]:
-                fh = context.model.NewBoolVar(
-                    context.new_name("horizontal", first.room.id_key)
-                )
-                sh = context.model.NewBoolVar(
-                    context.new_name("horizontal", second.room.id_key)
-                )
-                context.model.Add(first.width >= first.length).OnlyEnforceIf(fh)
-                context.model.Add(first.width < first.length).OnlyEnforceIf(fh.Not())
-                context.model.Add(second.width >= second.length).OnlyEnforceIf(sh)
-                context.model.Add(second.width < second.length).OnlyEnforceIf(sh.Not())
-                horizontal_pair = context.model.NewBoolVar(
-                    context.new_name("horizontal_pair")
-                )
-                context.model.AddBoolAnd([fh, sh]).OnlyEnforceIf(horizontal_pair)
-                context.model.AddBoolOr([fh.Not(), sh.Not()]).OnlyEnforceIf(
-                    horizontal_pair.Not()
-                )
-                vertical_pair = context.model.NewBoolVar(
-                    context.new_name("vertical_pair")
-                )
-                context.model.AddBoolAnd([fh.Not(), sh.Not()]).OnlyEnforceIf(
-                    vertical_pair
-                )
-                context.model.AddBoolOr([fh, sh]).OnlyEnforceIf(vertical_pair.Not())
+            for j in range(i + 1, len(hallways)):
+                second = hallways[j]
+                fh, sh = orientations[i], orientations[j]
                 ox = _interval_overlap(
                     context,
                     first.x,
@@ -76,7 +62,5 @@ class HallwayParallelOverlapConstraint:
                     first,
                     second,
                 )
-                context.require(context.model.Add(ox <= horizontal_cap)).OnlyEnforceIf(horizontal_pair)
-                context.require(context.model.Add(ox <= horizontal_cap)).OnlyEnforceIf(horizontal_pair)
-                context.require(context.model.Add(oy <= vertical_cap)).OnlyEnforceIf(vertical_pair)
-                context.require(context.model.Add(oy <= vertical_cap)).OnlyEnforceIf(vertical_pair)
+                context.require(context.model.Add(ox <= horizontal_cap)).OnlyEnforceIf([fh, sh])
+                context.require(context.model.Add(oy <= vertical_cap)).OnlyEnforceIf([fh.Not(), sh.Not()])

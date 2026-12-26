@@ -1,9 +1,15 @@
 from __future__ import annotations
 
 from ..domain import BuildableSpaceErrorCode
+from ..exceptions import (
+    CoreError,
+    ExecutionError,
+    InvalidConfigurationError,
+    InvalidInputError,
+)
 
 
-class UsableLandError(Exception):
+class UsableLandError(CoreError):
     def __init__(
         self,
         code: BuildableSpaceErrorCode,
@@ -15,3 +21,15 @@ class UsableLandError(Exception):
         self.code = code
         self.message = message
         self.details = details or {}
+
+
+class UsableLandInputError(UsableLandError, InvalidInputError):
+    """The supplied usable-land input violates its feature contract."""
+
+
+class UsableLandConfigurationError(UsableLandError, InvalidConfigurationError):
+    """The supplied usable-land configuration is invalid."""
+
+
+class UsableLandExecutionError(UsableLandError, ExecutionError):
+    """The usable-land search could not complete or validate its geometry."""

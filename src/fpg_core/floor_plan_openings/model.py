@@ -6,17 +6,22 @@ from typing import Any
 
 from ortools.sat.python import cp_model
 
-from ..domain import OpeningPurpose, OpeningType, RoomId, RoomType
+from ..domain import (
+    AnalyzedWall,
+    OpeningPurpose,
+    OpeningType,
+    PreparedFloorPlan,
+    RoomId,
+    RoomType,
+    WallKind,
+    WallOrientation,
+)
 from .config import FloorPlanOpeningsConfig
 from .constraints import OPENING_CONSTRAINT_TYPES
 from .constraints.base import OpeningConstraint
 from .domain import (
-    AnalyzedWall,
     OpeningDemand,
     PlacementOption,
-    PreparedFloorPlan,
-    WallKind,
-    WallOrientation,
     physical_wall_key,
 )
 from .exceptions import OpeningConfigurationError
@@ -35,6 +40,7 @@ class PlacementVariables:
     position_cost: Any
     option_cost: int
     clearance_deficit: Any
+    desired_clearance_deficit: Any
     window_clearance_deficit: Any
 
 
@@ -201,13 +207,11 @@ def _create_position_cost(
         if demand.opening_type is OpeningType.DOOR else None
     )
     placement = policy.placement_preference if policy else "wall_end"
-    threshold = context.config.cased_opening_center_threshold
+    threshold = policy.center_remaining_space_threshold if policy else None
     if (
-        demand.purpose is OpeningPurpose.CASED_OPENING
-        and threshold is not None
-        and wall.length <= threshold * context.prepared.scale
+        threshold is not None
+        and wall.length - option.width <= threshold * context.prepared.scale
     ):
-        # Compare the whole contiguous shared span, including the opening itself.
         placement = "center"
     rear_end = (
         context.config.secondary_entrance_prefer_rear_end
@@ -309,6 +313,7 @@ def _create_variables(context: OpeningModelContext) -> None:
                 latest=latest,
             )
             deficit = 0
+            desired_deficit = 0
             window_deficit = 0
             if policy:
                 preferred = round(policy.preferred_clearance * context.prepared.scale)
@@ -327,6 +332,21 @@ def _create_variables(context: OpeningModelContext) -> None:
                     context.model.Add(active == 0).OnlyEnforceIf(selected.Not())
                     deficits.append(active)
                 deficit = sum(deficits)
+                if policy.desired_minimum_clearance is not None:
+                    desired = round(policy.desired_minimum_clearance * context.prepared.scale)
+                    desired_parts = []
+                    for distance in (start, wall.length - end):
+                        raw = context.model.NewIntVar(
+                            0, desired, context.new_name("raw_desired_clearance_deficit", option.id)
+                        )
+                        context.model.AddMaxEquality(raw, [0, desired - distance])
+                        active = context.model.NewIntVar(
+                            0, desired, context.new_name("desired_clearance_deficit", option.id)
+                        )
+                        context.model.Add(active == raw).OnlyEnforceIf(selected)
+                        context.model.Add(active == 0).OnlyEnforceIf(selected.Not())
+                        desired_parts.append(active)
+                    desired_deficit = sum(desired_parts)
             if window_policy:
                 preferred = round(
                     window_policy.preferred_clearance * context.prepared.scale
@@ -354,6 +374,7 @@ def _create_variables(context: OpeningModelContext) -> None:
                 interval=interval,
                 position_cost=position_cost,
                 clearance_deficit=deficit,
+                desired_clearance_deficit=desired_deficit,
                 window_clearance_deficit=window_deficit,
                 option_cost=(
                     option.preference_rank * (len(demand.options) + 1) + option_index
@@ -444,11 +465,25 @@ def _coverage_objective(context: OpeningModelContext) -> tuple[bool, Any]:
         costs.append(item.position_cost + option_cost * item.selected
                      + 4 * item.clearance_deficit + 2 * item.window_clearance_deficit)
         preference_bound += item.wall.length + option_cost + 8 * round(preferred * scale)
+    normal_preference_bound = preference_bound
+    strong_clearance_weight = normal_preference_bound + 1
+    desired_clearance_bound = sum(
+        2 * round(policy.desired_minimum_clearance * context.prepared.scale)
+        for item in context.all_variables
+        if (policy := context.config.door_policy(
+            tuple(context.prepared.rooms_by_id[r].room_type for r in item.wall.room_ids),
+            item.demand.purpose,
+            shared=item.wall.kind is WallKind.SHARED,
+        )) is not None and policy.desired_minimum_clearance is not None
+    )
+    preference_bound += desired_clearance_bound * strong_clearance_weight
+    for item in context.all_variables:
+        costs.append(item.desired_clearance_deficit * strong_clearance_weight)
     passage_weight = preference_bound + 1
     secondary_weight = passage_weight * (len(passage_terms) + 1)
     extra_weight = secondary_weight * (len(secondary_terms) + 1)
-    first_windows = []
-    extra_windows = []
+    first_windows: list[Any] = []
+    extra_windows: list[Any] = []
     for demand in context.demands:
         if demand.opening_type is not OpeningType.WINDOW:
             continue
@@ -588,12 +623,41 @@ def _apply_objective(context: OpeningModelContext) -> tuple[bool, Any]:
                 f"select:{demand.id}:{demand.objective_tier}"
             )
     secondary = sum(rewards) - sum(preference_costs)
-    context.model.Minimize(
-        sum(item.clearance_deficit for item in context.all_variables)
-    )
+    clearance_terms = _legacy_clearance_terms(context)
+    context.model.Minimize(sum(clearance_terms))
     context.objective_terms.append("interior_clearance_deficit")
     context.objective_terms.append("wall_preference_and_opening_positioning")
     return True, secondary
+
+
+def _legacy_clearance_terms(context: OpeningModelContext) -> tuple[Any, ...]:
+    ordinary_bound = sum(
+        2 * round(
+            policy.preferred_clearance * context.prepared.scale
+        )
+        for item in context.all_variables
+        if (policy := context.config.door_policy(
+            tuple(context.prepared.rooms_by_id[r].room_type for r in item.wall.room_ids),
+            item.demand.purpose,
+            shared=item.wall.kind is WallKind.SHARED,
+        )) is not None
+    )
+    strong_clearance_weight = ordinary_bound + 1
+    desired_bound = sum(
+        2 * round(policy.desired_minimum_clearance * context.prepared.scale)
+        for item in context.all_variables
+        if (policy := context.config.door_policy(
+            tuple(context.prepared.rooms_by_id[r].room_type for r in item.wall.room_ids),
+            item.demand.purpose,
+            shared=item.wall.kind is WallKind.SHARED,
+        )) is not None and policy.desired_minimum_clearance is not None
+    )
+    if ordinary_bound + desired_bound * strong_clearance_weight >= (1 << 62):
+        raise OpeningConfigurationError("opening clearance objective exceeds safe integer limits")
+    return tuple(
+        item.desired_clearance_deficit * strong_clearance_weight + item.clearance_deficit
+        for item in context.all_variables
+    )
 
 
 def build_opening_model(
@@ -615,7 +679,5 @@ def build_opening_model(
         context=context,
         has_objective=has_objective,
         secondary_objective=secondary,
-        clearance_deficits=tuple(
-            item.clearance_deficit for item in context.all_variables
-        ),
+        clearance_deficits=_legacy_clearance_terms(context),
     )

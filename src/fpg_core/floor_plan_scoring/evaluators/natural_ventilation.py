@@ -13,14 +13,16 @@ from ...floor_plan_ventilation import (
     DirectionAnalysisStatus,
     MetricAvailability,
     NaturalVentilationAnalysis,
+    PhysicalMetricsConfig,
     PressureSolverConfig,
     RoomPhysicalMetrics,
     VentilationConfig,
     WindDirection,
     analyze_natural_ventilation,
 )
+from ...geometry_analysis import WallAnalysisConfig
 from ..context import ScoringContext
-from ..exceptions import ScoringConfigurationError
+from ..exceptions import ScoringConfigurationError, ScoringInputError
 from ..types import (
     EvaluationStatus,
     EvaluatorKey,
@@ -148,6 +150,8 @@ class NaturalVentilationEvaluatorSettings:
     )
     ventilation_config: VentilationConfig = field(default_factory=VentilationConfig)
     solver_config: PressureSolverConfig = field(default_factory=PressureSolverConfig)
+    metrics_config: PhysicalMetricsConfig = field(default_factory=PhysicalMetricsConfig)
+    wall_analysis_config: WallAnalysisConfig = field(default_factory=WallAnalysisConfig)
 
     def __post_init__(self) -> None:
         if not isinstance(self.scoring_config, NaturalVentilationScoringConfig):
@@ -156,6 +160,10 @@ class NaturalVentilationEvaluatorSettings:
             raise ScoringConfigurationError("ventilation_config must be a VentilationConfig.")
         if not isinstance(self.solver_config, PressureSolverConfig):
             raise ScoringConfigurationError("solver_config must be a PressureSolverConfig.")
+        if not isinstance(self.metrics_config, PhysicalMetricsConfig):
+            raise ScoringConfigurationError("metrics_config must be a PhysicalMetricsConfig.")
+        if not isinstance(self.wall_analysis_config, WallAnalysisConfig):
+            raise ScoringConfigurationError("wall_analysis_config must be a WallAnalysisConfig.")
 
 
 DEFAULT_NATURAL_VENTILATION_SETTINGS = NaturalVentilationEvaluatorSettings()
@@ -307,14 +315,13 @@ def _physical_findings(analysis: NaturalVentilationAnalysis) -> tuple[ScoreFindi
 
 def score_natural_ventilation_analysis(
     analysis: NaturalVentilationAnalysis,
-    config: NaturalVentilationScoringConfig | None = None,
+    config: NaturalVentilationScoringConfig,
 ) -> NaturalVentilationEvaluation:
     """Apply architectural scoring rules to an existing physical analysis."""
     if not isinstance(analysis, NaturalVentilationAnalysis):
-        raise TypeError("analysis must be a NaturalVentilationAnalysis.")
-    config = NaturalVentilationScoringConfig() if config is None else config
+        raise ScoringInputError("analysis must be a NaturalVentilationAnalysis.")
     if not isinstance(config, NaturalVentilationScoringConfig):
-        raise TypeError("config must be a NaturalVentilationScoringConfig.")
+        raise ScoringConfigurationError("config must be a NaturalVentilationScoringConfig.")
     direction_ids = tuple(item.wind_direction for item in analysis.directions)
     valid_directions = (
         len(direction_ids) == len(WindDirection)
@@ -538,20 +545,46 @@ class NaturalVentilationEvaluator(FloorPlanEvaluator):
                 details.findings,
                 visualization_payload=details,
             )
-        analysis = analyze_natural_ventilation(
-            context.floor_plan, config.ventilation_config, config.solver_config
-        )
-        details = score_natural_ventilation_analysis(analysis, config.scoring_config)
+        try:
+            analysis = analyze_natural_ventilation(
+                context.floor_plan, config.ventilation_config, config.solver_config,
+                config.metrics_config, config.wall_analysis_config,
+            ).result
+            details = score_natural_ventilation_analysis(analysis, config.scoring_config)
+        except (AssertionError, MemoryError):
+            raise
+        except Exception as exc:
+            return self._failed_result(config, str(exc))
+        if details.status is VentilationEvaluationStatus.INCOMPLETE:
+            reason = "; ".join(finding.message for finding in details.findings) or "Ventilation analysis was incomplete."
+            return self._failed_result(config, reason, analysis)
+        if details.status is VentilationEvaluationStatus.NOT_APPLICABLE:
+            return EvaluatorResult(
+                self.key, EvaluationStatus.NOT_APPLICABLE, None, details.findings,
+                visualization_payload=details,
+            )
         return EvaluatorResult(
             self.key,
-            (EvaluationStatus.COMPLETED if details.status is VentilationEvaluationStatus.COMPLETED
-             else EvaluationStatus.NOT_APPLICABLE),
+            EvaluationStatus.COMPLETED,
             details.overall_score,
             details.findings,
             metrics=(
                 (ScoreMetric("overall_ventilation_score", details.overall_score, "score_0_100"),)
                 if details.overall_score is not None else ()
             ),
+            visualization_payload=details,
+        )
+
+    def _failed_result(self, config, reason, analysis=None) -> EvaluatorResult:
+        message = f"Natural ventilation computation failed: {reason}"
+        details = NaturalVentilationEvaluation(
+            VentilationEvaluationStatus.INCOMPLETE, 0.0, None, None, None, 0, (),
+            analysis, config.scoring_config,
+            (ScoreFinding("VENTILATION_COMPUTATION_FAILED", message, FindingSeverity.ERROR),),
+        )
+        return EvaluatorResult(
+            self.key, EvaluationStatus.COMPLETED, 0.0, details.findings,
+            metrics=(ScoreMetric("overall_ventilation_score", 0.0, "score_0_100"),),
             visualization_payload=details,
         )
 

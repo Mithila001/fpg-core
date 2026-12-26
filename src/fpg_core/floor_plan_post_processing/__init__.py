@@ -1,6 +1,7 @@
 from .api import (
     INITIAL_GENERATION_PROFILE,
     ConfigurationError,
+    ExteriorBoundaryRegularizationConfig,
     ExteriorStepPolicy,
     FloorPlanPostProcessingConfig,
     FloorPlanProcessor,
@@ -13,7 +14,6 @@ from .api import (
     PostProcessingDetails,
     PostProcessingError,
     PostProcessingExecution,
-    PostProcessingProfile,
     PostProcessingRequest,
     PostProcessingResult,
     ProcessingFailure,
@@ -31,11 +31,13 @@ from .api import (
     WallExtensionConfig,
     WallExtensionRule,
     create_default_registry,
+    decode_post_processing_profile,
     post_process_floor_plan,
 )
 
 __all__ = [
     "ExteriorStepPolicy",
+    "ExteriorBoundaryRegularizationConfig",
     "ConfigurationError",
     "FloorPlanPostProcessingConfig",
     "FloorPlanProcessor",
@@ -49,7 +51,6 @@ __all__ = [
     "PostProcessingDetails",
     "PostProcessingError",
     "PostProcessingExecution",
-    "PostProcessingProfile",
     "PostProcessingRequest",
     "PostProcessingResult",
     "ProcessingFailure",
@@ -67,5 +68,6 @@ __all__ = [
     "WallExtensionConfig",
     "WallExtensionRule",
     "create_default_registry",
+    "decode_post_processing_profile",
     "post_process_floor_plan",
 ]

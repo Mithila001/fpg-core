@@ -40,6 +40,7 @@ class SoftFullySharedWallConstraint:
                 limit,
             )
             options = []
+            absent_sides = {}
             for group in combinations(range(4), count):
                 if count == 2 and rule["arrangement"] == "adjacent" and group[1] - group[0] == 2:
                     continue
@@ -49,11 +50,13 @@ class SoftFullySharedWallConstraint:
                 for i in group:
                     # A side without contact still incurs a penalty even if tolerance
                     # would otherwise cover the entire side.
-                    absent = model.NewBoolVar(context.new_name("shared_wall_absent"))
-                    model.Add(shared[i] == 0).OnlyEnforceIf(absent)
-                    model.Add(shared[i] >= 1).OnlyEnforceIf([room.present, absent.Not()])
-                    model.AddImplication(absent, room.present)
-                    missing.append(absent)
+                    if i not in absent_sides:
+                        absent = model.NewBoolVar(context.new_name("shared_wall_absent"))
+                        model.Add(shared[i] == 0).OnlyEnforceIf(absent)
+                        model.Add(shared[i] >= 1).OnlyEnforceIf([room.present, absent.Not()])
+                        model.AddImplication(absent, room.present)
+                        absent_sides[i] = absent
+                    missing.append(absent_sides[i])
                 excess = model.NewIntVar(0, limit, context.new_name("shared_wall_excess"))
                 model.AddMaxEquality(excess, [
                     sum(lengths[i] - shared[i] for i in group) - allowance,
@@ -64,8 +67,11 @@ class SoftFullySharedWallConstraint:
                     context, PENALTY_MAX * excess, total, PENALTY_MAX,
                     denominator_max=limit,
                 ))
-            best = model.NewIntVar(0, PENALTY_MAX, context.new_name("shared_wall_best"))
-            model.AddMinEquality(best, options)
+            if len(options) == 1:
+                best = options[0]
+            else:
+                best = model.NewIntVar(0, PENALTY_MAX, context.new_name("shared_wall_best"))
+                model.AddMinEquality(best, options)
             penalties.append(best)
             active.append(room.present)
         if not penalties:

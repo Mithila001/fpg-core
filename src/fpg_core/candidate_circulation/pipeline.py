@@ -6,7 +6,6 @@ from ..domain import (
     CandidateMap,
     CirculationGridNode,
     ExecutionMetadata,
-    ExecutionMode,
     FeatureExecution,
     FinalCirculation,
     HallwayClassification,
@@ -15,6 +14,7 @@ from ..domain import (
     RoomType,
     RouteCostBreakdown,
 )
+from .config import CandidateCirculationConfig
 from .consolidation import (
     HallwayConsolidationResult,
     _validated_without_keys,
@@ -22,8 +22,9 @@ from .consolidation import (
 )
 from .contracts import (
     CandidateCirculationDetails,
-    CandidateCirculationInput,
+    CandidateCirculationRequest,
     CandidateCirculationResult,
+    CandidateCirculationStatus,
 )
 from .domain import (
     CirculationPathDetails,
@@ -32,23 +33,51 @@ from .domain import (
     RemovedHallwayPointDetails,
     RoutingPassDetails,
 )
+from .exceptions import CirculationPathNotFoundError
 from .routing import ResolvedRoute, RoutingPassResult, run_routing_passes
 from .validation import ValidatedCirculationInput, validate_circulation_input
 
 
-def refine_candidate_circulation(
-    circulation_input: CandidateCirculationInput,
+def _no_feasible_circulation_execution(
+    validated: ValidatedCirculationInput,
+    message: str,
     *,
-    mode: ExecutionMode = ExecutionMode.PRODUCTION,
+    include_details: bool,
+    started_at: float,
+) -> FeatureExecution[CandidateCirculationResult, CandidateCirculationDetails]:
+    return FeatureExecution(
+        result=CandidateCirculationResult(
+            candidate=validated.source.candidate,
+            status=CandidateCirculationStatus.NO_FEASIBLE_CIRCULATION,
+            outcome_message=message,
+        ),
+        details=None,
+        metadata=ExecutionMetadata(
+            include_details=include_details,
+            duration_seconds=perf_counter() - started_at,
+        ),
+    )
+
+
+def refine_candidate_circulation(
+    request: CandidateCirculationRequest,
+    *,
+    config: CandidateCirculationConfig,
+    include_details: bool = False,
 ) -> FeatureExecution[CandidateCirculationResult, CandidateCirculationDetails]:
     """Resolve routes, classify hallways, and remove redundant hallway hints."""
 
-    if not isinstance(mode, ExecutionMode):
-        raise TypeError("mode must be an ExecutionMode instance.")
+    if not isinstance(include_details, bool):
+        raise TypeError("include_details must be a boolean.")
 
     started_at = perf_counter()
-    validated = validate_circulation_input(circulation_input)
-    routing_passes = run_routing_passes(validated)
+    validated = validate_circulation_input(request, config)
+    try:
+        routing_passes = run_routing_passes(validated)
+    except CirculationPathNotFoundError as exc:
+        return _no_feasible_circulation_execution(
+            validated, str(exc), include_details=include_details, started_at=started_at
+        )
     initial_final_pass = routing_passes[-1]
     unused_keys = {
         point_key
@@ -56,7 +85,12 @@ def refine_candidate_circulation(
         if traffic_class is HallwayTrafficClass.UNUSED
     }
 
-    consolidation = consolidate_hallways(validated, unused_keys=unused_keys)
+    try:
+        consolidation = consolidate_hallways(validated, unused_keys=unused_keys)
+    except CirculationPathNotFoundError as exc:
+        return _no_feasible_circulation_execution(
+            validated, str(exc), include_details=include_details, started_at=started_at
+        )
     if consolidation is None:
         consolidated_keys: set[str] = set()
         final_validated = (
@@ -64,11 +98,16 @@ def refine_candidate_circulation(
             if unused_keys
             else validated
         )
-        final_pass = (
-            run_routing_passes(final_validated)[-1]
-            if unused_keys
-            else initial_final_pass
-        )
+        try:
+            final_pass = (
+                run_routing_passes(final_validated)[-1]
+                if unused_keys
+                else initial_final_pass
+            )
+        except CirculationPathNotFoundError as exc:
+            return _no_feasible_circulation_execution(
+                validated, str(exc), include_details=include_details, started_at=started_at
+            )
         cleaned_points = tuple(
             indexed.point
             for indexed in validated.indexed_points
@@ -137,7 +176,7 @@ def refine_candidate_circulation(
             removal_reasons,
             consolidation,
         )
-        if mode is ExecutionMode.DEBUG
+        if include_details
         else None
     )
 
@@ -145,7 +184,7 @@ def refine_candidate_circulation(
         result=result,
         details=details,
         metadata=ExecutionMetadata(
-            mode=mode,
+            include_details=include_details,
             duration_seconds=perf_counter() - started_at,
         ),
     )

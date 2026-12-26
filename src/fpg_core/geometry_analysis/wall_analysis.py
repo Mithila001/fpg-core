@@ -8,16 +8,17 @@ from shapely.geometry import Point as ShapelyPoint
 from shapely.geometry import Polygon as ShapelyPolygon
 from shapely.ops import unary_union
 
-from ..domain import FloorPlan, Point, RoomId
-from .config import FloorPlanOpeningsConfig
-from .domain import (
+from ..domain import (
     AnalyzedWall,
+    FloorPlan,
+    Point,
     PreparedFloorPlan,
+    RoomId,
     WallKind,
     WallOrientation,
     WallSide,
 )
-from .exceptions import OpeningInputError
+from .wall_config import WallAnalysisConfig, WallAnalysisError
 
 
 @dataclass(frozen=True, slots=True)
@@ -73,7 +74,7 @@ def _segments(
                 )
             )
         else:
-            raise OpeningInputError("non-axis-aligned segment reached wall analysis")
+            raise WallAnalysisError("non-axis-aligned segment reached wall analysis")
     return result
 
 
@@ -102,7 +103,7 @@ def _exterior_side(
             return WallSide.WEST
         if left and not right:
             return WallSide.EAST
-    raise OpeningInputError("could not determine exterior side for a room wall")
+    raise WallAnalysisError("could not determine exterior side for a room wall")
 
 
 def _wall_id(wall: _AtomicWall) -> str:
@@ -113,11 +114,11 @@ def _wall_id(wall: _AtomicWall) -> str:
     )
 
 
-def analyze_floor_plan(
+def analyze_wall_topology(
     floor_plan: FloorPlan,
-    config: FloorPlanOpeningsConfig,
+    config: WallAnalysisConfig,
 ) -> PreparedFloorPlan:
-    scale = config.geometry.coordinate_scale
+    scale = config.coordinate_scale
     raw: list[_RawSegment] = []
     room_shapes: dict[RoomId, ShapelyPolygon] = {}
     for room in floor_plan.rooms:
@@ -179,11 +180,11 @@ def analyze_floor_plan(
                 else ShapelyPoint(fixed / scale, midpoint)
             )
             on_exterior = any(
-                ring.distance(point) <= config.geometry.tolerance
+                ring.distance(point) <= config.tolerance
                 for ring in exterior_rings
             )
             if len(room_ids) > 2:
-                raise OpeningInputError("more than two rooms share an atomic wall span")
+                raise WallAnalysisError("more than two rooms share an atomic wall span")
             if len(room_ids) == 2:
                 atomic.append(
                     _AtomicWall(

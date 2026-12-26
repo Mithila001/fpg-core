@@ -8,26 +8,42 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
+from .candidate_circulation.config import CandidateCirculationConfig
 from .candidate_scoring.config import ScoringConfig as CandidateScoringConfig
 from .candidate_search.config import CandidateSearchConfig
 from .domain import SetbackProfile, UsableLandConstraints, ValidationLimits
+from .exceptions import InvalidConfigurationError
 from .floor_plan_openings.profiles import OpeningGenerationProfile
-from .floor_plan_post_processing.config import PostProcessingProfile
+from .floor_plan_post_processing.config import FloorPlanPostProcessingConfig
 from .floor_plan_preprocessing.config import PreprocessingConfig
+from .floor_plan_quantities.config import FloorPlanQuantitiesConfig
 from .floor_plan_scoring.config import ScoringProfile as FloorPlanScoringConfig
 from .floor_plan_solver.profiles import ProfileCatalog
+from .floor_plan_ventilation.config import (
+    PhysicalMetricsConfig,
+    PressureSolverConfig,
+    VentilationConfig,
+)
+from .geometry_analysis.wall_config import WallAnalysisConfig
 
 __all__ = [
     "BuildableSpaceConfig",
+    "CandidateCirculationConfig",
     "CandidateSearchConfig",
+    "FloorPlanQuantitiesConfig",
     "FpgCoreConfig",
     "FpgCoreConfigError",
+    "PhysicalMetricsConfig",
+    "PressureSolverConfig",
     "PreprocessingConfig",
+    "VentilationConfig",
+    "WallAnalysisConfig",
+    "create_default_fpg_core_config",
     "validate_fpg_core_config",
 ]
 
 
-class FpgCoreConfigError(ValueError):
+class FpgCoreConfigError(InvalidConfigurationError, ValueError):
     pass
 
 
@@ -47,9 +63,46 @@ class FpgCoreConfig:
     candidate_search: CandidateSearchConfig
     candidate_scoring: CandidateScoringConfig
     floor_plan_solver: ProfileCatalog
-    post_processing: PostProcessingProfile
+    post_processing: FloorPlanPostProcessingConfig
     openings: OpeningGenerationProfile
     floor_plan_scoring: FloorPlanScoringConfig
+    candidate_circulation: CandidateCirculationConfig | None = None
+    floor_plan_quantities: FloorPlanQuantitiesConfig = FloorPlanQuantitiesConfig()
+    ventilation: VentilationConfig = VentilationConfig()
+    ventilation_solver: PressureSolverConfig = PressureSolverConfig()
+    ventilation_metrics: PhysicalMetricsConfig = PhysicalMetricsConfig()
+    wall_analysis: WallAnalysisConfig = WallAnalysisConfig()
+
+
+def create_default_fpg_core_config(
+    buildable_space: BuildableSpaceConfig,
+    *,
+    candidate_circulation: CandidateCirculationConfig | None = None,
+) -> FpgCoreConfig:
+    """Construct the built-in aggregate around consumer-owned land policies."""
+    from .candidate_scoring.defaults import create_default_config as candidate_scoring
+    from .floor_plan_openings.profiles import DEFAULT_OPENING_CONFIG
+    from .floor_plan_post_processing.profiles import INITIAL_GENERATION_PROFILE
+    from .floor_plan_preprocessing.config import default_preprocessing_config
+    from .floor_plan_scoring.defaults import create_default_config as floor_scoring
+    from .floor_plan_solver.profiles import build_default_profiles
+
+    config = FpgCoreConfig(
+        schema_version=2,
+        project_units_per_meter=10,
+        buildable_space=buildable_space,
+        preprocessing=default_preprocessing_config(),
+        candidate_search=CandidateSearchConfig(),
+        candidate_scoring=candidate_scoring(),
+        floor_plan_solver=build_default_profiles(),
+        post_processing=INITIAL_GENERATION_PROFILE,
+        openings=DEFAULT_OPENING_CONFIG,
+        floor_plan_scoring=floor_scoring(),
+        candidate_circulation=candidate_circulation,
+        ventilation=VentilationConfig(project_units_per_meter=10),
+    )
+    validate_fpg_core_config(config)
+    return config
 
 
 def _finite_positive(label: str, value: float) -> None:
@@ -117,7 +170,9 @@ def validate_fpg_core_config(config: FpgCoreConfig) -> None:
     from .floor_plan_post_processing.profiles import (
         create_default_registry as post_processing_registry,
     )
-    from .floor_plan_post_processing.validation import validate_profile
+    from .floor_plan_post_processing.validation import (
+        validate_config as validate_post_processing_config,
+    )
     from .floor_plan_scoring.defaults import (
         create_default_registry as scoring_registry,
     )
@@ -129,9 +184,35 @@ def validate_fpg_core_config(config: FpgCoreConfig) -> None:
         raise FpgCoreConfigError("config must be an FpgCoreConfig")
     if config.schema_version != 2:
         raise FpgCoreConfigError("unsupported schema_version")
-    if config.project_units_per_meter <= 0:
-        raise FpgCoreConfigError("project_units_per_meter must be positive")
+    if (
+        isinstance(config.project_units_per_meter, bool)
+        or not isinstance(config.project_units_per_meter, int)
+        or config.project_units_per_meter <= 0
+    ):
+        raise FpgCoreConfigError("project_units_per_meter must be a positive integer")
     _validate_preprocessing(config.preprocessing)
+    if config.candidate_circulation is not None and not isinstance(
+        config.candidate_circulation, CandidateCirculationConfig
+    ):
+        raise FpgCoreConfigError("candidate_circulation must be a CandidateCirculationConfig")
+    if not isinstance(config.floor_plan_quantities, FloorPlanQuantitiesConfig):
+        raise FpgCoreConfigError("floor_plan_quantities must be a FloorPlanQuantitiesConfig")
+    if not isinstance(config.ventilation, VentilationConfig):
+        raise FpgCoreConfigError("ventilation must be a VentilationConfig")
+    if not isinstance(config.ventilation_solver, PressureSolverConfig):
+        raise FpgCoreConfigError("ventilation_solver must be a PressureSolverConfig")
+    if not isinstance(config.ventilation_metrics, PhysicalMetricsConfig):
+        raise FpgCoreConfigError("ventilation_metrics must be a PhysicalMetricsConfig")
+    if not isinstance(config.wall_analysis, WallAnalysisConfig):
+        raise FpgCoreConfigError("wall_analysis must be a WallAnalysisConfig")
+    if config.ventilation.project_units_per_meter != config.project_units_per_meter:
+        raise FpgCoreConfigError(
+            "ventilation.project_units_per_meter must match project_units_per_meter"
+        )
+    if config.wall_analysis.coordinate_scale != config.project_units_per_meter:
+        raise FpgCoreConfigError(
+            "wall_analysis.coordinate_scale must match project_units_per_meter"
+        )
     candidate_search = config.candidate_search
     if candidate_search.max_grid_node_count < 9:
         raise FpgCoreConfigError(
@@ -160,7 +241,7 @@ def validate_fpg_core_config(config: FpgCoreConfig) -> None:
         config.floor_plan_solver.refinement_b,
     ):
         solver.validate_profile(profile)
-    validate_profile(config.post_processing)
+    validate_post_processing_config(config.post_processing)
     processor_registry = post_processing_registry()
     seen: set[str] = set()
     for use in config.post_processing.processors:

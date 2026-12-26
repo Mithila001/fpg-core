@@ -39,7 +39,7 @@ from .circulation import (
     RouteCostBreakdown,
     RouteDistancePolicy,
 )
-from .execution import ExecutionMetadata, ExecutionMode, FeatureExecution
+from .execution import ExecutionMetadata, FeatureExecution
 from .floor_plan import (
     FloorPlan,
     FloorPlanOpening,
@@ -63,8 +63,22 @@ from .floor_plan_spec import (
     RoomWidthAxis,
 )
 from .geometry import Point, Polygon, Segment
+from .room_size_preferences import (
+    DEFAULT_ROOM_SIZE_MAX_RATIO,
+    DEFAULT_ROOM_SIZE_PAIRS,
+    DEFAULT_ROOM_SIZE_SPREADS,
+)
+from .walls import AnalyzedWall, PreparedFloorPlan, WallKind, WallOrientation, WallSide
 
 __all__ = [
+    "DEFAULT_ROOM_SIZE_MAX_RATIO",
+    "DEFAULT_ROOM_SIZE_PAIRS",
+    "DEFAULT_ROOM_SIZE_SPREADS",
+    "AnalyzedWall",
+    "PreparedFloorPlan",
+    "WallKind",
+    "WallOrientation",
+    "WallSide",
     "BuildableLand",
     "BuildableSpaceErrorCode",
     "BuildableSpaceReferenceData",
@@ -87,7 +101,6 @@ __all__ = [
     "EdgeClassification",
     "EdgeSetback",
     "ExecutionMetadata",
-    "ExecutionMode",
     "FeatureExecution",
     "FloorPlan",
     "FloorPlanGenerationSpec",

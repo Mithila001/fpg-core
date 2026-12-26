@@ -14,8 +14,9 @@ from .config import (
 )
 from .contracts import (
     CandidateCirculationDetails,
-    CandidateCirculationInput,
+    CandidateCirculationRequest,
     CandidateCirculationResult,
+    CandidateCirculationStatus,
 )
 from .domain import (
     CirculationPathDetails,
@@ -30,13 +31,22 @@ from .domain import (
     RoutingPassDetails,
     TrafficClass,
 )
+from .exceptions import (
+    CandidateCirculationConfigurationError,
+    CandidateCirculationError,
+    CandidateCirculationInputError,
+)
 from .pipeline import refine_candidate_circulation
 
 __all__ = [
     "CandidateCirculationConfig",
+    "CandidateCirculationError",
+    "CandidateCirculationConfigurationError",
+    "CandidateCirculationInputError",
     "CandidateCirculationDetails",
-    "CandidateCirculationInput",
+    "CandidateCirculationRequest",
     "CandidateCirculationResult",
+    "CandidateCirculationStatus",
     "CirculationPathDetails",
     "CirculationTrafficClass",
     "CirculationRouteRule",

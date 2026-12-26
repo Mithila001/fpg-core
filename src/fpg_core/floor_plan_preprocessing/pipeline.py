@@ -2,12 +2,13 @@ from __future__ import annotations
 
 from ..domain import FloorPlanGenerationSpec
 from .business_rules import apply_business_rules
+from .config import PreprocessingConfig
 from .contracts import (
     CandidateGridSelection,
     FloorSelection,
     PreparedGenerationInput,
-    PreprocessingInput,
     PreprocessingReport,
+    PreprocessingRequest,
 )
 from .normalization import normalize_request, prepare_reference_data
 from .preparation import build_preprocessing_context
@@ -21,28 +22,29 @@ from .validation import (
 
 
 def run_pipeline(
-    value: PreprocessingInput,
+    request: PreprocessingRequest,
+    config: PreprocessingConfig,
     *,
     collect_details: bool,
 ) -> tuple[PreparedGenerationInput, PreprocessingReport | None]:
-    validate_input(value)
+    validate_input(request, config)
     normalized_request = normalize_request(
-        value.request,
-        value.policy,
+        request,
+        config,
         collect_details=collect_details,
     )
-    validate_normalized_request(normalized_request, value.policy)
-    reference_data = prepare_reference_data(value.reference_data)
+    validate_normalized_request(normalized_request, config)
+    reference_data = prepare_reference_data(config)
     validate_reference_data(reference_data)
     ruled_request = apply_business_rules(
         normalized_request,
-        value.policy,
+        config,
         collect_details=collect_details,
     )
     context = build_preprocessing_context(
         ruled_request,
         reference_data,
-        value.policy,
+        config,
         collect_details=collect_details,
     )
     validate_context(context)
@@ -57,7 +59,7 @@ def run_pipeline(
         candidate_grid=context.candidate_grid,
         hallway_room_count_range=context.hallway_room_count_range,
     )
-    validate_output(result, value.policy)
+    validate_output(result, config)
 
     if not collect_details:
         return result, None

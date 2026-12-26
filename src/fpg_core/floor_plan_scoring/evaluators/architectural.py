@@ -14,7 +14,7 @@ from typing import Any
 from shapely.geometry import LineString, box
 from shapely.ops import unary_union
 
-from ...domain import ExecutionMode, RoomType
+from ...domain import RoomType
 from ...geometry_analysis import detect_recesses, exterior_profile, polygons
 from ..context import ScoringContext
 from ..exceptions import ScoringConfigurationError
@@ -28,13 +28,23 @@ from ..types import (
 )
 from .base import FloorPlanEvaluator
 from .common import clamp_score, require_non_negative, require_positive, typed_settings
-from .floor_traffic_quality import FloorTrafficQualityEvaluator, FloorTrafficQualitySettings
-from .private_zone_quality import PRIVATE_ZONE_QUALITY_KEY, PrivateZoneQualitySettings, _private_trips
+from .floor_traffic_quality import (
+    FloorTrafficQualityEvaluator,
+    FloorTrafficQualitySettings,
+)
+from .private_zone_quality import (
+    PRIVATE_ZONE_QUALITY_KEY,
+    PrivateZoneQualitySettings,
+    _private_trips,
+)
 from .room_relationship_quality import (
     RoomRelationshipQualityEvaluator,
     RoomRelationshipQualitySettings,
 )
-from .room_size_consistency import RoomSizeConsistencyEvaluator, RoomSizeConsistencySettings
+from .room_size_consistency import (
+    RoomSizeConsistencyEvaluator,
+    RoomSizeConsistencySettings,
+)
 
 EXTERIOR_SHAPE_QUALITY_KEY = EvaluatorKey("exterior_shape_quality")
 ROOM_SIZE_QUALITY_KEY = EvaluatorKey("room_size_quality")
@@ -72,7 +82,7 @@ def _finding(code: str, message: str, *ids: str) -> ScoreFinding:
 def _result(key, context, score, findings, metrics, payload):
     return EvaluatorResult(
         key, EvaluationStatus.COMPLETED, clamp_score(score), tuple(findings),
-        tuple(metrics), payload if context.mode is ExecutionMode.DEBUG else None,
+        tuple(metrics), payload if context.include_details else None,
     )
 
 
@@ -124,7 +134,7 @@ class ExteriorShapeQualityEvaluator(FloorPlanEvaluator):
         parts = polygons(footprint)
         if not parts:
             return _not_applicable(self.key)
-        debug = context.mode is ExecutionMode.DEBUG
+        details_enabled = context.include_details
         findings = []
         recesses = []
         severity_sum = 0.0
@@ -141,7 +151,7 @@ class ExteriorShapeQualityEvaluator(FloorPlanEvaluator):
             # Microscopic indentations do not get the same weight as deep bays.
             severity *= min(1.0, recess.depth / cfg.short_wall_length)
             severity_sum += severity
-            if debug:
+            if details_enabled:
                 recesses.append({
                     "rings": [list(p.exterior.coords) for p in polygons(recess.polygon)],
                     "entrance": list(recess.entrance.coords), "width": width,
@@ -179,7 +189,7 @@ class ExteriorShapeQualityEvaluator(FloorPlanEvaluator):
                 new = keys - seen_steps
                 seen_steps.update(keys)
                 local_excess += min(excess, len(new))
-                if debug:
+                if details_enabled:
                     clusters.append({
                         "direction": direction, "step_count": len(group),
                         "excess": excess,
@@ -436,12 +446,12 @@ class ArchitecturalTrafficEvaluator(FloorPlanEvaluator):
     def evaluate(self, context: ScoringContext, settings: object) -> EvaluatorResult:
         cfg = typed_settings(settings, self.settings_type, str(self.key))
         # Compute routes once using the common clearance-aware engine. Route
-        # diagnostics are needed internally even in production for interference.
+        # diagnostics are needed internally even in normal operation for interference.
         occupied = context.room_union
         if occupied is None or occupied.is_empty or not occupied.is_valid:
             return _not_applicable(self.key)
         base = FloorTrafficQualityEvaluator().evaluate(
-            replace(context, mode=ExecutionMode.DEBUG), cfg.routes,
+            replace(context, include_details=True), cfg.routes,
             complete_bedroom_routes=cfg.complete_bedroom_routes,
         )
         payload = base.visualization_payload if isinstance(base.visualization_payload, dict) else {}
@@ -530,14 +540,14 @@ class ArchitecturalTrafficEvaluator(FloorPlanEvaluator):
                                              hall["room_id"]))
         if not any(weight > 0 for _, _, weight in components):
             return _not_applicable(self.key)
-        debug_payload = {"rules": payload.get("rules", []), "rooms": room_stats,
+        details_payload = {"rules": payload.get("rules", []), "rooms": room_stats,
                          "clearance": cfg.routes.walking_clearance, "components": components,
                          "hallway_utilization": {"score": utilization, "rooms": halls}}
-        if context.mode is ExecutionMode.DEBUG:
-            debug_payload["heatmap"] = _coverage_heatmap(footprints, occupied, cfg.heatmap_cell_size)
+        if context.include_details:
+            details_payload["heatmap"] = _coverage_heatmap(footprints, occupied, cfg.heatmap_cell_size)
         return _result(self.key, context,
                        _weighted([(score, weight) for _, score, weight in components]),
-                       findings, metrics, debug_payload)
+                       findings, metrics, details_payload)
 
 
 @dataclass(frozen=True, slots=True)

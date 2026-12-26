@@ -2,27 +2,19 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from enum import StrEnum
 from typing import Generic, TypeVar
-
-
-class ExecutionMode(StrEnum):
-    """Controls how much non-result execution data a feature may collect."""
-
-    PRODUCTION = "production"
-    DEBUG = "debug"
 
 
 @dataclass(frozen=True, slots=True)
 class ExecutionMetadata:
     """Small execution-wide metadata shared by all feature operations."""
 
-    mode: ExecutionMode
+    include_details: bool
     duration_seconds: float
 
     def __post_init__(self) -> None:
-        if not isinstance(self.mode, ExecutionMode):
-            raise TypeError("mode must be an ExecutionMode instance.")
+        if not isinstance(self.include_details, bool):
+            raise TypeError("include_details must be a boolean.")
         if isinstance(self.duration_seconds, bool):
             raise TypeError("duration_seconds must be numeric, not boolean.")
 

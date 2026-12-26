@@ -13,7 +13,6 @@ from ..domain import (
     RoomRelationSpec,
     RoomType,
 )
-from .config import PreprocessingConfig
 
 
 @dataclass(frozen=True, slots=True)
@@ -39,23 +38,6 @@ class PreprocessingRequest:
     floor_limits: FloorLimits
     aspect_ratio: float | str
     rooms: tuple[RequestedRoom, ...]
-
-
-@dataclass(frozen=True, slots=True)
-class PreprocessingInput:
-    request: PreprocessingRequest
-    config: PreprocessingConfig
-
-    @property
-    def reference_data(self) -> PreprocessingConfig:
-        return self.config
-
-    @property
-    def policy(self) -> PreprocessingConfig:
-        return self.config
-
-
-PreprocessingReferenceData = PreprocessingConfig
 
 
 @dataclass(frozen=True, slots=True)
@@ -104,7 +86,7 @@ class FloorSelection:
 
 @dataclass(frozen=True, slots=True)
 class CandidateGridSelection:
-    """DEBUG explanation of the grid prepared for downstream features."""
+    """Optional explanation of the grid prepared for downstream features."""
 
     floor_width: int
     floor_length: int
@@ -157,7 +139,7 @@ CandidateSearchSpaceSelection = CandidateGridSelection
 
 @dataclass(frozen=True, slots=True)
 class PreprocessingReport:
-    """Debug-only preprocessing decisions and normalized input information."""
+    """Optional-detail preprocessing decisions and normalized input information."""
 
     normalizations: tuple[NormalizationRecord, ...]
     room_decisions: tuple[RoomDecision, ...]
@@ -176,7 +158,7 @@ class PreprocessingReport:
 
 @dataclass(frozen=True, slots=True)
 class PreparedGenerationInput:
-    """Production result shared with Candidate Search and later generation stages.
+    """Essential result shared with Candidate Search and later generation stages.
 
     ``generation_spec`` contains every possible hallway room up to the configured
     maximum. Candidate Search activates a subset of those hallway IDs. Call

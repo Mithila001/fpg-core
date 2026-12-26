@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from ..domain import ExecutionMode, FloorPlan, FloorPlanGenerationSpec, RoomType
+from ..domain import FloorPlan, FloorPlanGenerationSpec, RoomType
 from .config import EvaluatorRule, FloorPlanScoringConfig, ScoringGroupRule
 from .context import (
     ScoringContext,
@@ -28,6 +28,7 @@ from .types import (
     EvaluationStatus,
     EvaluatorExecutionResult,
     EvaluatorKey,
+    EvaluatorScoreSummary,
     FindingSeverity,
     FloorPlanScoringResult,
     GroupStatus,
@@ -55,12 +56,12 @@ class FloorPlanScoreManager:
         floor_plan: FloorPlan,
         specification: FloorPlanGenerationSpec,
         *,
-        mode: ExecutionMode,
+        include_details: bool,
     ) -> tuple[FloorPlanScoringResult, FloorPlanScoringDetails | None]:
         context = self._context_factory.build(
             floor_plan,
             specification,
-            mode=mode,
+            include_details=include_details,
         )
         context = replace(context, _scoring_config=self._config)
         groups = self._ordered_groups()
@@ -129,14 +130,18 @@ class FloorPlanScoreManager:
                 total_score=_clamp_total(critical_result.contribution),
                 passed_critical=False,
                 critical_failure=failure,
+                group_results=tuple(critical_group_results),
+                evaluator_results=tuple(
+                    self._essential_evaluator_result(item)
+                    for item in critical_evaluator_results
+                ),
             )
             details = (
                 FloorPlanScoringDetails(
-                    group_results=tuple(critical_group_results),
                     evaluator_results=tuple(critical_evaluator_results),
                     findings=(replace(failure, metrics=failure_metrics),),
                 )
-                if mode is ExecutionMode.DEBUG
+                if include_details
                 else None
             )
             return result, details
@@ -176,16 +181,35 @@ class FloorPlanScoreManager:
             total_score=total_score,
             passed_critical=True,
             critical_failure=None,
+            group_results=tuple(group_results),
+            evaluator_results=tuple(
+                self._essential_evaluator_result(item) for item in evaluator_results
+            ),
         )
         details = (
             FloorPlanScoringDetails(
-                group_results=tuple(group_results),
                 evaluator_results=tuple(evaluator_results),
             )
-            if mode is ExecutionMode.DEBUG
+            if include_details
             else None
         )
         return result, details
+
+    @staticmethod
+    def _essential_evaluator_result(
+        item: EvaluatorExecutionResult,
+    ) -> EvaluatorScoreSummary:
+        return EvaluatorScoreSummary(
+            evaluator_key=item.evaluator_key,
+            group_key=item.group_key,
+            status=item.status,
+            raw_score=item.raw_score,
+            configured_weight=item.configured_weight,
+            normalized_weight=item.normalized_weight,
+            contribution=item.contribution,
+            threshold=item.threshold,
+            passed_threshold=item.passed_threshold,
+        )
 
     def diagnose(
         self,
@@ -196,7 +220,7 @@ class FloorPlanScoreManager:
         if not skipped:
             return ()
         context = self._context_factory.build(
-            floor_plan, specification, mode=ExecutionMode.DEBUG
+            floor_plan, specification, include_details=True
         )
         context = replace(context, _scoring_config=self._config)
         results = []
@@ -258,10 +282,10 @@ class FloorPlanScoreManager:
             assert result.score is not None
             assert rule.minimum_score is not None
             passed_threshold = result.score >= rule.minimum_score
-        debug_enabled = context.mode is ExecutionMode.DEBUG
+        details_enabled = context.include_details
         findings = (
             result.findings
-            if debug_enabled
+            if details_enabled
             else tuple(replace(finding, metrics=()) for finding in result.findings)
         )
         return EvaluatorExecutionResult(
@@ -273,9 +297,9 @@ class FloorPlanScoreManager:
             threshold=rule.minimum_score,
             passed_threshold=passed_threshold,
             findings=findings,
-            metrics=result.metrics if debug_enabled else (),
+            metrics=result.metrics if details_enabled else (),
             visualization_payload=(
-                result.visualization_payload if debug_enabled else None
+                result.visualization_payload if details_enabled else None
             ),
         )
 

@@ -44,7 +44,12 @@ from .contracts import (
     ScenarioStatus,
     SourceAttributionSummary,
 )
-from .exceptions import VentilationPreparationError
+from .exceptions import (
+    VentilationConfigurationError,
+    VentilationExecutionError,
+    VentilationInputError,
+    VentilationPreparationError,
+)
 from .metrics import calculate_physical_metrics
 from .solver import exterior_boundary_pressures, solve_airflow_network
 
@@ -63,7 +68,8 @@ __all__ = [
     "PressureNetworkSolution",
     "PressureReferenceStatus", "PressureSolverConfig", "PreparationDiagnostic",
     "PreparedAirflowNetwork", "ScenarioStatus", "VentilationConfig",
-    "RoomPhysicalMetrics", "VentilationPreparationError", "VentilationScenario", "WindDirection",
+    "RoomPhysicalMetrics", "VentilationConfigurationError", "VentilationExecutionError",
+    "VentilationInputError", "VentilationPreparationError", "VentilationScenario", "WindDirection",
     "calculate_physical_metrics",
     "exterior_boundary_pressures", "prepare_airflow_network", "solve_airflow_network",
 ]

@@ -5,7 +5,6 @@ from enum import Enum
 from typing import Literal, TypeAlias
 
 from ..domain import FeatureExecution, FloorPlan, FloorPlanGenerationSpec, RoomId
-from .config import FloorPlanSolverConfig
 
 
 @dataclass(frozen=True, slots=True)
@@ -38,7 +37,6 @@ class FloorPlanSolveRequest:
     """
 
     specification: FloorPlanGenerationSpec
-    config: FloorPlanSolverConfig
     candidate_hints: tuple[RoomPlacementHint, ...] = ()
     existing_floor_plan: FloorPlan | None = None
 
@@ -47,7 +45,6 @@ class SolverStatus(str, Enum):
     OPTIMAL = "optimal"
     FEASIBLE = "feasible"
     INFEASIBLE = "infeasible"
-    MODEL_INVALID = "model_invalid"
     UNKNOWN = "unknown"
 
     @property

@@ -1,8 +1,10 @@
 from .api import (
     CandidateCirculationConfig,
+    CandidateCirculationConfigurationError,
     CandidateCirculationDetails,
-    CandidateCirculationInput,
+    CandidateCirculationRequest,
     CandidateCirculationResult,
+    CandidateCirculationStatus,
     CirculationPathDetails,
     CirculationRouteRule,
     CirculationTrafficClass,
@@ -26,20 +28,20 @@ from .api import (
 from .exceptions import (
     CandidateCirculationError,
     CandidateCirculationInputError,
-    CirculationPathNotFoundError,
     GridAlignmentError,
 )
 
 __all__ = [
     "CandidateCirculationConfig",
+    "CandidateCirculationConfigurationError",
     "CandidateCirculationDetails",
     "CandidateCirculationError",
-    "CandidateCirculationInput",
+    "CandidateCirculationRequest",
     "CandidateCirculationInputError",
     "CandidateCirculationResult",
+    "CandidateCirculationStatus",
     "CirculationPathDetails",
     "CirculationTrafficClass",
-    "CirculationPathNotFoundError",
     "CirculationRouteRule",
     "DestinationSelection",
     "GridAlignmentError",

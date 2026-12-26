@@ -3,8 +3,8 @@ from __future__ import annotations
 from itertools import combinations
 from typing import TYPE_CHECKING, Any
 
-from ...domain import OpeningPurpose, OpeningType, RoomId, RoomType
-from ..domain import WallKind, physical_wall_key
+from ...domain import OpeningPurpose, OpeningType, RoomId, RoomType, WallKind
+from ..domain import physical_wall_key
 
 if TYPE_CHECKING:
     from ..model import OpeningModelContext

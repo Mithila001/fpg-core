@@ -17,14 +17,14 @@ generate_floor_plan(
     request: FloorPlanSolveRequest,
     *,
     registry: ConstraintRegistry | None = None,
-    mode: ExecutionMode = ExecutionMode.PRODUCTION,
+    include_details: bool = False,
 ) -> FloorPlanSolveExecution
 
 FloorPlanSolver(registry: ConstraintRegistry | None = None)
 FloorPlanSolver.solve(
     request: FloorPlanSolveRequest,
     *,
-    mode: ExecutionMode = ExecutionMode.PRODUCTION,
+    include_details: bool = False,
 ) -> FloorPlanSolveExecution
 ```
 
@@ -535,8 +535,8 @@ FloorPlanSolveResult(
 `floor_plan` is not `None`.
 
 `FloorPlanSolveExecution` is
-`FeatureExecution[FloorPlanSolveResult, SolverDiagnostics]`. In PRODUCTION,
-`details=None`. DEBUG diagnostics are:
+`FeatureExecution[FloorPlanSolveResult, SolverDiagnostics]`. In `include_details=False`,
+`details=None`. `include_details=True` diagnostics are:
 
 ```python
 SolverDiagnostics(
@@ -554,7 +554,7 @@ SolverDiagnostics(
 ```
 
 `first_feasible_seconds` is the solver wall time at its first solution callback,
-or `None` when no solution was found. It is collected only in DEBUG mode.
+or `None` when no solution was found. It is collected only in `include_details=True` mode.
 
 With hallway efficiency enabled and applicable, `penalty_terms` can contain
 `'hallway_efficiency'`.
@@ -572,7 +572,7 @@ exceptions merely because solving did not produce a plan.
 ## Usage example
 
 ```python
-from fpg_core.domain import ExecutionMode, RoomId
+from fpg_core.domain import RoomId
 from fpg_core.floor_plan_solver import (
     INITIAL_GENERATION_PROFILE,
     FloorPlanSolveRequest,
@@ -586,7 +586,7 @@ execution = generate_floor_plan(
         config=INITIAL_GENERATION_PROFILE,
         candidate_hints=(RoomPlacementHint(RoomId("living"), 20, 10),),
     ),
-    mode=ExecutionMode.DEBUG,
+    include_details=True,
 )
 if not execution.result.solved:
     raise RuntimeError(execution.result.message)
@@ -628,7 +628,7 @@ adds no enforcement literal during normal generation.
 
 ## Warnings / diagnostics
 
-The solver does not expose a separate warning collection. Expected solver outcomes are represented by `SolverStatus` and `FloorPlanSolveResult.message`; a non-solution status is not automatically an exception. In `DEBUG`, `SolverDiagnostics` contains raw solver status, wall time, objective/bound information, conflicts, branches, applied hard/soft constraint IDs, and penalty terms. `PRODUCTION` omits diagnostics.
+The solver does not expose a separate warning collection. Expected solver outcomes are represented by `SolverStatus` and `FloorPlanSolveResult.message`; a non-solution status is not automatically an exception. In ``include_details=True``, `SolverDiagnostics` contains raw solver status, wall time, objective/bound information, conflicts, branches, applied hard/soft constraint IDs, and penalty terms. ``include_details=False`` omits diagnostics.
 
 ## Public Export Inventory
 
@@ -657,12 +657,12 @@ The solver does not expose a separate warning collection. Expected solver outcom
 | `SeedSource` | enum | `NONE='none'; CANDIDATE_HINTS='candidate_hints'; EXISTING_FLOOR_PLAN='existing_floor_plan'` | Documented in the corresponding feature/shared section. |
 | `SoftConstraintUse` | dataclass/contract | `(key: 'str', weight: 'float', settings: 'Mapping[str, Any]' = <factory>) -> None` | Configuration for one enabled soft constraint and its objective weight. |
 | `SolverConfig` | dataclass/contract | `(max_time_seconds: 'float' = 30.0, num_search_workers: 'int' = 0, random_seed: 'int \| None' = None, log_search_progress: 'bool' = False, relative_gap_limit: 'float \| None' = None, cp_model_presolve: 'bool' = True) -> None` | OR-Tools runtime settings for one solve. |
-| `SolverDiagnostics` | dataclass/contract | Solver status, wall time, objective information, constraint details and optional `first_feasible_seconds`. | DEBUG solver observations. |
+| `SolverDiagnostics` | dataclass/contract | Solver status, wall time, objective information, constraint details and optional `first_feasible_seconds`. | `include_details=True` solver observations. |
 | `SolverStatus` | enum | `OPTIMAL='optimal'; FEASIBLE='feasible'; INFEASIBLE='infeasible'; MODEL_INVALID='model_invalid'; UNKNOWN='unknown'` | Documented in the corresponding feature/shared section. |
 | `InfeasibilityAnalysis` | dataclass/contract | `(status: 'SolverStatus', conflicting_constraints: 'tuple[str, ...]', assumed_constraints: 'tuple[str, ...]', always_enforced_constraints: 'tuple[str, ...]', wall_time_seconds: 'float', message: 'str') -> None` | Hard-only diagnostic solve; conflict keys form a sufficient, not minimal, set. |
 | `analyze_infeasibility` | function | `analyze_infeasibility(request: 'FloorPlanSolveRequest', *, registry: 'ConstraintRegistry \\| None' = None, max_time_seconds: 'float' = 30.0) -> 'InfeasibilityAnalysis'` | Find a sufficient conflicting group of configured hard constraints. |
 | `build_default_profiles` | function | `build_default_profiles(settings: 'DefaultProfileSettings \| None' = None) -> 'ProfileCatalog'` | Documented in the corresponding feature/shared section. |
-| `generate_floor_plan` | function | `generate_floor_plan(request: 'FloorPlanSolveRequest', *, registry: 'ConstraintRegistry \| None' = None, mode: 'ExecutionMode' = <ExecutionMode.PRODUCTION: 'production'>) -> 'FloorPlanSolveExecution'` | Documented in the corresponding feature/shared section. |
+| `generate_floor_plan` | function | `generate_floor_plan(request: 'FloorPlanSolveRequest', *, registry: 'ConstraintRegistry \| None' = None, include_details: 'bool' = False) -> 'FloorPlanSolveExecution'` | Documented in the corresponding feature/shared section. |
 
 ## API Compatibility
 

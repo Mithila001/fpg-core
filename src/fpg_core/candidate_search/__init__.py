@@ -6,11 +6,16 @@ from .api import (
     build_candidate_search_targets,
     search_candidates,
 )
-from .exceptions import CandidateSearchError, CandidateSearchStateError
+from .exceptions import (
+    CandidateSearchConfigurationError,
+    CandidateSearchError,
+    CandidateSearchInputError,
+    CandidateSearchStateError,
+)
 from .models import (
     CandidateEvaluator,
     CandidateSearchDetails,
-    CandidateSearchInput,
+    CandidateSearchRequest,
     CandidateSearchResult,
     CandidateSearchTarget,
     CandidateSuggestion,
@@ -22,7 +27,9 @@ __all__ = [
     "CandidateSearchConfig",
     "CandidateSearchDetails",
     "CandidateSearchError",
-    "CandidateSearchInput",
+    "CandidateSearchConfigurationError",
+    "CandidateSearchInputError",
+    "CandidateSearchRequest",
     "CandidateSearchResult",
     "CandidateSearchSession",
     "CandidateSearchSpace",

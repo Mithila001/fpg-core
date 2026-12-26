@@ -15,7 +15,7 @@ profile.
 post_process_floor_plan(
     request: PostProcessingRequest,
     *, registry: ProcessorRegistry | None = None,
-    mode: ExecutionMode = ExecutionMode.PRODUCTION,
+    include_details: bool = False,
 ) -> PostProcessingExecution
 ```
 
@@ -156,7 +156,7 @@ extension-specific; do not alter ordering without satisfying declared prerequisi
 `PostProcessingExecution` is
 `FeatureExecution[PostProcessingResult, PostProcessingDetails]`. Result has
 `SUCCESS`/`FAILED`, the current/restored `floor_plan`, and optional
-`ProcessingFailure(code, message, processor_id)`. DEBUG details contain ordered
+`ProcessingFailure(code, message, processor_id)`. `include_details=True` details contain ordered
 `ProcessorExecution`s with status, duration milliseconds, rollback flag, outcome,
 affected IDs, redirects, metrics, or failure. A successful `CHANGED` execution
 also carries an independent `floor_plan_snapshot` captured after applicable
@@ -168,7 +168,7 @@ snapshot. This field is optional and is absent from production-mode details.
 Expected request, configuration, validation, and processor failures are normally
 captured in a `FAILED` result. Required failures stop; optional failures are rolled
 back and later independent processors may run. A failed prerequisite causes a skip.
-Severe rollback failure also returns failure. A non-`ExecutionMode` mode raises
+Severe rollback failure also returns failure. A non-`include_details` mode raises
 `TypeError`. Exception classes used by custom processors are importable from
 `fpg_core.floor_plan_post_processing.exceptions`.
 
@@ -207,7 +207,7 @@ and preserves existing openings.
 
 ## Warnings / diagnostics
 
-Post-processing uses structured processor outcomes rather than a separate warning list. A processor may report `CHANGED`, `NO_CHANGE`, `NOT_APPLICABLE`, `FAILED`, or `SKIPPED`; pipeline success/failure is reported separately by `PipelineStatus`. In `DEBUG`, `PostProcessingDetails.executions` records each processor's status, duration, rollback flag, outcome, and optional failure. Wall-extension outcomes include typed `RepairDiagnostic` records with problem/candidate bounds and rejection reasons. `PRODUCTION` omits that execution trace.
+Post-processing uses structured processor outcomes rather than a separate warning list. A processor may report `CHANGED`, `NO_CHANGE`, `NOT_APPLICABLE`, `FAILED`, or `SKIPPED`; pipeline success/failure is reported separately by `PipelineStatus`. In ``include_details=True``, `PostProcessingDetails.executions` records each processor's status, duration, rollback flag, outcome, and optional failure. Wall-extension outcomes include typed `RepairDiagnostic` records with problem/candidate bounds and rejection reasons. ``include_details=False`` omits that execution trace.
 
 ## Public Export Inventory
 
@@ -226,7 +226,7 @@ Post-processing uses structured processor outcomes rather than a separate warnin
 | `NumericPolicy` | dataclass/contract | `(tolerance: 'float' = 1e-06, grid_size: 'float' = 1.0) -> None` | Numerical tolerances and grid settings used by the pipeline. |
 | `PipelineStatus` | enum | `SUCCESS='success'; FAILED='failed'` | Documented in the corresponding feature/shared section. |
 | `PlaceholderRemovalConfig` | dataclass/contract | `() -> None` | PlaceholderRemovalConfig() |
-| `PostProcessingContext` | dataclass/contract | `(mode: 'ExecutionMode', specification: 'FloorPlanGenerationSpec \| None', floor_boundary: 'Polygon', numeric: 'NumericPolicy', profile_name: 'str') -> None` | Processor execution context. |
+| `PostProcessingContext` | dataclass/contract | `(include_details: 'bool', specification: 'FloorPlanGenerationSpec \| None', floor_boundary: 'Polygon', numeric: 'NumericPolicy', profile_name: 'str') -> None` | Processor execution context. |
 | `PostProcessingDetails` | dataclass/contract | `(executions: 'tuple[ProcessorExecution, ...]') -> None` | PostProcessingDetails(executions: 'tuple[ProcessorExecution, ...]') |
 | `PostProcessingError` | exception | `constructor has no separately inspectable signature` | Base error for the standalone post-processing component. |
 | `PostProcessingExecution` | constant/type alias | `_GenericAlias instance` | Documented in the corresponding feature/shared section. |
@@ -247,7 +247,7 @@ Post-processing uses structured processor outcomes rather than a separate warnin
 | `WallExtensionConfig` | dataclass/contract | `rules, exterior_steps, max_recess_ratio, max_recess_levels, min_pocket_area, min_contact_length, min_residual_edge, min_extension_width, min_extension_depth, hallway_min_extension_width, hallway_min_extension_depth, max_area_excess, max_width_excess, max_iterations, max_candidate_evaluations, transformation_version, max_extensions_per_room, max_relative_area_growth, max_partial_depth_to_width, min_partial_wall_coverage, max_central_depth_fraction, hallway_max_widening_width, hallway_max_widening_depth, max_round_candidate_evaluations, micro_repair_max_depth, micro_repair_max_relative_area, required_recess_ratio, repair_optional_recesses` | Defaults and semantics are described in Configuration above. |
 | `WallExtensionRule` | dataclass/contract | `room_type, max_distance, flexibility` | See feature contract above. |
 | `create_default_registry` | function | `create_default_registry() -> 'ProcessorRegistry'` | Documented in the corresponding feature/shared section. |
-| `post_process_floor_plan` | function | `post_process_floor_plan(request: 'PostProcessingRequest', *, registry: 'ProcessorRegistry \| None' = None, mode: 'ExecutionMode' = <ExecutionMode.PRODUCTION: 'production'>) -> 'PostProcessingExecution'` | Run one configured post-processing pipeline on a typed floor plan. |
+| `post_process_floor_plan` | function | `post_process_floor_plan(request: 'PostProcessingRequest', *, registry: 'ProcessorRegistry \| None' = None, include_details: 'bool' = False) -> 'PostProcessingExecution'` | Run one configured post-processing pipeline on a typed floor plan. |
 
 ## API Compatibility
 

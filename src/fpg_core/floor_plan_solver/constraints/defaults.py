@@ -3,11 +3,15 @@ from __future__ import annotations
 from .exposure_rules import HardExteriorWallExposure, SoftExteriorWallExposure
 from .h_aspect_ratio import AspectRatioConstraint
 from .h_boundary_placement import BoundaryPlacementConstraint
+from .h_circulation_relationships import CirculationRelationshipsConstraint
 from .h_front_wall_setback import FrontWallSetbackConstraint
-from .h_fully_shared_wall import FullySharedWallConstraint, SoftFullySharedWallConstraint
+from .h_fully_shared_wall import (
+    FullySharedWallConstraint,
+    SoftFullySharedWallConstraint,
+)
 from .h_minimum_coverage import MinimumCoverageConstraint
-from .h_room_zoning import RoomZoningConstraint
 from .h_room_relations import HardRoomRelationsConstraint
+from .h_room_zoning import RoomZoningConstraint
 from .registry import ConstraintRegistry
 from .room_specific.h_attached_bathroom_pairing import AttachedBathroomPairingConstraint
 from .room_specific.h_bathroom_hallway_shared_wall import (
@@ -41,6 +45,7 @@ def build_default_registry() -> ConstraintRegistry:
     registry.register_hard(AspectRatioConstraint())
     registry.register_hard(AttachedBathroomPairingConstraint())
     registry.register_hard(HardRoomRelationsConstraint())
+    registry.register_hard(CirculationRelationshipsConstraint())
     registry.register_hard(MinimumCoverageConstraint())
     registry.register_hard(HallwayConnectivityConstraint())
     registry.register_hard(HallwayDimensionsConstraint())

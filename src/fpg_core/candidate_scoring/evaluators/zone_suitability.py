@@ -4,7 +4,6 @@ import math
 from collections.abc import Collection, Mapping
 from typing import Any
 
-from ...domain import ExecutionMode
 from ..config import DEFAULT_VALID_ZONES, ZoneSuitabilityConfig
 from ..context import ScoringContext
 from ..types import (
@@ -37,7 +36,7 @@ class ZoneSuitabilityEvaluator(CandidateEvaluator):
     ) -> EvaluatorResult:
         data = build_evaluation_data(context)
         config = _read_config(settings)
-        debug_enabled = context.mode is ExecutionMode.DEBUG
+        details_enabled = context.include_details
 
         scores: list[float] = []
         findings: list[ScoreFinding] = []
@@ -62,7 +61,7 @@ class ZoneSuitabilityEvaluator(CandidateEvaluator):
             )
             scores.append(score)
 
-            if debug_enabled:
+            if details_enabled:
                 point_details.append(
                     ZoneSuitabilityPointDetails(
                         point_id=point.room_id,
@@ -94,7 +93,7 @@ class ZoneSuitabilityEvaluator(CandidateEvaluator):
                     )
                 )
 
-        if debug_enabled:
+        if details_enabled:
             metrics["scored_room_count"] = float(len(scores))
             details: ZoneSuitabilityDetails | None = ZoneSuitabilityDetails(
                 floor_width=data.floor_width,

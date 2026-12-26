@@ -33,7 +33,7 @@ class VerandaExpansionProcessor(FloorPlanProcessor):
                 # Simplifying removes redundant collinear vertices from wall endpoints.
                 living_shape = shapes[living.id].simplify(0)
                 coords = list(living_shape.exterior.coords)
-                for a, b in zip(coords, coords[1:]):
+                for a, b in zip(coords, coords[1:], strict=True):
                     horizontal = abs(a[1] - b[1]) <= tolerance
                     if not horizontal and abs(a[0] - b[0]) > tolerance:
                         continue
@@ -70,10 +70,13 @@ class VerandaExpansionProcessor(FloorPlanProcessor):
                         if not contacts:
                             sections = [line for line in sections
                                         if line.distance(Point(corner)) <= tolerance]
+                        sections = [line for line in sections
+                                    if line.length + tolerance >= config.min_expansion_width]
                         if not sections:
                             continue
 
-                        def candidate(amount):
+                        def candidate(amount, start=start, direction=direction, sections=sections,
+                                      horizontal=horizontal, current=current):
                             end = start + direction * amount
                             patches = []
                             for section in sections:
@@ -83,7 +86,9 @@ class VerandaExpansionProcessor(FloorPlanProcessor):
                                                box(x1, min(start, end), x2, max(start, end)))
                             return unary_union([current, *patches]).simplify(0)
 
-                        def valid(shape):
+                        def valid(shape, veranda=veranda, shapes=shapes, rooms=rooms,
+                                  tolerance=tolerance, allowed=allowed, floor_plan=floor_plan,
+                                  context=context, config=config):
                             if (not isinstance(shape, Polygon) or not shape.is_valid or shape.interiors
                                     or not allowed.covers(shape)
                                     or any(shape.intersection(shapes[r.id]).area > tolerance

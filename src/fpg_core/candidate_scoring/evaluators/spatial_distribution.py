@@ -4,7 +4,6 @@ import math
 from collections.abc import Mapping
 from typing import Any
 
-from ...domain import ExecutionMode
 from ..context import ScoringContext
 from ..types import (
     EvaluationStatus,
@@ -40,7 +39,7 @@ class SpatialDistributionEvaluator(CandidateEvaluator):
         settings: Mapping[str, Any],
     ) -> EvaluatorResult:
         data = build_evaluation_data(context)
-        debug_enabled = context.mode is ExecutionMode.DEBUG
+        details_enabled = context.include_details
 
         nnd_weight = setting_float(settings, "nnd_weight", 0.40)
         coverage_weight = setting_float(settings, "coverage_weight", 0.60)
@@ -76,7 +75,7 @@ class SpatialDistributionEvaluator(CandidateEvaluator):
                     theoretical_coverage_gap=0.0,
                     gap_zero_score_ratio=gap_zero_score_ratio,
                 )
-                if debug_enabled
+                if details_enabled
                 else None
             )
             return EvaluatorResult(
@@ -90,7 +89,7 @@ class SpatialDistributionEvaluator(CandidateEvaluator):
                         severity=FindingSeverity.ERROR,
                     ),
                 ),
-                metrics={"point_count": 0.0} if debug_enabled else {},
+                metrics={"point_count": 0.0} if details_enabled else {},
                 details=empty_details,
             )
 
@@ -106,7 +105,7 @@ class SpatialDistributionEvaluator(CandidateEvaluator):
             data.floor_length,
             sample_count_per_axis,
             gap_zero_score_ratio,
-            collect_nearest_distances=debug_enabled,
+            collect_nearest_distances=details_enabled,
         )
         final_score = clamp_score(
             nnd_score * nnd_weight + coverage_score * coverage_weight
@@ -133,7 +132,7 @@ class SpatialDistributionEvaluator(CandidateEvaluator):
                 )
             )
 
-        if debug_enabled:
+        if details_enabled:
             metrics = {
                 "nnd_score": nnd_score,
                 "coverage_score": coverage_score,

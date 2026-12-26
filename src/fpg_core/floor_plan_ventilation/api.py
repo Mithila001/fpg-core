@@ -3,18 +3,35 @@
 from __future__ import annotations
 
 from math import ceil, hypot
+from time import perf_counter
 
 from shapely.geometry import LineString
 from shapely.geometry import Polygon as ShapePolygon
 from shapely.ops import unary_union
 
-from ..domain import FloorPlan, OpeningType, Point, Polygon, RoomId, RoomType
-from ..floor_plan_openings import DEFAULT_OPENING_CONFIG
-from ..floor_plan_openings.analysis import analyze_floor_plan
-from ..floor_plan_openings.domain import WallKind, WallOrientation, WallSide
-from ..floor_plan_openings.features.windows import eligible_window_walls
+from ..domain import (
+    ExecutionMetadata,
+    FeatureExecution,
+    FloorPlan,
+    OpeningType,
+    Point,
+    Polygon,
+    RoomId,
+    RoomType,
+    WallKind,
+    WallSide,
+)
+from ..geometry_analysis import (
+    WallAnalysisConfig,
+    WallAnalysisError,
+    analyze_wall_topology,
+    matching_walls_for_opening,
+    opening_room_ids_match_wall,
+)
 from .config import (
     OpeningCategory,
+    PhysicalMetricsConfig,
+    PressureSolverConfig,
     VentilationConfig,
     WindDirection,
     classify_opening,
@@ -22,14 +39,43 @@ from .config import (
 from .contracts import (
     AirflowConnection,
     AirflowNode,
+    AnalysisStatus,
     HallwaySection,
+    NaturalVentilationAnalysis,
     NodeKind,
     PreparationDiagnostic,
     PreparedAirflowNetwork,
 )
-from .exceptions import VentilationPreparationError
+from .exceptions import (
+    VentilationConfigurationError,
+    VentilationExecutionError,
+    VentilationInputError,
+    VentilationPreparationError,
+)
+
+__all__ = [
+    "AnalysisStatus",
+    "NaturalVentilationAnalysis",
+    "PhysicalMetricsConfig",
+    "PressureSolverConfig",
+    "PreparedAirflowNetwork",
+    "VentilationConfig",
+    "VentilationConfigurationError",
+    "VentilationExecutionError",
+    "VentilationInputError",
+    "VentilationPreparationError",
+    "analyze_natural_ventilation",  # noqa: F822
+    "analyze_prepared_airflow_network",  # noqa: F822
+    "prepare_airflow_network",
+]
 
 
+def __getattr__(name: str):
+    if name in {"analyze_natural_ventilation", "analyze_prepared_airflow_network"}:
+        from . import analysis
+
+        return getattr(analysis, name)
+    raise AttributeError(name)
 def _shape(polygon: Polygon) -> ShapePolygon:
     return ShapePolygon([(point.x, point.y) for point in polygon.points])
 
@@ -133,19 +179,30 @@ def _section_axis(section: HallwaySection) -> str:
 
 
 def prepare_airflow_network(
-    floor_plan: FloorPlan, config: VentilationConfig | None = None
-) -> PreparedAirflowNetwork:
+    floor_plan: FloorPlan,
+    config: VentilationConfig,
+    wall_analysis_config: WallAnalysisConfig,
+    *,
+    include_details: bool = False,
+) -> FeatureExecution[PreparedAirflowNetwork, None]:
     """Prepare nodes and opening connections without calculating air pressure."""
     if not isinstance(floor_plan, FloorPlan):
-        raise TypeError("floor_plan must be a FloorPlan")
-    config = VentilationConfig() if config is None else config
+        raise VentilationInputError("floor_plan must be a FloorPlan")
     if not isinstance(config, VentilationConfig):
-        raise TypeError("config must be a VentilationConfig")
-    opening_config = DEFAULT_OPENING_CONFIG
+        raise VentilationConfigurationError("config must be a VentilationConfig")
+    if not isinstance(wall_analysis_config, WallAnalysisConfig):
+        raise VentilationConfigurationError("wall_analysis_config must be a WallAnalysisConfig")
+    if not isinstance(include_details, bool):
+        raise VentilationInputError("include_details must be a boolean")
+    started_at = perf_counter()
     try:
-        prepared = analyze_floor_plan(floor_plan, opening_config)
-    except Exception as exc:
+        prepared = analyze_wall_topology(floor_plan, wall_analysis_config)
+    except WallAnalysisError as exc:
         raise VentilationPreparationError(f"floor plan wall analysis failed: {exc}") from exc
+    except Exception as exc:
+        raise VentilationExecutionError(
+            f"unexpected wall analysis failure during ventilation preparation: {exc}"
+        ) from exc
 
     room_by_id = {room.id: room for room in floor_plan.rooms}
     if len(room_by_id) != len(floor_plan.rooms):
@@ -250,12 +307,7 @@ def prepare_airflow_network(
         raise VentilationPreparationError("floor plan contains duplicate opening identities")
     for opening in floor_plan.openings:
         line = LineString(((opening.start.x, opening.start.y), (opening.end.x, opening.end.y)))
-        matches = []
-        for wall in prepared.walls:
-            fixed, start, end = wall.fixed_coordinate / wall_scale, wall.start / wall_scale, wall.end / wall_scale
-            wall_line = LineString(((start, fixed), (end, fixed))) if wall.orientation is WallOrientation.HORIZONTAL else LineString(((fixed, start), (fixed, end)))
-            if wall_line.covers(line) or wall_line.buffer(1e-7).covers(line):
-                matches.append(wall)
+        matches = matching_walls_for_opening(opening, prepared, tolerance=1e-7)
         if len(matches) != 1:
             raise VentilationPreparationError(
                 f"opening {opening.id} is {'unmatched' if not matches else 'ambiguous'} against analyzed walls"
@@ -263,18 +315,16 @@ def prepare_airflow_network(
         wall = matches[0]
         if any(room_id not in room_by_id for room_id in opening.connected_room_ids):
             raise VentilationPreparationError(f"opening {opening.id} references an unknown room")
-        # Windows store their owner, not necessarily both physical endpoints.
-        if opening.opening_type is OpeningType.WINDOW:
-            if (len(opening.connected_room_ids) != 1
-                    or wall not in eligible_window_walls(
-                        prepared, opening_config, opening.connected_room_ids[0]
-                    )):
-                raise VentilationPreparationError(f"opening {opening.id} room association disagrees with its wall")
-            endpoint_room_ids = wall.room_ids
-        else:
-            if len(opening.connected_room_ids) != len(wall.room_ids) or set(opening.connected_room_ids) != set(wall.room_ids):
-                raise VentilationPreparationError(f"opening {opening.id} room association disagrees with its wall")
-            endpoint_room_ids = opening.connected_room_ids
+        if not opening_room_ids_match_wall(opening, wall):
+            raise VentilationPreparationError(
+                f"opening {opening.id} room association disagrees with its wall"
+            )
+        # Windows store one owner, while the analyzed wall gives both physical endpoints.
+        endpoint_room_ids = (
+            wall.room_ids
+            if opening.opening_type is OpeningType.WINDOW
+            else opening.connected_room_ids
+        )
         room_types = tuple(room_by_id[room_id].room_type for room_id in opening.connected_room_ids)
         category = classify_opening(opening.opening_type, opening.purpose, room_types)
         width_m = hypot(opening.end.x - opening.start.x, opening.end.y - opening.start.y) / scale
@@ -341,4 +391,8 @@ def prepare_airflow_network(
             0, WindDirection.FRONT, geometry, False, True,
         ))
 
-    return PreparedAirflowNetwork(tuple(nodes), tuple(connections), tuple(diagnostics), scale, config)
+    return FeatureExecution(
+        result=PreparedAirflowNetwork(tuple(nodes), tuple(connections), tuple(diagnostics), scale, config),
+        details=None,
+        metadata=ExecutionMetadata(include_details, perf_counter() - started_at),
+    )

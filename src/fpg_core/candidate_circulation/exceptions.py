@@ -1,12 +1,19 @@
 """Exceptions raised by candidate circulation refinement."""
 
 
-class CandidateCirculationError(Exception):
+from ..exceptions import CoreError, InvalidConfigurationError, InvalidInputError
+
+
+class CandidateCirculationError(CoreError):
     """Base exception for candidate circulation failures."""
 
 
-class CandidateCirculationInputError(CandidateCirculationError, ValueError):
+class CandidateCirculationInputError(CandidateCirculationError, InvalidInputError, ValueError):
     """Raised when the circulation input or configuration is invalid."""
+
+
+class CandidateCirculationConfigurationError(CandidateCirculationError, InvalidConfigurationError):
+    """Raised when circulation policy is invalid."""
 
 
 class GridAlignmentError(CandidateCirculationInputError):
@@ -14,4 +21,4 @@ class GridAlignmentError(CandidateCirculationInputError):
 
 
 class CirculationPathNotFoundError(CandidateCirculationError):
-    """Raised when a configured route cannot be resolved on the grid."""
+    """Internal signal that a valid candidate has no route for a configured rule."""

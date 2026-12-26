@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-from ...domain import OpeningPurpose, OpeningType, RoomType
+from ...domain import OpeningPurpose, OpeningType, PreparedFloorPlan, RoomType, WallKind
 from ..config import FloorPlanOpeningsConfig
-from ..domain import OpeningDemand, PlacementOption, PreparedFloorPlan, WallKind
+from ..domain import OpeningDemand, PlacementOption
 
 
 class ExteriorDoorFeature:

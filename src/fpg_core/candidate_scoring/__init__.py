@@ -1,4 +1,4 @@
-from .api import evaluate_candidate
+from .api import evaluate_candidate, validate_scoring_config
 from .config import (
     DEFAULT_VALID_ZONES,
     EvaluatorRule,
@@ -24,17 +24,18 @@ from .evaluators import (
     ZoneSuitabilityEvaluator,
 )
 from .exceptions import EvaluatorExecutionError
-from .manager import CandidateScoreManager
 from .registry import EvaluatorRegistry
 from .types import (
-    CandidateScoringInput,
+    CandidateScoringDetails,
+    CandidateScoringRequest,
     ClearanceCorridorBounds,
-    ClearanceCorridorDebug,
+    ClearanceCorridorDetails,
     EvaluationStatus,
     EvaluatorCategory,
     EvaluatorExecutionResult,
     EvaluatorKey,
     EvaluatorResult,
+    EvaluatorScoreSummary,
     ExteriorClearanceDetails,
     ExteriorClearanceRoomEvaluation,
     ExteriorClearanceRuleEvaluation,
@@ -50,10 +51,10 @@ from .types import (
 
 __all__ = [
     "CandidateEvaluator",
-    "CandidateScoreManager",
-    "CandidateScoringInput",
+    "CandidateScoringDetails",
+    "CandidateScoringRequest",
     "ClearanceCorridorBounds",
-    "ClearanceCorridorDebug",
+    "ClearanceCorridorDetails",
     "DEFAULT_VALID_ZONES",
     "CIRCULATION_QUALITY_KEY",
     "FUNCTIONAL_GROUP_PURITY_KEY",
@@ -63,6 +64,7 @@ __all__ = [
     "EvaluationStatus",
     "EvaluatorCategory",
     "EvaluatorExecutionResult",
+    "EvaluatorScoreSummary",
     "EvaluatorExecutionError",
     "EvaluatorKey",
     "EvaluatorRegistry",
@@ -94,4 +96,5 @@ __all__ = [
     "create_default_config",
     "create_default_registry",
     "evaluate_candidate",
+    "validate_scoring_config",
 ]

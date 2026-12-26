@@ -6,22 +6,22 @@ from shapely.geometry import Polygon as ShapelyPolygon
 from shapely.geometry.polygon import orient
 
 from ..domain import (
+    AnalyzedWall,
     FloorPlan,
     FloorPlanOpening,
     OpeningPurpose,
     OpeningType,
     Point,
     Polygon,
+    PreparedFloorPlan,
     RoomId,
     RoomRole,
     RoomType,
+    WallKind,
+    WallOrientation,
 )
 from .config import FloorPlanOpeningsConfig
 from .domain import (
-    AnalyzedWall,
-    PreparedFloorPlan,
-    WallKind,
-    WallOrientation,
     hallways_without_living_route,
     physical_wall_key,
 )

@@ -13,13 +13,13 @@ envelope. Processing data and reusable policy are separated in `BuildableLandInp
 ```python
 calculate_buildable_land(
     buildable_input: BuildableLandInput,
-    *, mode: ExecutionMode = ExecutionMode.PRODUCTION,
+    *, include_details: bool = False,
 ) -> FeatureExecution[BuildableLandResult, BuildableLandDetails]
 ```
 
 Import `BuildableLandInput`, `BuildableLandConfig`, result/detail contracts,
 `BuildableLandError`, and the operation from `fpg_core.buildable_land`. Shared land
-contracts and `ExecutionMode` come from `fpg_core.domain`.
+contracts and `include_details` come from `fpg_core.domain`.
 
 ## Inputs
 
@@ -59,8 +59,8 @@ each accepted `RoadType` need mapping entries.
 The return envelope always contains `BuildableLandResult(buildable_land,
 normalized_land)`. `NormalizedLand` has a counter-clockwise boundary, normalized
 `LandEdge`s retaining `source_edge_index`, and `main_entry_road`. `BuildableLand`
-has `boundary`, `area`, and one `EdgeSetback` per source edge. DEBUG adds
-`BuildableLandDetails(edge_classifications)`; PRODUCTION sets `details=None`.
+has `boundary`, `area`, and one `EdgeSetback` per source edge. `include_details=True` adds
+`BuildableLandDetails(edge_classifications)`; `include_details=False` sets `details=None`.
 
 ## Errors / failure conditions
 
@@ -80,7 +80,6 @@ from fpg_core.buildable_land import (
 )
 from fpg_core.domain import (
     BuildableSpaceRequestData,
-    ExecutionMode,
     LandSide,
     Point,
     Polygon,
@@ -110,7 +109,7 @@ request = BuildableSpaceRequestData(
 )
 execution = calculate_buildable_land(
     BuildableLandInput(request=request, config=config),
-    mode=ExecutionMode.DEBUG,
+    include_details=True,
 )
 buildable_land = execution.result.buildable_land
 normalized_land = execution.result.normalized_land
@@ -125,7 +124,7 @@ direction. The operation is deterministic for fixed input/configuration.
 
 ## Warnings / diagnostics
 
-This feature has no separate production warning collection. Invalid or unusable geometry is reported by raised exceptions rather than warning strings. In `DEBUG`, `execution.details.edge_classifications` exposes the road-relative edge classification used to calculate setbacks; `PRODUCTION` omits these details.
+This feature has no separate production warning collection. Invalid or unusable geometry is reported by raised exceptions rather than warning strings. In ``include_details=True``, `execution.details.edge_classifications` exposes the road-relative edge classification used to calculate setbacks; ``include_details=False`` omits these details.
 
 ## Public Export Inventory
 
@@ -134,11 +133,11 @@ This feature has no separate production warning collection. Invalid or unusable 
 | Export | Kind | Exact contract/value | Coverage |
 |---|---|---|---|
 | `BuildableLandConfig` | dataclass/contract | `(setback_profile: 'SetbackProfile', validation_limits: 'ValidationLimits') -> None` | Reusable validation and setback policy for buildable-land calculation. |
-| `BuildableLandDetails` | dataclass/contract | `(edge_classifications: 'tuple[EdgeClassification, ...]') -> None` | DEBUG-only land-side classification information. |
+| `BuildableLandDetails` | dataclass/contract | `(edge_classifications: 'tuple[EdgeClassification, ...]') -> None` | `include_details=True`-only land-side classification information. |
 | `BuildableLandError` | exception | `(code: 'BuildableSpaceErrorCode', message: 'str', *, details: 'dict[str, object] \| None' = None) -> 'None'` | Documented in the corresponding feature/shared section. |
 | `BuildableLandInput` | dataclass/contract | `(request: 'BuildableSpaceRequestData', config: 'BuildableLandConfig') -> None` | Request-specific land data plus reusable buildable-land configuration. |
 | `BuildableLandResult` | dataclass/contract | `(buildable_land: 'BuildableLand', normalized_land: 'NormalizedLand') -> None` | Production output required by later land-processing stages. |
-| `calculate_buildable_land` | function | `calculate_buildable_land(buildable_input: 'BuildableLandInput', *, mode: 'ExecutionMode' = <ExecutionMode.PRODUCTION: 'production'>) -> 'FeatureExecution[BuildableLandResult, BuildableLandDetails]'` | Validate a land request, apply setbacks, and calculate buildable land. |
+| `calculate_buildable_land` | function | `calculate_buildable_land(buildable_input: 'BuildableLandInput', *, include_details: 'bool' = False) -> 'FeatureExecution[BuildableLandResult, BuildableLandDetails]'` | Validate a land request, apply setbacks, and calculate buildable land. |
 
 ## API Compatibility
 

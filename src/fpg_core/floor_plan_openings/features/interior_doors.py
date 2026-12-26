@@ -2,9 +2,16 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from ...domain import OpeningPurpose, OpeningType, RoomId, RoomType
+from ...domain import (
+    OpeningPurpose,
+    OpeningType,
+    PreparedFloorPlan,
+    RoomId,
+    RoomType,
+    WallKind,
+)
 from ..config import FloorPlanOpeningsConfig
-from ..domain import OpeningDemand, PlacementOption, PreparedFloorPlan, WallKind
+from ..domain import OpeningDemand, PlacementOption
 
 
 class InteriorDoorFeature:
@@ -115,13 +122,21 @@ class InteriorDoorFeature:
             width = round(policy.door_width * prepared.scale)
             clearance = round(policy.minimum_clearance * prepared.scale)
             usable = wall.length - 2 * clearance
-            widths = (width,) if usable >= width else ()
+            widths: tuple[int, ...] = (width,) if usable >= width else ()
             if purpose is OpeningPurpose.CASED_OPENING:
                 minimum = round(config.cased_opening_width_range[0] * prepared.scale)
                 # Prefer the configured width; smaller candidates leave space for other openings.
                 maximum = round(config.cased_opening_width_range[1] * prepared.scale)
-                widths = tuple(dict.fromkeys(v for v in (min(width, usable), minimum, min(maximum, usable))
-                                             if minimum <= v <= usable))
+                clearance_width = (
+                    min(width, maximum, wall.length - 2 * round(
+                        policy.desired_minimum_clearance * prepared.scale
+                    ))
+                    if policy.desired_minimum_clearance is not None else None
+                )
+                widths = tuple(dict.fromkeys(
+                    v for v in (min(width, usable), minimum, min(maximum, usable), clearance_width)
+                    if v is not None and minimum <= v <= usable
+                ))
             options = tuple(
                 PlacementOption(
                     id=f"interior:{index}:{wall.id}:{candidate_width}",

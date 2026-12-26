@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from enum import StrEnum
 
 from ..domain import (
     CandidateMap,
@@ -10,7 +11,6 @@ from ..domain import (
     ResolvedCandidateGrid,
     RoomRelationSpec,
 )
-from .config import CandidateCirculationConfig
 from .domain import (
     HallwayConsolidationAttemptDetails,
     HallwayTrafficDetails,
@@ -20,18 +20,15 @@ from .domain import (
 
 
 @dataclass(frozen=True, slots=True)
-class CandidateCirculationInput:
-    """Candidate map and reusable circulation policy."""
+class CandidateCirculationRequest:
+    """Candidate map and optional room relations to route."""
 
     candidate: CandidateMap
-    config: CandidateCirculationConfig
     room_relations: tuple[RoomRelationSpec, ...] | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.candidate, CandidateMap):
             raise TypeError("candidate must be a CandidateMap instance.")
-        if not isinstance(self.config, CandidateCirculationConfig):
-            raise TypeError("config must be a CandidateCirculationConfig instance.")
         if self.room_relations is not None:
             relations = tuple(self.room_relations)
             if any(
@@ -49,17 +46,28 @@ class CandidateCirculationInput:
         return self.candidate.grid
 
 
+class CandidateCirculationStatus(StrEnum):
+    COMPLETED = "completed"
+    NO_FEASIBLE_CIRCULATION = "no_feasible_circulation"
+
+
 @dataclass(frozen=True, slots=True)
 class CandidateCirculationResult:
-    """Production result with cleaned candidate and hallway traffic tags."""
+    """Essential result with cleaned candidate and hallway traffic tags."""
 
     candidate: CandidateMap
     hallway_classifications: tuple[HallwayClassification, ...] = ()
     final_circulation: FinalCirculation | None = None
+    status: CandidateCirculationStatus = CandidateCirculationStatus.COMPLETED
+    outcome_message: str | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.candidate, CandidateMap):
             raise TypeError("candidate must be a CandidateMap instance.")
+        if not isinstance(self.status, CandidateCirculationStatus):
+            raise TypeError("status must be a CandidateCirculationStatus.")
+        if self.outcome_message is not None and not isinstance(self.outcome_message, str):
+            raise TypeError("outcome_message must be a string or None.")
 
         classifications = tuple(self.hallway_classifications)
         if self.final_circulation is not None and not isinstance(
@@ -86,7 +94,7 @@ class CandidateCirculationResult:
 
 @dataclass(frozen=True, slots=True)
 class CandidateCirculationDetails:
-    """DEBUG-only route efficiency, hallway traffic, and removal data."""
+    """Optional details for route efficiency, hallway traffic, and removal data."""
 
     circulation_efficiency_score: float
     routing_pass_count: int

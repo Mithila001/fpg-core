@@ -3,7 +3,6 @@ from typing import Any
 
 from shapely.ops import unary_union
 
-from ...domain import ExecutionMode
 from ..context import ScoringContext
 from ..types import EvaluationStatus, EvaluatorKey, EvaluatorResult
 from .base import CandidateEvaluator
@@ -62,9 +61,9 @@ class SpatialOccupancyEvaluator(CandidateEvaluator):
             EvaluationStatus.COMPLETED,
             score,
             metrics={"room_count": float(len(details)), "score": score}
-            if context.mode is ExecutionMode.DEBUG
+            if context.include_details
             else {},
             details={"rooms": details, "score": score}
-            if context.mode is ExecutionMode.DEBUG
+            if context.include_details
             else None,
         )

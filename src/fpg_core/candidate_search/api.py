@@ -2,11 +2,17 @@
 
 from ..domain import FloorPlanGenerationSpec
 from .config import CandidateSearchConfig
+from .exceptions import (
+    CandidateSearchConfigurationError,
+    CandidateSearchError,
+    CandidateSearchInputError,
+    CandidateSearchStateError,
+)
 from .grid import build_candidate_grid
 from .models import (
     CandidateEvaluator,
     CandidateSearchDetails,
-    CandidateSearchInput,
+    CandidateSearchRequest,
     CandidateSearchResult,
     CandidateSearchTarget,
     CandidateSuggestion,
@@ -15,10 +21,14 @@ from .models import (
 from .optimizer import CandidateSearchSession, search_candidates
 
 __all__ = [
+    "CandidateSearchError",
+    "CandidateSearchConfigurationError",
+    "CandidateSearchInputError",
+    "CandidateSearchStateError",
     "CandidateEvaluator",
     "CandidateSearchDetails",
     "CandidateSearchConfig",
-    "CandidateSearchInput",
+    "CandidateSearchRequest",
     "CandidateSearchResult",
     "CandidateSearchSession",
     "CandidateSearchTarget",
@@ -36,7 +46,7 @@ def build_candidate_search_targets(
     """Create one concrete Candidate Search target for every prepared room."""
 
     if not isinstance(specification, FloorPlanGenerationSpec):
-        raise TypeError("specification must be a FloorPlanGenerationSpec instance.")
+        raise CandidateSearchInputError("specification must be a FloorPlanGenerationSpec instance.")
     return tuple(
         CandidateSearchTarget(
             room_id=room.id,

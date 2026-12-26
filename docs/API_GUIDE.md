@@ -4,7 +4,7 @@ Supported package-wide contracts and shared types. Feature-specific calls, confi
 
 ## Package Overview
 
-`fpg-core` 0.2.0 is a synchronous Python library of typed domain contracts and
+`fpg-core` 0.3.0 is a synchronous Python library of typed domain contracts and
 computational features for residential floor-plan generation. The supported
 dependency direction is `consumer application -> fpg-core`. Consumers provide
 configuration and request data and own orchestration, HTTP/API transport, persistence,
@@ -20,7 +20,7 @@ mandatory end-to-end pipeline, server, CLI, storage layer, or configuration load
 
 ### Python and distribution metadata
 
-- Distribution name/version: `fpg-core` `0.2.0` from `pyproject.toml`.
+- Distribution name/version: `fpg-core` `0.3.0` from `pyproject.toml`.
 - Python requirement: `>=3.11`; classifiers explicitly list Python 3.11 and 3.12.
 - Package layout: `src/fpg_core`; build backend: `setuptools.build_meta`.
 - The repository does not establish a public package-index URL. From a checkout,
@@ -36,7 +36,7 @@ mandatory end-to-end pipeline, server, CLI, storage layer, or configuration load
 | `numpy` | `>=2.0` | numerical array support for airflow features |
 | `shapely` | `>=2.0` | geometry validation, transformation, and scoring |
 
-The package version fallback in an uninstalled source checkout is `0.2.0`; installed
+The package version fallback in an uninstalled source checkout is `0.3.0`; installed
 distributions report their metadata version. Consumers should use distribution
 metadata as authoritative and should not infer compatibility from the fallback.
 
@@ -68,24 +68,33 @@ Optional package-wide aggregation is documented in [shared contracts](reference/
   `openings`, `identity_redirects`, and `applied_transformations` collections are
   intentionally mutable and use per-instance factories.
 
-## Execution Modes and Common Return Envelopes
+## Execution Envelopes
 
-`ExecutionMode` has exactly `PRODUCTION = "production"` and `DEBUG = "debug"`.
-Features returning `FeatureExecution[TResult, TDetails]` always return
-`result`, `details`, and `metadata`. `metadata` is
-`ExecutionMetadata(mode: ExecutionMode, duration_seconds: float)`. PRODUCTION returns
-the same result type with `details=None`; DEBUG returns the documented detail type.
-Candidate scoring is the sole feature here that returns its `ScoringResult` directly
-and accepts the mode only for evaluator context/debug payload policy.
+Features returning `FeatureExecution[TResult, TDetails]` return `result`,
+`details`, and `metadata`. `metadata` is
+`ExecutionMetadata(include_details: bool, duration_seconds: float)`. The
+`include_details` argument controls collection of optional diagnostics and detail
+payloads; it does not change the result type. Candidate Scoring returns its scoring
+result directly and uses the same boolean to control evaluator detail collection.
 
-| Mode | Main result | `details` | Metadata |
-|---|---|---|---|
-| `PRODUCTION` | always the feature result contract | `None` | mode and total duration |
-| `DEBUG` | identical result contract | feature-specific details | mode and total duration |
+The V2 promotion changes feature calls that previously accepted `ExecutionMode`:
+pass `include_details=True` to collect diagnostic details, or leave it false for
+the normal result envelope. `ExecutionMetadata` now records that boolean directly.
 
 Returned failure statuses are normal results and are distinct from raised validation,
 configuration, registry, and processing exceptions. Each feature section identifies
 which mechanism it uses.
+
+## Generation Defaults
+
+`default_generation_document()` returns a fresh document loaded from the packaged
+`generation_defaults.toml` resource. Promoted computational settings follow the
+active P-03-A `research-default` profile after room sizing compilation: initial,
+refinement A, and refinement B solver limits are 3, 5, and 4 seconds; opening
+generation is limited to 5 seconds. P-03-A's 20-second initial limit is a consumer
+execution override and is not part of the Core default. The document includes the
+compiled preprocessing, constraint, post-processing, evaluation, opening, and
+ventilation settings. Consumers own orchestration budgets and retries.
 
 ## Feature Documentation Index
 
@@ -320,7 +329,7 @@ After `1.0.0`, use normal Semantic Versioning: MAJOR for breaking public API cha
 
 ### Current metadata state
 
-The checked-in `pyproject.toml` declares distribution version `0.2.0`, while `CHANGELOG.md` contains a `0.2.0` release section plus additional `Unreleased` changes and the source-checkout fallback in `fpg_core.__version__` is `0.2.0`. Consumer documentation in this directory therefore targets the **current source tree**, not a claim that all of these contracts are already published under the `0.2.0` distribution metadata. Before publishing a package release, synchronize the distribution version, changelog, and documentation target.
+The checked-in `pyproject.toml` and source-checkout fallback declare version `0.3.0`. The changelog also contains unreleased changes. Consumer documentation targets the **current source tree**, not a claim that this version has been published.
 
 ## Documentation Scope
 

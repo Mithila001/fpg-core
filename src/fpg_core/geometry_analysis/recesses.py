@@ -142,7 +142,7 @@ def _swap_axes(geometry: BaseGeometry) -> BaseGeometry:
 
 
 def _sweep(
-    solid: BaseGeometry, swap: bool, tolerance: float, debug: bool
+    solid: BaseGeometry, swap: bool, tolerance: float, details_enabled: bool
 ) -> list[Recess]:
     left, bottom, right, top = solid.bounds
     empty = box(left, bottom, right, top).difference(solid)
@@ -284,7 +284,7 @@ def _sweep(
                 directions.append(direction)
                 parents.append(prior)
                 section_entrance = None
-                if debug:
+                if details_enabled:
                     section_entrance = (
                         unary_union([cell.intersection(cells[i]) for i in previous])
                         if previous

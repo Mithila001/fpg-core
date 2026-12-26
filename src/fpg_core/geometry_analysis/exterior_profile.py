@@ -38,17 +38,13 @@ class ExteriorProfile:
 
 def exterior_profile(footprint: BaseGeometry, direction: str) -> ExteriorProfile:
     """Measure the outward silhouette of a rectilinear occupied footprint."""
-    return _exterior_profiles(footprint, (direction,))[direction]
+    return exterior_profiles(footprint, (direction,))[direction]
 
 
-def _exterior_profiles(
+def exterior_profiles(
     footprint: BaseGeometry, directions: tuple[str, ...]
 ) -> dict[str, ExteriorProfile]:
-    """Internal batched measurement: one probe per interval and axis.
-
-    Keep segment merging and boundary coverage independent for each direction.
-    The public single-direction operation uses the same implementation.
-    """
+    """Measure requested outward silhouettes with shared probes per axis."""
     for direction in directions:
         if direction not in ("front", "back", "left", "right"):
             raise ValueError(f"unknown exterior direction: {direction}")

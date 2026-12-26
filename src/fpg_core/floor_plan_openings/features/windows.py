@@ -1,13 +1,18 @@
 from __future__ import annotations
 
-from ...domain import OpeningPurpose, OpeningType, RoomId, RoomType
+from ...domain import (
+    AnalyzedWall,
+    OpeningPurpose,
+    OpeningType,
+    PreparedFloorPlan,
+    RoomId,
+    RoomType,
+    WallKind,
+)
 from ..config import FloorPlanOpeningsConfig
 from ..domain import (
-    AnalyzedWall,
     OpeningDemand,
     PlacementOption,
-    PreparedFloorPlan,
-    WallKind,
 )
 
 

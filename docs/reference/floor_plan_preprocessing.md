@@ -16,7 +16,7 @@ from fpg_core.floor_plan_preprocessing import prepare_generation_input
 
 prepare_generation_input(
     input: PreprocessingInput,
-    *, mode: ExecutionMode = ExecutionMode.PRODUCTION,
+    *, include_details: bool = False,
 ) -> PreprocessingExecution
 ```
 
@@ -78,7 +78,7 @@ is even and leaves enough interior nodes for every possible room.
 `FeatureExecution[PreparedGenerationInput, PreprocessingReport]`. The result contains
 `generation_spec`, `candidate_grid`, and `hallway_room_count_range`. Its
 `generation_spec_for_candidate(candidate)` validates grid/room identity and returns a
-spec containing exactly the selected hallway rooms. In DEBUG, `details` records
+spec containing exactly the selected hallway rooms. In `include_details=True`, `details` records
 normalizations, room/relation decisions, size choice, floor/grid selection, hallway
 range, defaults, and warnings. Metadata contains mode and duration.
 
@@ -88,12 +88,12 @@ Expected failures raise `FloorPlanPreprocessingError` subclasses. Inspect `.stag
 `.code`, `.message`, and immutable `.details`. Failures include invalid input/reference
 data, forbidden/count-invalid rooms, duplicate IDs, excess attached bathrooms,
 missing sizes/relations, insufficient floor limits, excessive aspect residual, or an
-invalid output grid. A non-`ExecutionMode` mode raises `TypeError`.
+invalid output grid. A non-`include_details` mode raises `TypeError`.
 
 ## Usage example
 
 ```python
-from fpg_core.domain import ExecutionMode, RoomType
+from fpg_core.domain import RoomType
 from fpg_core.floor_plan_preprocessing import (
     AspectRatioRule,
     FloorLimits,
@@ -139,7 +139,7 @@ execution = prepare_generation_input(
         ),
         config=preprocessing_config,
     ),
-    mode=ExecutionMode.DEBUG,
+    include_details=True,
 )
 prepared = execution.result
 ```
@@ -154,7 +154,7 @@ solver.
 
 ## Warnings / diagnostics
 
-Warnings are DEBUG-only data in `PreprocessingReport.warnings: tuple[str, ...]`. The same report also records applied defaults, normalization records, room/relation decisions, floor selection, candidate-grid selection, and hallway-count selection. Consumers must not depend on `execution.details` or warning strings being present in `PRODUCTION`. Expected invalid requests still raise typed preprocessing exceptions rather than being downgraded to warnings.
+Warnings are `include_details=True`-only data in `PreprocessingReport.warnings: tuple[str, ...]`. The same report also records applied defaults, normalization records, room/relation decisions, floor selection, candidate-grid selection, and hallway-count selection. Consumers must not depend on `execution.details` or warning strings being present in ``include_details=False``. Expected invalid requests still raise typed preprocessing exceptions rather than being downgraded to warnings.
 
 ## Public Export Inventory
 
@@ -164,8 +164,8 @@ Warnings are DEBUG-only data in `PreprocessingReport.warnings: tuple[str, ...]`.
 |---|---|---|---|
 | `AspectRatioRule` | dataclass/contract | `(label: 'str', canonical_value: 'float') -> None` | AspectRatioRule(label: 'str', canonical_value: 'float') |
 | `BusinessRuleError` | exception | `(message: 'str', *, code: 'PreprocessingErrorCode \| None' = None, details: 'Mapping[str, Any] \| None' = None) -> 'None'` | Documented in the corresponding feature/shared section. |
-| `CandidateGridSelection` | dataclass/contract | `(floor_width: 'int', floor_length: 'int', grid: 'ResolvedCandidateGrid') -> None` | DEBUG explanation of the grid prepared for downstream features. |
-| `CandidateSearchSpaceSelection` | dataclass/contract | `(floor_width: 'int', floor_length: 'int', grid: 'ResolvedCandidateGrid') -> None` | DEBUG explanation of the grid prepared for downstream features. |
+| `CandidateGridSelection` | dataclass/contract | `(floor_width: 'int', floor_length: 'int', grid: 'ResolvedCandidateGrid') -> None` | `include_details=True` explanation of the grid prepared for downstream features. |
+| `CandidateSearchSpaceSelection` | dataclass/contract | `(floor_width: 'int', floor_length: 'int', grid: 'ResolvedCandidateGrid') -> None` | `include_details=True` explanation of the grid prepared for downstream features. |
 | `ContextValidationError` | exception | `(message: 'str', *, code: 'PreprocessingErrorCode \| None' = None, details: 'Mapping[str, Any] \| None' = None) -> 'None'` | Documented in the corresponding feature/shared section. |
 | `ExcessAttachedBathroomPolicy` | enum | `REMOVE='remove'; REJECT='reject'` | Documented in the corresponding feature/shared section. |
 | `FloorLimits` | dataclass/contract | `(max_width: 'float', max_length: 'float') -> None` | FloorLimits(max_width: 'float', max_length: 'float') |
@@ -197,7 +197,7 @@ Warnings are DEBUG-only data in `PreprocessingReport.warnings: tuple[str, ...]`.
 | `RoomSizeReference` | dataclass/contract | `(room_type: 'RoomType', size: 'str', min_width: 'float', max_width: 'float', min_area: 'float', max_area: 'float') -> None` | RoomSizeReference(room_type: 'RoomType', size: 'str', min_width: 'float', max_width: 'float', min_area: 'float', max_area: 'float') |
 | `RoomSizeSelectionStrategy` | enum | `MAJORITY='majority'` | Documented in the corresponding feature/shared section. |
 | `canonical_aspect_ratio` | function | `canonical_aspect_ratio(value: 'float', rules: 'tuple[AspectRatioRule, ...]', *, tolerance: 'float' = 1e-06) -> 'float \| None'` | Documented in the corresponding feature/shared section. |
-| `prepare_generation_input` | function | `prepare_generation_input(input: 'PreprocessingInput', *, mode: 'ExecutionMode' = <ExecutionMode.PRODUCTION: 'production'>) -> 'PreprocessingExecution'` | Prepare one trusted generation specification without external side effects. |
+| `prepare_generation_input` | function | `prepare_generation_input(input: 'PreprocessingInput', *, include_details: 'bool' = False) -> 'PreprocessingExecution'` | Prepare one trusted generation specification without external side effects. |
 
 ## API Compatibility
 

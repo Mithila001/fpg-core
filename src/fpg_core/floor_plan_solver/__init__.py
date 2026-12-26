@@ -30,7 +30,6 @@ if TYPE_CHECKING:
         SolverDiagnostics,
         SolverStatus,
     )
-    from .zoning import ALL_ZONES, GRID_SIZE, zone_cell, zone_column, zone_row
     from .diagnostics import analyze_infeasibility
     from .exceptions import FloorPlanSolverError
     from .profiles import (
@@ -43,6 +42,7 @@ if TYPE_CHECKING:
         ProfileCatalog,
         build_default_profiles,
     )
+    from .zoning import ALL_ZONES, GRID_SIZE, zone_cell, zone_column, zone_row
 
 _EXPORTS: dict[str, tuple[str, str]] = {
     **{name: (".zoning", name) for name in ("ALL_ZONES", "GRID_SIZE", "zone_cell", "zone_column", "zone_row")},
@@ -71,8 +71,13 @@ _EXPORTS: dict[str, tuple[str, str]] = {
     "DefaultProfileSettings": (".profiles", "DefaultProfileSettings"),
     "GenerationProfile": (".profiles", "GenerationProfile"),
     "ProfileCatalog": (".profiles", "ProfileCatalog"),
+    "decode_solver_profiles": (".profiles", "decode_solver_profiles"),
+    "with_minimum_coverage": (".inventory", "with_minimum_coverage"),
+    "prepare_refinement_request": (".inventory", "prepare_refinement_request"),
+    "active_specification": (".inventory", "active_specification"),
     "build_default_profiles": (".profiles", "build_default_profiles"),
     "FloorPlanSolverError": (".exceptions", "FloorPlanSolverError"),
+    "InvalidSolverModelError": (".exceptions", "InvalidSolverModelError"),
 }
 
 __all__ = [
@@ -86,6 +91,7 @@ __all__ = [
     "FloorPlanSolver",
     "FloorPlanSolverConfig",
     "FloorPlanSolverError",
+    "InvalidSolverModelError",
     "GenerationProfile",
     "HardConstraintUse",
     "INITIAL_GENERATION_PROFILE",
@@ -102,6 +108,10 @@ __all__ = [
     "SolverStatus",
     "InfeasibilityAnalysis",
     "analyze_infeasibility",
+    "prepare_refinement_request",
+    "with_minimum_coverage",
+    "active_specification",
+    "decode_solver_profiles",
     "build_default_profiles",
     "generate_floor_plan",
 ]

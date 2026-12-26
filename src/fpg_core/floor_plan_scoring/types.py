@@ -88,3 +88,18 @@ class FloorPlanScoringResult:
     total_score: float
     passed_critical: bool
     critical_failure: ScoreFinding | None
+    group_results: tuple[ScoringGroupResult, ...] = ()
+    evaluator_results: tuple[EvaluatorScoreSummary, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class EvaluatorScoreSummary:
+    evaluator_key: EvaluatorKey
+    group_key: GroupKey
+    status: EvaluationStatus
+    raw_score: float | None
+    configured_weight: float
+    normalized_weight: float
+    contribution: float
+    threshold: float | None = None
+    passed_threshold: bool | None = None

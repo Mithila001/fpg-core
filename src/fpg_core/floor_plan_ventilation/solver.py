@@ -270,8 +270,8 @@ def _solve_component(
 def solve_airflow_network(
     network: PreparedAirflowNetwork,
     wind_direction: WindDirection,
-    config: VentilationConfig | None = None,
-    solver_config: PressureSolverConfig | None = None,
+    config: VentilationConfig,
+    solver_config: PressureSolverConfig,
 ) -> PressureNetworkSolution:
     """Solve one wind direction without changing the reusable prepared network.
 
@@ -279,8 +279,6 @@ def solve_airflow_network(
     """
     if not isinstance(network, PreparedAirflowNetwork):
         raise TypeError("network must be a PreparedAirflowNetwork")
-    config = (network.preparation_config or VentilationConfig()) if config is None else config
-    solver_config = PressureSolverConfig() if solver_config is None else solver_config
     if not isinstance(config, VentilationConfig) or not isinstance(solver_config, PressureSolverConfig):
         raise TypeError("config and solver_config must be their ventilation configuration types")
     if not isinstance(wind_direction, WindDirection):

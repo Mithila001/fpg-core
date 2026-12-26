@@ -15,6 +15,7 @@ from .contracts import (
     OpeningIssue,
 )
 from .domain import hallways_without_living_route
+from .exceptions import OpeningExtractionError, OpeningModelError
 from .extractor import extract_floor_plan
 from .features.windows import eligible_window_walls
 from .model import BuiltOpeningModel
@@ -29,7 +30,7 @@ def _map_status(status_code: object) -> OpeningGenerationStatus:
     if status_code == cp_model.INFEASIBLE:
         return OpeningGenerationStatus.INFEASIBLE
     if status_code == cp_model.MODEL_INVALID:
-        return OpeningGenerationStatus.MODEL_INVALID
+        raise OpeningModelError("opening generation produced an invalid solver model")
     return OpeningGenerationStatus.UNKNOWN
 
 
@@ -38,9 +39,7 @@ def _message(status: OpeningGenerationStatus) -> str:
         OpeningGenerationStatus.OPTIMAL: "CP-SAT found an optimal opening layout",
         OpeningGenerationStatus.FEASIBLE: "CP-SAT found a feasible opening layout",
         OpeningGenerationStatus.INFEASIBLE: "The opening configuration produced an infeasible model",
-        OpeningGenerationStatus.MODEL_INVALID: "OR-Tools rejected the opening model",
         OpeningGenerationStatus.UNKNOWN: "The solver stopped without an opening solution",
-        OpeningGenerationStatus.INVALID_INPUT: "The floor plan is invalid for opening generation",
     }[status]
 
 
@@ -321,10 +320,9 @@ def solve_opening_model(
                 source, floor_plan, built.context.prepared, config
             )
         except Exception as exc:  # noqa: BLE001
-            status = OpeningGenerationStatus.MODEL_INVALID
-            solved = False
-            floor_plan = None
-            extraction_issue = OpeningIssue("extraction_failed", str(exc))
+            raise OpeningExtractionError(
+                f"could not extract or validate the generated floor plan: {exc}"
+            ) from exc
         else:
             extraction_issue = None
     else:

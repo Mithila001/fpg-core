@@ -6,9 +6,11 @@ import math
 from ortools.sat.python import cp_model
 
 from .builder import build_base_context
+from .config import FloorPlanSolverConfig
 from .constraints.defaults import build_default_registry
 from .constraints.registry import ConstraintRegistry
 from .contracts import FloorPlanSolveRequest, InfeasibilityAnalysis, SolverStatus
+from .exceptions import InvalidProfileError, InvalidSpecificationError
 from .preparation import prepare_problem
 from .runner import _map_status
 
@@ -16,6 +18,7 @@ from .runner import _map_status
 def analyze_infeasibility(
     request: FloorPlanSolveRequest,
     *,
+    config: FloorPlanSolverConfig,
     registry: ConstraintRegistry | None = None,
     max_time_seconds: float = 30.0,
 ) -> InfeasibilityAnalysis:
@@ -26,17 +29,20 @@ def analyze_infeasibility(
     must explicitly opt in to assumption support; others remain always enforced.
     """
     if not isinstance(request, FloorPlanSolveRequest):
-        raise TypeError("request must be a FloorPlanSolveRequest instance")
+        raise InvalidSpecificationError("request must be a FloorPlanSolveRequest instance")
+    if not isinstance(config, FloorPlanSolverConfig):
+        raise InvalidProfileError("config must be a FloorPlanSolverConfig instance")
     if (
         type(max_time_seconds) not in (int, float)
         or not math.isfinite(max_time_seconds)
         or max_time_seconds <= 0
     ):
-        raise ValueError("Diagnostic time limit must be positive and finite")
+        raise InvalidSpecificationError("Diagnostic time limit must be positive and finite")
+    if registry is not None and not isinstance(registry, ConstraintRegistry):
+        raise InvalidProfileError("registry must be a ConstraintRegistry instance or None")
     registry = registry or build_default_registry()
-    config = request.config
     registry.validate_config(config)
-    context = build_base_context(prepare_problem(request), config)
+    context = build_base_context(prepare_problem(request, config), config)
     model = context.model
     assumptions: dict[int, str] = {}
     always_enforced = []
@@ -79,8 +85,6 @@ def analyze_infeasibility(
             "The hard-only diagnostic model is feasible. If normal generation was "
             "infeasible, investigate soft-penalty encodings or other model differences."
         )
-    elif status is SolverStatus.MODEL_INVALID:
-        message = "OR-Tools rejected the diagnostic model: " + model.Validate()
     else:
         message = "Diagnostic search ended without a proof; no conflict group is established."
 

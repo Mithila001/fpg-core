@@ -92,7 +92,7 @@ def run_routing_passes(
     previous_classes: dict[str, HallwayTrafficClass] = {}
     passes: list[RoutingPassResult] = []
 
-    for pass_number in range(1, validated.source.config.max_routing_passes + 1):
+    for pass_number in range(1, validated.config.max_routing_passes + 1):
         active_classes = previous_classes if pass_number > 1 else {}
         routes = _resolve_all_rules(validated, active_classes)
         traffic = _collect_hallway_traffic(hallway_points, routes)
@@ -127,7 +127,7 @@ def _resolve_all_rules(
             points_by_type[room_type].append(point)
 
     routes: list[ResolvedRoute] = []
-    for rule in validated.source.config.route_rules:
+    for rule in validated.config.route_rules:
         sources = points_by_type[rule.source_room_type]
         destinations = points_by_type[rule.destination_room_type]
 
@@ -343,8 +343,8 @@ def _route_between(
                 + abs(source.y_index - destination.y_index)
                 - 1,
             )
-            * validated.source.config.costs.empty_node_cost
-            + validated.source.config.costs.traversable_hint_node_cost
+            * validated.config.costs.empty_node_cost
+            + validated.config.costs.traversable_hint_node_cost
         ),
         required_transit_point_keys=_required_transit_point_keys(
             validated,
@@ -382,7 +382,7 @@ def _can_enter(
     return (
         (
             rule.allow_global_transit
-            and room_type in validated.source.config.always_traversable_room_types
+            and room_type in validated.config.always_traversable_room_types
         )
         or room_type in rule.allowed_transit_room_types
         or room_type in rule.required_transit_room_types
@@ -423,7 +423,7 @@ def _transition_costs(
     rule: CirculationRouteRule,
     hallway_classes: dict[str, HallwayTrafficClass],
 ) -> tuple[float, float, float, float]:
-    costs = validated.source.config.costs
+    costs = validated.config.costs
     occupant = validated.occupied_nodes.get(node)
     movement_cost = (
         costs.traversable_hint_node_cost
@@ -453,7 +453,7 @@ def _perimeter_bias_cost(
     start: _Node,
     end: _Node,
 ) -> float:
-    max_cost = validated.source.config.costs.perimeter_bias_max_cost
+    max_cost = validated.config.costs.perimeter_bias_max_cost
     if max_cost == 0:
         return 0.0
 

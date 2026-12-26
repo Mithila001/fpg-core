@@ -4,7 +4,7 @@ import math
 from dataclasses import dataclass
 
 from ..domain import CandidateMap, DestinationSelection, HallwayTrafficClass, RoomType
-from .contracts import CandidateCirculationInput
+from .contracts import CandidateCirculationRequest
 from .domain import (
     HallwayConsolidationAttemptDetails,
     HallwayConsolidationDecision,
@@ -49,7 +49,7 @@ def consolidate_hallways(
     the separate existing cleanup behavior in that case.
     """
 
-    policy = validated.source.config.hallway_consolidation
+    policy = validated.config.hallway_consolidation
     if not policy.enabled:
         return None
 
@@ -168,11 +168,11 @@ def _validated_without_keys(
         ),
     )
     return validate_circulation_input(
-        CandidateCirculationInput(
+        CandidateCirculationRequest(
             candidate=candidate,
-            config=validated.source.config,
             room_relations=validated.source.room_relations,
-        )
+        ),
+        validated.config,
     )
 
 

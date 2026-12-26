@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import math
 
-from ..domain import ExecutionMode
 from .config import EvaluatorRule, ScoringConfig
 from .exceptions import (
     EvaluatorContractError,
@@ -13,14 +12,14 @@ from .registry import EvaluatorRegistry
 from .types import (
     MAX_EVALUATOR_SCORE,
     MIN_EVALUATOR_SCORE,
-    CandidateScoringInput,
+    CandidateScoringRequest,
     EvaluationStatus,
     EvaluatorCategory,
     EvaluatorResult,
 )
 
 
-def validate_scoring_input(scoring_input: CandidateScoringInput) -> None:
+def validate_scoring_input(scoring_input: CandidateScoringRequest) -> None:
     """Validate only framework-level structural requirements.
 
     Domain-specific checks belong in the project's context factory or in a
@@ -112,21 +111,21 @@ def validate_evaluator_result(
     expected_key: str,
     result: EvaluatorResult,
     *,
-    mode: ExecutionMode | None = None,
+    include_details: bool | None = None,
 ) -> None:
     if str(result.evaluator_key) != expected_key:
         raise EvaluatorContractError(
             f"Evaluator '{expected_key}' returned result for '{result.evaluator_key}'."
         )
 
-    if mode is ExecutionMode.PRODUCTION:
+    if not include_details:
         if result.metrics:
             raise EvaluatorContractError(
-                f"Evaluator '{expected_key}' returned DEBUG metrics in PRODUCTION."
+                f"Evaluator '{expected_key}' returned optional metrics when details were not requested."
             )
         if result.details is not None:
             raise EvaluatorContractError(
-                f"Evaluator '{expected_key}' returned DEBUG details in PRODUCTION."
+                f"Evaluator '{expected_key}' returned optional details when details were not requested."
             )
 
     if result.status is EvaluationStatus.COMPLETED:

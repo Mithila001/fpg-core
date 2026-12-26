@@ -2,8 +2,9 @@ from __future__ import annotations
 
 from typing import Protocol
 
+from ...domain import PreparedFloorPlan
 from ..config import FloorPlanOpeningsConfig
-from ..domain import OpeningDemand, PreparedFloorPlan
+from ..domain import OpeningDemand
 
 
 class OpeningFeature(Protocol):

@@ -18,7 +18,7 @@ score_floor_plan(
     scoring_input: FloorPlanScoringInput,
     *,
     registry: EvaluatorRegistry | None = None,
-    mode: ExecutionMode = ExecutionMode.PRODUCTION,
+    include_details: bool = False,
 ) -> FloorPlanScoringExecution
 
 create_default_config() -> FloorPlanScoringConfig
@@ -108,7 +108,7 @@ groups; success allocates the full score to applicable quality evaluators.
 | `exterior_shape_quality` | `ExteriorShapeQualitySettings` | Gradual recess severity, local step clusters, size-normalized exterior turns, and perimeter excess relative to an equal-area rectangle of the bounding aspect. |
 | `room_size_quality` | `RoomSizeQualitySettings` | Area compliance and existing feasibility-aware relative-size rules in one evaluator; merged hallway area is not compared with a single original specification. |
 | `architectural_room_relationship_quality` | `ArchitecturalRelationshipSettings` | Existing proximity and clustering rules scaled by residential footprint span. |
-| `architectural_floor_traffic_quality` | `ArchitecturalTrafficSettings` | Clearance-aware routes and detours with optional unrelated private-room transit weighting. `complete_bedroom_routes=True` evaluates all living/bedroom pairs and unique bedroom pairs; bedroom/bathroom trips use the nearest normal bathroom and omit en-suite bedrooms. Optional hallway utilization uses the combined selected traffic and enabled privacy paths, weighted by distinct physical hallway area. DEBUG provides route sub-scores, hallway use, coverage and a bounded sparse heatmap. |
+| `architectural_floor_traffic_quality` | `ArchitecturalTrafficSettings` | Clearance-aware routes and detours with optional unrelated private-room transit weighting. `complete_bedroom_routes=True` evaluates all living/bedroom pairs and unique bedroom pairs; bedroom/bathroom trips use the nearest normal bathroom and omit en-suite bedrooms. Optional hallway utilization uses the combined selected traffic and enabled privacy paths, weighted by distinct physical hallway area. `include_details=True` provides route sub-scores, hallway use, coverage and a bounded sparse heatmap. |
 | `private_zone_quality` | `PrivateZoneQualitySettings` | Independent privacy-first paths for every unique bedroom pair and each non-en-suite bedroom's best reachable normal bathroom. Average equal-weight trip scores, charging distinct intermediate rooms once; hallway 0, dining 15, living 30, other 35, veranda 100. Unreachable trips score zero; no eligible trips are not applicable. |
 | `living_space_quality` | `LivingSpaceQualitySettings` | Two-sided residential living share with optional hallway-to-living area ratio. Default settings preserve the legacy score. |
 | `exterior_exposure_compliance` | `ExteriorExposureComplianceSettings` | Binary critical gate: kitchen or hallway rear exposure, continuous exterior exposure for every bedroom/kitchen/bathroom/attached bathroom, no outward-visible front-facing bathroom wall (including recessed walls). |
@@ -148,7 +148,7 @@ To call the registered evaluator directly, build the usual `ScoringContext` from
 the finalized plan and generation specification, then call
 `create_default_registry().get(NATURAL_VENTILATION_KEY).evaluate(context,
 NaturalVentilationEvaluatorSettings())`. This uses the standard
-`FloorPlanEvaluator` contract and returns an `EvaluatorResult`; DEBUG scoring
+`FloorPlanEvaluator` contract and returns an `EvaluatorResult`; `include_details=True` scoring
 retains the typed `NaturalVentilationEvaluation` in its visualization payload.
 
 The default eligible room rules are:
@@ -360,7 +360,7 @@ scores. Saved Lab profiles receive these rules in revision 6.
 
 Walking routes can pass through doors connecting two rooms when their purpose is room connection, cased opening, or main entrance, subject to the configured clearance. Exterior entrances connected to only one room do not connect rooms for routing.
 
-Rules require unique nonempty IDs, positive weight and a zero-score distance above the nonnegative preferred distance. Clearance must be positive, detour ratios must satisfy `1 <= ideal < zero`, and nonnegative contribution weights must have a positive sum. Each source selects the nearest reachable eligible target. Attached bathrooms are eligible only for their owning bedroom. Missing room types make a rule inapplicable; unreachable eligible routes score zero. Distance and detour scores are 100 at or below their ideal threshold, zero at or above their zero threshold, and linear between them. Their weighted average defaults to 80% distance and 20% detour; route scores are averaged per rule and applicable rules are weight-normalized. DEBUG reports paths, endpoints, distances, detours and reasons; PRODUCTION omits the visualization payload. The calculation ignores furniture, and its visibility graph has quadratic edge cost. Input openings must have valid room references and wall geometry. Missing doors do not connect rooms.
+Rules require unique nonempty IDs, positive weight and a zero-score distance above the nonnegative preferred distance. Clearance must be positive, detour ratios must satisfy `1 <= ideal < zero`, and nonnegative contribution weights must have a positive sum. Each source selects the nearest reachable eligible target. Attached bathrooms are eligible only for their owning bedroom. Missing room types make a rule inapplicable; unreachable eligible routes score zero. Distance and detour scores are 100 at or below their ideal threshold, zero at or above their zero threshold, and linear between them. Their weighted average defaults to 80% distance and 20% detour; route scores are averaged per rule and applicable rules are weight-normalized. `include_details=True` reports paths, endpoints, distances, detours and reasons; `include_details=False` omits the visualization payload. The calculation ignores furniture, and its visibility graph has quadratic edge cost. Input openings must have valid room references and wall geometry. Missing doors do not connect rooms.
 
 ## Room Relationship Quality
 
@@ -451,7 +451,7 @@ A violation scores 0, and a passing result scores 100. Findings report
 `INWARD_RECESS_TOO_MANY_BRANCHES`. They include contributing physical room IDs
 and measurements, indexed to the recess and, where applicable, its section.
 
-The DEBUG `InwardRecessVisualizationData` includes the applied settings and each
+The `include_details=True` `InwardRecessVisualizationData` includes the applied settings and each
 recess's entrance line, inward axis vector, branch count, region, and sections.
 Width, minimum width, depth, area, ratio, level, direction, parent section indices, and violation codes are
 available on the region and sections. Indices start at zero. Each polygon is
@@ -489,14 +489,14 @@ FloorPlanScoringDetails(
 
 `FloorPlanScoringExecution` is
 `FeatureExecution[FloorPlanScoringResult, FloorPlanScoringDetails]`.
-`details=None` in PRODUCTION. DEBUG details include group results, evaluator raw and
+`details=None` in `include_details=False`. `include_details=True` details include group results, evaluator raw and
 normalized contributions, thresholds, findings, metrics, and optional visualization
 payloads.
 
-For `room_size_consistency`, DEBUG metrics/findings expose configured, feasible,
+For `room_size_consistency`, `include_details=True` metrics/findings expose configured, feasible,
 effective, actual, and violation ratios/spreads where applicable.
 
-### DEBUG visualization payloads
+### `include_details=True` visualization payloads
 
 Each evaluator owns its payload. Payloads may be absent for skipped or inapplicable
 evaluations. Built-in payloads include successful measurements where available.
@@ -514,7 +514,7 @@ Geometry objects use GeoJSON geometry structure with project coordinates.
 
 ### Independent diagnostics
 
-After official DEBUG scoring, call `diagnose_skipped_evaluators` with the same
+After official `include_details=True` scoring, call `diagnose_skipped_evaluators` with the same
 input and execution. If official scoring used a custom registry, pass it again.
 When the gate fails, diagnostics attempt the enabled evaluators recorded as
 skipped by that gate. Each `EvaluatorDiagnostic` records the evaluator key,
@@ -524,7 +524,7 @@ allocation or contribution. The call preserves the original total and findings.
 It can recover a valid pair's shared-wall measurement when unrelated geometry
 interrupted the official measurement pass. Invalid or missing prerequisites
 yield `unavailable`. Evaluator exceptions yield `failed` and later attempts
-continue. A passed gate returns an empty tuple. A missing DEBUG breakdown raises
+continue. A passed gate returns an empty tuple. A missing `include_details=True` breakdown raises
 `ValueError`.
 
 ## Errors / failure conditions
@@ -538,7 +538,7 @@ If no critical evaluator is applicable, the manager raises `EvaluatorExecutionEr
 ## Usage example
 
 ```python
-from fpg_core.domain import ExecutionMode, FloorPlan, FloorPlanRoom, FloorPlanGenerationSpec, FloorSpec, RoomId, RoomSizeSpec, RoomSpec, RoomType
+from fpg_core.domain import FloorPlan, FloorPlanRoom, FloorPlanGenerationSpec, FloorSpec, RoomId, RoomSizeSpec, RoomSpec, RoomType
 from fpg_core.floor_plan_openings import DEFAULT_OPENING_CONFIG, OpeningGenerationRequest, generate_openings
 from fpg_core.floor_plan_scoring import FloorPlanScoringInput, create_default_config, score_floor_plan
 
@@ -560,7 +560,7 @@ if not opened.solved:
     raise RuntimeError(opened.message)
 execution = score_floor_plan(
     FloorPlanScoringInput(opened.floor_plan, specification, create_default_config()),
-    mode=ExecutionMode.DEBUG,
+    include_details=True,
 )
 score = execution.result.total_score
 traffic = next(result for result in execution.details.evaluator_results if result.evaluator_key == "floor_traffic_quality")
@@ -576,7 +576,7 @@ remain available only as aliases for the configuration object/helper.
 
 ## Warnings / diagnostics
 
-Floor-plan scoring uses structured `ScoreFinding` values instead of free-form warning logs. Findings carry a code, message, severity, subject IDs, and evaluator-specific metrics where applicable. `FindingSeverity` values are `info`, `warning`, and `error`. In `DEBUG`, `FloorPlanScoringDetails` exposes group results, evaluator execution results, findings, metrics, thresholds, contributions, and evaluator details; `PRODUCTION` keeps the normal `FloorPlanScoringResult` while omitting the DEBUG detail envelope.
+Floor-plan scoring uses structured `ScoreFinding` values instead of free-form warning logs. Findings carry a code, message, severity, subject IDs, and evaluator-specific metrics where applicable. `FindingSeverity` values are `info`, `warning`, and `error`. In ``include_details=True``, `FloorPlanScoringDetails` exposes group results, evaluator execution results, findings, metrics, thresholds, contributions, and evaluator details; ``include_details=False`` keeps the normal `FloorPlanScoringResult` while omitting the `include_details=True` detail envelope.
 
 ## Public Export Inventory
 
@@ -618,7 +618,7 @@ Floor-plan scoring uses structured `ScoreFinding` values instead of free-form wa
 | `FindingSeverity` | enum | `INFO='info'; WARNING='warning'; ERROR='error'` | Documented in the corresponding feature/shared section. |
 | `FloorPlanEvaluator` | class/interface/registry | `()` | Common contract for all floor-plan evaluators. |
 | `FloorPlanScoringConfig` | dataclass/contract | `(groups: 'tuple[ScoringGroupRule, ...]', evaluators: 'tuple[EvaluatorRule, ...]', critical_gates_only: 'bool' = False) -> None` | Reusable configuration controlling how a floor plan is scored. |
-| `FloorPlanScoringDetails` | dataclass/contract | `(group_results: 'tuple[ScoringGroupResult, ...]', evaluator_results: 'tuple[EvaluatorExecutionResult, ...]', findings: 'tuple[ScoreFinding, ...]' = ()) -> None` | DEBUG-only scoring breakdown and evaluator diagnostics. |
+| `FloorPlanScoringDetails` | dataclass/contract | `(group_results: 'tuple[ScoringGroupResult, ...]', evaluator_results: 'tuple[EvaluatorExecutionResult, ...]', findings: 'tuple[ScoreFinding, ...]' = ()) -> None` | `include_details=True`-only scoring breakdown and evaluator diagnostics. |
 | `FloorPlanScoringError` | exception | `constructor has no separately inspectable signature` | Base exception for the floor-plan scoring package. |
 | `FloorPlanScoringExecution` | constant/type alias | `_GenericAlias instance` | Documented in the corresponding feature/shared section. |
 | `FloorPlanScoringInput` | dataclass/contract | `(floor_plan: 'FloorPlan', specification: 'FloorPlanGenerationSpec', config: 'FloorPlanScoringConfig') -> None` | Request-specific scoring data plus reusable scoring configuration. |
@@ -629,7 +629,7 @@ Floor-plan scoring uses structured `ScoreFinding` values instead of free-form wa
 | `GroupStatus` | enum | `COMPLETED='completed'; FAILED='failed'; NOT_APPLICABLE='not_applicable'; SKIPPED='skipped'` | Documented in the corresponding feature/shared section. |
 | `InwardRecessEvaluator` | class/interface/registry | `()` | Documented in the corresponding feature/shared section. |
 | `InwardRecessSettings` | dataclass/contract | `(max_depth_to_width_ratio=1.0, minimum_width=10.0, max_recess_levels=1, tolerance=1e-6)` | Proportion, physical minimum width, shared nesting and branch limits, and numerical tolerance. |
-| `InwardRecessVisualizationData` | dataclass/contract | `(settings, recesses)` | DEBUG payload for the inward-recess evaluator. |
+| `InwardRecessVisualizationData` | dataclass/contract | `(settings, recesses)` | `include_details=True` payload for the inward-recess evaluator. |
 | `RecessRoomBoundary` | dataclass/contract | `(room_id, segments, shared_length)` | Physical room boundary shared with a recess region or section. |
 | `RecessSectionVisualization` | dataclass/contract | `(polygons, width, depth, area, depth_to_width_ratio, level, parent_indices, direction, room_boundaries, violation_codes, entrances=())` | Geometry and evaluation measurements for one region or section. |
 | `RecessVisualization` | dataclass/contract | `(region, entrance, direction, branch_count, sections)` | A recess and its connected sections. |
@@ -658,7 +658,7 @@ Floor-plan scoring uses structured `ScoreFinding` values instead of free-form wa
 | `ScoreFinding` | dataclass/contract | `(code: 'str', message: 'str', severity: 'FindingSeverity' = <FindingSeverity.INFO: 'info'>, subject_ids: 'tuple[str, ...]' = (), metrics: 'tuple[ScoreMetric, ...]' = ()) -> None` | ScoreFinding(code: 'str', message: 'str', severity: 'FindingSeverity' = <FindingSeverity.INFO: 'info'>, subject_ids: 'tuple[str, ...]' = (), metrics: 'tuple[ScoreMetric, ...]' = ()) |
 | `ScoreMetric` | dataclass/contract | `(name: 'str', value: 'float', unit: 'str \| None' = None) -> None` | ScoreMetric(name: 'str', value: 'float', unit: 'str \| None' = None) |
 | `ScoringConfigurationError` | exception | `constructor has no separately inspectable signature` | Raised when a scoring profile or registry is inconsistent. |
-| `ScoringContext` | dataclass/contract | `(floor_plan: 'FloorPlan', mode: 'ExecutionMode', floor_width: 'float', floor_length: 'float', floor_points: 'tuple[tuple[float, float], ...]', floor_polygon: 'Polygon', rooms: 'tuple[NormalizedRoom, ...]', room_specs: 'tuple[NormalizedRoomSpec, ...]', relations: 'tuple[NormalizedRelation, ...]', rooms_by_id: 'Mapping[str, NormalizedRoom]', specs_by_id: 'Mapping[str, NormalizedRoomSpec]', identity_redirects: 'Mapping[str, str]', room_union: 'BaseGeometry &#124; None', geometry_build_error: 'str &#124; None', shared_boundary_lengths: 'Mapping[tuple[str, str], float]') -> None` | ScoringContext(mode: 'ExecutionMode', floor_width: 'float', floor_length: 'float', floor_points: 'tuple[tuple[float, float], ...]', floor_polygon: 'Polygon', rooms: 'tuple[NormalizedRoom, ...]', room_specs: 'tuple[NormalizedRoomSpec, ...]', relations: 'tuple[NormalizedRelation, ...]', rooms_by_id: 'Mapping[str, NormalizedRoom]', specs_by_id: 'Mapping[str, NormalizedRoomSpec]', identity_redirects: 'Mapping[str, str]', room_union: 'BaseGeometry \| None', geometry_build_error: 'str \| None', shared_boundary_lengths: 'Mapping[tuple[str, str], float]') |
+| `ScoringContext` | dataclass/contract | `(floor_plan: 'FloorPlan', include_details: 'bool', floor_width: 'float', floor_length: 'float', floor_points: 'tuple[tuple[float, float], ...]', floor_polygon: 'Polygon', rooms: 'tuple[NormalizedRoom, ...]', room_specs: 'tuple[NormalizedRoomSpec, ...]', relations: 'tuple[NormalizedRelation, ...]', rooms_by_id: 'Mapping[str, NormalizedRoom]', specs_by_id: 'Mapping[str, NormalizedRoomSpec]', identity_redirects: 'Mapping[str, str]', room_union: 'BaseGeometry &#124; None', geometry_build_error: 'str &#124; None', shared_boundary_lengths: 'Mapping[tuple[str, str], float]') -> None` | ScoringContext(include_details: 'bool', floor_width: 'float', floor_length: 'float', floor_points: 'tuple[tuple[float, float], ...]', floor_polygon: 'Polygon', rooms: 'tuple[NormalizedRoom, ...]', room_specs: 'tuple[NormalizedRoomSpec, ...]', relations: 'tuple[NormalizedRelation, ...]', rooms_by_id: 'Mapping[str, NormalizedRoom]', specs_by_id: 'Mapping[str, NormalizedRoomSpec]', identity_redirects: 'Mapping[str, str]', room_union: 'BaseGeometry \| None', geometry_build_error: 'str \| None', shared_boundary_lengths: 'Mapping[tuple[str, str], float]') |
 | `ScoringGroupResult` | dataclass/contract | `(group_key: 'GroupKey', status: 'GroupStatus', normalized_maximum: 'float', raw_score: 'float \| None', contribution: 'float') -> None` | ScoringGroupResult(group_key: 'GroupKey', status: 'GroupStatus', normalized_maximum: 'float', raw_score: 'float \| None', contribution: 'float') |
 | `ScoringGroupRule` | dataclass/contract | `(key: 'GroupKey', enabled: 'bool' = True, order: 'int' = 0, weight: 'float' = 1.0) -> None` | Configuration for one scoring group. |
 | `ScoringInputError` | exception | `constructor has no separately inspectable signature` | Raised when floor-plan or specification data is structurally broken. |
@@ -666,9 +666,9 @@ Floor-plan scoring uses structured `ScoreFinding` values instead of free-form wa
 | `create_default_config` | function | `create_default_config() -> 'FloorPlanScoringConfig'` | Documented in the corresponding feature/shared section. |
 | `create_default_profile` | function | `create_default_profile() -> 'ScoringProfile'` | Compatibility alias for create_default_config(). |
 | `create_default_registry` | function | `create_default_registry() -> 'EvaluatorRegistry'` | Documented in the corresponding feature/shared section. |
-| `score_floor_plan` | function | `score_floor_plan(scoring_input: 'FloorPlanScoringInput', *, registry: 'EvaluatorRegistry \| None' = None, mode: 'ExecutionMode' = <ExecutionMode.PRODUCTION: 'production'>) -> 'FloorPlanScoringExecution'` | Score one completed floor plan without application-layer orchestration. |
+| `score_floor_plan` | function | `score_floor_plan(scoring_input: 'FloorPlanScoringInput', *, registry: 'EvaluatorRegistry \| None' = None, include_details: 'bool' = False) -> 'FloorPlanScoringExecution'` | Score one completed floor plan without application-layer orchestration. |
 | `EvaluatorDiagnostic` | dataclass/contract | `(evaluator_key, status, evaluation=None, error=None)` | Independent attempt with no official allocation. |
-| `diagnose_skipped_evaluators` | function | `(scoring_input, official, *, registry=None)` | Evaluate enabled evaluators skipped by the matching official DEBUG run. |
+| `diagnose_skipped_evaluators` | function | `(scoring_input, official, *, registry=None)` | Evaluate enabled evaluators skipped by the matching official `include_details=True` run. |
 | `validate_scoring_config` | function | `(config) -> None` | Validate configuration against the built-in registry. |
 | `validate_scoring_input` | function | `(floor_plan, specification) -> None` | Validate structural compatibility for scoring. |
 

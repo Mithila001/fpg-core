@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Prepare fpg-core 0.3.0 by promoting the V2 feature implementation and its
+  generation document. Built-in solver and opening limits now follow the active
+  P-03-A `research-default` profile; application-owned initial time budgets remain
+  runtime settings.
+- Replace `ExecutionMode` with an explicit `include_details` boolean in shared
+  execution metadata and feature operations. Callers should pass
+  `include_details=True` when they need diagnostic payloads.
+
 - Improve v8 wall-extension quality with up to three distinct starting-wall attempts for required targets, conservative local-failure reuse and provably unresolved pocket rejection before full footprint analysis.
 
 - Replace wall-extension v7 search with v8 required/optional classification and FWA/FS-driven directional transactions; evaluation counters now count local patch checks.

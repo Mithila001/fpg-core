@@ -17,7 +17,7 @@ evaluate_candidate(
     *, registry: EvaluatorRegistry,
     config: ScoringConfig,
     context_factory: ScoringContextFactory | None = None,
-    mode: ExecutionMode = ExecutionMode.PRODUCTION,
+    include_details: bool = False,
 ) -> ScoringResult
 
 create_default_registry() -> EvaluatorRegistry
@@ -25,12 +25,12 @@ create_default_config(*, zone_suitability_config=None) -> ScoringConfig
 ```
 
 The feature root also exports evaluator keys/classes, registry/manager/context
-extension contracts, rules/settings, result/finding/status contracts, and DEBUG detail
+extension contracts, rules/settings, result/finding/status contracts, and `include_details=True` detail
 types.
 
 `CandidateScoreManager(registry, config, context_factory=None)` is the reusable
 object form; its operation is `score(scoring_input, *,
-mode=ExecutionMode.PRODUCTION) -> ScoringResult`.
+include_details=False) -> ScoringResult`.
 `ScoringContextFactory.build(scoring_input) -> ScoringContext` constructs
 the normalized evaluator context. Registry method signatures are in the extension
 section.
@@ -76,7 +76,7 @@ minimum_score=None, settings={})` selects a registered evaluator.
   wall contact.
 - `spatial_occupancy` averages the scores of all hint circles. Each score is 100
   times one minus the union of overlap inside the floor and the overflow outside it,
-  divided by the same polygonal circle area. DEBUG details contain room identity,
+  divided by the same polygonal circle area. `include_details=True` details contain room identity,
   center, allocated area, radius, overlap and overflow ratios, and score.
 - `circulation_quality` combines applicable proximity, route efficiency, and traffic
   separation at weights 0.5, 0.3, and 0.2. `proximity_preferences` maps sorted
@@ -86,13 +86,13 @@ minimum_score=None, settings={})` selects a registered evaluator.
   are counted once using route importance. Efficiency uses the Manhattan reference
   cost divided by movement, perimeter and turn costs; traffic separation retains
   the configurable single/multiple hallway mixing multipliers. Legacy route-distance
-  policies do not affect this score. DEBUG details expose each component and pair.
+  policies do not affect this score. `include_details=True` details expose each component and pair.
 - `functional_group_purity` averages group results combining purity and MST-edge
   boundary-distance compactness with equal weights. Defaults are a bedrooms group,
   direct and regional intrusion penalties of 1.0 and 0.5, `connection_tolerance=5`,
   and compactness preferred and zero-score distances of 5 and 30 project units.
   Actual bedroom-to-attached-bathroom relations exempt the assigned bathroom from
-  intrusion, but do not exempt it from occupancy overlap. DEBUG details expose
+  intrusion, but do not exempt it from occupancy overlap. `include_details=True` details expose
   both components, MST edges, hull and intrusions.
 
 The initial physical proximity preferences are experimental, in project units:
@@ -129,7 +129,7 @@ Spatial-distribution settings are passed in the evaluator rule mapping. Defaults
 
 Start with `create_default_config()` and `create_default_registry()`. It uses weights
 1.0 for each of the five active evaluators, with spatial distribution disabled; these are
-package baselines, not universal architectural standards. Use DEBUG metrics to
+package baselines, not universal architectural standards. Use `include_details=True` metrics to
 calibrate project-specific zones and weights.
 
 ## Outputs
@@ -137,9 +137,9 @@ calibrate project-specific zones and weights.
 `ScoringResult` contains `total_score` (0..100), `passed_critical_checks`,
 `stopped_early`, optional `stop_reason`, evaluator executions, and findings. Each
 execution reports raw score, configured/normalized weight, contribution, optional
-threshold result, and status. DEBUG mode includes evaluator metrics/details;
-PRODUCTION deliberately removes them.
-The redesigned clearance evaluator returns a DEBUG mapping containing `rules`,
+threshold result, and status. `include_details=True` mode includes evaluator metrics/details;
+`include_details=False` deliberately removes them.
+The redesigned clearance evaluator returns a `include_details=True` mapping containing `rules`,
 each with `projections`, blockers, bounds, obstructed width and scores. The
 previously exported clearance detail dataclasses remain available for historical
 consumers but are not produced by the redesigned evaluator.
@@ -149,8 +149,8 @@ consumers but are not produced by the redesigned evaluator.
 Handle the exception classes importable from
 `fpg_core.candidate_scoring.exceptions` for invalid input/configuration,
 registration, and evaluator contract violations. Missing evaluator keys, duplicate
-rules, bad weights/thresholds/settings, non-finite/out-of-range scores, or DEBUG data
-returned in PRODUCTION are invalid. Individual evaluators may be `NOT_APPLICABLE`.
+rules, bad weights/thresholds/settings, non-finite/out-of-range scores, or `include_details=True` data
+returned in `include_details=False` are invalid. Individual evaluators may be `NOT_APPLICABLE`.
 
 ## Usage example
 
@@ -194,7 +194,7 @@ scoring returns `ScoringResult` directly, not a `FeatureExecution`.
 
 ## Warnings / diagnostics
 
-Candidate Scoring communicates non-fatal observations through structured `ScoreFinding` values. `FindingSeverity` values are `info`, `warning`, and `error`. `ScoringResult.findings` contains manager-level findings, while evaluator execution results may contain evaluator findings. In `DEBUG`, evaluator `metrics` and `details` payloads may be populated; in `PRODUCTION` those diagnostic payloads are intentionally stripped/empty while normal scores/findings remain consumer-visible as documented. Candidate Scoring is the current execution-envelope exception: it returns `ScoringResult` directly rather than `FeatureExecution`.
+Candidate Scoring communicates non-fatal observations through structured `ScoreFinding` values. `FindingSeverity` values are `info`, `warning`, and `error`. `ScoringResult.findings` contains manager-level findings, while evaluator execution results may contain evaluator findings. In ``include_details=True``, evaluator `metrics` and `details` payloads may be populated; in ``include_details=False`` those diagnostic payloads are intentionally stripped/empty while normal scores/findings remain consumer-visible as documented. Candidate Scoring is the current execution-envelope exception: it returns `ScoringResult` directly rather than `FeatureExecution`.
 
 ## Public Export Inventory
 
@@ -206,7 +206,7 @@ Candidate Scoring communicates non-fatal observations through structured `ScoreF
 | `CandidateScoreManager` | class/interface/registry | `(registry: 'EvaluatorRegistry', config: 'ScoringConfig', context_factory: 'ScoringContextFactory \| None' = None) -> 'None'` | Runs configured evaluator stages and calculates the final score. |
 | `CandidateScoringInput` | dataclass/contract | `(specification: 'FloorPlanGenerationSpec', candidate: 'CandidateMap', hallway_classifications: 'tuple[HallwayClassification, ...]' = (), final_circulation: 'FinalCirculation | None' = None) -> None` | One generation specification, candidate, and optional hallway tags. |
 | `ClearanceCorridorBounds` | dataclass/contract | `(min_x: 'float', min_y: 'float', max_x: 'float', max_y: 'float') -> None` | Axis-aligned no-hint-point corridor bounds in project units. |
-| `ClearanceCorridorDebug` | dataclass/contract | `(rule_index: 'int', point_id: 'str', source_room_id: 'str', room_name: 'str', room_type: 'RoomType', hint_x: 'float', hint_y: 'float', direction: 'LandSide', bounds: 'ClearanceCorridorBounds', blocker_point_ids: 'tuple[str, ...]', blocker_room_ids: 'tuple[str, ...]', is_clear: 'bool', selected_for_score: 'bool') -> None` | Point-level exterior-clearance geometry collected in DEBUG mode. |
+| `ClearanceCorridorDebug` | dataclass/contract | `(rule_index: 'int', point_id: 'str', source_room_id: 'str', room_name: 'str', room_type: 'RoomType', hint_x: 'float', hint_y: 'float', direction: 'LandSide', bounds: 'ClearanceCorridorBounds', blocker_point_ids: 'tuple[str, ...]', blocker_room_ids: 'tuple[str, ...]', is_clear: 'bool', selected_for_score: 'bool') -> None` | Point-level exterior-clearance geometry collected in `include_details=True` mode. |
 | `DEFAULT_VALID_ZONES` | constant/type alias | `mappingproxy instance` | Documented in the corresponding feature/shared section. |
 | `CIRCULATION_QUALITY_KEY` | constant/type alias | `'circulation_quality'` | Final circulation evaluator key. |
 | `FUNCTIONAL_GROUP_PURITY_KEY` | constant/type alias | `'functional_group_purity'` | Group purity evaluator key. |
@@ -221,7 +221,7 @@ Candidate Scoring communicates non-fatal observations through structured `ScoreF
 | `EvaluatorRegistry` | class/interface/registry | `(evaluators: 'Iterable[CandidateEvaluator]' = ()) -> 'None'` | Maps stable evaluator keys to evaluator implementations. |
 | `EvaluatorResult` | dataclass/contract | `(evaluator_key: 'EvaluatorKey', status: 'EvaluationStatus', score: 'float \| None', findings: 'tuple[ScoreFinding, ...]' = (), metrics: 'Mapping[str, float]' = <factory>, details: 'object \| None' = None) -> None` | Standard result returned by every concrete evaluator. |
 | `EvaluatorRule` | dataclass/contract | `(key: 'EvaluatorKey', category: 'EvaluatorCategory', enabled: 'bool' = True, order: 'int' = 0, weight: 'float' = 1.0, minimum_score: 'float \| None' = None, settings: 'Mapping[str, Any]' = <factory>) -> None` | Manager-owned configuration for one registered evaluator. |
-| `ExteriorClearanceDetails` | dataclass/contract | `(floor_width: 'float', floor_length: 'float', rule_evaluations: 'tuple[ExteriorClearanceRuleEvaluation, ...]', corridors: 'tuple[ClearanceCorridorDebug, ...]') -> None` | Exterior-clearance scoring and R&D data collected in DEBUG mode. |
+| `ExteriorClearanceDetails` | dataclass/contract | `(floor_width: 'float', floor_length: 'float', rule_evaluations: 'tuple[ExteriorClearanceRuleEvaluation, ...]', corridors: 'tuple[ClearanceCorridorDebug, ...]') -> None` | Exterior-clearance scoring and R&D data collected in `include_details=True` mode. |
 | `ExteriorClearanceEvaluator` | class/interface/registry | `()` | Scores directional no-hint-point corridors from hints to the boundary. |
 | `ExteriorClearanceRoomEvaluation` | dataclass/contract | `(source_room_id: 'str', room_name: 'str', room_type: 'RoomType', point_ids: 'tuple[str, ...]', clear_point_ids: 'tuple[str, ...]', qualifies: 'bool', selected_for_score: 'bool') -> None` | Room-level result after combining all hints for one source room. |
 | `ExteriorClearanceRule` | dataclass/contract | `(room_types: 'tuple[RoomType, ...]', required_clear_room_count: 'int', clearance_width: 'float', direction: 'LandSide') -> None` | One global-direction clearance requirement for selected room types. |
@@ -232,21 +232,21 @@ Candidate Scoring communicates non-fatal observations through structured `ScoreF
 | `SPATIAL_DISTRIBUTION_KEY` | constant/type alias | `'spatial_distribution'` | Documented in the corresponding feature/shared section. |
 | `ScoreFinding` | dataclass/contract | `(code: 'str', message: 'str', severity: 'FindingSeverity' = <FindingSeverity.INFO: 'info'>, subject_ids: 'tuple[str, ...]' = ()) -> None` | Structured explanation emitted by an evaluator or the manager. |
 | `ScoringConfig` | dataclass/contract | `(evaluator_rules: 'tuple[EvaluatorRule, ...]', fail_fast_on_critical_failure: 'bool' = True) -> None` | Configuration for the complete evaluator pipeline. |
-| `ScoringContext` | dataclass/contract | `(scoring_input: 'CandidateScoringInput', derived: 'Mapping[str, Any]' = <factory>, mode: 'ExecutionMode' = <ExecutionMode.PRODUCTION: 'production'>) -> None` | Read-only data shared with evaluators. |
+| `ScoringContext` | dataclass/contract | `(scoring_input: 'CandidateScoringInput', derived: 'Mapping[str, Any]' = <factory>, include_details: 'bool' = False) -> None` | Read-only data shared with evaluators. |
 | `ScoringContextFactory` | class/interface/registry | `()` | Single extension point for preparing shared evaluator data. |
 | `ScoringResult` | dataclass/contract | `(total_score: 'float', passed_critical_checks: 'bool', stopped_early: 'bool', stop_reason: 'str \| None', evaluator_results: 'tuple[EvaluatorExecutionResult, ...]', findings: 'tuple[ScoreFinding, ...]' = ()) -> None` | Complete score-manager output for one candidate. |
-| `SpatialDistributionDetails` | dataclass/contract | `(floor_width: 'float', floor_length: 'float', points: 'tuple[SpatialDistributionPointDetails, ...]', sample_count_per_axis: 'int', nearest_distances: 'tuple[tuple[float, ...], ...]', ideal_point_distance: 'float', theoretical_coverage_gap: 'float', gap_zero_score_ratio: 'float') -> None` | Spatial-distribution scoring and R&D data collected in DEBUG mode. |
+| `SpatialDistributionDetails` | dataclass/contract | `(floor_width: 'float', floor_length: 'float', points: 'tuple[SpatialDistributionPointDetails, ...]', sample_count_per_axis: 'int', nearest_distances: 'tuple[tuple[float, ...], ...]', ideal_point_distance: 'float', theoretical_coverage_gap: 'float', gap_zero_score_ratio: 'float') -> None` | Spatial-distribution scoring and R&D data collected in `include_details=True` mode. |
 | `SpatialDistributionEvaluator` | class/interface/registry | `()` | Scores anti-clumping and whole-floor point coverage. |
-| `SpatialDistributionPointDetails` | dataclass/contract | `(point_id: 'str', source_room_id: 'str', room_name: 'str', room_type: 'RoomType', hint_index: 'int', x: 'float', y: 'float') -> None` | DEBUG-only candidate point used by spatial-distribution scoring. |
+| `SpatialDistributionPointDetails` | dataclass/contract | `(point_id: 'str', source_room_id: 'str', room_name: 'str', room_type: 'RoomType', hint_index: 'int', x: 'float', y: 'float') -> None` | `include_details=True`-only candidate point used by spatial-distribution scoring. |
 | `ZONE_SUITABILITY_KEY` | constant/type alias | `'zone_suitability'` | Documented in the corresponding feature/shared section. |
 | `ZoneSuitabilityConfig` | dataclass/contract | `(zone_count_per_axis: 'int' = 3, falloff_multiplier: 'float' = 1.5, valid_zones: 'Mapping[RoomType, tuple[tuple[int, int], ...]]' = <factory>) -> None` | Typed caller configuration for zone-suitability scoring. |
-| `ZoneSuitabilityDetails` | dataclass/contract | `(floor_width: 'float', floor_length: 'float', zone_count_per_axis: 'int', falloff_multiplier: 'float', rules: 'tuple[ZoneSuitabilityRuleDetails, ...]', points: 'tuple[ZoneSuitabilityPointDetails, ...]') -> None` | Zone-suitability scoring and R&D data collected in DEBUG mode. |
+| `ZoneSuitabilityDetails` | dataclass/contract | `(floor_width: 'float', floor_length: 'float', zone_count_per_axis: 'int', falloff_multiplier: 'float', rules: 'tuple[ZoneSuitabilityRuleDetails, ...]', points: 'tuple[ZoneSuitabilityPointDetails, ...]') -> None` | Zone-suitability scoring and R&D data collected in `include_details=True` mode. |
 | `ZoneSuitabilityEvaluator` | class/interface/registry | `()` | Scores whether selected room types occupy preferred floor regions. |
-| `ZoneSuitabilityPointDetails` | dataclass/contract | `(point_id: 'str', source_room_id: 'str', room_name: 'str', room_type: 'RoomType', hint_index: 'int', x: 'float', y: 'float', preferred_cells: 'tuple[tuple[int, int], ...]', distance_to_zone: 'float', score: 'float', inside_preferred_zone: 'bool') -> None` | DEBUG-only score calculation for one zone-scored candidate point. |
-| `ZoneSuitabilityRuleDetails` | dataclass/contract | `(room_type: 'RoomType', preferred_cells: 'tuple[tuple[int, int], ...]') -> None` | DEBUG-only normalized preferred cells for one room type. |
+| `ZoneSuitabilityPointDetails` | dataclass/contract | `(point_id: 'str', source_room_id: 'str', room_name: 'str', room_type: 'RoomType', hint_index: 'int', x: 'float', y: 'float', preferred_cells: 'tuple[tuple[int, int], ...]', distance_to_zone: 'float', score: 'float', inside_preferred_zone: 'bool') -> None` | `include_details=True`-only score calculation for one zone-scored candidate point. |
+| `ZoneSuitabilityRuleDetails` | dataclass/contract | `(room_type: 'RoomType', preferred_cells: 'tuple[tuple[int, int], ...]') -> None` | `include_details=True`-only normalized preferred cells for one room type. |
 | `create_default_config` | function | `create_default_config(*, zone_suitability_config: 'ZoneSuitabilityConfig \| None' = None) -> 'ScoringConfig'` | Create baseline scoring rules with optional caller-defined zone rules. |
 | `create_default_registry` | function | `create_default_registry() -> 'EvaluatorRegistry'` | Documented in the corresponding feature/shared section. |
-| `evaluate_candidate` | function | `evaluate_candidate(scoring_input: 'CandidateScoringInput', *, registry: 'EvaluatorRegistry', config: 'ScoringConfig', context_factory: 'ScoringContextFactory \| None' = None, mode: 'ExecutionMode' = <ExecutionMode.PRODUCTION: 'production'>) -> 'ScoringResult'` | Public one-shot API for candidate scoring. |
+| `evaluate_candidate` | function | `evaluate_candidate(scoring_input: 'CandidateScoringInput', *, registry: 'EvaluatorRegistry', config: 'ScoringConfig', context_factory: 'ScoringContextFactory \| None' = None, include_details: 'bool' = False) -> 'ScoringResult'` | Public one-shot API for candidate scoring. |
 
 ## API Compatibility
 

@@ -9,17 +9,17 @@ from shapely.geometry import LineString, Polygon, box
 from shapely.geometry.polygon import orient
 from shapely.ops import unary_union
 
-from ...domain import ExecutionMode, RoomRole, RoomType, RoomWidthAxis
+from ...domain import RoomRole, RoomType, RoomWidthAxis
 from ...geometry_analysis import (
     detect_recesses,
     detect_voids,
+    exterior_profiles,
     is_rectilinear,
     lines,
     occupied_footprint,
     polygons,
     shared_boundary,
 )
-from ...geometry_analysis.exterior_profile import _exterior_profiles
 from ..config import WallExtensionConfig
 from ..contracts import (
     FloorPlanProcessor,
@@ -131,7 +131,7 @@ def _exterior_step_targets(footprint, policy, tolerance, profile):
     outward = -1 if policy.direction in ("front", "left") else 1
     for cluster in clusters:
         crowded = len(cluster) > max(2, policy.preferred_max_steps)
-        for first, second in zip(cluster, cluster[1:]):
+        for first, second in zip(cluster, cluster[1:], strict=True):
             middle = first.after
             outside = [s.position for s in (first.before, second.after)
                        if outward * (s.position - middle.position) > tolerance]
@@ -182,7 +182,7 @@ def _analyze_footprint(footprint, config, tolerance):
                            if p.area + tolerance >= config.min_pocket_area])
     recess = unary_union([_recess_defect_geometry(r, config, tolerance)
                           for r in required_recesses])
-    profiles = _exterior_profiles(footprint, tuple(p.direction for p in config.exterior_steps))
+    profiles = exterior_profiles(footprint, tuple(p.direction for p in config.exterior_steps))
     steps = unary_union([
         region for policy in config.exterior_steps
         for region in _exterior_step_targets(footprint, policy, tolerance, profiles[policy.direction])
@@ -412,7 +412,7 @@ class WallExtensionProcessor(FloorPlanProcessor):
         original_geometry = {}
         old_contacts = {}
         failed_local_targets = {}
-        debug = context.mode is ExecutionMode.DEBUG
+        details_enabled = context.include_details
         diagnostics, rejected, affected = [], Counter(), set()
         evaluated = transactions = rounds = rounds_exhausted = 0
         transaction_retries = failed_targets_skipped = early_pocket_rejections = 0
@@ -421,7 +421,7 @@ class WallExtensionProcessor(FloorPlanProcessor):
         budget = config.max_candidate_evaluations
 
         def record(kind, room_id=None, shape=None, detail="", *, walls=(), **metrics):
-            if debug:
+            if details_enabled:
                 diagnostics.append(RepairDiagnostic(
                     kind, room_id, shape.bounds if shape is not None else None, detail,
                     tuple(shape.exterior.coords) if isinstance(shape, Polygon) else (),
@@ -432,7 +432,7 @@ class WallExtensionProcessor(FloorPlanProcessor):
                                     specs.get(room.id), rules.get(room.room_type), config)
 
         def snapshot(phase, analysis):
-            if not debug:
+            if not details_enabled:
                 return
             for room in rooms:
                 record("room_flexibility", room.id, shapes[room.id], phase=phase,
