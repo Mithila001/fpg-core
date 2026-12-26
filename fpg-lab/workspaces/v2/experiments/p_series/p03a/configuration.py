@@ -80,9 +80,14 @@ def _normalize_opening_policy_fields(openings, template):
     cased = openings.get("cased_opening_policy")
     if cased is None:
         cased = openings["cased_opening_policy"] = deepcopy(template["cased_opening_policy"])
+    has_legacy_threshold = "cased_opening_center_threshold" in openings
     legacy_threshold = openings.pop("cased_opening_center_threshold", None)
     if "center_remaining_space_threshold" not in cased:
-        if legacy_threshold is None or legacy_threshold == 20:
+        if not has_legacy_threshold:
+            cased["center_remaining_space_threshold"] = 10
+        elif legacy_threshold is None:
+            cased["center_remaining_space_threshold"] = None
+        elif legacy_threshold == 20:
             cased["center_remaining_space_threshold"] = 10
         else:
             # The old threshold measured full wall length. Convert custom values
@@ -97,6 +102,26 @@ def _normalize_opening_policy_fields(openings, template):
             cased["preferred_clearance"],
         ),
     )
+
+
+def normalize_historical_opening_policy(openings):
+    """Decode the retired global field without adding new policy preferences."""
+    if "cased_opening_center_threshold" not in openings:
+        return
+    legacy_threshold = openings.pop("cased_opening_center_threshold")
+    policy = openings.get("cased_opening_policy")
+    if policy is None or "center_remaining_space_threshold" in policy:
+        return
+    if legacy_threshold is None:
+        policy["center_remaining_space_threshold"] = None
+    elif legacy_threshold == 20:
+        policy["center_remaining_space_threshold"] = 10
+    else:
+        # The old value measured full wall length; this is the documented
+        # approximate conversion to remaining space after the preferred width.
+        policy["center_remaining_space_threshold"] = max(
+            0, legacy_threshold - policy["door_width"]
+        )
 
 
 def _upgrade_legacy_profile(payload, default):

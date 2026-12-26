@@ -62,11 +62,13 @@ door policy. Ordinary doors use 6 project units; bathroom and attached bathroom
 doors use 3; cased openings use 10. A cased opening prefers 1 unit of clearance
 at each analyzed shared-wall endpoint when feasible, while its hard minimum
 remains zero. The clearance preference may reduce the selected opening width
-within the configured 9–25 unit range. Version 3 profiles migrate missing
-thresholds and clearance preferences from the bundled policy defaults. The old
-global threshold of 20 maps to 10 remaining units; custom legacy thresholds
-convert approximately by subtracting the configured cased opening width and
-clamping at zero. Explicit policy placement preferences remain intact.
+within the configured 9–25 unit range. Active version 3 profiles migrate missing
+thresholds and clearance preferences from the V2 Core defaults. Historical run
+configurations retain their saved policy values; the retired global threshold is
+decoded only when present. A legacy value of `None` keeps centering disabled.
+The old global threshold of 20 maps to 10 remaining units; custom numeric legacy
+thresholds convert approximately by subtracting the configured cased opening
+width and clamping at zero. Explicit policy placement preferences remain intact.
 
 ## Direct Python use
 

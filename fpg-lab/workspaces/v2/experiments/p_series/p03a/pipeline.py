@@ -31,6 +31,7 @@ from .configuration import (
     EVALUATION_VERSION,
     OPENING_GENERATION_VERSION,
     default_profile,
+    normalize_historical_opening_policy,
     upgrade_opening_policy,
 )
 from .openings import OPENING_STAGE, decode_opening_config
@@ -39,12 +40,15 @@ from .presets import validate_preset
 from .sizing import compile_profile, without_derived_fields
 
 
-def validate_profile(payload, codec=None):
+def validate_profile(payload, codec=None, *, active_profile=False):
     payload = deepcopy(payload)
-    if "ma2" in payload:
+    if "ma2" in payload and "opening_generation" in payload["ma2"]:
         # Normalize v3 opening documents before the strict Core config schema
         # sees the retired global centering field.
-        upgrade_opening_policy(payload["ma2"], default_profile()["ma2"])
+        if active_profile:
+            upgrade_opening_policy(payload["ma2"], default_profile()["ma2"])
+        else:
+            normalize_historical_opening_policy(payload["ma2"]["opening_generation"])
     codec = codec or CoreConfigCodec()
     local_sizing = "room_sizing" in payload.get("ma2", {})
     compiled = compile_profile(payload)
@@ -82,7 +86,7 @@ def validate_profile(payload, codec=None):
         normalized["ma2"]["opening_generation"] = to_jsonable(opening_config)
         resolved = replace(resolved, openings=opening_config)
         version = payload["ma2"].get("opening_generation_version", 1)
-        if type(version) is not int or version not in (1, 2, OPENING_GENERATION_VERSION):
+        if type(version) is not int or version not in (1, 2, 3, OPENING_GENERATION_VERSION):
             raise ValueError("Unsupported P-03-A opening generation version")
         if version >= 2:
             normalized["ma2"]["opening_generation_version"] = version
@@ -198,7 +202,7 @@ def prepare_generation(request, configuration, hallway_mode="fixed", hallway_cou
     ):
         raise ValueError("Maximum attempts must be a positive integer")
     profile_id = configuration_id or "research-default"
-    validated = validate_profile(configuration)
+    validated = validate_profile(configuration, active_profile=True)
     config = validated.config
     seed = random_seed if random_seed is not None else config.floor_plan_solver.initial.solver.random_seed
     if seed is None:

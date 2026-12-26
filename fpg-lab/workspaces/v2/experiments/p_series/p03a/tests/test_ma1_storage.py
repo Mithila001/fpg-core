@@ -193,6 +193,13 @@ def test_opening_policy_upgrade_preserves_old_snapshots(tmp_path):
     old = deepcopy(default)
     old["ma2"].pop("opening_generation_version")
     openings = old["ma2"]["opening_generation"]
+    for policy in (
+        openings["interior_doors"]["default"],
+        *(policy for _, policy in openings["interior_doors"]["overrides"]),
+        openings["cased_opening_policy"],
+    ):
+        policy.pop("center_remaining_space_threshold", None)
+    openings["cased_opening_policy"].pop("desired_minimum_clearance", None)
     openings["name"] = "custom-openings"
     openings["dimensions"]["door_width"] = 10
     openings["interior_doors"]["default"].update(door_width=10, minimum_shared_wall=12)
@@ -217,14 +224,14 @@ def test_opening_policy_upgrade_preserves_old_snapshots(tmp_path):
         previous = runtime.validate_profile(old)
         current = runtime.validate_profile(upgraded)
         assert old == original
-        assert previous.config.openings.interior_doors.default.door_width == 8
-        assert previous.payload["ma2"]["opening_generation_version"] == 4
+        assert previous.config.openings.interior_doors.default.door_width == 10
+        assert previous.payload["ma2"].get("opening_generation_version", 1) == 1
         for name in ("initial", "refinement_a", "refinement_b"):
             old_use = next(u for u in getattr(previous.config.floor_plan_solver, name).hard_constraints
                            if u.key == "circulation_relationships")
             new_use = next(u for u in getattr(current.config.floor_plan_solver, name).hard_constraints
                            if u.key == "circulation_relationships")
-            assert old_use.settings["veranda_living_minimum_overlap"] == 14
+            assert "veranda_living_minimum_overlap" not in old_use.settings
             assert new_use.settings["veranda_living_minimum_overlap"] == 14
             assert new_use.settings["minimum_overlap"] == old_use.settings["minimum_overlap"]
 
@@ -275,12 +282,48 @@ def test_opening_placement_preferences_upgrade_existing_profile(tmp_path):
         assert current.secondary_entrance_prefer_rear_end
         assert current.solver.max_time_seconds == 23
         assert historical.cased_opening_policy.center_remaining_space_threshold == 10
+        assert historical.cased_opening_policy.desired_minimum_clearance is None
+        assert historical.interior_doors.default.center_remaining_space_threshold is None
         assert not historical.secondary_entrance_prefer_rear_end
 
         settings = upgraded["ma2"]["opening_generation"]
         assert "cased_opening_center_threshold" not in settings
         settings["secondary_entrance_prefer_rear_end"] = False
         assert upgrade_profile(upgraded, default) == upgraded
+
+
+def test_missing_vs_disabled_v3_centering_threshold():
+    from copy import deepcopy
+
+    from experiments.p_series.p03a.configuration import upgrade_profile
+    from experiments.p_series.p03a.pipeline import validate_profile
+
+    default = default_profile()
+    source = deepcopy(default)
+    source["ma2"]["opening_generation_version"] = 3
+    openings = source["ma2"]["opening_generation"]
+    for policy in (
+        openings["interior_doors"]["default"],
+        *(policy for _, policy in openings["interior_doors"]["overrides"]),
+        openings["cased_opening_policy"],
+    ):
+        policy.pop("center_remaining_space_threshold", None)
+    openings["cased_opening_policy"].pop("desired_minimum_clearance", None)
+
+    missing = deepcopy(source)
+    active_missing = upgrade_profile(missing, default)["ma2"]["opening_generation"]
+    assert active_missing["cased_opening_policy"]["center_remaining_space_threshold"] == 10
+
+    disabled = deepcopy(source)
+    disabled["ma2"]["opening_generation"]["cased_opening_center_threshold"] = None
+    active_disabled = upgrade_profile(disabled, default)["ma2"]["opening_generation"]
+    assert active_disabled["cased_opening_policy"]["center_remaining_space_threshold"] is None
+    assert active_disabled["cased_opening_policy"]["desired_minimum_clearance"] == 1
+
+    historical = validate_profile(source).config.openings
+    assert historical.cased_opening_policy.center_remaining_space_threshold is None
+    assert historical.cased_opening_policy.desired_minimum_clearance is None
+    assert historical.interior_doors.default.center_remaining_space_threshold is None
 
 
 def test_v3_custom_center_threshold_uses_documented_conversion():
