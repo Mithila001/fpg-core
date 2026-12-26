@@ -88,9 +88,19 @@ documents into the existing `PreprocessingRequest` contract.
 | Export | Contract |
 |---|---|
 | `__version__` | Installed package version, with a source-checkout fallback |
-| `CoreError`, `InvalidInputError`, `InvalidConfigurationError`, `ExecutionError` | Shared exception families |
+| `CoreError` | Shared exception family |
+| `InvalidInputError` | Shared exception family |
+| `InvalidConfigurationError` | Shared exception family |
+| `ExecutionError` | Shared exception family |
 | `BuildableSpaceConfig` | `active_profile`, `usable_land_constraints`, `validation_limits` |
-| `CandidateSearchConfig`, `CandidateCirculationConfig`, `PreprocessingConfig`, `FloorPlanQuantitiesConfig`, `VentilationConfig`, `PressureSolverConfig`, `PhysicalMetricsConfig`, `WallAnalysisConfig` | Canonical feature classes re-exported for aggregate consumers. [Configuration field catalog](configuration.md). |
+| `CandidateSearchConfig` | Canonical feature class re-exported for aggregate consumers. [Configuration field catalog](configuration.md). |
+| `CandidateCirculationConfig` | Canonical feature class re-exported for aggregate consumers. [Configuration field catalog](configuration.md). |
+| `PreprocessingConfig` | Canonical feature class re-exported for aggregate consumers. [Configuration field catalog](configuration.md). |
+| `FloorPlanQuantitiesConfig` | Canonical feature class re-exported for aggregate consumers. [Configuration field catalog](configuration.md). |
+| `VentilationConfig` | Canonical feature class re-exported for aggregate consumers. [Configuration field catalog](configuration.md). |
+| `PressureSolverConfig` | Canonical feature class re-exported for aggregate consumers. [Configuration field catalog](configuration.md). |
+| `PhysicalMetricsConfig` | Canonical feature class re-exported for aggregate consumers. [Configuration field catalog](configuration.md). |
+| `WallAnalysisConfig` | Canonical feature class re-exported for aggregate consumers. [Configuration field catalog](configuration.md). |
 | `FpgCoreConfigError` | Aggregate configuration validation error |
 | `FpgCoreConfig` | `schema_version`, `project_units_per_meter`, `buildable_space`, `preprocessing`, `candidate_search`, `candidate_scoring`, `floor_plan_solver`, `post_processing`, `openings`, `floor_plan_scoring`, `candidate_circulation`, `floor_plan_quantities`, `ventilation`, `ventilation_solver`, `ventilation_metrics`, `wall_analysis` |
 | `create_default_fpg_core_config` | `buildable_space`, `candidate_circulation` |

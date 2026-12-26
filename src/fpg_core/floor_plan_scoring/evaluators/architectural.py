@@ -15,8 +15,12 @@ from shapely.geometry import LineString, box
 from shapely.ops import unary_union
 
 from ...domain import RoomType
-from ...geometry_analysis import detect_recesses, exterior_profile, polygons
-from ...geometry_analysis.exterior_profile import ExteriorWallStep
+from ...geometry_analysis import (
+    ExteriorWallStep,
+    detect_recesses,
+    exterior_profile,
+    polygons,
+)
 from ..context import ScoringContext
 from ..exceptions import ScoringConfigurationError
 from ..types import (
