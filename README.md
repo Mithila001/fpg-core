@@ -4,7 +4,7 @@
 
 ![Version 0.3.0](https://img.shields.io/badge/Version-0.3.0-blue)
 ![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-blue)
-![License MIT](https://img.shields.io/badge/License-MIT-green)
+![License PolyForm Noncommercial](https://img.shields.io/badge/License-PolyForm%20Noncommercial-orange)
 ![Development status Alpha](https://img.shields.io/badge/Status-Alpha-orange)
 
 FPG Core provides computational tools for generating and evaluating residential floor plans from land boundaries, room requirements and configurable design rules. Rather than selecting from predefined layouts, it combines spatial search, constraint solving and geometric refinement to explore new arrangements.
@@ -80,4 +80,4 @@ Generated layouts are architectural sketches, not construction drawings. Configu
 
 ## License
 
-Licensed under the [MIT License](LICENSE).
+The current source is licensed under the [PolyForm Noncommercial License 1.0.0](LICENSE). Personal and other permitted noncommercial uses are allowed; commercial use outside the license's permitted purposes requires separate permission. Previously released versions retain their original license.
