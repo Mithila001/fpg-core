@@ -1,24 +1,33 @@
-from experiments.p_series.p03a.configuration import default_profile
 """Exercise the actual Core opening solver using P03A's stored policy."""
 from copy import deepcopy
 from dataclasses import replace
 from math import hypot
 
 import pytest
-
-from fpg_core.domain import (
-    FloorPlan, FloorPlanRoom, OpeningPurpose, OpeningType, Point, Polygon, RoomId, RoomType,
-)
-from fpg_core.floor_plan_openings import (
-    OpeningGenerationRequest, OpeningGenerationStatus, generate_openings,
-)
-from fpg_lab.foundation.configuration import read_config
-from fpg_lab.foundation.serialization import to_jsonable
-from experiments.p_series.plan_view import result_payload
+from experiments.p_series.p03a.configuration import default_profile
 from experiments.p_series.p03a.opening_view import reachable_rooms
 from experiments.p_series.p03a.openings import decode_opening_config
+from experiments.p_series.plan_view import result_payload
+from fpg_core.domain import (
+    FloorPlan,
+    FloorPlanRoom,
+    OpeningPurpose,
+    OpeningType,
+    Point,
+    Polygon,
+    RoomId,
+    RoomType,
+)
+from fpg_core.floor_plan_openings import (
+    OpeningGenerationRequest,
+    OpeningGenerationStatus,
+    generate_openings,
+)
+from fpg_core.floor_plan_openings.features.interior_doors import InteriorDoorFeature
+from fpg_core.geometry_analysis import WallAnalysisConfig, analyze_wall_topology
 from infrastructure.visualization.openings import opening_category
-from experiments.p_series.p03a.storage import ROOT, read_json
+
+from fpg_lab.foundation.serialization import to_jsonable
 
 
 def rectangle(x1, y1, x2, y2):
@@ -34,6 +43,7 @@ def test_garage_connection_is_optional():
     ])
     result = generate_openings(OpeningGenerationRequest(source), config=config).result
     assert result.solved
+    assert result.floor_plan is not None
     assert not any("garage" in opening.connected_room_ids for opening in result.floor_plan.openings)
     required = replace(config, policy=replace(config.policy, required_access_room_types=(
         *config.policy.required_access_room_types, RoomType.GARAGE)))
@@ -54,7 +64,10 @@ def test_local_opening_policy():
     assert config.cased_opening_policy is not None
     assert config.cased_opening_policy.minimum_clearance == 0
     assert config.cased_opening_policy.minimum_shared_wall == 9
-    assert config.cased_opening_center_threshold == 20
+    assert config.cased_opening_policy.center_remaining_space_threshold == 10
+    assert config.cased_opening_policy.desired_minimum_clearance == 1
+    assert config.interior_doors.default.center_remaining_space_threshold == 6
+    assert config.interior_doors.resolve((RoomType.BATHROOM, RoomType.HALLWAY)).center_remaining_space_threshold == 3
     assert config.secondary_entrance_prefer_rear_end
     assert config.policy.require_living_hallway_connectivity
     assert config.policy.prefer_living_dining_cased_opening
@@ -88,9 +101,15 @@ def test_openings_after_geometry(hall_end):
     main = next(o for o in generated.openings if o.purpose is OpeningPurpose.MAIN_ENTRANCE)
     assert hypot(main.end.x - main.start.x, main.end.y - main.start.y) == 12
     assert set(main.connected_room_ids) == {"living", "veranda"}
-    passage = next(o for o in generated.openings if o.purpose is OpeningPurpose.CASED_OPENING)
+    passage = next(
+        o for o in generated.openings
+        if o.purpose is OpeningPurpose.CASED_OPENING
+        and set(o.connected_room_ids) == {"living", "hall"}
+    )
     assert set(passage.connected_room_ids) == {"living", "hall"}
     assert 9 <= hypot(passage.end.x - passage.start.x, passage.end.y - passage.start.y) <= 12
+    assert min(passage.start.x, passage.end.x) >= 1
+    assert max(passage.start.x, passage.end.x) <= 11
     bathroom = next(o for o in generated.openings if o.opening_type is OpeningType.DOOR and "bath" in o.connected_room_ids)
     assert bathroom.start == Point(1, hall_end) and bathroom.end == Point(9, hall_end)
     windows = [o for o in generated.openings if o.opening_type is OpeningType.WINDOW]
@@ -141,18 +160,20 @@ def test_minimum_opening_contacts(room_type, contact, expected):
 
 
 @pytest.mark.parametrize("span,threshold,centered", [
-    (16, 20, True), (20, 20, True), (21, 20, False),
-    (16, 15, False), (16, None, False),
+    (16, 6, True), (20, 10, True), (21, 10, False),
+    (16, 5, False), (16, None, False),
 ])
-def test_short_cased_passage_centering(span, threshold, centered):
+def test_cased_passage_centering_uses_remaining_space(span, threshold, centered):
     config = decode_opening_config(default_profile()["ma2"]["opening_generation"])
     assert config.cased_opening_policy is not None
     # Fix width and remove the soft clearance cost to isolate positioning.
     config = replace(
         config, enabled_features=("interior_doors", "exterior_doors"),
         cased_opening_width_range=(10, 10),
-        cased_opening_policy=replace(config.cased_opening_policy, door_width=10, preferred_clearance=0),
-        cased_opening_center_threshold=threshold,
+        cased_opening_policy=replace(
+            config.cased_opening_policy, door_width=10, preferred_clearance=0,
+            desired_minimum_clearance=None, center_remaining_space_threshold=threshold,
+        ),
     )
     source = FloorPlan(rectangle(0, 0, 40, 40), [
         FloorPlanRoom(RoomId("living"), RoomType.LIVING_ROOM, "Living", rectangle(0, 0, 40, 20)),
@@ -168,6 +189,59 @@ def test_short_cased_passage_centering(span, threshold, centered):
         assert right == pytest.approx((span + 10) / 2)
     else:
         assert min(left, span - right) == pytest.approx(0)
+
+
+@pytest.mark.parametrize("room_types,span,centered", [
+    ((RoomType.BEDROOM, RoomType.LIVING_ROOM), 14, True),
+    ((RoomType.BEDROOM, RoomType.LIVING_ROOM), 15, False),
+    ((RoomType.BATHROOM, RoomType.LIVING_ROOM), 11, True),
+    ((RoomType.BATHROOM, RoomType.LIVING_ROOM), 12, False),
+])
+def test_room_door_centering_threshold(room_types, span, centered):
+    config = decode_opening_config(default_profile()["ma2"]["opening_generation"])
+    source = FloorPlan(rectangle(0, 0, 40, 40), [
+        FloorPlanRoom(RoomId("first"), room_types[0], "First", rectangle(0, 0, span, 10)),
+        FloorPlanRoom(RoomId("second"), room_types[1], "Second", rectangle(0, 10, 40, 40)),
+    ])
+    result = generate_openings(OpeningGenerationRequest(source), config=config).result
+    assert result.solved
+    assert result.floor_plan is not None
+    opening = next(
+        o for o in result.floor_plan.openings
+        if o.opening_type is OpeningType.DOOR and o.purpose is OpeningPurpose.ROOM_CONNECTION
+    )
+    left, right = sorted((opening.start.x, opening.end.x))
+    if centered:
+        assert left == pytest.approx((span - 8) / 2)
+        assert right == pytest.approx((span + 8) / 2)
+    else:
+        assert (left + right) / 2 != pytest.approx(span / 2)
+
+
+@pytest.mark.parametrize("span,width", [(9, 9), (10, 9), (11, 9), (14, 12), (17, 15)])
+def test_cased_opening_clearance_candidates(span, width):
+    config = decode_opening_config(default_profile()["ma2"]["opening_generation"])
+    config = replace(
+        config,
+        cased_opening_policy=replace(
+            config.cased_opening_policy, center_remaining_space_threshold=None
+        ),
+    )
+    source = FloorPlan(rectangle(0, 0, 40, 40), [
+        FloorPlanRoom(RoomId("living"), RoomType.LIVING_ROOM, "Living", rectangle(0, 0, 40, 20)),
+        FloorPlanRoom(RoomId("dining"), RoomType.DINING_ROOM, "Dining", rectangle(0, 20, span, 40)),
+    ])
+    prepared = analyze_wall_topology(
+        source,
+        WallAnalysisConfig(config.geometry.coordinate_scale, config.geometry.tolerance),
+    )
+    demand = next(
+        item for item in InteriorDoorFeature().build_demands(prepared, config)
+        if item.purpose is OpeningPurpose.CASED_OPENING
+    )
+    assert sorted(option.width / prepared.scale for option in demand.options) == sorted(
+        {min(15, span), 9, min(25, span), width}
+    )
 
 
 @pytest.mark.parametrize("side", ["west", "east"])
@@ -236,9 +310,9 @@ def test_living_hallway_connectivity(room_types, expected):
         assert execution.details is not None
         assert any(issue.code == "hallway_living_route_unavailable" for issue in execution.details.issues)
         # General accessibility alone is insufficient for extraction validation.
-        from fpg_core.geometry_analysis import WallAnalysisConfig, analyze_wall_topology
         from fpg_core.floor_plan_openings.exceptions import OpeningExtractionError
         from fpg_core.floor_plan_openings.validation import validate_generated_floor_plan
+        from fpg_core.geometry_analysis import WallAnalysisConfig, analyze_wall_topology
 
         assert old.floor_plan is not None
         with pytest.raises(OpeningExtractionError, match="Hallways lack"):
@@ -290,6 +364,7 @@ def test_prefer_direct_living_dining_cased_opening(living_cap, expected_passage)
     ])
     execution = generate_openings(OpeningGenerationRequest(source), config=config, include_details=True)
     assert execution.result.status is OpeningGenerationStatus.OPTIMAL, execution.details
+    assert execution.result.floor_plan is not None
     assert execution.result.floor_plan is not None
     assert execution.details is not None
     assert "living_dining_cased_opening" in execution.details.objective_terms
@@ -345,6 +420,7 @@ def test_living_hallway_cased_opening_per_wall(length, prefer_per_wall, living_c
     ])
     execution = generate_openings(OpeningGenerationRequest(source), config=config, include_details=True)
     assert execution.result.status is OpeningGenerationStatus.OPTIMAL, execution.details
+    assert execution.result.floor_plan is not None
     assert execution.result.floor_plan is not None
     passages = [o for o in execution.result.floor_plan.openings
                 if o.purpose is OpeningPurpose.CASED_OPENING

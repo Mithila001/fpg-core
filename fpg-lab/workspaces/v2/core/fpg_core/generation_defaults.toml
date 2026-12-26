@@ -210,7 +210,8 @@
 "generation_policy"."opening_generation"."interior_doors"."default"."minimum_clearance" = 1
 "generation_policy"."opening_generation"."interior_doors"."default"."minimum_shared_wall" = 10
 "generation_policy"."opening_generation"."interior_doors"."default"."placement_preference" = "wall_end"
-"generation_policy"."opening_generation"."interior_doors"."overrides" = [["bathroom", { "door_width" = 8, "preferred_clearance" = 1, "minimum_clearance" = 1, "minimum_shared_wall" = 10, "placement_preference" = "wall_end" }], ["attached_bathroom", { "door_width" = 8, "preferred_clearance" = 1, "minimum_clearance" = 1, "minimum_shared_wall" = 10, "placement_preference" = "wall_end" }]]
+"generation_policy"."opening_generation"."interior_doors"."default"."center_remaining_space_threshold" = 6
+"generation_policy"."opening_generation"."interior_doors"."overrides" = [["bathroom", { "door_width" = 8, "preferred_clearance" = 1, "minimum_clearance" = 1, "minimum_shared_wall" = 10, "placement_preference" = "wall_end", "center_remaining_space_threshold" = 3 }], ["attached_bathroom", { "door_width" = 8, "preferred_clearance" = 1, "minimum_clearance" = 1, "minimum_shared_wall" = 10, "placement_preference" = "wall_end", "center_remaining_space_threshold" = 3 }]]
 "generation_policy"."opening_generation"."main_entrance_policy"."door_width" = 12
 "generation_policy"."opening_generation"."main_entrance_policy"."preferred_clearance" = 6
 "generation_policy"."opening_generation"."main_entrance_policy"."minimum_clearance" = 1
@@ -226,8 +227,9 @@
 "generation_policy"."opening_generation"."cased_opening_policy"."minimum_clearance" = 0
 "generation_policy"."opening_generation"."cased_opening_policy"."minimum_shared_wall" = 9
 "generation_policy"."opening_generation"."cased_opening_policy"."placement_preference" = "wall_span"
+"generation_policy"."opening_generation"."cased_opening_policy"."center_remaining_space_threshold" = 10
+"generation_policy"."opening_generation"."cased_opening_policy"."desired_minimum_clearance" = 1
 "generation_policy"."opening_generation"."cased_opening_width_range" = [9, 25]
-"generation_policy"."opening_generation"."cased_opening_center_threshold" = 20
 "generation_policy"."opening_generation"."secondary_entrance_prefer_rear_end" = true
 "generation_policy"."opening_generation"."policy"."require_living_hallway_connectivity" = true
 "generation_policy"."opening_generation"."policy"."prefer_living_dining_cased_opening" = true

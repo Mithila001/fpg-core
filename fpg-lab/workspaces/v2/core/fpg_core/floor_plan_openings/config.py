@@ -68,13 +68,24 @@ class InteriorDoorPolicy:
     minimum_clearance: float = 0.0
     minimum_shared_wall: float = 10.0
     placement_preference: Literal["wall_end", "center", "wall_span"] = "wall_end"
+    center_remaining_space_threshold: float | None = None
+    desired_minimum_clearance: float | None = None
 
     def __post_init__(self) -> None:
+        optional_values = tuple(
+            value
+            for value in (
+                self.center_remaining_space_threshold,
+                self.desired_minimum_clearance,
+            )
+            if value is not None
+        )
         values = (
             self.door_width,
             self.preferred_clearance,
             self.minimum_clearance,
             self.minimum_shared_wall,
+            *optional_values,
         )
         if (
             not all(isfinite(value) for value in values)
@@ -94,6 +105,14 @@ class InteriorDoorPolicy:
         if self.placement_preference not in {"wall_end", "center", "wall_span"}:
             raise OpeningConfigurationError(
                 "unknown interior door placement preference"
+            )
+        if self.center_remaining_space_threshold is not None and self.center_remaining_space_threshold < 0:
+            raise OpeningConfigurationError("centering threshold must be finite and nonnegative")
+        if self.desired_minimum_clearance is not None and not (
+            self.minimum_clearance <= self.desired_minimum_clearance <= self.preferred_clearance
+        ):
+            raise OpeningConfigurationError(
+                "desired minimum clearance must be between hard minimum and preferred clearance"
             )
 
 
@@ -399,8 +418,6 @@ class FloorPlanOpeningsConfig:
     secondary_entrance_policy: InteriorDoorPolicy | None = None
     cased_opening_policy: InteriorDoorPolicy | None = None
     cased_opening_width_range: tuple[float, float] = (10.0, 25.0)
-    # Opt-in soft positioning preferences (project units; None disables centering).
-    cased_opening_center_threshold: float | None = None
     secondary_entrance_prefer_rear_end: bool = False
 
     def door_policy(
@@ -423,9 +440,6 @@ class FloorPlanOpeningsConfig:
         )
 
     def __post_init__(self) -> None:
-        threshold = self.cased_opening_center_threshold
-        if threshold is not None and (not isfinite(threshold) or threshold < 0):
-            raise OpeningConfigurationError("cased opening center threshold must be finite and nonnegative")
         lower, upper = self.cased_opening_width_range
         if not all(isfinite(v) for v in (lower, upper)) or not 0 < lower <= upper:
             raise OpeningConfigurationError("invalid cased opening width range")

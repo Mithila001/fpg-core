@@ -5,18 +5,17 @@ from typing import Annotated, Any, Literal
 from fpg_core.floor_plan_scoring import (
     ArchitecturalRelationshipSettings,
     ArchitecturalTrafficSettings,
-    ExteriorShapeQualitySettings,
     ExteriorExposureComplianceSettings,
-    RoomPlacementQualitySettings,
+    ExteriorShapeQualitySettings,
     FloorTrafficQualitySettings,
     LivingSpaceQualitySettings,
     PrivateZoneQualitySettings,
+    RoomPlacementQualitySettings,
     RoomRelationshipQualitySettings,
     RoomSizeConsistencySettings,
     RoomSizeQualitySettings,
 )
 from pydantic import BaseModel, ConfigDict, Field, model_validator
-
 
 RoomTypeValue = Literal[
     "bedroom",
@@ -569,7 +568,9 @@ class InteriorDoorPolicyDocument(StrictModel):
     preferred_clearance: float = Field(ge=0, allow_inf_nan=False)
     minimum_clearance: float = Field(ge=0, allow_inf_nan=False)
     minimum_shared_wall: float = Field(gt=0, allow_inf_nan=False)
-    placement_preference: Literal["wall_end", "center"]
+    placement_preference: Literal["wall_end", "center", "wall_span"]
+    center_remaining_space_threshold: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+    desired_minimum_clearance: float | None = Field(default=None, ge=0, allow_inf_nan=False)
 
 
 class InteriorDoorOverrideDocument(StrictModel):

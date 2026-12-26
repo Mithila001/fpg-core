@@ -1,17 +1,50 @@
+import logging
+from copy import deepcopy
 from dataclasses import replace
+from math import isfinite
+from random import SystemRandom
+from time import perf_counter
+from typing import Any, TypedDict
+from uuid import uuid4
 
-from fpg_core.floor_plan_solver import active_specification, prepare_refinement_request, with_minimum_coverage
+from fpg_core.domain import FloorPlanGenerationSpec, RoomType
+from fpg_core.floor_plan_scoring import FloorPlanScoringRequest, diagnose_skipped_evaluators
+from fpg_core.floor_plan_solver import (
+    FloorPlanSolveRequest,
+    RoomPlacementHint,
+    SeedPolicy,
+    SeedSource,
+    active_specification,
+    generate_floor_plan,
+    prepare_refinement_request,
+    with_minimum_coverage,
+)
+from infrastructure.core_integration.adapter import FpgCoreAdapter
+from infrastructure.core_integration.config_codec import CoreConfigCodec, CoreConfigurationError
+from infrastructure.core_integration.solver import refinement_profile
+from infrastructure.results import error_payload, result_document
+from pydantic import TypeAdapter
 
 from fpg_lab.foundation.serialization import to_jsonable
-from infrastructure.core_integration.config_codec import CoreConfigCodec, CoreConfigurationError
 
-from .configuration import EVALUATION_VERSION, OPENING_GENERATION_VERSION
-from .openings import decode_opening_config
-from .preprocessing import coverage_settings, hallway_widths
+from .configuration import (
+    EVALUATION_VERSION,
+    OPENING_GENERATION_VERSION,
+    default_profile,
+    upgrade_opening_policy,
+)
+from .openings import OPENING_STAGE, decode_opening_config
+from .preprocessing import coverage_settings, hallway_selection, hallway_widths, prepare_input
+from .presets import validate_preset
 from .sizing import compile_profile, without_derived_fields
 
 
 def validate_profile(payload, codec=None):
+    payload = deepcopy(payload)
+    if "ma2" in payload:
+        # Normalize v3 opening documents before the strict Core config schema
+        # sees the retired global centering field.
+        upgrade_opening_policy(payload["ma2"], default_profile()["ma2"])
     codec = codec or CoreConfigCodec()
     local_sizing = "room_sizing" in payload.get("ma2", {})
     compiled = compile_profile(payload)
@@ -76,31 +109,6 @@ def validate_profile(payload, codec=None):
     return replace(validated, config=resolved, payload=normalized,
                    config_hash=codec.hash_payload(normalized))
 
-
-from dataclasses import replace
-from math import isfinite
-from random import SystemRandom
-from time import perf_counter
-from typing import Any, TypedDict
-from uuid import uuid4
-import logging
-from copy import deepcopy
-
-from fpg_core.domain import FloorPlanGenerationSpec, RoomType
-from fpg_core.floor_plan_scoring import FloorPlanScoringRequest, diagnose_skipped_evaluators
-from fpg_core.floor_plan_solver import FloorPlanSolveRequest, RoomPlacementHint, SeedPolicy, SeedSource, generate_floor_plan
-from pydantic import TypeAdapter
-
-from infrastructure.results import error_payload, result_document
-from fpg_lab.foundation.serialization import to_jsonable
-from infrastructure.core_integration.solver import refinement_profile
-
-from .preprocessing import coverage_settings, hallway_selection, prepare_input
-from .openings import OPENING_STAGE
-from .presets import validate_preset
-
-
-from infrastructure.core_integration.adapter import FpgCoreAdapter
 
 class GenerationResult(TypedDict, total=False):
     execution_id: str

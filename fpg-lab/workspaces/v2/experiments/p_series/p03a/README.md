@@ -57,6 +57,17 @@ Bundled state lives in `config/state.toml`. Lab writes local edits to
 `config/local/v2/p03a/state.toml` and compressed runs to `data/v2/p_series/p03a/runs/`.
 The runtime owns the process lock and atomic state writes.
 
+Opening policy version 4 stores remaining-space centering thresholds on each
+door policy. Ordinary doors use 6 project units; bathroom and attached bathroom
+doors use 3; cased openings use 10. A cased opening prefers 1 unit of clearance
+at each analyzed shared-wall endpoint when feasible, while its hard minimum
+remains zero. The clearance preference may reduce the selected opening width
+within the configured 9–25 unit range. Version 3 profiles migrate missing
+thresholds and clearance preferences from the bundled policy defaults. The old
+global threshold of 20 maps to 10 remaining units; custom legacy thresholds
+convert approximately by subtracting the configured cased opening width and
+clamping at zero. Explicit policy placement preferences remain intact.
+
 ## Direct Python use
 
 Run this code from a workspace script using

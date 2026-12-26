@@ -3,11 +3,12 @@ from copy import deepcopy
 from pathlib import Path
 
 from fpg_core import default_generation_document
+
 from fpg_lab.foundation.configuration import experiment_settings, merge_settings, read_config
 
 from .sizing import SIZING_VERSION, without_derived_fields
 
-OPENING_GENERATION_VERSION = 3
+OPENING_GENERATION_VERSION = 4
 EVALUATION_VERSION = 3
 
 
@@ -34,37 +35,68 @@ def upgrade_opening_policy(local, default):
     if version == 2:
         access = local["opening_generation"]["policy"]["required_access_room_types"]
         access[:] = [room_type for room_type in access if room_type != "garage"]
-        local["opening_generation_version"] = OPENING_GENERATION_VERSION
-        return
-    if version != 1:
+        version = 3
+    if version not in (1, 3):
         return
 
     openings = local["opening_generation"]
     template = default["opening_generation"]
-    openings["dimensions"]["door_width"] = 8
     interior = openings["interior_doors"]
-    if openings.get("secondary_entrance_policy") is None:
-        openings["secondary_entrance_policy"] = deepcopy(template["secondary_entrance_policy"])
-    for policy in (interior["default"], *(value for _, value in interior["overrides"]),
-                   openings["secondary_entrance_policy"]):
-        policy.update(door_width=8, minimum_clearance=1, minimum_shared_wall=10)
-        policy["preferred_clearance"] = max(1, policy["preferred_clearance"])
-    if openings.get("cased_opening_policy") is None:
-        openings["cased_opening_policy"] = deepcopy(template["cased_opening_policy"])
-    openings["cased_opening_policy"].update(minimum_clearance=0, minimum_shared_wall=9)
-    openings["cased_opening_width_range"] = [
-        9, openings.get("cased_opening_width_range", template["cased_opening_width_range"])[1]
-    ]
-    if openings.get("main_entrance_policy") is None:
-        openings["main_entrance_policy"] = deepcopy(template["main_entrance_policy"])
-    main = openings["main_entrance_policy"]
-    main["minimum_shared_wall"] = max(14, main["minimum_shared_wall"],
-                                      main["door_width"] + 2 * main["minimum_clearance"])
-    if openings["name"] == "ma1-openings-v1":
-        openings["name"] = template["name"]
-    access = openings["policy"]["required_access_room_types"]
-    access[:] = [room_type for room_type in access if room_type != "garage"]
+    if version == 1:
+        openings["dimensions"]["door_width"] = 8
+        if openings.get("secondary_entrance_policy") is None:
+            openings["secondary_entrance_policy"] = deepcopy(template["secondary_entrance_policy"])
+        for policy in (interior["default"], *(value for _, value in interior["overrides"]),
+                       openings["secondary_entrance_policy"]):
+            policy.update(door_width=8, minimum_clearance=1, minimum_shared_wall=10)
+            policy["preferred_clearance"] = max(1, policy["preferred_clearance"])
+        if openings.get("cased_opening_policy") is None:
+            openings["cased_opening_policy"] = deepcopy(template["cased_opening_policy"])
+        openings["cased_opening_policy"].update(minimum_clearance=0, minimum_shared_wall=9)
+        openings["cased_opening_width_range"] = [
+            9, openings.get("cased_opening_width_range", template["cased_opening_width_range"])[1]
+        ]
+        if openings.get("main_entrance_policy") is None:
+            openings["main_entrance_policy"] = deepcopy(template["main_entrance_policy"])
+        main = openings["main_entrance_policy"]
+        main["minimum_shared_wall"] = max(14, main["minimum_shared_wall"],
+                                          main["door_width"] + 2 * main["minimum_clearance"])
+        if openings["name"] == "ma1-openings-v1":
+            openings["name"] = template["name"]
+        access = openings["policy"]["required_access_room_types"]
+        access[:] = [room_type for room_type in access if room_type != "garage"]
+
+    _normalize_opening_policy_fields(openings, template)
     local["opening_generation_version"] = OPENING_GENERATION_VERSION
+
+
+def _normalize_opening_policy_fields(openings, template):
+    interior = openings["interior_doors"]
+    interior["default"].setdefault("center_remaining_space_threshold", 6)
+    thresholds = {"bathroom": 3, "attached_bathroom": 3}
+    for room_type, policy in interior["overrides"]:
+        policy.setdefault("center_remaining_space_threshold", thresholds.get(room_type, 6))
+
+    cased = openings.get("cased_opening_policy")
+    if cased is None:
+        cased = openings["cased_opening_policy"] = deepcopy(template["cased_opening_policy"])
+    legacy_threshold = openings.pop("cased_opening_center_threshold", None)
+    if "center_remaining_space_threshold" not in cased:
+        if legacy_threshold is None or legacy_threshold == 20:
+            cased["center_remaining_space_threshold"] = 10
+        else:
+            # The old threshold measured full wall length. Convert custom values
+            # to an approximate remaining-space cutoff using the preferred width.
+            cased["center_remaining_space_threshold"] = max(
+                0, legacy_threshold - cased["door_width"]
+            )
+    cased.setdefault(
+        "desired_minimum_clearance",
+        min(
+            max(1, cased["minimum_clearance"]),
+            cased["preferred_clearance"],
+        ),
+    )
 
 
 def _upgrade_legacy_profile(payload, default):
@@ -287,8 +319,7 @@ def upgrade_profile(payload, default):
     # disables them, and historical run snapshots keep their original defaults.
     openings = result["ma2"]["opening_generation"]
     template = default["ma2"]["opening_generation"]
-    for key in ("cased_opening_center_threshold", "secondary_entrance_prefer_rear_end"):
-        openings.setdefault(key, template[key])
+    openings.setdefault("secondary_entrance_prefer_rear_end", template["secondary_entrance_prefer_rear_end"])
     # Add new access and connection policies to active profiles only.
     # Explicit false is retained; historical snapshots keep legacy behavior.
     for key in (

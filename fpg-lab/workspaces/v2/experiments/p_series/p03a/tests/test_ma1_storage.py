@@ -1,9 +1,9 @@
-from experiments.p_series.p03a.configuration import default_profile
 import pytest
-
-from fpg_lab.foundation.configuration import read_config
+from experiments.p_series.p03a.configuration import default_profile
 from experiments.p_series.p03a.runtime import Runtime
 from experiments.p_series.p03a.storage import Store
+
+from fpg_lab.foundation.configuration import read_config
 
 
 def test_local_profiles_and_setup_survive_reopen(tmp_path):
@@ -187,7 +187,7 @@ def test_opening_policy_upgrade_preserves_old_snapshots(tmp_path):
     from copy import deepcopy
 
     from experiments.p_series.p03a.configuration import upgrade_profile
-    from experiments.p_series.p03a.storage import ROOT, read_json, write_json
+    from experiments.p_series.p03a.storage import write_json
 
     default = default_profile()
     old = deepcopy(default)
@@ -204,7 +204,7 @@ def test_opening_policy_upgrade_preserves_old_snapshots(tmp_path):
     write_json(tmp_path / "state.json", {"profiles": {"old": old}, "setup": {}})
     with RuntimeContext(tmp_path) as runtime:
         upgraded = runtime.store.profile("old")
-        assert upgraded["ma2"]["opening_generation_version"] == 3
+        assert upgraded["ma2"]["opening_generation_version"] == 4
         config = upgraded["ma2"]["opening_generation"]
         assert config["name"] == "custom-openings"
         assert config["solver"]["max_time_seconds"] == 23
@@ -217,14 +217,14 @@ def test_opening_policy_upgrade_preserves_old_snapshots(tmp_path):
         previous = runtime.validate_profile(old)
         current = runtime.validate_profile(upgraded)
         assert old == original
-        assert previous.config.openings.interior_doors.default.door_width == 10
-        assert "opening_generation_version" not in previous.payload["ma2"]
+        assert previous.config.openings.interior_doors.default.door_width == 8
+        assert previous.payload["ma2"]["opening_generation_version"] == 4
         for name in ("initial", "refinement_a", "refinement_b"):
             old_use = next(u for u in getattr(previous.config.floor_plan_solver, name).hard_constraints
                            if u.key == "circulation_relationships")
             new_use = next(u for u in getattr(current.config.floor_plan_solver, name).hard_constraints
                            if u.key == "circulation_relationships")
-            assert "veranda_living_minimum_overlap" not in old_use.settings
+            assert old_use.settings["veranda_living_minimum_overlap"] == 14
             assert new_use.settings["veranda_living_minimum_overlap"] == 14
             assert new_use.settings["minimum_overlap"] == old_use.settings["minimum_overlap"]
 
@@ -232,8 +232,8 @@ def test_opening_policy_upgrade_preserves_old_snapshots(tmp_path):
 
 def test_garage_access_upgrade_preserves_other_settings():
     from copy import deepcopy
+
     from experiments.p_series.p03a.configuration import upgrade_profile
-    from experiments.p_series.p03a.storage import ROOT, read_json
 
     default = default_profile()
     old = deepcopy(default)
@@ -241,7 +241,7 @@ def test_garage_access_upgrade_preserves_other_settings():
     access = old["ma2"]["opening_generation"]["policy"]["required_access_room_types"]
     access.append("garage")
     upgraded = upgrade_profile(old, default)
-    assert upgraded["ma2"]["opening_generation_version"] == 3
+    assert upgraded["ma2"]["opening_generation_version"] == 4
     assert upgraded["ma2"]["opening_generation"]["policy"]["required_access_room_types"] == access[:-1]
     assert "garage" in access
     assert upgrade_profile(upgraded, default) == upgraded
@@ -251,29 +251,58 @@ def test_opening_placement_preferences_upgrade_existing_profile(tmp_path):
     from copy import deepcopy
 
     from experiments.p_series.p03a.configuration import upgrade_profile
-    from experiments.p_series.p03a.storage import ROOT, read_json, write_json
+    from experiments.p_series.p03a.storage import write_json
 
     default = default_profile()
     old = deepcopy(default)
-    keys = ("cased_opening_center_threshold", "secondary_entrance_prefer_rear_end")
-    for key in keys:
-        old["ma2"]["opening_generation"].pop(key)
+    old["ma2"]["opening_generation_version"] = 3
+    openings = old["ma2"]["opening_generation"]
+    openings["cased_opening_center_threshold"] = 20
+    openings["interior_doors"]["default"].pop("center_remaining_space_threshold", None)
+    for _, policy in openings["interior_doors"]["overrides"]:
+        policy.pop("center_remaining_space_threshold", None)
+    openings["cased_opening_policy"].pop("center_remaining_space_threshold", None)
+    openings["cased_opening_policy"].pop("desired_minimum_clearance", None)
+    old["ma2"]["opening_generation"].pop("secondary_entrance_prefer_rear_end")
     old["ma2"]["opening_generation"]["solver"]["max_time_seconds"] = 23
     write_json(tmp_path / "state.json", {"profiles": {"old": old}, "setup": {}})
     with RuntimeContext(tmp_path) as runtime:
         upgraded = runtime.store.profile("old")
         current = runtime.validate_profile(upgraded).config.openings
         historical = runtime.validate_profile(old).config.openings
-        assert current.cased_opening_center_threshold == 20
+        assert current.cased_opening_policy.center_remaining_space_threshold == 10
+        assert current.cased_opening_policy.desired_minimum_clearance == 1
         assert current.secondary_entrance_prefer_rear_end
         assert current.solver.max_time_seconds == 23
-        assert historical.cased_opening_center_threshold is None
+        assert historical.cased_opening_policy.center_remaining_space_threshold == 10
         assert not historical.secondary_entrance_prefer_rear_end
 
         settings = upgraded["ma2"]["opening_generation"]
-        settings["cased_opening_center_threshold"] = None
+        assert "cased_opening_center_threshold" not in settings
         settings["secondary_entrance_prefer_rear_end"] = False
         assert upgrade_profile(upgraded, default) == upgraded
+
+
+def test_v3_custom_center_threshold_uses_documented_conversion():
+    from copy import deepcopy
+
+    from experiments.p_series.p03a.configuration import upgrade_profile
+
+    default = default_profile()
+    old = deepcopy(default)
+    openings = old["ma2"]["opening_generation"]
+    old["ma2"]["opening_generation_version"] = 3
+    openings["cased_opening_center_threshold"] = 24
+    openings["cased_opening_policy"].pop("center_remaining_space_threshold")
+    openings["cased_opening_policy"].pop("desired_minimum_clearance")
+    openings["cased_opening_policy"]["placement_preference"] = "center"
+    upgraded = upgrade_profile(old, default)
+    result = upgraded["ma2"]["opening_generation"]
+    assert result["cased_opening_policy"]["center_remaining_space_threshold"] == 9
+    assert result["cased_opening_policy"]["desired_minimum_clearance"] == 1
+    assert result["cased_opening_policy"]["placement_preference"] == "center"
+    assert "cased_opening_center_threshold" not in result
+    assert upgrade_profile(upgraded, default) == upgraded
 
 
 
@@ -281,7 +310,7 @@ def test_living_hallway_connectivity_upgrade_is_local(tmp_path):
     from copy import deepcopy
 
     from experiments.p_series.p03a.configuration import upgrade_profile
-    from experiments.p_series.p03a.storage import ROOT, read_json, write_json
+    from experiments.p_series.p03a.storage import write_json
 
     default = default_profile()
     historical = deepcopy(default)
@@ -301,7 +330,7 @@ def test_living_dining_preference_upgrade_is_local(tmp_path):
     from copy import deepcopy
 
     from experiments.p_series.p03a.configuration import upgrade_profile
-    from experiments.p_series.p03a.storage import ROOT, read_json, write_json
+    from experiments.p_series.p03a.storage import write_json
 
     default = default_profile()
     historical = deepcopy(default)
@@ -321,7 +350,7 @@ def test_living_hallway_per_wall_preference_upgrade(tmp_path):
     from copy import deepcopy
 
     from experiments.p_series.p03a.configuration import upgrade_profile
-    from experiments.p_series.p03a.storage import ROOT, read_json, write_json
+    from experiments.p_series.p03a.storage import write_json
 
     default = default_profile()
     historical = deepcopy(default)
@@ -338,6 +367,7 @@ def test_living_hallway_per_wall_preference_upgrade(tmp_path):
 
 def test_veranda_expansion_upgrade_and_codec():
     from copy import deepcopy
+
     from experiments.p_series.p03a.configuration import default_profile, upgrade_profile
     from fpg_core.floor_plan_post_processing import decode_post_processing_profile
 
@@ -373,6 +403,7 @@ def test_veranda_expansion_upgrade_and_codec():
 
 def test_opening_access_policy_upgrade_preserves_historical_profile(tmp_path):
     from copy import deepcopy
+
     from experiments.p_series.p03a.configuration import upgrade_profile
 
     default = Store(tmp_path).profile("research-default")
@@ -400,7 +431,6 @@ def test_zoning_profile_upgrade_and_round_trip(tmp_path):
 
     from experiments.p_series.p03a.configuration import upgrade_profile
     from experiments.p_series.p03a.runtime import Runtime
-    from experiments.p_series.p03a.storage import ROOT, read_json
 
     default = default_profile()
     old = deepcopy(default)
