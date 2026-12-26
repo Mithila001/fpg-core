@@ -4,18 +4,20 @@ from dataclasses import dataclass
 
 import pytest
 
-from fpg_core.domain import ExecutionMode, FloorPlan
+from fpg_core.domain import FloorPlan
 from fpg_core.floor_plan_post_processing import (
+    FloorPlanPostProcessingConfig,
     FloorPlanProcessor,
     PipelineStatus,
     PostProcessingContext,
     PostProcessingDetails,
-    PostProcessingProfile,
     PostProcessingRequest,
+    ProcessorError,
     ProcessorOutcome,
     ProcessorRegistry,
     ProcessorStatus,
     ProcessorUse,
+    ValidationError,
 )
 from fpg_core.floor_plan_post_processing.api import post_process_floor_plan
 
@@ -34,7 +36,7 @@ class _OptionalFailure(FloorPlanProcessor):
         self, floor_plan: FloorPlan, context: PostProcessingContext, config: object
     ) -> ProcessorOutcome:
         floor_plan.applied_transformations.add("must_roll_back")
-        raise RuntimeError("expected failure")
+        raise ProcessorError("expected failure")
 
 
 class _Dependent(FloorPlanProcessor):
@@ -69,8 +71,8 @@ def _registry() -> ProcessorRegistry:
     return ProcessorRegistry((_OptionalFailure(), _Dependent(), _NotApplicable()))
 
 
-def _profile(*, required_failure: bool = False) -> PostProcessingProfile:
-    return PostProcessingProfile(
+def _profile(*, required_failure: bool = False) -> FloorPlanPostProcessingConfig:
+    return FloorPlanPostProcessingConfig(
         name="test",
         processors=(
             ProcessorUse("optional_failure", _Config(), required=required_failure),
@@ -82,7 +84,8 @@ def _profile(*, required_failure: bool = False) -> PostProcessingProfile:
 
 def test_production_and_debug_execution(floor_plan: FloorPlan) -> None:
     production = post_process_floor_plan(
-        PostProcessingRequest(floor_plan, _profile()),
+        PostProcessingRequest(floor_plan),
+        config=_profile(),
         registry=_registry(),
     )
     assert production.result.status is PipelineStatus.SUCCESS
@@ -90,17 +93,19 @@ def test_production_and_debug_execution(floor_plan: FloorPlan) -> None:
     assert "must_roll_back" not in floor_plan.applied_transformations
 
     explicit_production = post_process_floor_plan(
-        PostProcessingRequest(floor_plan, _profile()),
+        PostProcessingRequest(floor_plan),
+        config=_profile(),
         registry=_registry(),
-        mode=ExecutionMode.PRODUCTION,
+        include_details=False,
     )
     assert explicit_production.result.status is PipelineStatus.SUCCESS
     assert explicit_production.details is None
 
     debug = post_process_floor_plan(
-        PostProcessingRequest(floor_plan, _profile()),
+        PostProcessingRequest(floor_plan),
+        config=_profile(),
         registry=_registry(),
-        mode=ExecutionMode.DEBUG,
+        include_details=True,
     )
     assert isinstance(debug.details, PostProcessingDetails)
     assert [item.status for item in debug.details.executions] == [
@@ -113,9 +118,10 @@ def test_production_and_debug_execution(floor_plan: FloorPlan) -> None:
 
 def test_required_failure_stops_after_rollback(floor_plan: FloorPlan) -> None:
     execution = post_process_floor_plan(
-        PostProcessingRequest(floor_plan, _profile(required_failure=True)),
+        PostProcessingRequest(floor_plan),
+        config=_profile(required_failure=True),
         registry=_registry(),
-        mode=ExecutionMode.DEBUG,
+        include_details=True,
     )
 
     assert execution.result.status is PipelineStatus.FAILED
@@ -126,11 +132,12 @@ def test_required_failure_stops_after_rollback(floor_plan: FloorPlan) -> None:
 
 
 def test_invalid_mode_is_rejected(floor_plan: FloorPlan) -> None:
-    with pytest.raises(TypeError, match="ExecutionMode"):
+    with pytest.raises(ValidationError, match="include_details"):
         post_process_floor_plan(
-            PostProcessingRequest(floor_plan, _profile()),
+            PostProcessingRequest(floor_plan),
+            config=_profile(),
             registry=_registry(),
-            mode="debug",  # type: ignore[arg-type]
+            include_details="debug",  # type: ignore[arg-type]
         )
 
 
@@ -140,10 +147,20 @@ def test_wall_extension_without_solver_profile_closes_bedroom_bathroom_gap():
     from shapely.ops import unary_union
 
     from fpg_core.domain import (
-        FloorPlanGenerationSpec, FloorPlanRoom, FloorSpec, Point, Polygon,
-        RoomId, RoomSizeSpec, RoomSpec, RoomType,
+        FloorPlanGenerationSpec,
+        FloorPlanRoom,
+        FloorSpec,
+        Point,
+        Polygon,
+        RoomId,
+        RoomSizeSpec,
+        RoomSpec,
+        RoomType,
     )
-    from fpg_core.floor_plan_post_processing import WallExtensionConfig, WallExtensionRule
+    from fpg_core.floor_plan_post_processing import (
+        WallExtensionConfig,
+        WallExtensionRule,
+    )
     from fpg_core.floor_plan_post_processing.geometry import to_shapely
 
     def rectangle(x0, y0, x1, y1):
@@ -166,7 +183,7 @@ def test_wall_extension_without_solver_profile_closes_bedroom_bathroom_gap():
         (),
     )
     before = {r.id: to_shapely(r.boundary) for r in rooms}
-    config = PostProcessingProfile(
+    config = FloorPlanPostProcessingConfig(
         "independent_repair",
         (ProcessorUse("wall_extension", WallExtensionConfig(rules=(
             WallExtensionRule(RoomType.BEDROOM, 10, 0.45),
@@ -174,11 +191,11 @@ def test_wall_extension_without_solver_profile_closes_bedroom_bathroom_gap():
         )), required=True, validate_after=True),),
     )
     execution = post_process_floor_plan(
-        PostProcessingRequest(plan, config, spec), mode=ExecutionMode.DEBUG
+        PostProcessingRequest(plan, spec), config=config, include_details=True
     )
     assert execution.result.status is PipelineStatus.SUCCESS
     assert execution.details.executions[0].status is ProcessorStatus.CHANGED
-    after = {r.id: to_shapely(r.boundary) for r in plan.rooms}
+    after = {r.id: to_shapely(r.boundary) for r in execution.result.floor_plan.rooms}
     assert unary_union(list(after.values())).equals(box(0, 0, 40, 41))
     assert all(after[rid].covers(shape) for rid, shape in before.items())
     assert after[RoomId("bath")].boundary.intersection(
@@ -189,11 +206,22 @@ def test_wall_extension_without_solver_profile_closes_bedroom_bathroom_gap():
 def test_directional_repair_prioritizes_full_wall_then_flexibility(right_width, expected_first):
     """A complete pocket can be filled by either side; FWA precedes FS."""
     from shapely.geometry import box
+
     from fpg_core.domain import (
-        FloorPlanGenerationSpec, FloorPlanRoom, FloorSpec, Point, Polygon,
-        RoomId, RoomSizeSpec, RoomSpec, RoomType,
+        FloorPlanGenerationSpec,
+        FloorPlanRoom,
+        FloorSpec,
+        Point,
+        Polygon,
+        RoomId,
+        RoomSizeSpec,
+        RoomSpec,
+        RoomType,
     )
-    from fpg_core.floor_plan_post_processing import WallExtensionConfig, WallExtensionRule
+    from fpg_core.floor_plan_post_processing import (
+        WallExtensionConfig,
+        WallExtensionRule,
+    )
     from fpg_core.floor_plan_post_processing.geometry import to_shapely
 
     def rectangle(x0, y0, x1, y1):
@@ -224,10 +252,11 @@ def test_directional_repair_prioritizes_full_wall_then_flexibility(right_width, 
         WallExtensionRule(left_type, 5, left_flex),
         WallExtensionRule(right_type, 5, right_flex),
     ))
-    profile = PostProcessingProfile("directional", (
+    profile = FloorPlanPostProcessingConfig("directional", (
         ProcessorUse("wall_extension", wall, required=True, validate_after=True),))
-    execution = post_process_floor_plan(PostProcessingRequest(plan, profile, spec),
-                                        mode=ExecutionMode.DEBUG)
+    execution = post_process_floor_plan(
+        PostProcessingRequest(plan, spec), config=profile, include_details=True
+    )
     assert execution.result.status is PipelineStatus.SUCCESS
     outcome = execution.details.executions[0].outcome
     assert outcome.status is ProcessorStatus.CHANGED
@@ -235,14 +264,22 @@ def test_directional_repair_prioritizes_full_wall_then_flexibility(right_width, 
     assert outcome.metrics["footprint_evaluations"] == 2
     accepted = [d for d in outcome.diagnostics if d.kind == "accepted"]
     assert [str(d.room_id) for d in accepted] == [expected_first]
-    assert to_shapely(plan.rooms[0 if expected_first == "left" else 1].boundary).covers(
+    assert to_shapely(
+        execution.result.floor_plan.rooms[0 if expected_first == "left" else 1].boundary
+    ).covers(
         box(10, 5, 12, 15))
 
 
 def _run_directional_fixture(rectangles, rules, floor_size):
     from fpg_core.domain import (
-        FloorPlanGenerationSpec, FloorPlanRoom, FloorSpec, Point, Polygon,
-        RoomId, RoomSizeSpec, RoomSpec,
+        FloorPlanGenerationSpec,
+        FloorPlanRoom,
+        FloorSpec,
+        Point,
+        Polygon,
+        RoomId,
+        RoomSizeSpec,
+        RoomSpec,
     )
     from fpg_core.floor_plan_post_processing import WallExtensionConfig
 
@@ -257,11 +294,12 @@ def _run_directional_fixture(rectangles, rules, floor_size):
     spec = FloorPlanGenerationSpec(FloorSpec(*floor_size),
         tuple(RoomSpec(r.id, r.room_type, r.name, RoomSizeSpec(3, 100, 10, 4000))
               for r in rooms), ())
-    profile = PostProcessingProfile("directional_retries", (
+    profile = FloorPlanPostProcessingConfig("directional_retries", (
         ProcessorUse("wall_extension", WallExtensionConfig(rules=rules),
                      required=True, validate_after=True),))
-    execution = post_process_floor_plan(PostProcessingRequest(plan, profile, spec),
-                                        mode=ExecutionMode.DEBUG)
+    execution = post_process_floor_plan(
+        PostProcessingRequest(plan, spec), config=profile, include_details=True
+    )
     assert execution.result.status is PipelineStatus.SUCCESS
     return plan, execution.details.executions[0].outcome
 

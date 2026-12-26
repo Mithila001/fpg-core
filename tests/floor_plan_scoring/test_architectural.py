@@ -5,7 +5,6 @@ import pytest
 from shapely.geometry import box
 
 from fpg_core.domain import (
-    ExecutionMode,
     FloorPlan,
     FloorPlanGenerationSpec,
     FloorPlanOpening,
@@ -24,27 +23,27 @@ from fpg_core.domain import (
 from fpg_core.floor_plan_scoring import (
     ARCHITECTURAL_RELATIONSHIP_KEY,
     ARCHITECTURAL_TRAFFIC_KEY,
-    ENCLOSED_VOIDS_KEY,
-    EXTERIOR_SHAPE_QUALITY_KEY,
-    EXTERIOR_EXPOSURE_COMPLIANCE_KEY,
-    ROOM_PLACEMENT_QUALITY_KEY,
     CRITICAL_GROUP,
+    ENCLOSED_VOIDS_KEY,
+    EXTERIOR_EXPOSURE_COMPLIANCE_KEY,
+    EXTERIOR_SHAPE_QUALITY_KEY,
     FUNCTIONAL_GROUP,
     GEOMETRY_INTEGRITY_KEY,
     LIVING_SPACE_QUALITY_KEY,
     PRIVATE_ZONE_QUALITY_KEY,
+    ROOM_PLACEMENT_QUALITY_KEY,
     ROOM_SIZE_QUALITY_KEY,
     ArchitecturalRelationshipSettings,
     ArchitecturalTrafficSettings,
     EvaluatorRule,
-    ExteriorShapeQualitySettings,
     ExteriorExposureComplianceSettings,
-    RoomPlacementQualitySettings,
-    FloorPlanScoringInput,
+    ExteriorShapeQualitySettings,
+    FloorPlanScoringRequest,
     FloorTrafficQualitySettings,
     FloorTrafficRule,
     LivingSpaceQualitySettings,
     PrivateZoneQualitySettings,
+    RoomPlacementQualitySettings,
     RoomProximityRule,
     RoomRelationshipQualitySettings,
     RoomSizeConsistencySettings,
@@ -80,8 +79,8 @@ def evaluate(plan, specification, key, settings):
           if rule.key in (GEOMETRY_INTEGRITY_KEY, ENCLOSED_VOIDS_KEY)),
         EvaluatorRule(key, FUNCTIONAL_GROUP, settings),
     ))
-    request = FloorPlanScoringInput(plan, specification, config)
-    execution = score_floor_plan(request, mode=ExecutionMode.DEBUG)
+    request = FloorPlanScoringRequest(plan, specification)
+    execution = score_floor_plan(request, config=config, include_details=True)
     assert execution.details is not None
     row = next(row for row in execution.details.evaluator_results if row.evaluator_key == key)
     return request, execution, row
@@ -121,7 +120,9 @@ def test_void_is_a_gate_and_safe_diagnostics_remain_available():
     assert not execution.result.passed_critical
     assert execution.result.total_score == 0
     assert row.status.value == "skipped"
-    diagnostic, = diagnose_skipped_evaluators(request, execution)
+    diagnostic, = diagnose_skipped_evaluators(
+        request, execution, config=create_default_config()
+    )
     assert diagnostic.status == "completed"
     assert diagnostic.evaluation is not None
     assert diagnostic.evaluation.contribution == 0
@@ -349,7 +350,9 @@ def score_exposure(plan, spec, settings=None):
                       settings or ExteriorExposureComplianceSettings(), minimum_score=100),
         EvaluatorRule(ROOM_PLACEMENT_QUALITY_KEY, FUNCTIONAL_GROUP, RoomPlacementQualitySettings()),
     ))
-    result = score_floor_plan(FloorPlanScoringInput(plan, spec, config), mode=ExecutionMode.DEBUG)
+    result = score_floor_plan(
+        FloorPlanScoringRequest(plan, spec), config=config, include_details=True
+    )
     assert result.details is not None
     row = next(r for r in result.details.evaluator_results
                if r.evaluator_key == EXTERIOR_EXPOSURE_COMPLIANCE_KEY)
@@ -469,7 +472,9 @@ def test_hallway_utilization_uses_selected_private_paths_independently_of_evalua
         EvaluatorRule(PRIVATE_ZONE_QUALITY_KEY, FUNCTIONAL_GROUP, PrivateZoneQualitySettings(),
                       order=10 if privacy_first else 20),
     ))
-    execution = score_floor_plan(FloorPlanScoringInput(plan, spec, config), mode=ExecutionMode.DEBUG)
+    execution = score_floor_plan(
+        FloorPlanScoringRequest(plan, spec), config=config, include_details=True
+    )
     assert execution.details is not None
     row = next(r for r in execution.details.evaluator_results if r.evaluator_key == ARCHITECTURAL_TRAFFIC_KEY)
     assert row.raw_score == pytest.approx(75)

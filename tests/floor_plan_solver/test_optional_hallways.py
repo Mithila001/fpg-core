@@ -1,9 +1,20 @@
 """Optional hallway presence is structural, not a relaxable geometry constraint."""
 from dataclasses import replace
 
-from fpg_core.domain import FloorPlanGenerationSpec, FloorSpec, RoomId, RoomSizeSpec, RoomSpec, RoomType
+from fpg_core.domain import (
+    FloorPlanGenerationSpec,
+    FloorSpec,
+    RoomId,
+    RoomSizeSpec,
+    RoomSpec,
+    RoomType,
+)
 from fpg_core.floor_plan_solver import (
-    FloorPlanSolveRequest, FloorPlanSolverConfig, HardConstraintUse, SoftConstraintUse, SolverConfig,
+    FloorPlanSolverConfig,
+    FloorPlanSolveRequest,
+    HardConstraintUse,
+    SoftConstraintUse,
+    SolverConfig,
     generate_floor_plan,
 )
 
@@ -25,13 +36,15 @@ def test_hallway_count_range_can_exclude_or_include_candidates():
         solver=SolverConfig(max_time_seconds=5, num_search_workers=1),
         hallway_count_range=(1, 2),
     )
-    result = generate_floor_plan(FloorPlanSolveRequest(spec, profile)).result
+    result = generate_floor_plan(FloorPlanSolveRequest(spec), config=profile).result
     assert result.solved
     assert len(result.floor_plan.rooms) == 2
-    required = generate_floor_plan(FloorPlanSolveRequest(spec, replace(profile, hallway_count_range=None))).result
+    required = generate_floor_plan(
+        FloorPlanSolveRequest(spec), config=replace(profile, hallway_count_range=None)
+    ).result
     assert not required.solved
     larger = replace(spec, floor=FloorSpec(30, 10))
     full = profile.with_hard_constraints(HardConstraintUse("minimum_coverage", {"ratio": 1}))
-    result = generate_floor_plan(FloorPlanSolveRequest(larger, full)).result
+    result = generate_floor_plan(FloorPlanSolveRequest(larger), config=full).result
     assert result.solved
     assert len(result.floor_plan.rooms) == 3

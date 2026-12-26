@@ -38,12 +38,16 @@ def test_grid_and_seed_tolerance():
     )
     hint = RoomPlacementHint(room.id, 3, 3)
     assert not generate_floor_plan(
-        FloorPlanSolveRequest(spec, config, (hint,))
+        FloorPlanSolveRequest(spec, (hint,)), config=config
     ).result.solved
     full = replace(config, preparation=PreparationConfig(coordinate_scale=1))
-    assert generate_floor_plan(FloorPlanSolveRequest(spec, full, (hint,))).result.solved
+    assert generate_floor_plan(
+        FloorPlanSolveRequest(spec, (hint,)), config=full
+    ).result.solved
     config = replace(config, seed=replace(config.seed, position_tolerance=1))
-    result = generate_floor_plan(FloorPlanSolveRequest(spec, config, (hint,))).result
+    result = generate_floor_plan(
+        FloorPlanSolveRequest(spec, (hint,)), config=config
+    ).result
     assert result.solved
     points = result.floor_plan.rooms[0].boundary.points
     assert all(p.x % 2 == 0 and p.y % 2 == 0 for p in points)

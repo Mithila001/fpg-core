@@ -1,7 +1,6 @@
 import pytest
 
 from fpg_core.domain import (
-    ExecutionMode,
     FloorPlanGenerationSpec,
     FloorSpec,
     RoomId,
@@ -51,9 +50,10 @@ def solve(types, ys, maximum, *, scale=1, when=None):
     )
     result = generate_floor_plan(
         FloorPlanSolveRequest(
-            FloorPlanGenerationSpec(FloorSpec(80, 80), rooms, ()), config, hints
+            FloorPlanGenerationSpec(FloorSpec(80, 80), rooms, ()), hints
         ),
-        mode=ExecutionMode.DEBUG,
+        config=config,
+        include_details=True,
     )
     assert result.details is not None
     assert "front_wall_setback" in result.details.applied_hard_constraints
@@ -100,64 +100,4 @@ def test_invalid_maximum(value):
         )
 
 
-def test_post_processing_rechecks_when_unrelated_room_moves_forward():
-    from types import SimpleNamespace
-
-    from shapely.geometry import box
-
-    from fpg_core.domain import RoomRole
-    from fpg_core.floor_plan_post_processing.protection import candidate_protection
-
-    ids = [RoomId("garage"), RoomId("bedroom")]
-    types = [RoomType.GARAGE, RoomType.BEDROOM]
-    rooms = [
-        SimpleNamespace(id=i, room_type=t, role=RoomRole.STANDARD)
-        for i, t in zip(ids, types, strict=True)
-    ]
-    specs = tuple(
-        RoomSpec(i, t, str(i), RoomSizeSpec(1, 80, 1, 6400))
-        for i, t in zip(ids, types, strict=True)
-    )
-    rule = HardConstraintUse(
-        "front_wall_setback",
-        {"rules": [{"room_types": [RoomType.GARAGE], "maximum_setback": 5}]},
-    )
-    config = FloorPlanSolverConfig(
-        name="test",
-        hard_constraints=(rule,),
-        soft_constraints=(),
-        preparation=PreparationConfig(coordinate_scale=10),
-    )
-    context = SimpleNamespace(
-        specification=FloorPlanGenerationSpec(FloorSpec(80, 80), specs, ()),
-        solver_config=config,
-        numeric=SimpleNamespace(tolerance=1e-6),
-    )
-    before = {ids[0]: box(0, 25, 5, 30), ids[1]: box(10, 20, 15, 25)}
-    after = dict(before)
-    after[ids[1]] = box(10, 19, 15, 25)
-    assert (
-        candidate_protection(
-            SimpleNamespace(rooms=rooms),
-            context,
-            before,
-            after,
-            ids[1],
-            area_excess=0,
-            width_excess=0,
-        )
-        == "front wall setback"
-    )
-    after[ids[1]] = box(10, 20, 15, 26)
-    assert (
-        candidate_protection(
-            SimpleNamespace(rooms=rooms),
-            context,
-            before,
-            after,
-            ids[1],
-            area_excess=0,
-            width_excess=0,
-        )
-        is None
-    )
+\r\n

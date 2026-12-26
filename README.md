@@ -6,30 +6,24 @@
 ![License MIT](https://img.shields.io/badge/License-MIT-green)
 ![Development status Alpha](https://img.shields.io/badge/Status-Alpha-orange)
 
-FPG Core generates residential floor-plan layouts by combining spatial search,
-constraint solving, geometric refinement and quality evaluation. Instead of
+FPG Core 0.3.0 is a typed Python library for residential floor-plan computation.
+It combines spatial search, constraint solving, geometric refinement, opening
+generation, physical measurements and quality evaluation. Instead of
 selecting from predefined layouts, it works with land boundaries, room
 requirements and configurable design rules to explore and generate new plans.
 
-The project contains two independent parts: **FPG Core**, the installable
-algorithm library, and [**FPG Lab**](#fpg-lab), a local application for
-experimenting with the library.
+This repository also contains [FPG Lab](#fpg-lab), a separate research consumer.
+The `fpg-core` distribution builds and runs independently of Lab. The 0.3.0
+metadata describes this source tree; it does not claim that a package-index
+release has been published.
 
 ## FPG Core
-
-### Generated floor plans
-
-| Floor plan 1 | Floor plan 2 |
-| :---: | :---: |
-| *Image placeholder* | *Image placeholder* |
-
-<!-- Replace the two placeholder cells with images, for example
-     docs/assets/floor-plan-01.png and docs/assets/floor-plan-02.png. -->
 
 Core currently focuses on single-storey, two-dimensional residential layouts on
 convex land parcels. Its features cover land preparation, room specification,
 candidate exploration, constraint-based room placement, geometry repair,
-door and window placement, and final quality evaluation.
+door and window placement, physical quantity calculation, ventilation analysis,
+and final quality evaluation.
 
 The generated plans are architectural sketches, not construction drawings.
 Configured setback and design rules can support local planning requirements,
@@ -42,9 +36,9 @@ The generation approach combines **Optuna** for exploring room placement hints,
 **Shapely** for geometric operations and measurements.
 
 Core exposes independent features rather than a fixed end-to-end generator.
-The following diagrams show how a consumer can compose them, using FPG Lab's
-P02A experiment as the orchestration example. Land preparation is an optional
-upstream step; P02A itself starts from a floor-plan request.
+The following diagrams illustrate one consumer-owned orchestration shape; the
+budgets, fallback policy and stopping conditions are choices made by that
+consumer. Land preparation is optional.
 
 #### 1. Candidate exploration and acceptance
 
@@ -132,9 +126,8 @@ Functional evaluation considers room size consistency, relationships,
 walking traffic, living-room balance and bedroom quality.
 
 A failed generation stage ends that attempt; another attempt may start if the
-budget allows. The overall deadline applies throughout both loops. Reaching
-the ideal final score stops the search early; otherwise the consumer retains
-the best eligible plan found, or reports that no acceptable plan was found.
+consumer's policy allows. Budgets, selection and stopping criteria are not
+implemented as a Core-wide orchestration contract.
 
 | Stage | Purpose |
 | --- | --- |
@@ -191,6 +184,8 @@ consumers to depend on private implementation modules.
 | Post-processing | `post_process_floor_plan()` |
 | Openings | `generate_openings()` |
 | Geometry analysis | Reusable geometry and walking navigation operations |
+| Floor-plan quantities | `calculate_quantities()` |
+| Floor-plan ventilation | `prepare_airflow_network()` / `solve_airflow()` |
 | Final scoring | `score_floor_plan()` |
 
 The [consumer API guide](docs/API_GUIDE.md), [feature reference](docs/reference/README.md)
@@ -320,6 +315,32 @@ python -m mypy src/fpg_core
 The source tree lives in `src/fpg_core/`, with Core tests in `tests/` and
 the separate Lab application under `fpg-lab/`. See the development guides for
 environment-specific commands and additional checks.
+
+### Consumer-owned configuration
+
+Core provides fresh computational defaults and Full/Average room requirement
+presets. Consumers can edit the returned requirement documents and decode them
+to canonical preprocessing inputs. A complete aggregate also requires the
+consumer's own buildable-space policy; Core does not select a jurisdiction or
+persist active profiles.
+
+```python
+from fpg_core import (
+    default_generation_document,
+    decode_requirement_document,
+    requirement_document,
+)
+
+settings = default_generation_document()
+settings["generation_policy"]["opening_generation"]["solver"]["max_time_seconds"] = 4
+
+requirements = requirement_document("average")
+requirements["floor_limits"]["max_width"] = 210
+request = decode_requirement_document(requirements)
+```
+
+See the [configuration reference](docs/reference/configuration.md) for the
+supported fields, defaults and links to validation details.
 
 ## License
 

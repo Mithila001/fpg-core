@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import tarfile
+import tomllib
 import zipfile
 from email.parser import Parser
 from pathlib import Path, PurePosixPath
@@ -36,6 +37,35 @@ def check_archive(path: Path) -> None:
     )
     message = Parser().parsestr(metadata)
     assert message["Name"] == "fpg-core", path
+    assert message["Version"] == "0.3.0", path
+    required_resources = {
+        "generation_defaults.toml",
+        "requirements.default.toml",
+        "requirements.average.toml",
+    }
+    package_resources = {
+        PurePosixPath(name).name: name
+        for name in names
+        if "fpg_core" in PurePosixPath(name).parts
+        and PurePosixPath(name).name in required_resources
+    }
+    assert set(package_resources) == required_resources, (
+        f"{path}: missing package configuration resources "
+        f"{sorted(required_resources - set(package_resources))}"
+    )
+    if path.suffix == ".whl":
+        with zipfile.ZipFile(path) as archive:
+            for member_name in package_resources.values():
+                tomllib.loads(archive.read(member_name).decode("utf-8"))
+    if path.suffix != ".whl":
+        with tarfile.open(path) as archive:
+            for member_name in package_resources.values():
+                archive_name = next(
+                    name for name in archive.getnames() if name.endswith(member_name)
+                )
+                member = archive.extractfile(archive_name)
+                assert member is not None, f"{path}: unreadable {member_name}"
+                tomllib.loads(member.read().decode("utf-8"))
     for requirement in message.get_all("Requires-Dist", []):
         assert not requirement.lower().startswith(
             ("fpg-lab", "nicegui", "plotly", "sqlalchemy")

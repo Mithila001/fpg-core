@@ -98,7 +98,6 @@ from fpg_core.floor_plan_preprocessing import (
     AspectRatioRule,
     FloorLimits,
     PreprocessingConfig,
-    PreprocessingInput,
     PreprocessingRequest,
     RequestedRoom,
     RoomCountRule,
@@ -131,14 +130,12 @@ preprocessing_config = PreprocessingConfig(
 )
 
 execution = prepare_generation_input(
-    PreprocessingInput(
-        request=PreprocessingRequest(
+    PreprocessingRequest(
             floor_limits=FloorLimits(120, 90),
             aspect_ratio="4:5",
             rooms=(RequestedRoom(RoomType.LIVING_ROOM, requested_size="medium"),),
-        ),
-        config=preprocessing_config,
     ),
+    config=preprocessing_config,
     include_details=True,
 )
 prepared = execution.result
@@ -158,47 +155,59 @@ Warnings are `include_details=True`-only data in `PreprocessingReport.warnings: 
 
 ## Public Export Inventory
 
-### `fpg_core.floor_plan_preprocessing` exports (36)
+### `fpg_core.floor_plan_preprocessing` exports (43)
 
 | Export | Kind | Exact contract/value | Coverage |
 |---|---|---|---|
-| `AspectRatioRule` | dataclass/contract | `(label: 'str', canonical_value: 'float') -> None` | AspectRatioRule(label: 'str', canonical_value: 'float') |
+| `AspectRatioRule` | `label`, `canonical_value` |
 | `BusinessRuleError` | exception | `(message: 'str', *, code: 'PreprocessingErrorCode \| None' = None, details: 'Mapping[str, Any] \| None' = None) -> 'None'` | Documented in the corresponding feature/shared section. |
-| `CandidateGridSelection` | dataclass/contract | `(floor_width: 'int', floor_length: 'int', grid: 'ResolvedCandidateGrid') -> None` | `include_details=True` explanation of the grid prepared for downstream features. |
+| `CandidateGridSelection` | `floor_width`, `floor_length`, `grid` |
 | `CandidateSearchSpaceSelection` | dataclass/contract | `(floor_width: 'int', floor_length: 'int', grid: 'ResolvedCandidateGrid') -> None` | `include_details=True` explanation of the grid prepared for downstream features. |
 | `ContextValidationError` | exception | `(message: 'str', *, code: 'PreprocessingErrorCode \| None' = None, details: 'Mapping[str, Any] \| None' = None) -> 'None'` | Documented in the corresponding feature/shared section. |
-| `ExcessAttachedBathroomPolicy` | enum | `REMOVE='remove'; REJECT='reject'` | Documented in the corresponding feature/shared section. |
-| `FloorLimits` | dataclass/contract | `(max_width: 'float', max_length: 'float') -> None` | FloorLimits(max_width: 'float', max_length: 'float') |
+| `ExcessAttachedBathroomPolicy` | `REMOVE`, `REJECT` |
+| `FloorLimits` | `max_width`, `max_length` |
 | `FloorPlanPreprocessingError` | exception | `(message: 'str', *, code: 'PreprocessingErrorCode \| None' = None, details: 'Mapping[str, Any] \| None' = None) -> 'None'` | Base class for expected preprocessing failures. |
 | `FloorPreparationError` | exception | `(message: 'str', *, code: 'PreprocessingErrorCode \| None' = None, details: 'Mapping[str, Any] \| None' = None) -> 'None'` | Documented in the corresponding feature/shared section. |
-| `FloorSelection` | dataclass/contract | `(requested_width: 'float', requested_length: 'float', normalized_max_width: 'int', normalized_max_length: 'int', selected_width: 'int', selected_length: 'int', requested_aspect_ratio: 'float', selected_aspect_ratio: 'float', aspect_residual_units: 'float', minimum_required_area: 'float', maximum_target_area: 'float', unused_limit_area: 'float') -> None` | FloorSelection(requested_width: 'float', requested_length: 'float', normalized_max_width: 'int', normalized_max_length: 'int', selected_width: 'int', selected_length: 'int', requested_aspect_ratio: 'float', selected_aspect_ratio: 'float', aspect_residual_units: 'float', minimum_required_area: 'float', maximum_target_area: 'float', unused_limit_area: 'float') |
+| `FloorSelection` | `requested_width`, `requested_length`, `normalized_max_width`, `normalized_max_length`, `selected_width`, `selected_length`, `requested_aspect_ratio`, `selected_aspect_ratio`, `aspect_residual_units`, `minimum_required_area`, `maximum_target_area`, `unused_limit_area` |
 | `InputValidationError` | exception | `(message: 'str', *, code: 'PreprocessingErrorCode \| None' = None, details: 'Mapping[str, Any] \| None' = None) -> 'None'` | Documented in the corresponding feature/shared section. |
 | `NormalizationError` | exception | `(message: 'str', *, code: 'PreprocessingErrorCode \| None' = None, details: 'Mapping[str, Any] \| None' = None) -> 'None'` | Documented in the corresponding feature/shared section. |
-| `NormalizationRecord` | dataclass/contract | `(field: 'str', original: 'str', normalized: 'str') -> None` | NormalizationRecord(field: 'str', original: 'str', normalized: 'str') |
+| `NormalizationRecord` | `field`, `original`, `normalized` |
 | `OutputValidationError` | exception | `(message: 'str', *, code: 'PreprocessingErrorCode \| None' = None, details: 'Mapping[str, Any] \| None' = None) -> 'None'` | Documented in the corresponding feature/shared section. |
-| `PreprocessingConfig` | dataclass/contract | `(room_count_rules: 'tuple[RoomCountRule, ...]', supported_aspect_ratios: 'tuple[AspectRatioRule, ...]', room_sizes: 'tuple[RoomSizeReference, ...]', room_relations: 'tuple[RoomRelationReference, ...]', mandatory_room_types: 'tuple[RoomType, ...]', floor_area_buffer: 'float', hallway_area_buffer: 'float', max_hallway_room_count: 'int', hallway_min_width: 'float', candidate_search_grid_spacing: 'int', default_room_size: 'str', max_aspect_residual_units: 'float', min_aspect_ratio: 'float' = 0.5, max_aspect_ratio: 'float' = 2.0, room_size_strategy: 'RoomSizeSelectionStrategy' = <RoomSizeSelectionStrategy.MAJORITY: 'majority'>, size_normalization_exclusions: 'tuple[RoomType, ...]' = (<RoomType.HALLWAY: 'hallway'>,), excess_attached_bathrooms: 'ExcessAttachedBathroomPolicy' = <ExcessAttachedBathroomPolicy.REJECT: 'reject'>) -> None` | PreprocessingConfig(room_count_rules: 'tuple[RoomCountRule, ...]', supported_aspect_ratios: 'tuple[AspectRatioRule, ...]', room_sizes: 'tuple[RoomSizeReference, ...]', room_relations: 'tuple[RoomRelationReference, ...]', mandatory_room_types: 'tuple[RoomType, ...]', floor_area_buffer: 'float', hallway_area_buffer: 'float', max_hallway_room_count: 'int', hallway_min_width: 'float', candidate_search_grid_spacing: 'int', default_room_size: 'str', max_aspect_residual_units: 'float', min_aspect_ratio: 'float' = 0.5, max_aspect_ratio: 'float' = 2.0, room_size_strategy: 'RoomSizeSelectionStrategy' = <RoomSizeSelectionStrategy.MAJORITY: 'majority'>, size_normalization_exclusions: 'tuple[RoomType, ...]' = (<RoomType.HALLWAY: 'hallway'>,), excess_attached_bathrooms: 'ExcessAttachedBathroomPolicy' = <ExcessAttachedBathroomPolicy.REJECT: 'reject'>) |
-| `PreprocessingErrorCode` | enum | `INVALID_INPUT='invalid_input'; INVALID_ASPECT_RATIO='invalid_aspect_ratio'; INVALID_ROOM_COUNT='invalid_room_count'; FORBIDDEN_ROOM_TYPE='forbidden_room_type'; DUPLICATE_ROOM_ID='duplicate_room_id'; ATTACHED_BATHROOM_COUNT_EXCEEDS_BEDROOMS='attached_bathroom_count_exceeds_bedrooms'; NORMALIZATION_FAILED='normalization_failed'; INVALID_REFERENCE_DATA='invalid_reference_data'; MISSING_ROOM_REFERENCE='missing_room_reference'; INVALID_ROOM_RELATION='invalid_room_relation'; FLOOR_LIMITS_INSUFFICIENT='floor_limits_insufficient'; INVALID_PREPARED_CONTEXT='invalid_prepared_context'; INVALID_PREPROCESSING_OUTPUT='invalid_preprocessing_output'` | Documented in the corresponding feature/shared section. |
+| `PreprocessingConfig` | `room_count_rules`, `supported_aspect_ratios`, `room_sizes`, `room_relations`, `mandatory_room_types`, `floor_area_buffer`, `hallway_area_buffer`, `max_hallway_room_count`, `hallway_min_width`, `candidate_search_grid_spacing`, `default_room_size`, `max_aspect_residual_units`, `min_aspect_ratio`, `max_aspect_ratio`, `room_size_strategy`, `size_normalization_exclusions`, `excess_attached_bathrooms`, `required_area_buffer`, `hallway_max_width`, `garage_minimum_length` |
+| `PreprocessingErrorCode` | `INVALID_INPUT`, `INVALID_ASPECT_RATIO`, `INVALID_ROOM_COUNT`, `FORBIDDEN_ROOM_TYPE`, `DUPLICATE_ROOM_ID`, `ATTACHED_BATHROOM_COUNT_EXCEEDS_BEDROOMS`, `NORMALIZATION_FAILED`, `INVALID_REFERENCE_DATA`, `MISSING_ROOM_REFERENCE`, `INVALID_ROOM_RELATION`, `FLOOR_LIMITS_INSUFFICIENT`, `INVALID_PREPARED_CONTEXT`, `INVALID_PREPROCESSING_OUTPUT` |
 | `PreprocessingExecution` | constant/type alias | `_GenericAlias instance` | Documented in the corresponding feature/shared section. |
 | `PreprocessingInput` | dataclass/contract | `(request: 'PreprocessingRequest', config: 'PreprocessingConfig') -> None` | PreprocessingInput(request: 'PreprocessingRequest', config: 'PreprocessingConfig') |
 | `PreprocessingPolicy` | dataclass/contract | `(room_count_rules: 'tuple[RoomCountRule, ...]', supported_aspect_ratios: 'tuple[AspectRatioRule, ...]', room_sizes: 'tuple[RoomSizeReference, ...]', room_relations: 'tuple[RoomRelationReference, ...]', mandatory_room_types: 'tuple[RoomType, ...]', floor_area_buffer: 'float', hallway_area_buffer: 'float', max_hallway_room_count: 'int', hallway_min_width: 'float', candidate_search_grid_spacing: 'int', default_room_size: 'str', max_aspect_residual_units: 'float', min_aspect_ratio: 'float' = 0.5, max_aspect_ratio: 'float' = 2.0, room_size_strategy: 'RoomSizeSelectionStrategy' = <RoomSizeSelectionStrategy.MAJORITY: 'majority'>, size_normalization_exclusions: 'tuple[RoomType, ...]' = (<RoomType.HALLWAY: 'hallway'>,), excess_attached_bathrooms: 'ExcessAttachedBathroomPolicy' = <ExcessAttachedBathroomPolicy.REJECT: 'reject'>) -> None` | PreprocessingConfig(room_count_rules: 'tuple[RoomCountRule, ...]', supported_aspect_ratios: 'tuple[AspectRatioRule, ...]', room_sizes: 'tuple[RoomSizeReference, ...]', room_relations: 'tuple[RoomRelationReference, ...]', mandatory_room_types: 'tuple[RoomType, ...]', floor_area_buffer: 'float', hallway_area_buffer: 'float', max_hallway_room_count: 'int', hallway_min_width: 'float', candidate_search_grid_spacing: 'int', default_room_size: 'str', max_aspect_residual_units: 'float', min_aspect_ratio: 'float' = 0.5, max_aspect_ratio: 'float' = 2.0, room_size_strategy: 'RoomSizeSelectionStrategy' = <RoomSizeSelectionStrategy.MAJORITY: 'majority'>, size_normalization_exclusions: 'tuple[RoomType, ...]' = (<RoomType.HALLWAY: 'hallway'>,), excess_attached_bathrooms: 'ExcessAttachedBathroomPolicy' = <ExcessAttachedBathroomPolicy.REJECT: 'reject'>) |
 | `PreprocessingReferenceData` | dataclass/contract | `(room_count_rules: 'tuple[RoomCountRule, ...]', supported_aspect_ratios: 'tuple[AspectRatioRule, ...]', room_sizes: 'tuple[RoomSizeReference, ...]', room_relations: 'tuple[RoomRelationReference, ...]', mandatory_room_types: 'tuple[RoomType, ...]', floor_area_buffer: 'float', hallway_area_buffer: 'float', max_hallway_room_count: 'int', hallway_min_width: 'float', candidate_search_grid_spacing: 'int', default_room_size: 'str', max_aspect_residual_units: 'float', min_aspect_ratio: 'float' = 0.5, max_aspect_ratio: 'float' = 2.0, room_size_strategy: 'RoomSizeSelectionStrategy' = <RoomSizeSelectionStrategy.MAJORITY: 'majority'>, size_normalization_exclusions: 'tuple[RoomType, ...]' = (<RoomType.HALLWAY: 'hallway'>,), excess_attached_bathrooms: 'ExcessAttachedBathroomPolicy' = <ExcessAttachedBathroomPolicy.REJECT: 'reject'>) -> None` | PreprocessingConfig(room_count_rules: 'tuple[RoomCountRule, ...]', supported_aspect_ratios: 'tuple[AspectRatioRule, ...]', room_sizes: 'tuple[RoomSizeReference, ...]', room_relations: 'tuple[RoomRelationReference, ...]', mandatory_room_types: 'tuple[RoomType, ...]', floor_area_buffer: 'float', hallway_area_buffer: 'float', max_hallway_room_count: 'int', hallway_min_width: 'float', candidate_search_grid_spacing: 'int', default_room_size: 'str', max_aspect_residual_units: 'float', min_aspect_ratio: 'float' = 0.5, max_aspect_ratio: 'float' = 2.0, room_size_strategy: 'RoomSizeSelectionStrategy' = <RoomSizeSelectionStrategy.MAJORITY: 'majority'>, size_normalization_exclusions: 'tuple[RoomType, ...]' = (<RoomType.HALLWAY: 'hallway'>,), excess_attached_bathrooms: 'ExcessAttachedBathroomPolicy' = <ExcessAttachedBathroomPolicy.REJECT: 'reject'>) |
-| `PreprocessingReport` | dataclass/contract | `(normalizations: 'tuple[NormalizationRecord, ...]', room_decisions: 'tuple[RoomDecision, ...]', relation_decisions: 'tuple[RelationDecision, ...]', selected_room_size: 'str', floor_selection: 'FloorSelection', candidate_search_space_selection: 'CandidateGridSelection', hallway_room_count_range: 'HallwayRoomCountRange', applied_defaults: 'tuple[str, ...]' = (), warnings: 'tuple[str, ...]' = ()) -> None` | Debug-only preprocessing decisions and normalized input information. |
-| `PreprocessingRequest` | dataclass/contract | `(floor_limits: 'FloorLimits', aspect_ratio: 'float \| str', rooms: 'tuple[RequestedRoom, ...]') -> None` | PreprocessingRequest(floor_limits: 'FloorLimits', aspect_ratio: 'float \| str', rooms: 'tuple[RequestedRoom, ...]') |
-| `PreprocessingStage` | enum | `INPUT_VALIDATION='input_validation'; NORMALIZATION='normalization'; REFERENCE_DATA='reference_data'; BUSINESS_RULES='business_rules'; ROOM_PREPARATION='room_preparation'; RELATION_PREPARATION='relation_preparation'; FLOOR_PREPARATION='floor_preparation'; CONTEXT_VALIDATION='context_validation'; OUTPUT_VALIDATION='output_validation'` | Documented in the corresponding feature/shared section. |
-| `PreparedGenerationInput` | dataclass/contract | `(generation_spec: 'FloorPlanGenerationSpec', candidate_grid: 'ResolvedCandidateGrid', hallway_room_count_range: 'HallwayRoomCountRange') -> None` | Production result shared with Candidate Search and later generation stages. |
+| `PreprocessingReport` | `normalizations`, `room_decisions`, `relation_decisions`, `selected_room_size`, `floor_selection`, `candidate_search_space_selection`, `hallway_room_count_range`, `applied_defaults`, `warnings` |
+| `PreprocessingRequest` | `floor_limits`, `aspect_ratio`, `rooms` |
+| `PreprocessingStage` | `INPUT_VALIDATION`, `NORMALIZATION`, `REFERENCE_DATA`, `BUSINESS_RULES`, `ROOM_PREPARATION`, `RELATION_PREPARATION`, `FLOOR_PREPARATION`, `CONTEXT_VALIDATION`, `OUTPUT_VALIDATION` |
+| `PreparedGenerationInput` | `generation_spec`, `candidate_grid`, `hallway_room_count_range` |
 | `ReferenceDataError` | exception | `(message: 'str', *, code: 'PreprocessingErrorCode \| None' = None, details: 'Mapping[str, Any] \| None' = None) -> 'None'` | Documented in the corresponding feature/shared section. |
-| `RelationDecision` | dataclass/contract | `(source_room_type: 'RoomType', action: 'str', detail: 'str') -> None` | RelationDecision(source_room_type: 'RoomType', action: 'str', detail: 'str') |
+| `RelationDecision` | `source_room_type`, `action`, `detail` |
 | `RelationPreparationError` | exception | `(message: 'str', *, code: 'PreprocessingErrorCode \| None' = None, details: 'Mapping[str, Any] \| None' = None) -> 'None'` | Documented in the corresponding feature/shared section. |
-| `RequestedRoom` | dataclass/contract | `(room_type: 'RoomType', id: 'str \| None' = None, name: 'str \| None' = None, requested_size: 'str \| None' = None) -> None` | RequestedRoom(room_type: 'RoomType', id: 'str \| None' = None, name: 'str \| None' = None, requested_size: 'str \| None' = None) |
-| `RoomCountRule` | dataclass/contract | `(room_type: 'RoomType', minimum: 'int', maximum: 'int', client_selectable: 'bool' = True) -> None` | RoomCountRule(room_type: 'RoomType', minimum: 'int', maximum: 'int', client_selectable: 'bool' = True) |
-| `RoomDecision` | dataclass/contract | `(room_id: 'str', room_type: 'RoomType', action: 'str', reason: 'str') -> None` | RoomDecision(room_id: 'str', room_type: 'RoomType', action: 'str', reason: 'str') |
+| `RequestedRoom` | `room_type`, `id`, `name`, `requested_size` |
+| `RoomCountRule` | `room_type`, `minimum`, `maximum`, `client_selectable` |
+| `RoomDecision` | `room_id`, `room_type`, `action`, `reason` |
 | `RoomPreparationError` | exception | `(message: 'str', *, code: 'PreprocessingErrorCode \| None' = None, details: 'Mapping[str, Any] \| None' = None) -> 'None'` | Documented in the corresponding feature/shared section. |
-| `RoomRelationReference` | dataclass/contract | `(source_room_type: 'RoomType', target_room_types: 'tuple[RoomType, ...]', match_policy: 'MatchPolicy \| str', strength: 'ConstraintStrength \| str', required: 'bool' = True) -> None` | RoomRelationReference(source_room_type: 'RoomType', target_room_types: 'tuple[RoomType, ...]', match_policy: 'MatchPolicy \| str', strength: 'ConstraintStrength \| str', required: 'bool' = True) |
-| `RoomSizeReference` | dataclass/contract | `(room_type: 'RoomType', size: 'str', min_width: 'float', max_width: 'float', min_area: 'float', max_area: 'float') -> None` | RoomSizeReference(room_type: 'RoomType', size: 'str', min_width: 'float', max_width: 'float', min_area: 'float', max_area: 'float') |
-| `RoomSizeSelectionStrategy` | enum | `MAJORITY='majority'` | Documented in the corresponding feature/shared section. |
-| `canonical_aspect_ratio` | function | `canonical_aspect_ratio(value: 'float', rules: 'tuple[AspectRatioRule, ...]', *, tolerance: 'float' = 1e-06) -> 'float \| None'` | Documented in the corresponding feature/shared section. |
-| `prepare_generation_input` | function | `prepare_generation_input(input: 'PreprocessingInput', *, include_details: 'bool' = False) -> 'PreprocessingExecution'` | Prepare one trusted generation specification without external side effects. |
+| `RoomRelationReference` | `source_room_type`, `target_room_types`, `match_policy`, `strength`, `required` |
+| `RoomSizeReference` | `room_type`, `size`, `min_width`, `max_width`, `min_area`, `max_area` |
+| `RoomSizeSelectionStrategy` | `MAJORITY` |
+| `canonical_aspect_ratio` | `value`, `rules`, `tolerance` |
+| `prepare_generation_input` | `request`, `config`, `include_details` |
 
 ## API Compatibility
 
 This document targets the current repository source tree, including entries listed as `Unreleased` in `CHANGELOG.md`. Package-wide release/version rules and the current metadata state are documented in [API_GUIDE.md](../API_GUIDE.md#api-versioning-and-compatibility).
+
+| Export | Contract |
+|---|---|
+| `compile_generation_sizing` | `payload`, `local` |
+| `compile_sizing` | `sizing` |
+| `calculate_coverage` | `spec`, `settings` |
+| `default_preprocessing_config` | no arguments |
+| `decode_preprocessing_config` | `document` |
+| `REGULAR_ROOMS` | Public export; see its feature contract above. |
+| `SIZE_CATEGORIES` | Public export; see its feature contract above. |
+| `SPECIAL_DIMENSIONS` | Public export; see its feature contract above. |
+| `SIZING_VERSION` | Public export; see its feature contract above. |

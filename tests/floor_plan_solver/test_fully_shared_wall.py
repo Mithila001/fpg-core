@@ -3,7 +3,6 @@ from __future__ import annotations
 import pytest
 
 from fpg_core.domain import (
-    ExecutionMode,
     FloorPlanGenerationSpec,
     FloorSpec,
     RoomId,
@@ -69,7 +68,9 @@ def assert_layout(neighbors, rules, expected=True, scale=1):
         ),
     )
     execution = generate_floor_plan(
-        FloorPlanSolveRequest(spec, config, tuple(hints)), mode=ExecutionMode.DEBUG
+        FloorPlanSolveRequest(spec, tuple(hints)),
+        config=config,
+        include_details=True,
     )
     assert execution.details is not None
     assert KEY in execution.details.applied_hard_constraints

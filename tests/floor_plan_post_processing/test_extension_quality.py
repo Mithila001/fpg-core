@@ -4,9 +4,13 @@ from shapely.geometry import box
 from shapely.ops import unary_union
 
 from fpg_core.domain import RoomType
-from fpg_core.floor_plan_post_processing.config import WallExtensionConfig, WallExtensionRule
+from fpg_core.floor_plan_post_processing.config import (
+    WallExtensionConfig,
+    WallExtensionRule,
+)
 from fpg_core.floor_plan_post_processing.processors.extension_quality import (
-    expansion_flexibility, extension_quality,
+    expansion_flexibility,
+    extension_quality,
 )
 
 

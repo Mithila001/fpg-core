@@ -1,6 +1,6 @@
 # CP-SAT floor-plan solver
 
-Call `generate_floor_plan(FloorPlanSolveRequest(specification=..., config=..., candidate_hints=..., existing_floor_plan=...), mode=...)` through `fpg_core.floor_plan_solver`. The `FloorPlanSolver` class accepts an optional custom `ConstraintRegistry`.
+Call `generate_floor_plan(FloorPlanSolveRequest(specification=..., config=..., candidate_hints=..., existing_floor_plan=...), include_details=...)` through `fpg_core.floor_plan_solver`. The `FloorPlanSolver` class accepts an optional custom `ConstraintRegistry`.
 
 The model assigns each supplied room position and dimension variables; candidate hints suggest initial placements, while refinement uses an existing plan as a seed. Weighted soft penalties guide feasible solutions.
 
@@ -56,8 +56,8 @@ of at least the scaled integer length otherwise. `constraints.exposure_rules`
 composes literals and selects matching rooms; `exposure_config` validates profile settings without loading OR-Tools. New room requirements can
 usually use the generic registered `exterior_wall_exposure` constraint; retain a
 room-specific adapter only when it has an additional condition such as the
-living-room/veranda rule. Run `tests/floor_plan_solver/test_exposure.py`, the
-room-facing tests, the Lab E02A tests, and the Lab Core verifier after changes.
+living-room/veranda rule. Run the focused Core solver tests and Core static
+checks after changes.
 
 Built-in profiles: `INITIAL_GENERATION_PROFILE` (candidate hints), `REFINEMENT_A_PROFILE` and `REFINEMENT_B_PROFILE` (existing floor-plan seed, with tighter stabilization). Construct tuned versions using `build_default_profiles(DefaultProfileSettings(...))`; default time limits are 5 seconds initial, 2 seconds per refinement. Maintain bounded solves and configurable seeds.
 

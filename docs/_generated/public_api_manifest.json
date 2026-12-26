@@ -378,12 +378,13 @@
     },
     "fpg_core.floor_plan_quantities": {
       "source": "src/fpg_core/floor_plan_quantities/__init__.py",
-      "export_count": 35,
+      "export_count": 36,
       "exports": [
         "DEFAULT_QUANTITIES_CONFIG",
         "ArchitecturalMeasurements",
         "BathroomWallTileQuantity",
         "FloorPlanQuantitiesConfig",
+        "FloorPlanQuantityConfigurationError",
         "FloorAreaMeasurements",
         "FloorPlanQuantityRequest",
         "FloorPlanQuantityResult",

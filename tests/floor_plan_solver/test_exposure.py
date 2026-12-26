@@ -24,6 +24,11 @@ def test_continuous_exposure_is_exact(side, minimum, expected):
             y=y,
             x_end=x + width,
             y_end=y + length,
+            width=width,
+            length=length,
+            min_width=width,
+            min_length=length,
+            optional=False,
         )
 
     target: Any = room("target", (5, 5, 10, 10))
@@ -66,6 +71,11 @@ def _rule_context(boxes, absent=()):
             y=y,
             x_end=x + width,
             y_end=y + length,
+            width=width,
+            length=length,
+            min_width=width,
+            min_length=length,
+            optional=False,
         )
     return cast(
         Any,

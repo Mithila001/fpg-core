@@ -11,19 +11,31 @@ scope.
 
 ## Public API
 
+## Usage example
+
 ```python
+from fpg_core.geometry_analysis import WallAnalysisConfig
 from fpg_core.floor_plan_ventilation import (
     VentilationConfig,
     VentilationScenario,
     WindDirection,
+    PressureSolverConfig,
+    PhysicalMetricsConfig,
     prepare_airflow_network,
     solve_airflow_network,
     calculate_physical_metrics,
 )
 
-network = prepare_airflow_network(floor_plan, VentilationConfig())
-solution = solve_airflow_network(network, WindDirection.FRONT, VentilationConfig())
-metrics = calculate_physical_metrics(network, solution)
+prepared = prepare_airflow_network(
+    example_floor_plan,
+    VentilationConfig(),
+    WallAnalysisConfig(coordinate_scale=10),
+)
+network = prepared.result
+solution = solve_airflow_network(
+    network, WindDirection.FRONT, VentilationConfig(), PressureSolverConfig()
+)
+metrics = calculate_physical_metrics(network, solution, PhysicalMetricsConfig())
 ```
 
 `prepare_airflow_network` returns `PreparedAirflowNetwork` and raises
@@ -287,3 +299,56 @@ Hallway room aggregates retain section node IDs and their geometry associations.
 `hallway_sections` provides eight-direction metrics and geometry for each section.
 Verandas remain exterior boundaries and do not receive room aggregates.
 These physical summaries do not set ventilation targets or architectural scores.
+
+### `fpg_core.floor_plan_ventilation` exports (48)
+
+| Export | Contract |
+|---|---|
+| `AggregatedHallwaySectionMetrics` | `node_id`, `room_id`, `room_type`, `geometry`, `directional_metrics`, `metric_summaries`, `source_attribution`, `stagnant_directions`, `failed_directions`, `status` |
+| `DirectionalNodeMetrics` | `wind_direction`, `weight`, `metrics` |
+| `AggregateMetricStatus` | `COMPLETE`, `PARTIAL`, `UNAVAILABLE` |
+| `AggregateMetricSummary` | `weighted_mean`, `minimum`, `maximum`, `minimum_direction`, `maximum_direction`, `coverage_weight`, `status`, `weighted_mean_unbounded`, `maximum_unbounded` |
+| `AggregatedRoomPhysicalMetrics` | `room_id`, `room_type`, `section_node_ids`, `section_geometries`, `directional_metrics`, `metric_summaries`, `source_attribution`, `stagnant_directions`, `failed_directions`, `status` |
+| `AnalysisDiagnostic` | `code`, `message`, `wind_direction`, `room_id`, `node_ids`, `connection_ids` |
+| `AnalysisStatus` | `COMPLETE`, `INCOMPLETE`, `FAILED` |
+| `DirectionAnalysisStatus` | `COMPLETE`, `FAILED` |
+| `DirectionalRoomMetrics` | `wind_direction`, `weight`, `metrics` |
+| `DirectionalVentilationResult` | `wind_direction`, `weight`, `pressure_solution`, `physical_metrics`, `status`, `duration_s`, `diagnostics` |
+| `NaturalVentilationAnalysis` | `status`, `scenario`, `ventilation_config`, `solver_config`, `prepared_network`, `directional_weights`, `directions`, `rooms`, `hallway_sections`, `diagnostics`, `preparation_duration_s`, `directional_analysis_duration_s`, `total_duration_s` |
+| `SourceAttributionSummary` | `source_type`, `conditional_weighted_mean_fraction`, `maximum_fraction`, `maximum_direction`, `coverage_weight`, `status` |
+| `analyze_natural_ventilation` | `floor_plan`, `config`, `solver_config`, `metrics_config`, `wall_analysis_config`, `include_details` |
+| `analyze_prepared_airflow_network` | `network`, `config`, `solver_config`, `metrics_config`, `include_details` |
+| `AirflowConnection` | `id`, `start_node_id`, `end_node_id`, `category`, `opening_id`, `width_m`, `height_m`, `physical_area_m2`, `availability_factor`, `effective_area_m2`, `discharge_coefficient`, `passage_resistance_coefficient`, `bend_count`, `orientation`, `geometry`, `is_virtual`, `is_synthetic`, `passage_length_m` |
+| `AirflowNode` | `id`, `kind`, `room_id`, `room_type`, `geometry`, `volume_m3`, `area_m2`, `section_index`, `exposure_directions` |
+| `HallwaySection` | `room_id`, `index`, `geometry`, `area_m2`, `centroid` |
+| `NodeKind` | `ROOM`, `HALLWAY_SECTION`, `EXTERIOR` |
+| `ConnectionFlowResult` | `connection_id`, `start_node_id`, `end_node_id`, `effective_area_m2`, `pressure_difference_pa`, `airflow_m3_s`, `active` |
+| `NodePressureResult` | `node_id`, `room_id`, `pressure_pa`, `pressure_reference`, `conservation_residual_m3_s` |
+| `NumericalDiagnostic` | `code`, `message`, `node_ids`, `connection_ids` |
+| `DirectedAirflow` | `connection_id`, `source_node_id`, `target_node_id`, `airflow_m3_s`, `opening_id`, `is_virtual`, `outdoor_source` |
+| `MetricAvailability` | `AVAILABLE`, `STAGNANT`, `FAILED` |
+| `NodePhysicalMetrics` | `node_id`, `room_id`, `room_type`, `volume_m3`, `incoming_airflow_m3_s`, `outgoing_airflow_m3_s`, `direct_outdoor_inflow_m3_s`, `enclosed_room_inflow_m3_s`, `outgoing_exterior_airflow_m3_s`, `total_ach`, `direct_outdoor_ach`, `mean_air_age_s`, `age_based_ach`, `incoming_source_fractions`, `outgoing_source_fractions`, `metric_status`, `air_age_status`, `source_status` |
+| `OpeningCategory` | `GENERAL_WINDOW`, `BATHROOM_WINDOW`, `INTERNAL_DOOR`, `BATHROOM_DOOR`, `ATTACHED_BATHROOM_DOOR`, `CASED_OPENING`, `MAIN_ENTRANCE`, `SECONDARY_ENTRANCE`, `OPEN_GARAGE_ENTRANCE`, `VIRTUAL_HALLWAY_PASSAGE` |
+| `PassageResistanceConfig` | `coefficient`, `bend_coefficient` |
+| `PhysicalMetricDiagnostic` | `code`, `message`, `room_id`, `node_ids`, `connection_ids` |
+| `PhysicalMetricsConfig` | `stagnant_airflow_tolerance_m3_s`, `conservation_residual_tolerance_m3_s` |
+| `PhysicalMetricsResult` | `pressure_solution`, `numerical_diagnostics`, `status`, `airflows`, `nodes`, `rooms`, `diagnostics` |
+| `PhysicalMetricsStatus` | `COMPLETE`, `PARTIAL`, `FAILED` |
+| `PressureNetworkSolution` | `wind_direction`, `reference_wind_speed_mps`, `scenario`, `status`, `iterations`, `maximum_conservation_residual_m3_s`, `nodes`, `connections`, `diagnostics` |
+| `PressureReferenceStatus` | `PRESCRIBED_EXTERIOR`, `SOLVED`, `EQUILIBRIUM`, `UNREFERENCED`, `NUMERICAL_FAILURE` |
+| `PressureSolverConfig` | `max_iterations`, `absolute_airflow_tolerance_m3_s`, `relative_airflow_tolerance`, `pressure_regularization_pa`, `minimum_damping` |
+| `PreparationDiagnostic` | `code`, `message`, `opening_id`, `room_id` |
+| `PreparedAirflowNetwork` | `nodes`, `connections`, `diagnostics`, `project_units_per_meter`, `preparation_config` |
+| `ScenarioStatus` | `CONVERGED`, `ZERO_WIND`, `ZERO_FLOW`, `UNREFERENCED`, `FAILED` |
+| `VentilationConfig` | `ceiling_height_m`, `standard_door_height_m`, `cased_opening_height_m`, `general_window_height_m`, `bathroom_window_height_m`, `open_garage_entrance_height_m`, `project_units_per_meter`, `max_straight_hallway_section_length_m`, `reference_wind_speed_mps`, `air_density_kg_m3`, `wind_facing_pressure_coefficient`, `side_facing_pressure_coefficient`, `opposite_facing_pressure_coefficient`, `wind_direction_weights`, `availability`, `discharge_coefficients`, `passage_resistance`, `scenario` |
+| `RoomPhysicalMetrics` | `room_id`, `room_type`, `section_node_ids`, `volume_m3`, `incoming_airflow_m3_s`, `outgoing_airflow_m3_s`, `direct_outdoor_inflow_m3_s`, `enclosed_room_inflow_m3_s`, `outgoing_exterior_airflow_m3_s`, `total_ach`, `direct_outdoor_ach`, `mean_air_age_s`, `age_based_ach`, `incoming_source_fractions`, `outgoing_source_fractions`, `metric_status`, `air_age_status`, `source_status` |
+| `VentilationScenario` | `NORMAL_USE`, `OPEN_HOUSE` |
+| `WindDirection` | `FRONT`, `FRONT_LEFT`, `LEFT`, `BACK_LEFT`, `BACK`, `BACK_RIGHT`, `RIGHT`, `FRONT_RIGHT` |
+| `calculate_physical_metrics` | `network`, `pressure_solution`, `config` |
+| `exterior_boundary_pressures` | `network`, `wind_direction`, `config` |
+| `prepare_airflow_network` | `floor_plan`, `config`, `wall_analysis_config`, `include_details` |
+| `solve_airflow_network` | `network`, `wind_direction`, `config`, `solver_config` |
+| `VentilationConfigurationError` | Public export; see its feature contract above. |
+| `VentilationExecutionError` | Public export; see its feature contract above. |
+| `VentilationInputError` | Public export; see its feature contract above. |
+| `VentilationPreparationError` | Public export; see its feature contract above. |

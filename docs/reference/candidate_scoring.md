@@ -156,40 +156,39 @@ returned in `include_details=False` are invalid. Individual evaluators may be `N
 
 ```python
 from fpg_core.candidate_scoring import (
-    CandidateScoringInput,
+    CandidateScoringRequest,
     create_default_config,
     create_default_registry,
     evaluate_candidate,
 )
 
 from fpg_core.candidate_circulation import (
-    CandidateCirculationConfig, CandidateCirculationInput, RoutingCostProfile,
+    CandidateCirculationConfig, CandidateCirculationRequest, RoutingCostProfile,
     refine_candidate_circulation,
 )
 
-circulation = refine_candidate_circulation(CandidateCirculationInput(
+circulation = refine_candidate_circulation(CandidateCirculationRequest(
     example_candidate,
-    CandidateCirculationConfig(
+), config=CandidateCirculationConfig(
         costs=RoutingCostProfile(2.0, 0.75, 0.35, 1.5, 8.0),
         route_rules=(example_route_rule,),
         always_traversable_room_types=(RoomType.HALLWAY,),
-    ),
 )).result
 result = evaluate_candidate(
-    CandidateScoringInput(example_specification, circulation.candidate,
-                          circulation.hallway_classifications, circulation.final_circulation),
+    CandidateScoringRequest(example_specification, circulation.candidate,
+                            circulation.hallway_classifications, circulation.final_circulation),
     registry=create_default_registry(),
     config=create_default_config(),
 )
-if result.passed_critical_checks:
-    ranking_score = result.total_score
+if result.result.passed_critical_checks:
+    ranking_score = result.result.total_score
 ```
 
 ## Important behavioral notes
 
-Pass `final_circulation` from the circulation result into `CandidateScoringInput`
+Pass `final_circulation` from the circulation result into `CandidateScoringRequest`
 for circulation scoring; without it that evaluator is not applicable. Candidate
-scoring returns `ScoringResult` directly, not a `FeatureExecution`.
+scoring returns `FeatureExecution[ScoringResult, CandidateScoringDetails]`.
 
 
 ## Warnings / diagnostics
@@ -198,14 +197,14 @@ Candidate Scoring communicates non-fatal observations through structured `ScoreF
 
 ## Public Export Inventory
 
-### `fpg_core.candidate_scoring` exports (45)
+### `fpg_core.candidate_scoring` exports (47)
 
 | Export | Kind | Exact contract/value | Coverage |
 |---|---|---|---|
 | `CandidateEvaluator` | class/interface/registry | `()` | Contract implemented by every candidate-scoring evaluator. |
 | `CandidateScoreManager` | class/interface/registry | `(registry: 'EvaluatorRegistry', config: 'ScoringConfig', context_factory: 'ScoringContextFactory \| None' = None) -> 'None'` | Runs configured evaluator stages and calculates the final score. |
 | `CandidateScoringInput` | dataclass/contract | `(specification: 'FloorPlanGenerationSpec', candidate: 'CandidateMap', hallway_classifications: 'tuple[HallwayClassification, ...]' = (), final_circulation: 'FinalCirculation | None' = None) -> None` | One generation specification, candidate, and optional hallway tags. |
-| `ClearanceCorridorBounds` | dataclass/contract | `(min_x: 'float', min_y: 'float', max_x: 'float', max_y: 'float') -> None` | Axis-aligned no-hint-point corridor bounds in project units. |
+| `ClearanceCorridorBounds` | `min_x`, `min_y`, `max_x`, `max_y` |
 | `ClearanceCorridorDebug` | dataclass/contract | `(rule_index: 'int', point_id: 'str', source_room_id: 'str', room_name: 'str', room_type: 'RoomType', hint_x: 'float', hint_y: 'float', direction: 'LandSide', bounds: 'ClearanceCorridorBounds', blocker_point_ids: 'tuple[str, ...]', blocker_room_ids: 'tuple[str, ...]', is_clear: 'bool', selected_for_score: 'bool') -> None` | Point-level exterior-clearance geometry collected in `include_details=True` mode. |
 | `DEFAULT_VALID_ZONES` | constant/type alias | `mappingproxy instance` | Documented in the corresponding feature/shared section. |
 | `CIRCULATION_QUALITY_KEY` | constant/type alias | `'circulation_quality'` | Final circulation evaluator key. |
@@ -213,41 +212,49 @@ Candidate Scoring communicates non-fatal observations through structured `ScoreF
 | `CirculationQualityEvaluator` | class/interface/registry | `()` | Scores final routes and traffic separation. |
 | `FunctionalGroupPurityEvaluator` | class/interface/registry | `()` | Scores functional group purity. |
 | `EXTERIOR_CLEARANCE_KEY` | constant/type alias | `'exterior_clearance'` | Documented in the corresponding feature/shared section. |
-| `EvaluationStatus` | enum | `COMPLETED='completed'; NOT_APPLICABLE='not_applicable'; SKIPPED='skipped'; ERROR='error'` | Execution state of one evaluator. |
-| `EvaluatorCategory` | enum | `CRITICAL='critical'; QUALITY='quality'` | Determines how an evaluator participates in the scoring pipeline. |
+| `EvaluationStatus` | `COMPLETED`, `NOT_APPLICABLE`, `SKIPPED`, `ERROR` |
+| `EvaluatorCategory` | `CRITICAL`, `QUALITY` |
 | `EvaluatorExecutionError` | exception | `constructor has no separately inspectable signature` | Raised when an evaluator fails to execute successfully. |
-| `EvaluatorExecutionResult` | dataclass/contract | `(evaluator_key: 'EvaluatorKey', category: 'EvaluatorCategory', status: 'EvaluationStatus', raw_score: 'float \| None', configured_weight: 'float', normalized_weight: 'float', contribution: 'float', threshold: 'float \| None' = None, passed_threshold: 'bool \| None' = None, findings: 'tuple[ScoreFinding, ...]' = (), metrics: 'Mapping[str, float]' = <factory>, details: 'object \| None' = None) -> None` | Manager-owned view of one evaluator's execution and contribution. |
+| `EvaluatorExecutionResult` | `evaluator_key`, `category`, `status`, `raw_score`, `configured_weight`, `normalized_weight`, `contribution`, `threshold`, `passed_threshold`, `findings`, `metrics`, `details` |
 | `EvaluatorKey` | constant/type alias | `NewType instance` | NewType creates simple unique types with almost zero runtime overhead. |
 | `EvaluatorRegistry` | class/interface/registry | `(evaluators: 'Iterable[CandidateEvaluator]' = ()) -> 'None'` | Maps stable evaluator keys to evaluator implementations. |
-| `EvaluatorResult` | dataclass/contract | `(evaluator_key: 'EvaluatorKey', status: 'EvaluationStatus', score: 'float \| None', findings: 'tuple[ScoreFinding, ...]' = (), metrics: 'Mapping[str, float]' = <factory>, details: 'object \| None' = None) -> None` | Standard result returned by every concrete evaluator. |
-| `EvaluatorRule` | dataclass/contract | `(key: 'EvaluatorKey', category: 'EvaluatorCategory', enabled: 'bool' = True, order: 'int' = 0, weight: 'float' = 1.0, minimum_score: 'float \| None' = None, settings: 'Mapping[str, Any]' = <factory>) -> None` | Manager-owned configuration for one registered evaluator. |
-| `ExteriorClearanceDetails` | dataclass/contract | `(floor_width: 'float', floor_length: 'float', rule_evaluations: 'tuple[ExteriorClearanceRuleEvaluation, ...]', corridors: 'tuple[ClearanceCorridorDebug, ...]') -> None` | Exterior-clearance scoring and R&D data collected in `include_details=True` mode. |
+| `EvaluatorResult` | `evaluator_key`, `status`, `score`, `findings`, `metrics`, `details` |
+| `EvaluatorRule` | `key`, `category`, `enabled`, `order`, `weight`, `minimum_score`, `settings` |
+| `ExteriorClearanceDetails` | `floor_width`, `floor_length`, `rule_evaluations`, `corridors` |
 | `ExteriorClearanceEvaluator` | class/interface/registry | `()` | Scores directional no-hint-point corridors from hints to the boundary. |
-| `ExteriorClearanceRoomEvaluation` | dataclass/contract | `(source_room_id: 'str', room_name: 'str', room_type: 'RoomType', point_ids: 'tuple[str, ...]', clear_point_ids: 'tuple[str, ...]', qualifies: 'bool', selected_for_score: 'bool') -> None` | Room-level result after combining all hints for one source room. |
-| `ExteriorClearanceRule` | dataclass/contract | `(room_types: 'tuple[RoomType, ...]', required_clear_room_count: 'int', clearance_width: 'float', direction: 'LandSide') -> None` | One global-direction clearance requirement for selected room types. |
-| `ExteriorClearanceRuleEvaluation` | dataclass/contract | `(rule_index: 'int', room_types: 'tuple[RoomType, ...]', required_clear_room_count: 'int', clearance_width: 'float', direction: 'LandSide', applicable: 'bool', eligible_room_count: 'int', clear_room_count: 'int', score: 'float \| None', room_evaluations: 'tuple[ExteriorClearanceRoomEvaluation, ...]') -> None` | Detailed score calculation for one configured clearance rule. |
-| `FindingSeverity` | enum | `INFO='info'; WARNING='warning'; ERROR='error'` | Documented in the corresponding feature/shared section. |
+| `ExteriorClearanceRoomEvaluation` | `source_room_id`, `room_name`, `room_type`, `point_ids`, `clear_point_ids`, `qualifies`, `selected_for_score` |
+| `ExteriorClearanceRule` | `room_types`, `required_clear_room_count`, `clearance_width`, `direction` |
+| `ExteriorClearanceRuleEvaluation` | `rule_index`, `room_types`, `required_clear_room_count`, `clearance_width`, `direction`, `applicable`, `eligible_room_count`, `clear_room_count`, `score`, `room_evaluations` |
+| `FindingSeverity` | `INFO`, `WARNING`, `ERROR` |
 | `SPATIAL_OCCUPANCY_KEY` | constant/type alias | `'spatial_occupancy'` | Key for continuous footprint occupancy scoring. |
 | `SpatialOccupancyEvaluator` | class/interface/registry | `()` | Scores footprint overlap and overflow. |
 | `SPATIAL_DISTRIBUTION_KEY` | constant/type alias | `'spatial_distribution'` | Documented in the corresponding feature/shared section. |
-| `ScoreFinding` | dataclass/contract | `(code: 'str', message: 'str', severity: 'FindingSeverity' = <FindingSeverity.INFO: 'info'>, subject_ids: 'tuple[str, ...]' = ()) -> None` | Structured explanation emitted by an evaluator or the manager. |
-| `ScoringConfig` | dataclass/contract | `(evaluator_rules: 'tuple[EvaluatorRule, ...]', fail_fast_on_critical_failure: 'bool' = True) -> None` | Configuration for the complete evaluator pipeline. |
-| `ScoringContext` | dataclass/contract | `(scoring_input: 'CandidateScoringInput', derived: 'Mapping[str, Any]' = <factory>, include_details: 'bool' = False) -> None` | Read-only data shared with evaluators. |
+| `ScoreFinding` | `code`, `message`, `severity`, `subject_ids` |
+| `ScoringConfig` | `evaluator_rules`, `fail_fast_on_critical_failure` |
+| `ScoringContext` | `scoring_input`, `derived`, `include_details` |
 | `ScoringContextFactory` | class/interface/registry | `()` | Single extension point for preparing shared evaluator data. |
-| `ScoringResult` | dataclass/contract | `(total_score: 'float', passed_critical_checks: 'bool', stopped_early: 'bool', stop_reason: 'str \| None', evaluator_results: 'tuple[EvaluatorExecutionResult, ...]', findings: 'tuple[ScoreFinding, ...]' = ()) -> None` | Complete score-manager output for one candidate. |
-| `SpatialDistributionDetails` | dataclass/contract | `(floor_width: 'float', floor_length: 'float', points: 'tuple[SpatialDistributionPointDetails, ...]', sample_count_per_axis: 'int', nearest_distances: 'tuple[tuple[float, ...], ...]', ideal_point_distance: 'float', theoretical_coverage_gap: 'float', gap_zero_score_ratio: 'float') -> None` | Spatial-distribution scoring and R&D data collected in `include_details=True` mode. |
+| `ScoringResult` | `total_score`, `passed_critical_checks`, `stopped_early`, `stop_reason`, `evaluator_results` |
+| `SpatialDistributionDetails` | `floor_width`, `floor_length`, `points`, `sample_count_per_axis`, `nearest_distances`, `ideal_point_distance`, `theoretical_coverage_gap`, `gap_zero_score_ratio` |
 | `SpatialDistributionEvaluator` | class/interface/registry | `()` | Scores anti-clumping and whole-floor point coverage. |
-| `SpatialDistributionPointDetails` | dataclass/contract | `(point_id: 'str', source_room_id: 'str', room_name: 'str', room_type: 'RoomType', hint_index: 'int', x: 'float', y: 'float') -> None` | `include_details=True`-only candidate point used by spatial-distribution scoring. |
+| `SpatialDistributionPointDetails` | `point_id`, `source_room_id`, `room_name`, `room_type`, `hint_index`, `x`, `y` |
 | `ZONE_SUITABILITY_KEY` | constant/type alias | `'zone_suitability'` | Documented in the corresponding feature/shared section. |
-| `ZoneSuitabilityConfig` | dataclass/contract | `(zone_count_per_axis: 'int' = 3, falloff_multiplier: 'float' = 1.5, valid_zones: 'Mapping[RoomType, tuple[tuple[int, int], ...]]' = <factory>) -> None` | Typed caller configuration for zone-suitability scoring. |
-| `ZoneSuitabilityDetails` | dataclass/contract | `(floor_width: 'float', floor_length: 'float', zone_count_per_axis: 'int', falloff_multiplier: 'float', rules: 'tuple[ZoneSuitabilityRuleDetails, ...]', points: 'tuple[ZoneSuitabilityPointDetails, ...]') -> None` | Zone-suitability scoring and R&D data collected in `include_details=True` mode. |
+| `ZoneSuitabilityConfig` | `zone_count_per_axis`, `falloff_multiplier`, `valid_zones` |
+| `ZoneSuitabilityDetails` | `floor_width`, `floor_length`, `zone_count_per_axis`, `falloff_multiplier`, `rules`, `points` |
 | `ZoneSuitabilityEvaluator` | class/interface/registry | `()` | Scores whether selected room types occupy preferred floor regions. |
-| `ZoneSuitabilityPointDetails` | dataclass/contract | `(point_id: 'str', source_room_id: 'str', room_name: 'str', room_type: 'RoomType', hint_index: 'int', x: 'float', y: 'float', preferred_cells: 'tuple[tuple[int, int], ...]', distance_to_zone: 'float', score: 'float', inside_preferred_zone: 'bool') -> None` | `include_details=True`-only score calculation for one zone-scored candidate point. |
-| `ZoneSuitabilityRuleDetails` | dataclass/contract | `(room_type: 'RoomType', preferred_cells: 'tuple[tuple[int, int], ...]') -> None` | `include_details=True`-only normalized preferred cells for one room type. |
-| `create_default_config` | function | `create_default_config(*, zone_suitability_config: 'ZoneSuitabilityConfig \| None' = None) -> 'ScoringConfig'` | Create baseline scoring rules with optional caller-defined zone rules. |
-| `create_default_registry` | function | `create_default_registry() -> 'EvaluatorRegistry'` | Documented in the corresponding feature/shared section. |
-| `evaluate_candidate` | function | `evaluate_candidate(scoring_input: 'CandidateScoringInput', *, registry: 'EvaluatorRegistry', config: 'ScoringConfig', context_factory: 'ScoringContextFactory \| None' = None, include_details: 'bool' = False) -> 'ScoringResult'` | Public one-shot API for candidate scoring. |
+| `ZoneSuitabilityPointDetails` | `point_id`, `source_room_id`, `room_name`, `room_type`, `hint_index`, `x`, `y`, `preferred_cells`, `distance_to_zone`, `score`, `inside_preferred_zone` |
+| `ZoneSuitabilityRuleDetails` | `room_type`, `preferred_cells` |
+| `create_default_config` | `zone_suitability_config` |
+| `create_default_registry` | no arguments |
+| `evaluate_candidate` | `scoring_input`, `registry`, `config`, `context_factory`, `include_details` |
 
 ## API Compatibility
 
 This document targets the current repository source tree, including entries listed as `Unreleased` in `CHANGELOG.md`. Package-wide release/version rules and the current metadata state are documented in [API_GUIDE.md](../API_GUIDE.md#api-versioning-and-compatibility).
+
+| Export | Contract |
+|---|---|
+| `CandidateScoringDetails` | `findings`, `evaluator_results` |
+| `CandidateScoringRequest` | `specification`, `candidate`, `hallway_classifications`, `final_circulation` |
+| `ClearanceCorridorDetails` | `rule_index`, `point_id`, `source_room_id`, `room_name`, `room_type`, `hint_x`, `hint_y`, `direction`, `bounds`, `blocker_point_ids`, `blocker_room_ids`, `is_clear`, `selected_for_score` |
+| `EvaluatorScoreSummary` | `evaluator_key`, `category`, `status`, `raw_score`, `configured_weight`, `normalized_weight`, `contribution`, `threshold`, `passed_threshold` |
+| `validate_scoring_config` | `config`, `registry` |

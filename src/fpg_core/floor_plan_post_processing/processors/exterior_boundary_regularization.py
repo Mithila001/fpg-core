@@ -43,7 +43,7 @@ def _exposed_walls(direction, shapes, tolerance):
                 cuts.update((line.coords[0][0 if horizontal else 1],
                              line.coords[-1][0 if horizontal else 1]))
         ordered = sorted(cuts)
-        for start, end in zip(ordered, ordered[1:], strict=True):
+        for start, end in zip(ordered, ordered[1:], strict=False):
             if end - start <= tolerance:
                 continue
             span = (LineString(((start, segment.position), (end, segment.position))) if horizontal
@@ -59,7 +59,7 @@ def _original_position(shape, direction, midpoint, tolerance):
     horizontal = direction in ("front", "back")
     positions = []
     points = list(shape.exterior.coords)
-    for (x1, y1), (x2, y2) in zip(points, points[1:], strict=True):
+    for (x1, y1), (x2, y2) in zip(points, points[1:], strict=False):
         if horizontal and abs(y1 - y2) <= tolerance and min(x1, x2) - tolerance <= midpoint <= max(x1, x2) + tolerance:
             positions.append(y1)
         elif not horizontal and abs(x1 - x2) <= tolerance and min(y1, y2) - tolerance <= midpoint <= max(y1, y2) + tolerance:
@@ -150,7 +150,9 @@ class ExteriorBoundaryRegularizationProcessor(FloorPlanProcessor):
                     chosen = None
                     for end in range(len(walls), start + 1, -1):
                         group = walls[start:end]
-                        if len(group) < 2 or any(a.end != b.start for a, b in zip(group, group[1:], strict=True)):
+                        if len(group) < 2 or any(
+                            a.end != b.start for a, b in zip(group, group[1:], strict=False)
+                        ):
                             continue
                         positions = [wall.position for wall in group]
                         if max(positions) - min(positions) > threshold + tolerance:

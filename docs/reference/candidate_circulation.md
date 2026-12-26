@@ -275,7 +275,7 @@ and the reason is available in `include_details=True` details.
 ```python
 from fpg_core.candidate_circulation import (
     CandidateCirculationConfig,
-    CandidateCirculationInput,
+    CandidateCirculationRequest,
     HallwayConsolidationConfig,
     RoutingCostProfile,
     refine_candidate_circulation,
@@ -292,7 +292,7 @@ config = CandidateCirculationConfig(
     ),
 )
 execution = refine_candidate_circulation(
-    CandidateCirculationInput(example_candidate, config)
+    CandidateCirculationRequest(example_candidate), config=config
 )
 cleaned = execution.result.candidate
 ```
@@ -311,16 +311,16 @@ Candidate Circulation has no separate warning collection. In ``include_details=T
 
 ## Public Export Inventory
 
-### `fpg_core.candidate_circulation` exports (27)
+### `fpg_core.candidate_circulation` exports (28)
 
 | Export | Kind | Exact contract/value | Coverage |
 |---|---|---|---|
-| `CandidateCirculationConfig` | dataclass/contract | `(costs: 'RoutingCostProfile', route_rules: 'tuple[CirculationRouteRule, ...]', always_traversable_room_types: 'tuple[RoomType, ...]', max_routing_passes: 'int' = 3, hallway_consolidation: 'HallwayConsolidationConfig' = <factory>) -> None` | Reusable routing policy; request-specific grid comes from `CandidateMap`. |
-| `CandidateCirculationDetails` | dataclass/contract | `(circulation_efficiency_score: 'float', routing_pass_count: 'int', grid_node_count: 'int', passes: 'tuple[RoutingPassDetails, ...]', final_hallway_traffic: 'tuple[HallwayTrafficDetails, ...]', removed_hallway_points: 'tuple[RemovedHallwayPointDetails, ...]', hallway_consolidation_attempts: 'tuple[HallwayConsolidationAttemptDetails, ...]') -> None` | `include_details=True`-only route efficiency, hallway traffic, removals, and route-verified consolidation attempts. |
+| `CandidateCirculationConfig` | `costs`, `route_rules`, `always_traversable_room_types`, `max_routing_passes`, `hallway_consolidation` |
+| `CandidateCirculationDetails` | `circulation_efficiency_score`, `routing_pass_count`, `grid_node_count`, `passes`, `final_hallway_traffic`, `removed_hallway_points`, `hallway_consolidation_attempts` |
 | `CandidateCirculationError` | exception | `constructor has no separately inspectable signature` | Base exception for candidate circulation failures. |
 | `CandidateCirculationInput` | dataclass/contract | `(candidate, config, room_relations=None)` | Candidate map, circulation policy and optional prepared relations. |
 | `CandidateCirculationInputError` | exception | `constructor has no separately inspectable signature` | Raised when the circulation input or configuration is invalid. |
-| `CandidateCirculationResult` | dataclass/contract | `(candidate: 'CandidateMap', hallway_classifications: 'tuple[HallwayClassification, ...]' = (), final_circulation: 'FinalCirculation | None' = None) -> None` | Production result with cleaned candidate and retained hallway traffic tags. |
+| `CandidateCirculationResult` | `candidate`, `hallway_classifications`, `final_circulation`, `status`, `outcome_message` |
 | `CirculationPathDetails` | dataclass/contract | `(rule_id, rule_name, traffic_class, destination_selection, allowed_transit_room_types, required_transit_room_types, required_transit_point_keys, importance_weight, source_point_key, source_room_id, source_room_type, destination_point_key, destination_room_id, destination_room_type, nodes, step_count, manhattan_step_count, detour_step_count, turn_count, manhattan_reference_cost, costs, path_efficiency_score, distance_policy=None)` | Production and `include_details=True` resolved route, costs and optional distance policy. |
 | `CirculationTrafficClass` | enum | `PUBLIC='public'; PRIVATE='private'` | Architectural traffic carried by a configured route. |
 | `CirculationPathNotFoundError` | exception | `constructor has no separately inspectable signature` | Raised when a configured route cannot be resolved on the grid. |
@@ -329,20 +329,26 @@ Candidate Circulation has no separate warning collection. In ``include_details=T
 | `GridAlignmentError` | exception | `constructor has no separately inspectable signature` | Raised when a hint point does not align with the configured grid. |
 | `GridNode` | dataclass/contract | `(x_index: 'int', y_index: 'int', x: 'float', y: 'float') -> None` | One grid node used by an orthogonal circulation path. |
 | `HallwayClassification` | dataclass/contract | `(room_id: 'RoomId', hint_index: 'int', traffic_class: 'HallwayTrafficClass') -> None` | Production-safe traffic classification for one retained hallway hint point. |
-| `HallwayConsolidationAttemptDetails` | dataclass/contract | `(point_key: 'str', nearby_point_keys: 'tuple[str, ...]', decision: 'HallwayConsolidationDecision', max_route_cost_increase_ratio: 'float | None') -> None` | `include_details=True` record of one route-verified nearby-hallway removal attempt. |
-| `HallwayConsolidationConfig` | dataclass/contract | `(enabled: 'bool' = True, minimum_separation_grid_steps: 'float' = 2.0, max_route_cost_increase_ratio: 'float' = 0.15) -> None` | Controls conservative removal of redundant nearby hallway hints. |
-| `HallwayConsolidationDecision` | enum | `REMOVED='removed'; KEPT_ROUTE_UNAVAILABLE='kept_route_unavailable'; KEPT_ROUTE_COVERAGE_CHANGED='kept_route_coverage_changed'; KEPT_ROUTE_COST_INCREASE='kept_route_cost_increase'` | `include_details=True` outcome of testing one hallway for consolidation. |
-| `HallwayRemovalReason` | enum | `UNUSED='unused'; CONSOLIDATED='consolidated'` | Why a hallway hint was removed from the production candidate. |
+| `HallwayConsolidationAttemptDetails` | `point_key`, `nearby_point_keys`, `decision`, `max_route_cost_increase_ratio` |
+| `HallwayConsolidationConfig` | `enabled`, `minimum_separation_grid_steps`, `max_route_cost_increase_ratio` |
+| `HallwayConsolidationDecision` | `REMOVED`, `KEPT_ROUTE_UNAVAILABLE`, `KEPT_ROUTE_COVERAGE_CHANGED`, `KEPT_ROUTE_COST_INCREASE` |
+| `HallwayRemovalReason` | `UNUSED`, `CONSOLIDATED` |
 | `HallwayTrafficClass` | enum | `PUBLIC='public'; PRIVATE='private'; MIXED='mixed'; UNCLASSIFIED='unclassified'; UNUSED='unused'` | Traffic role assigned to one hallway hint point. |
-| `HallwayTrafficDetails` | dataclass/contract | `(point_key: 'str', room_id: 'str', hint_index: 'int', x: 'float', y: 'float', public_route_count: 'int', private_route_count: 'int', public_importance_weight: 'float', private_importance_weight: 'float', traffic_class: 'HallwayTrafficClass', removed: 'bool', removal_reason: 'HallwayRemovalReason | None') -> None` | Traffic totals, final role, and optional removal reason for one hallway hint. |
-| `RemovedHallwayPointDetails` | dataclass/contract | `(point_key: 'str', room_id: 'str', hint_index: 'int', x: 'float', y: 'float', reason: 'HallwayRemovalReason') -> None` | Identity, position, and removal reason for one removed hallway hint. |
+| `HallwayTrafficDetails` | `point_key`, `room_id`, `hint_index`, `x`, `y`, `public_route_count`, `private_route_count`, `public_importance_weight`, `private_importance_weight`, `traffic_class`, `removed`, `removal_reason` |
+| `RemovedHallwayPointDetails` | `point_key`, `room_id`, `hint_index`, `x`, `y`, `reason` |
 | `RouteCostBreakdown` | dataclass/contract | `(movement_cost: 'float', perimeter_bias_cost: 'float', turn_cost: 'float', traffic_conflict_cost: 'float', total_cost: 'float') -> None` | Cost components accumulated by one resolved circulation route. |
 | `RouteDistancePolicy` | dataclass/contract | `RouteDistancePolicy(preferred_max_grid_steps, over_limit_score_multiplier)` | Legacy route-length diagnostic policy; current candidate scoring ignores it. |
-| `RoutingCostProfile` | dataclass/contract | `(empty_node_cost: 'float', traversable_hint_node_cost: 'float', turn_cost: 'float', perimeter_bias_max_cost: 'float', traffic_conflict_cost: 'float') -> None` | Routing costs including the multi-pass hallway conflict penalty. |
-| `RoutingPassDetails` | dataclass/contract | `(pass_number: 'int', classifications_changed_from_previous: 'bool', paths: 'tuple[CirculationPathDetails, ...]', hallway_traffic: 'tuple[HallwayTrafficDetails, ...]') -> None` | `include_details=True` snapshot of one routing and hallway-classification pass. |
+| `RoutingCostProfile` | `traffic_conflict_cost` |
+| `RoutingPassDetails` | `pass_number`, `classifications_changed_from_previous`, `paths`, `hallway_traffic` |
 | `TrafficClass` | enum | `PUBLIC='public'; PRIVATE='private'` | Backward-compatible feature-boundary alias of `CirculationTrafficClass`. |
-| `refine_candidate_circulation` | function | `refine_candidate_circulation(circulation_input: 'CandidateCirculationInput', *, include_details: 'bool' = False) -> 'FeatureExecution[CandidateCirculationResult, CandidateCirculationDetails]'` | Resolve routes, classify hallways, remove unused hallway hints, then optionally consolidate nearby redundant hallway hints. |
+| `refine_candidate_circulation` | `request`, `config`, `include_details` |
 
 ## API Compatibility
 
 This document targets the current repository source tree, including entries listed as `Unreleased` in `CHANGELOG.md`. Package-wide release/version rules and the current metadata state are documented in [API_GUIDE.md](../API_GUIDE.md#api-versioning-and-compatibility).
+
+| Export | Contract |
+|---|---|
+| `CandidateCirculationRequest` | `candidate`, `room_relations` |
+| `CandidateCirculationStatus` | `COMPLETED`, `NO_FEASIBLE_CIRCULATION` |
+| `CandidateCirculationConfigurationError` | Public export; see its feature contract above. |

@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from dataclasses import fields, is_dataclass
 from enum import Enum
 from math import isfinite
-from typing import Any
+from typing import Any, get_args, get_type_hints
 
 from .config import BuildableSpaceConfig, FpgCoreConfig, validate_fpg_core_config
 from .config_decode import decode_dataclass
@@ -27,8 +27,30 @@ __all__ = [
 
 
 def decode_configuration_document(model: type, document: object) -> Any:
-    """Decode one typed Core configuration value and reject unknown fields."""
+    """Decode a fully typed config dataclass; reject untyped ``Any`` fields.
+
+    Feature settings stored as ``Any`` need their feature registry decoder to
+    restore enum and settings types without changing meaning.
+    """
+    if _contains_any(model, set()):
+        raise TypeError(
+            f"{model.__name__} has Any-typed settings; use its feature decoder"
+        )
     return decode_dataclass(model, document)
+
+
+def _contains_any(annotation: object, seen: set[type]) -> bool:
+    if annotation is Any:
+        return True
+    if isinstance(annotation, type) and is_dataclass(annotation):
+        if annotation in seen:
+            return False
+        seen.add(annotation)
+        return any(
+            _contains_any(item, seen)
+            for item in get_type_hints(annotation).values()
+        )
+    return any(_contains_any(item, seen) for item in get_args(annotation))
 
 
 def decode_fpg_core_config(

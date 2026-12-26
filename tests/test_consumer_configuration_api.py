@@ -6,6 +6,7 @@ from fpg_core import (
     BuildableSpaceConfig,
     available_requirement_presets,
     configuration_to_document,
+    create_default_fpg_core_config,
     decode_configuration_document,
     decode_fpg_core_config,
     decode_requirement_document,
@@ -22,6 +23,7 @@ from fpg_core.domain import (
     UsableLandConstraints,
     ValidationLimits,
 )
+from fpg_core.floor_plan_solver.profiles import ProfileCatalog
 
 
 def _buildable_space():
@@ -47,6 +49,14 @@ def test_default_documents_are_independent_and_decode_custom_settings():
     assert config.candidate_search.trial_count == 17
 
 
+def test_typed_aggregate_defaults_keep_constraint_settings_immutable():
+    first = create_default_fpg_core_config(_buildable_space())
+    second = create_default_fpg_core_config(_buildable_space())
+    with pytest.raises(TypeError):
+        first.floor_plan_solver.initial.hard_constraints[0].settings["consumer_marker"] = 1
+    assert "consumer_marker" not in second.floor_plan_solver.initial.hard_constraints[0].settings
+
+
 def test_typed_configuration_serialization_round_trips_and_rejects_unknown_fields():
     original = CandidateSearchConfig(trial_count=37, random_seed=123)
     document = configuration_to_document(original)
@@ -54,6 +64,16 @@ def test_typed_configuration_serialization_round_trips_and_rejects_unknown_field
     assert decode_configuration_document(CandidateSearchConfig, document) == original
     with pytest.raises(ValueError, match="Unknown"):
         decode_configuration_document(CandidateSearchConfig, {**document, "extra": 1})
+
+
+def test_mapping_configuration_round_trip_preserves_enum_keys_and_any_settings_are_rejected():
+    original = _buildable_space().active_profile
+    document = configuration_to_document(original)
+    assert decode_configuration_document(SetbackProfile, document) == original
+
+    solver_profiles = create_default_fpg_core_config(_buildable_space()).floor_plan_solver
+    with pytest.raises(TypeError, match="Any-typed settings"):
+        decode_configuration_document(ProfileCatalog, configuration_to_document(solver_profiles))
 
 
 def test_requirement_presets_are_fresh_and_custom_requirements_validate():

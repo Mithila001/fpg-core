@@ -22,6 +22,22 @@ Import the following from `fpg_core.geometry_analysis`:
 
 The API intentionally exposes Shapely geometries: inputs and outputs use the caller's consistent project units, lengths and tolerances use those units, and areas use square units. No unit conversion or validity repair is performed. Invalid inputs and Shapely operation failures propagate to the caller; do not interpret a failure as a zero measurement. The sweep is intended for rectilinear footprints.
 
+## Wall analysis configuration
+
+`analyze_wall_topology(floor_plan, config)` returns the shared
+`PreparedFloorPlan` wall topology used by opening analysis and physical
+quantities. Its `WallAnalysisConfig` fields are:
+
+| Field | Default | Meaning and validation |
+|---|---:|---|
+| `coordinate_scale` | 10 | Integer grid units per project unit for wall matching; must be an integer at least 1. Use the same project-unit conversion as the floor plan's producer. |
+| `tolerance` | `1e-6` | Positive finite project-unit tolerance used when matching wall spans and openings. |
+
+`WallAnalysisError` is a `ValueError` subclass and signals that wall topology
+could not be derived. The helper functions `matching_walls_for_opening` and
+`opening_room_ids_match_wall` provide identity-aware checks against the prepared
+topology; they do not apply opening-generation policy.
+
 ## Usage example
 
 ```python
@@ -34,17 +50,23 @@ voids = detect_voids(footprint)
 
 ## Public export inventory
 
-### `fpg_core.geometry_analysis` exports (21)
+### `fpg_core.geometry_analysis` exports (27)
 
 | Export | Contract |
 | --- | --- |
+| `analyze_wall_topology` | `floor_plan`, `config` |
+| `matching_walls_for_opening` | `opening`, `prepared`, `tolerance` |
+| `opening_room_ids_match_wall` | `opening`, `wall` |
+| `WallAnalysisConfig` | `coordinate_scale`, `tolerance` |
+| `WallAnalysisError` | `ValueError` subclass for topology derivation failure |
 | `WalkingNavigation` | `plan`, `clearance`; `route(source_id, destination_id)`; `route_with_penalties(source_id, destination_id, room_penalties)`; `traversed_room_ids(route)` |
 | `WalkingRoute` | `source_id`, `destination_id`, `distance`, `direct_distance`, `points`, `reason` |
 | `DirectionalExposure` | `exposed_length`, `longest_exposed_segment`, `exposed`, `obstructed`, `obstructing_room_ids`, `full_exposure` |
 | `ExteriorProfile` | `direction`, `segments`, `steps` |
-| `ExteriorWallSegment` | `start`, `end`, `position`, `geometry`, `length` |
+| `ExteriorWallSegment` | `start`, `end`, `position`, `geometry` |
 | `ExteriorWallStep` | `location`, `depth`, `geometry`, `before`, `after` |
 | `exterior_profile` | `footprint`, `direction` |
+| `exterior_profiles` | `footprint`, `directions` |
 | `Recess` | `polygon`, `entrance`, `direction`, `depth`, `sections`, `branch_count` |
 | `RoomShapeMeasurements` | `width`, `height`, `edge_lengths`, `horizontal_widths`, `vertical_widths`, `concave_corners` |
 | `Section` | `polygon`, `width`, `depth`, `level`, `parents`, `direction`, `entrance` |

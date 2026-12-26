@@ -6,7 +6,6 @@ from shapely.geometry import Polygon, box
 from shapely.ops import unary_union
 
 from fpg_core.domain import (
-    ExecutionMode,
     FloorPlan,
     FloorPlanGenerationSpec,
     FloorPlanRoom,
@@ -20,8 +19,10 @@ from fpg_core.domain import (
 from fpg_core.domain import Polygon as RoomPolygon
 from fpg_core.floor_plan_scoring import (
     ENCLOSED_VOIDS_KEY,
+    GEOMETRY_INTEGRITY_KEY,
     INWARD_RECESS_KEY,
-    FloorPlanScoringInput,
+    LIVING_SPACE_QUALITY_KEY,
+    FloorPlanScoringRequest,
     InwardRecessSettings,
     InwardRecessVisualizationData,
     ScoringConfigurationError,
@@ -35,7 +36,7 @@ BRANCHES = "INWARD_RECESS_TOO_MANY_BRANCHES"
 DEFAULT_SETTINGS = InwardRecessSettings()
 
 
-def score(shapes, settings=DEFAULT_SETTINGS, mode=ExecutionMode.DEBUG):
+def score(shapes, settings=DEFAULT_SETTINGS, include_details=True):
     def boundary(shape):
         return RoomPolygon(
             tuple(Point(x, y) for x, y in list(shape.exterior.coords)[:-1])
@@ -54,21 +55,27 @@ def score(shapes, settings=DEFAULT_SETTINGS, mode=ExecutionMode.DEBUG):
         (),
     )
     config = create_default_config()
+    config = replace(
+        config,
+        critical_gates_only=True,
+        evaluators=tuple(
+            replace(rule, settings=settings) if rule.key == INWARD_RECESS_KEY else rule
+            for rule in config.evaluators
+            if rule.key in (
+                GEOMETRY_INTEGRITY_KEY,
+                ENCLOSED_VOIDS_KEY,
+                INWARD_RECESS_KEY,
+                LIVING_SPACE_QUALITY_KEY,
+            )
+        ),
+    )
     execution = score_floor_plan(
-        FloorPlanScoringInput(
+        FloorPlanScoringRequest(
             FloorPlan(boundary(box(0, 0, 300, 300)), rooms),
             specification,
-            replace(
-                config,
-                evaluators=tuple(
-                    replace(rule, settings=settings)
-                    if rule.key == INWARD_RECESS_KEY
-                    else rule
-                    for rule in config.evaluators
-                ),
-            ),
         ),
-        mode=mode,
+        config=config,
+        include_details=include_details,
     )
     return execution
 
@@ -109,7 +116,7 @@ def test_rectangular_ratio_and_critical_contract(width, depth, passes):
     rooms = recess_rooms(width, depth)
     item, (recess,) = recess_result(rooms)
     assert item.passed_threshold == passes
-    assert score(rooms, mode=ExecutionMode.PRODUCTION).result.passed_critical == passes
+    assert score(rooms, include_details=False).result.passed_critical == passes
     assert recess.region.width == width
     assert recess.region.depth == pytest.approx(depth)
     assert recess.region.level == recess.branch_count == 1
@@ -165,10 +172,12 @@ def test_perpendicular_arms_are_measured_within_their_main_recess():
     assert {section.direction for section in arms} == {(-1, 0), (1, 0)}
     assert [(section.depth, section.width) for section in arms] == [(35, 4), (35, 4)]
     assert all(
-        section.parent_indices and section.violation_codes == (RATIO,)
+        section.parent_indices
+        and RATIO in section.violation_codes
+        and "INWARD_RECESS_WIDTH_BELOW_MINIMUM" in section.violation_codes
         for section in arms
     )
-    assert len(item.findings) == 2
+    assert len(item.findings) == 4
 
 
 @pytest.mark.parametrize("max_levels", [1, 2, 3])

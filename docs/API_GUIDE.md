@@ -76,10 +76,8 @@ Features returning `FeatureExecution[TResult, TDetails]` return `result`,
 `include_details` argument controls collection of optional diagnostics and detail
 payloads; it does not change the result type. Candidate Scoring returns its scoring
 result directly and uses the same boolean to control evaluator detail collection.
-
-The V2 promotion changes feature calls that previously accepted `ExecutionMode`:
-pass `include_details=True` to collect diagnostic details, or leave it false for
-the normal result envelope. `ExecutionMetadata` now records that boolean directly.
+`details` is `None` when `include_details=False`; it contains feature-specific
+diagnostics when enabled. `metadata` always records the flag and elapsed time.
 
 Returned failure statuses are normal results and are distinct from raised validation,
 configuration, registry, and processing exceptions. Each feature section identifies
@@ -92,9 +90,10 @@ which mechanism it uses.
 active P-03-A `research-default` profile after room sizing compilation: initial,
 refinement A, and refinement B solver limits are 3, 5, and 4 seconds; opening
 generation is limited to 5 seconds. P-03-A's 20-second initial limit is a consumer
-execution override and is not part of the Core default. The document includes the
-compiled preprocessing, constraint, post-processing, evaluation, opening, and
-ventilation settings. Consumers own orchestration budgets and retries.
+execution override and is not part of the Core default. The authored document
+contains preprocessing, constraint, post-processing, evaluation, opening and
+ventilation settings. `compiled_generation_document()` resolves derived sizing
+and cross-stage values. Consumers own orchestration budgets and retries.
 
 `compiled_generation_document(document)` compiles a fresh copy of an authored
 document, including room sizing and cross-stage dimensional requirements.
@@ -104,10 +103,12 @@ policy is required because it belongs to the consumer. `configuration_to_documen
 and `decode_configuration_document(Model, document)` serialize and decode typed
 dataclass configuration values. Documents use JSON-compatible dictionaries,
 arrays, scalar values, and enum string values; unknown typed fields are rejected.
-Feature-specific configuration decoders remain the preferred way to customize a
-single feature.
+The generic decoder rejects models with `Any`-typed settings because those need
+their feature registry decoder to restore setting types. Feature-specific
+configuration decoders remain the preferred way to customize a single feature.
 
-Core also packages the P-03-A Full and Average room requirement documents.
+Core also packages the P-03-A Full and Average room requirement documents; see
+the [requirement document reference](reference/requirements.md).
 `available_requirement_presets()` returns their names, `requirement_document(name)`
 returns a fresh editable document, and `requirement_preset(name)` returns the
 validated `PreprocessingRequest`. Consumers can edit the document or pass their
@@ -134,6 +135,7 @@ errors instead of being silently replaced.
 | Floor Plan Ventilation | [floor_plan_ventilation.md](reference/floor_plan_ventilation.md) | `prepare_airflow_network` |
 | Geometry Analysis | [geometry_analysis.md](reference/geometry_analysis.md) | `detect_recesses`, `detect_voids`, `WalkingNavigation` |
 | Floor Plan Scoring | [floor_plan_scoring.md](reference/floor_plan_scoring.md) | `score_floor_plan` |
+| Floor Plan Quantities | [floor_plan_quantities.md](reference/floor_plan_quantities.md) | `calculate_quantities` |
 ## Reusable Example Fixtures
 
 Several feature examples below reuse these fully constructed public contracts. Copy
@@ -286,9 +288,9 @@ surfaces; consumers may catch the documented feature-root base class.
 | Feature | Public default/profile | Exact role and important values |
 |---|---|---|
 | Candidate Scoring | `create_default_config()` | enables zone suitability, exterior clearance, circulation quality, spatial occupancy, and functional group purity, each with weight 1.0; spatial distribution is disabled |
-| Floor Plan Solver | `DEFAULT_PROFILES`; three named constants | `initial_generation`: 5 s, optional candidate hints; `refinement_a`: 2 s, required existing plan, position/size tolerance 10; `refinement_b`: 2 s, required existing plan, tolerances 5. All use coordinate scale 1, enforce `hallway_shared_wall` with a maximum shared wall of 12 project units, and enable the configurable bathroom hallway sharing rule (one unrestricted side plus 10 project units across other sides); all enabled soft constraints default to weight 1 and contribute one 0..100 penalty each |
-| Post-Processing | `INITIAL_GENERATION_PROFILE` | order: placeholder removal, grid snap, problem-driven wall extension, hallway merge, rectilinear simplification; tolerance `1e-6`, grid 1, rejects existing openings |
-| Openings | `DEFAULT_OPENING_CONFIG` / `DEFAULT_OPENING_PROFILE` | name `default_openings`; features `interior_doors`, `exterior_doors`, `windows`; mandatory main and secondary entrances and room access; room-specific window and interior door policies; connection limits; 10 s, one worker, seed 0 |
+| Floor Plan Solver | `DEFAULT_PROFILES`; three named constants | packaged generation defaults: `initial_generation` 3 s, `refinement_a` 5 s, `refinement_b` 4 s; initial uses optional candidate hints, refinements require an existing plan. All use coordinate scale 1 and have the configured hard/soft rules documented in the [solver reference](reference/floor_plan_solver.md). |
+| Post-Processing | `INITIAL_GENERATION_PROFILE` | packaged processor order, numeric tolerance/grid, room-type policies and opening rejection behavior are documented in the [post-processing reference](reference/floor_plan_post_processing.md). |
+| Openings | `DEFAULT_OPENING_CONFIG` / `DEFAULT_OPENING_PROFILE` | packaged name `ma1-openings-v2`; features `interior_doors`, `exterior_doors`, `windows`; room access, entrance, connection and placement policies; 5 s, one worker, seed 0 |
 | Floor Plan Scoring | `DEFAULT_FLOOR_PLAN_SCORING_CONFIG` / `DEFAULT_SCORING_PROFILE` | critical group: geometry integrity, enclosed voids, inward recess, each threshold 100; functional group: room size consistency, room relationship quality, floor traffic quality, living room balance, and bedroom quality. Natural ventilation is registered but remains opt-in; see the [scoring reference](reference/floor_plan_scoring.md#natural-ventilation-evaluator) |
 
 Buildable Land, Usable Land, Preprocessing, Candidate Search, and Candidate
@@ -315,9 +317,18 @@ package defaults, not building-code recommendations.
 | `create_default_profile()` | `create_default_config()` | returns the same floor-plan scoring config |
 
 These names are active compatibility exports; source does not mark them deprecated.
-The current migration-relevant breaking change is the floor-plan solver request field
-rename from `profile=` to `config=`. The serialized/result field
-`FloorPlanSolveResult.profile_name` remains unchanged.
+The principal migration changes recorded for 0.3.0 are:
+
+| Previous use | Current use |
+|---|---|
+| Feature calls with `ExecutionMode` | Pass `include_details=True` to collect details; metadata records that boolean. |
+| `FloorPlanSolveRequest(profile=...)` | Use `FloorPlanSolveRequest(..., config=...)`; `FloorPlanSolveResult.profile_name` remains. |
+| Post-processing coupled to solver config | Supply the shared generation specification and independent post-processing config. |
+| Named legacy exposure constraint settings | Use the generic exposure constraint with explicit `rules`; retired keys/settings are rejected. |
+| Consumer-owned saved profiles assumed to load in Core | Core exposes typed configs and documents, not saved-profile migration or persistence. Validate/recreate consumer-owned profiles against current public contracts. |
+
+See the feature contract for exact inputs and errors before changing saved
+consumer configuration. Core does not automatically migrate consumer profiles.
 
 ## Consumer Integration Checklist
 

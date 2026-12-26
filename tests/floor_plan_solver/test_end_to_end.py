@@ -5,7 +5,6 @@ from dataclasses import replace
 import pytest
 
 from fpg_core.domain import (
-    ExecutionMode,
     FloorPlanGenerationSpec,
     FloorSpec,
     RoomSizeSpec,
@@ -20,6 +19,7 @@ from fpg_core.floor_plan_solver.api import (
     SolverDiagnostics,
     generate_floor_plan,
 )
+from fpg_core.floor_plan_solver.exceptions import InvalidSpecificationError
 
 
 def _profile() -> GenerationProfile:
@@ -39,18 +39,20 @@ def _profile() -> GenerationProfile:
 def test_production_and_debug_execution(
     generation_spec: FloorPlanGenerationSpec,
 ) -> None:
-    request = FloorPlanSolveRequest(generation_spec, _profile())
+    request = FloorPlanSolveRequest(generation_spec)
+    config = _profile()
 
-    production = generate_floor_plan(request)
+    production = generate_floor_plan(request, config=config)
     explicit_production = generate_floor_plan(
         request,
-        mode=ExecutionMode.PRODUCTION,
+        config=config,
+        include_details=False,
     )
-    debug = generate_floor_plan(request, mode=ExecutionMode.DEBUG)
+    debug = generate_floor_plan(request, config=config, include_details=True)
 
     assert production.result.solved
     assert production.details is None
-    assert production.metadata.mode is ExecutionMode.PRODUCTION
+    assert production.metadata.include_details is False
     assert explicit_production.result.status is production.result.status
     assert explicit_production.details is None
     assert debug.result.status is production.result.status
@@ -58,7 +60,7 @@ def test_production_and_debug_execution(
     assert isinstance(debug.details, SolverDiagnostics)
     assert debug.details.first_feasible_seconds is not None
     assert 0 <= debug.details.first_feasible_seconds <= debug.details.wall_time_seconds
-    assert debug.metadata.mode is ExecutionMode.DEBUG
+    assert debug.metadata.include_details is True
     assert debug.metadata.duration_seconds >= 0
 
 
@@ -71,20 +73,20 @@ def test_infeasible_status_is_returned(
     )
     request = FloorPlanSolveRequest(
         replace(generation_spec, floor=FloorSpec(10, 10), rooms=rooms),
-        _profile(),
     )
 
-    execution = generate_floor_plan(request)
+    execution = generate_floor_plan(request, config=_profile())
 
     assert not execution.result.solved
     assert execution.result.floor_plan is None
 
 
 def test_invalid_mode_is_rejected(generation_spec: FloorPlanGenerationSpec) -> None:
-    with pytest.raises(TypeError, match="ExecutionMode"):
+    with pytest.raises(InvalidSpecificationError, match="include_details"):
         generate_floor_plan(
-            FloorPlanSolveRequest(generation_spec, _profile()),
-            mode="debug",  # type: ignore[arg-type]
+            FloorPlanSolveRequest(generation_spec),
+            config=_profile(),
+            include_details="debug",  # type: ignore[arg-type]
         )
 
 
@@ -101,8 +103,9 @@ def test_custom_profiles_control_bathroom_hallway_rule() -> None:
         floor=FloorSpec(30, 30), rooms=(bathroom,), room_relations=()
     )
     execution = generate_floor_plan(
-        FloorPlanSolveRequest(specification, _profile()),
-        mode=ExecutionMode.DEBUG,
+        FloorPlanSolveRequest(specification),
+        config=_profile(),
+        include_details=True,
     )
 
     assert execution.result.solved
@@ -127,7 +130,7 @@ def test_hallway_minimum_in_project_units_at_nondefault_scale() -> None:
         floor=FloorSpec(20, 20), rooms=(room,), room_relations=()
     )
     config = replace(_profile(), preparation=PreparationConfig(coordinate_scale=10))
-    solved = generate_floor_plan(FloorPlanSolveRequest(spec, config))
+    solved = generate_floor_plan(FloorPlanSolveRequest(spec), config=config)
     assert solved.result.solved
     assert solved.result.floor_plan is not None
     points = solved.result.floor_plan.rooms[0].boundary.points
@@ -140,4 +143,4 @@ def test_hallway_minimum_in_project_units_at_nondefault_scale() -> None:
         ),
     )
     with pytest.raises(InvalidProfileError, match="at least 10"):
-        generate_floor_plan(FloorPlanSolveRequest(spec, invalid))
+        generate_floor_plan(FloorPlanSolveRequest(spec), config=invalid)

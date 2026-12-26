@@ -6,7 +6,7 @@ Read the [project introduction](../README.md) and [development setup](developmen
 
 ## Integrate Core
 
-The [consumer guide](API_GUIDE.md) explains imports, units, execution and reusable examples. The [feature reference](reference/README.md) covers each public operation; [shared contracts](reference/shared_contracts.md) covers domain types and exports.
+The [consumer guide](API_GUIDE.md) explains imports, units, execution and reusable examples. The [feature reference](reference/README.md) covers each public operation; the [configuration catalog](reference/configuration.md) indexes configuration fields; [shared contracts](reference/shared_contracts.md) covers domain types and exports.
 
 ## Understand the pipeline
 

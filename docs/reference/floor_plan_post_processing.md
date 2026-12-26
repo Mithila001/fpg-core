@@ -77,7 +77,7 @@ Post-processing does not inherit or revalidate solver constraints.
   short intermediate wall threshold and preferred local cluster step count.
   Recess discovery is independent of required classification. `max_recess_ratio=0`
   includes all detected positive-depth recesses in discovery; `required_recess_ratio=1`
-  sets the Core required depth/width threshold (MA1 uses 0.75). The nesting/branching
+  sets the required depth/width threshold (default 1.0). The nesting/branching
   threshold remains 1. `repair_optional_recesses=False` leaves acceptable recesses
   unfilled; enabling it permits optional improvement after required attempts.
   Minimum pocket area is 1 square unit.
@@ -177,17 +177,14 @@ Severe rollback failure also returns failure. A non-`include_details` mode raise
 ```python
 from fpg_core.floor_plan_post_processing import (
     INITIAL_GENERATION_PROFILE,
-    PipelineStatus,
     PostProcessingRequest,
+    PipelineStatus,
     post_process_floor_plan,
 )
 
 execution = post_process_floor_plan(
-    PostProcessingRequest(
-        floor_plan=example_floor_plan,
-        config=INITIAL_GENERATION_PROFILE,
-        specification=example_specification,
-    )
+    PostProcessingRequest(example_floor_plan, example_specification),
+    config=INITIAL_GENERATION_PROFILE,
 )
 if execution.result.status is not PipelineStatus.SUCCESS:
     raise RuntimeError(execution.result.failure)
@@ -199,8 +196,9 @@ used by its final successful solve or refinement.
 
 ## Important behavioral notes
 
-The supplied `FloorPlan` is the mutable working object; successful changes are
-observable through the original object. A failing processor restores its snapshot.
+The operation works on a copy of the supplied `FloorPlan`; successful changes are
+observable through `execution.result.floor_plan`. A failing processor restores its
+working snapshot and does not mutate the caller's plan.
 Run geometry-changing profiles before openings unless the profile explicitly permits
 and preserves existing openings.
 
@@ -211,44 +209,49 @@ Post-processing uses structured processor outcomes rather than a separate warnin
 
 ## Public Export Inventory
 
-### `fpg_core.floor_plan_post_processing` exports (32)
+### `fpg_core.floor_plan_post_processing` exports (34)
 
 | Export | Kind | Exact contract/value | Coverage |
 |---|---|---|---|
-| `ExteriorStepPolicy` | dataclass/contract | `direction, minimum_depth, minimum_segment_length, preferred_max_steps` | Directional exterior consistency thresholds. |
-| `RepairDiagnostic` | dataclass/contract | `kind, room_id, bounds, detail, geometry, associated_room_ids, shared_walls, metrics` | Debug repair finding or candidate. |
+| `ExteriorStepPolicy` | `direction`, `minimum_depth`, `minimum_segment_length`, `preferred_max_steps` |
+| `RepairDiagnostic` | `kind`, `room_id`, `bounds`, `detail`, `geometry`, `associated_room_ids`, `shared_walls`, `metrics` |
 | `ConfigurationError` | exception | `constructor has no separately inspectable signature` | Documented in the corresponding feature/shared section. |
-| `FloorPlanPostProcessingConfig` | dataclass/contract | `(name: 'str', processors: 'tuple[ProcessorUse, ...]', numeric: 'NumericPolicy' = <factory>, reject_existing_openings: 'bool' = True) -> None` | Complete reusable configuration for floor-plan post-processing. |
+| `FloorPlanPostProcessingConfig` | `name`, `processors`, `numeric`, `reject_existing_openings` |
 | `FloorPlanProcessor` | class/interface/registry | `()` | Documented in the corresponding feature/shared section. |
-| `GridSnapConfig` | dataclass/contract | `(grid_size: 'float \| None' = None) -> None` | GridSnapConfig(grid_size: 'float \| None' = None) |
-| `HallwayMergeConfig` | dataclass/contract | `(minimum_shared_wall: 'float' = 10.0) -> None` | HallwayMergeConfig(minimum_shared_wall: 'float' = 10.0) |
+| `GridSnapConfig` | `grid_size` |
+| `HallwayMergeConfig` | `minimum_shared_wall` |
 | `INITIAL_GENERATION_PROFILE` | dataclass/contract | `constructor has no separately inspectable signature` | Complete reusable configuration for floor-plan post-processing. |
-| `NumericPolicy` | dataclass/contract | `(tolerance: 'float' = 1e-06, grid_size: 'float' = 1.0) -> None` | Numerical tolerances and grid settings used by the pipeline. |
-| `PipelineStatus` | enum | `SUCCESS='success'; FAILED='failed'` | Documented in the corresponding feature/shared section. |
-| `PlaceholderRemovalConfig` | dataclass/contract | `() -> None` | PlaceholderRemovalConfig() |
-| `PostProcessingContext` | dataclass/contract | `(include_details: 'bool', specification: 'FloorPlanGenerationSpec \| None', floor_boundary: 'Polygon', numeric: 'NumericPolicy', profile_name: 'str') -> None` | Processor execution context. |
-| `PostProcessingDetails` | dataclass/contract | `(executions: 'tuple[ProcessorExecution, ...]') -> None` | PostProcessingDetails(executions: 'tuple[ProcessorExecution, ...]') |
+| `NumericPolicy` | `tolerance`, `grid_size` |
+| `PipelineStatus` | `SUCCESS`, `FAILED` |
+| `PlaceholderRemovalConfig` | no fields |
+| `PostProcessingContext` | `include_details`, `specification`, `floor_boundary`, `numeric`, `profile_name` |
+| `PostProcessingDetails` | `executions` |
 | `PostProcessingError` | exception | `constructor has no separately inspectable signature` | Base error for the standalone post-processing component. |
 | `PostProcessingExecution` | constant/type alias | `_GenericAlias instance` | Documented in the corresponding feature/shared section. |
 | `PostProcessingProfile` | dataclass/contract | `(name: 'str', processors: 'tuple[ProcessorUse, ...]', numeric: 'NumericPolicy' = <factory>, reject_existing_openings: 'bool' = True) -> None` | Complete reusable configuration for floor-plan post-processing. |
-| `PostProcessingRequest` | dataclass/contract | `(floor_plan: 'FloorPlan', config: 'FloorPlanPostProcessingConfig', specification: 'FloorPlanGenerationSpec \| None' = None) -> None` | Processing input for one post-processing execution. |
-| `PostProcessingResult` | dataclass/contract | `(status: 'PipelineStatus', floor_plan: 'FloorPlan', failure: 'ProcessingFailure \| None' = None) -> None` | PostProcessingResult(status: 'PipelineStatus', floor_plan: 'FloorPlan', failure: 'ProcessingFailure \| None' = None) |
-| `ProcessingFailure` | dataclass/contract | `(code: 'str', message: 'str', processor_id: 'str \| None' = None) -> None` | ProcessingFailure(code: 'str', message: 'str', processor_id: 'str \| None' = None) |
+| `PostProcessingRequest` | `floor_plan`, `specification` |
+| `PostProcessingResult` | `status`, `floor_plan`, `failure` |
+| `ProcessingFailure` | `code`, `message`, `processor_id` |
 | `ProcessorError` | exception | `constructor has no separately inspectable signature` | Documented in the corresponding feature/shared section. |
-| `ProcessorExecution` | dataclass/contract | `(processor_id: 'str', status: 'ProcessorStatus', duration_ms: 'float', rolled_back: 'bool' = False, outcome: 'ProcessorOutcome \| None' = None, failure: 'ProcessingFailure \| None' = None) -> None` | ProcessorExecution(processor_id: 'str', status: 'ProcessorStatus', duration_ms: 'float', rolled_back: 'bool' = False, outcome: 'ProcessorOutcome \| None' = None, failure: 'ProcessingFailure \| None' = None) |
-| `ProcessorOutcome` | dataclass/contract | `status, message, affected_room_ids, identity_redirects, metrics, diagnostics` | See feature contract above. |
+| `ProcessorExecution` | `processor_id`, `status`, `duration_ms`, `rolled_back`, `outcome`, `failure`, `floor_plan_snapshot` |
+| `ProcessorOutcome` | `status`, `message`, `affected_room_ids`, `identity_redirects`, `metrics`, `diagnostics` |
 | `ProcessorRegistry` | class/interface/registry | `(processors: 'Iterable[FloorPlanProcessor]' = ()) -> 'None'` | Documented in the corresponding feature/shared section. |
-| `ProcessorStatus` | enum | `CHANGED='changed'; NO_CHANGE='no_change'; NOT_APPLICABLE='not_applicable'; FAILED='failed'; SKIPPED='skipped'` | Documented in the corresponding feature/shared section. |
-| `ProcessorUse` | dataclass/contract | `(processor_id: 'str', config: 'object', required: 'bool' = False, validate_after: 'bool' = False) -> None` | Configuration for one processor in the ordered pipeline. |
-| `RectilinearSimplificationConfig` | dataclass/contract | `() -> None` | RectilinearSimplificationConfig() |
+| `ProcessorStatus` | `CHANGED`, `NO_CHANGE`, `NOT_APPLICABLE`, `FAILED`, `SKIPPED` |
+| `ProcessorUse` | `processor_id`, `config`, `required`, `validate_after` |
+| `RectilinearSimplificationConfig` | no fields |
 | `RollbackError` | exception | `constructor has no separately inspectable signature` | Documented in the corresponding feature/shared section. |
 | `ValidationError` | exception | `constructor has no separately inspectable signature` | Documented in the corresponding feature/shared section. |
-| `VerandaExpansionConfig` | dataclass/contract | `enabled, max_area_excess, max_width_excess` | Veranda expansion settings; see Configuration above. |
-| `WallExtensionConfig` | dataclass/contract | `rules, exterior_steps, max_recess_ratio, max_recess_levels, min_pocket_area, min_contact_length, min_residual_edge, min_extension_width, min_extension_depth, hallway_min_extension_width, hallway_min_extension_depth, max_area_excess, max_width_excess, max_iterations, max_candidate_evaluations, transformation_version, max_extensions_per_room, max_relative_area_growth, max_partial_depth_to_width, min_partial_wall_coverage, max_central_depth_fraction, hallway_max_widening_width, hallway_max_widening_depth, max_round_candidate_evaluations, micro_repair_max_depth, micro_repair_max_relative_area, required_recess_ratio, repair_optional_recesses` | Defaults and semantics are described in Configuration above. |
-| `WallExtensionRule` | dataclass/contract | `room_type, max_distance, flexibility` | See feature contract above. |
-| `create_default_registry` | function | `create_default_registry() -> 'ProcessorRegistry'` | Documented in the corresponding feature/shared section. |
-| `post_process_floor_plan` | function | `post_process_floor_plan(request: 'PostProcessingRequest', *, registry: 'ProcessorRegistry \| None' = None, include_details: 'bool' = False) -> 'PostProcessingExecution'` | Run one configured post-processing pipeline on a typed floor plan. |
+| `VerandaExpansionConfig` | `enabled`, `max_area_excess`, `max_width_excess`, `min_expansion_width` |
+| `WallExtensionConfig` | `rules`, `exterior_steps`, `max_recess_ratio`, `max_recess_levels`, `min_pocket_area`, `min_contact_length`, `min_residual_edge`, `min_extension_width`, `min_extension_depth`, `hallway_min_extension_width`, `hallway_min_extension_depth`, `max_area_excess`, `max_width_excess`, `max_iterations`, `max_candidate_evaluations`, `transformation_version`, `max_extensions_per_room`, `max_relative_area_growth`, `max_partial_depth_to_width`, `min_partial_wall_coverage`, `max_central_depth_fraction`, `hallway_max_widening_width`, `hallway_max_widening_depth`, `max_round_candidate_evaluations`, `micro_repair_max_depth`, `micro_repair_max_relative_area`, `required_recess_ratio`, `repair_optional_recesses` |
+| `WallExtensionRule` | `room_type`, `max_distance`, `flexibility` |
+| `create_default_registry` | no arguments |
+| `post_process_floor_plan` | `request`, `config`, `registry`, `include_details` |
 
 ## API Compatibility
 
 This document targets the current repository source tree, including entries listed as `Unreleased` in `CHANGELOG.md`. Package-wide release/version rules and the current metadata state are documented in [API_GUIDE.md](../API_GUIDE.md#api-versioning-and-compatibility).
+
+| Export | Contract |
+|---|---|
+| `ExteriorBoundaryRegularizationConfig` | `maximum_front_offset`, `maximum_other_offset`, `general_max_shrinkage`, `general_max_expansion`, `hallway_max_shrinkage`, `hallway_max_expansion`, `veranda_max_shrinkage`, `veranda_max_expansion` |
+| `decode_post_processing_profile` | `document` |

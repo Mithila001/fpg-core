@@ -6,18 +6,19 @@
 
 Validates and normalizes one convex parcel with one entry-road attachment, classifies
 its sides relative to that road, applies setbacks, and returns the legal/build-policy
-envelope. Processing data and reusable policy are separated in `BuildableLandInput`.
+envelope. Processing data and reusable policy are separated between
+`BuildableLandRequest` and `BuildableLandConfig`.
 
 ## Public API
 
 ```python
 calculate_buildable_land(
-    buildable_input: BuildableLandInput,
-    *, include_details: bool = False,
+    request: BuildableLandRequest,
+    *, config: BuildableLandConfig, include_details: bool = False,
 ) -> FeatureExecution[BuildableLandResult, BuildableLandDetails]
 ```
 
-Import `BuildableLandInput`, `BuildableLandConfig`, result/detail contracts,
+Import `BuildableLandRequest`, `BuildableLandConfig`, result/detail contracts,
 `BuildableLandError`, and the operation from `fpg_core.buildable_land`. Shared land
 contracts and `include_details` come from `fpg_core.domain`.
 
@@ -32,7 +33,7 @@ contracts and `include_details` come from `fpg_core.domain`.
   `boundary_edge_index` refers to the original boundary edge; its `road_type` must
   exist in the active profile's adjustments. Current `RoadRole` supports
   `MAIN_ENTRY`.
-- `BuildableLandInput(request, config)` requires exact
+- `BuildableLandRequest(request)` requires exact
   `BuildableSpaceRequestData` and `BuildableLandConfig` instances.
 - `SetbackProfile` contains `name`, `status`, `description`, calculation mode,
   `base_setbacks: Mapping[LandSide, int]`, and nested road adjustments. Current
@@ -75,7 +76,7 @@ failure. Road edge indexes must be in `0..vertex_count-1`.
 ```python
 from fpg_core.buildable_land import (
     BuildableLandConfig,
-    BuildableLandInput,
+    BuildableLandRequest,
     calculate_buildable_land,
 )
 from fpg_core.domain import (
@@ -108,7 +109,8 @@ request = BuildableSpaceRequestData(
     roads=(RoadAttachment(0, RoadRole.MAIN_ENTRY, RoadType.MAIN_ROAD),),
 )
 execution = calculate_buildable_land(
-    BuildableLandInput(request=request, config=config),
+    BuildableLandRequest(request),
+    config=config,
     include_details=True,
 )
 buildable_land = execution.result.buildable_land
@@ -128,17 +130,25 @@ This feature has no separate production warning collection. Invalid or unusable 
 
 ## Public Export Inventory
 
-### `fpg_core.buildable_land` exports (6)
+### `fpg_core.buildable_land` exports (10)
 
 | Export | Kind | Exact contract/value | Coverage |
 |---|---|---|---|
-| `BuildableLandConfig` | dataclass/contract | `(setback_profile: 'SetbackProfile', validation_limits: 'ValidationLimits') -> None` | Reusable validation and setback policy for buildable-land calculation. |
-| `BuildableLandDetails` | dataclass/contract | `(edge_classifications: 'tuple[EdgeClassification, ...]') -> None` | `include_details=True`-only land-side classification information. |
+| `BuildableLandConfig` | `setback_profile`, `validation_limits` |
+| `BuildableLandDetails` | `edge_classifications` |
 | `BuildableLandError` | exception | `(code: 'BuildableSpaceErrorCode', message: 'str', *, details: 'dict[str, object] \| None' = None) -> 'None'` | Documented in the corresponding feature/shared section. |
-| `BuildableLandInput` | dataclass/contract | `(request: 'BuildableSpaceRequestData', config: 'BuildableLandConfig') -> None` | Request-specific land data plus reusable buildable-land configuration. |
-| `BuildableLandResult` | dataclass/contract | `(buildable_land: 'BuildableLand', normalized_land: 'NormalizedLand') -> None` | Production output required by later land-processing stages. |
-| `calculate_buildable_land` | function | `calculate_buildable_land(buildable_input: 'BuildableLandInput', *, include_details: 'bool' = False) -> 'FeatureExecution[BuildableLandResult, BuildableLandDetails]'` | Validate a land request, apply setbacks, and calculate buildable land. |
+| `BuildableLandRequest` | dataclass/contract | `(request: 'BuildableSpaceRequestData') -> None` | Request-specific land data. |
+| `BuildableLandResult` | `buildable_land`, `normalized_land`, `status`, `outcome_message` |
+| `calculate_buildable_land` | `request`, `config`, `include_details` |
 
 ## API Compatibility
 
 This document targets the current repository source tree, including entries listed as `Unreleased` in `CHANGELOG.md`. Package-wide release/version rules and the current metadata state are documented in [API_GUIDE.md](../API_GUIDE.md#api-versioning-and-compatibility).
+
+| Export | Contract |
+|---|---|
+| `BuildableLandRequest` | `request` |
+| `BuildableLandStatus` | `COMPLETED`, `NO_BUILDABLE_LAND` |
+| `BuildableLandConfigurationError` | Public export; see its feature contract above. |
+| `BuildableLandExecutionError` | Public export; see its feature contract above. |
+| `BuildableLandInputError` | Public export; see its feature contract above. |

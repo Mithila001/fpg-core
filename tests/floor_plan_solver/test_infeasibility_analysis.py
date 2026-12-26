@@ -16,9 +16,9 @@ from fpg_core.domain import (
 )
 from fpg_core.floor_plan_solver import (
     INITIAL_GENERATION_PROFILE,
-    FloorPlanSolveRequest,
     FloorPlanSolver,
     FloorPlanSolverConfig,
+    FloorPlanSolveRequest,
     HardConstraintUse,
     PreparationConfig,
     RoomPlacementHint,
@@ -65,37 +65,37 @@ def test_joint_conflict_and_normal_model_has_no_assumptions():
     ]})
     relation = HardConstraintUse("room_relations", {"minimum_overlap": 10})
     irrelevant = HardConstraintUse("minimum_coverage", {"ratio": 0})
-    request = FloorPlanSolveRequest(spec, config(boundary, relation, irrelevant))
+    request = FloorPlanSolveRequest(spec)
+    solver_config = config(boundary, relation, irrelevant)
     registry = FloorPlanSolver().registry
-    built = build_model(prepare_problem(request), request.config, registry)
+    built = build_model(prepare_problem(request, solver_config), solver_config, registry)
     assert not built.context.model.Proto().assumptions
-    assert generate_floor_plan(request).result.status is SolverStatus.INFEASIBLE
+    assert generate_floor_plan(request, config=solver_config).result.status is SolverStatus.INFEASIBLE
 
-    result = analyze_infeasibility(request)
+    result = analyze_infeasibility(request, config=solver_config)
     assert result.status is SolverStatus.INFEASIBLE
     assert {"boundary_placement", "room_relations"} <= set(result.conflicting_constraints)
     assert not result.always_enforced_constraints
     for use in (boundary, relation):
         assert generate_floor_plan(
-            replace(request, config=config(use))
+            request, config=config(use)
         ).result.solved
 
 
 def test_structural_infeasibility_is_not_blame_assigned():
-    request = FloorPlanSolveRequest(
-        simple_spec(10, 10),
-        config(HardConstraintUse("minimum_coverage", {"ratio": 0})),
+    request = FloorPlanSolveRequest(simple_spec(10, 10))
+    result = analyze_infeasibility(
+        request, config=config(HardConstraintUse("minimum_coverage", {"ratio": 0}))
     )
-    result = analyze_infeasibility(request)
     assert result.status is SolverStatus.INFEASIBLE
     assert result.conflicting_constraints == ()
 
 
 def test_coverage_conflict():
-    request = FloorPlanSolveRequest(
-        simple_spec(), config(HardConstraintUse("minimum_coverage", {"ratio": 0.9}))
+    request = FloorPlanSolveRequest(simple_spec())
+    result = analyze_infeasibility(
+        request, config=config(HardConstraintUse("minimum_coverage", {"ratio": 0.9}))
     )
-    result = analyze_infeasibility(request)
     assert result.status is SolverStatus.INFEASIBLE
     assert result.conflicting_constraints == ("minimum_coverage",)
 
@@ -117,7 +117,9 @@ def test_unknown_is_not_a_conflict_report(monkeypatch):
             raise AssertionError("No proof was returned")
 
     monkeypatch.setattr(cp_model, "CpSolver", TimedOut)
-    result = analyze_infeasibility(FloorPlanSolveRequest(simple_spec(), config()))
+    result = analyze_infeasibility(
+        FloorPlanSolveRequest(simple_spec()), config=config()
+    )
     assert result.status is SolverStatus.UNKNOWN
     assert not result.conflicting_constraints
 
@@ -130,8 +132,10 @@ def test_uninstrumented_custom_rule_is_reported_as_always_enforced():
             context.model.AddBoolOr([])
 
     registry = FloorPlanSolver().registry.register_hard(Uninstrumented())
-    request = FloorPlanSolveRequest(simple_spec(), config(HardConstraintUse("custom")))
-    result = analyze_infeasibility(request, registry=registry)
+    request = FloorPlanSolveRequest(simple_spec())
+    result = analyze_infeasibility(
+        request, config=config(HardConstraintUse("custom")), registry=registry
+    )
     assert result.status is SolverStatus.INFEASIBLE
     assert result.always_enforced_constraints == ("custom",)
     assert result.assumed_constraints == result.conflicting_constraints == ()
@@ -154,17 +158,17 @@ def fixed_request(*uses):
         source=SeedSource.CANDIDATE_HINTS, require_source=True,
         apply_hints=False, position_tolerance=0, size_tolerance=0,
     ))
-    return FloorPlanSolveRequest(spec, profile, hints)
+    return FloorPlanSolveRequest(spec, hints), profile
 
 
 @pytest.mark.parametrize("use", INITIAL_GENERATION_PROFILE.hard_constraints, ids=lambda use: use.key)
 def test_default_hard_group_preserves_feasibility(use):
-    request = fixed_request(use)
-    assert generate_floor_plan(replace(request, config=replace(
-        request.config, hard_constraints=()
-    ))).result.solved
-    ordinary = generate_floor_plan(request).result
-    diagnostic = analyze_infeasibility(request)
+    request, solver_config = fixed_request(use)
+    assert generate_floor_plan(
+        request, config=replace(solver_config, hard_constraints=())
+    ).result.solved
+    ordinary = generate_floor_plan(request, config=solver_config).result
+    diagnostic = analyze_infeasibility(request, config=solver_config)
     assert diagnostic.assumed_constraints == (use.key,)
     assert diagnostic.status in (SolverStatus.OPTIMAL, SolverStatus.INFEASIBLE)
     assert diagnostic.status.has_solution == ordinary.solved
@@ -173,14 +177,14 @@ def test_default_hard_group_preserves_feasibility(use):
 
 
 def test_returned_core_is_sufficient_with_shared_geometry_helpers():
-    request = fixed_request(*INITIAL_GENERATION_PROFILE.hard_constraints)
-    diagnostic = analyze_infeasibility(request)
+    request, solver_config = fixed_request(*INITIAL_GENERATION_PROFILE.hard_constraints)
+    diagnostic = analyze_infeasibility(request, config=solver_config)
     assert diagnostic.status is SolverStatus.INFEASIBLE
     assert diagnostic.conflicting_constraints
     selected = set(diagnostic.conflicting_constraints)
-    subset = replace(request.config, hard_constraints=tuple(
-        use for use in request.config.hard_constraints if use.key in selected
+    subset = replace(solver_config, hard_constraints=tuple(
+        use for use in solver_config.hard_constraints if use.key in selected
     ))
     assert generate_floor_plan(
-        replace(request, config=subset)
+        request, config=subset
     ).result.status is SolverStatus.INFEASIBLE

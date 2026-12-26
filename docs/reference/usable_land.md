@@ -15,15 +15,15 @@ buildable polygon.
 from fpg_core.usable_land import UsableLandError, find_usable_land
 
 find_usable_land(
-    usable_input: UsableLandInput,
-    *, include_details: bool = False,
+    request: UsableLandRequest,
+    *, config: UsableLandConfig, include_details: bool = False,
 ) -> FeatureExecution[UsableLand, UsableLandDetails]
 ```
 
 ## Inputs
 
-- `UsableLandInput(buildable_land, land, config)` requires a `BuildableLand`, its
-  corresponding `NormalizedLand`, and `UsableLandConfig`.
+- `UsableLandRequest(buildable_land, land)` requires a `BuildableLand` and its
+  corresponding `NormalizedLand`; `UsableLandConfig` is supplied separately.
 - `UsableLandConfig(minimum_width, minimum_length, search_resolution,
   maximum_sweep_lines)` requires positive integers. Distances use project units.
   `UsableLandConfig.from_constraints(UsableLandConstraints(minimum_width,
@@ -67,14 +67,14 @@ First run the complete [Buildable Land example](buildable_land.md#usage-example)
 to define `buildable_land` and `normalized_land` for the same road-aligned parcel.
 
 ```python
-from fpg_core.usable_land import UsableLandConfig, UsableLandInput, find_usable_land
+from fpg_core.usable_land import UsableLandConfig, UsableLandRequest, find_usable_land
 
 execution = find_usable_land(
-    UsableLandInput(
+    UsableLandRequest(
         buildable_land=buildable_land,
         land=normalized_land,
-        config=UsableLandConfig(30, 40, 1, 1000),
     ),
+    config=UsableLandConfig(30, 40, 1, 1000),
     include_details=True,
 )
 usable = execution.result
@@ -92,16 +92,22 @@ This feature has no separate warning channel. Search-limit and no-solution cases
 
 ## Public Export Inventory
 
-### `fpg_core.usable_land` exports (5)
+### `fpg_core.usable_land` exports (10)
 
 | Export | Kind | Exact contract/value | Coverage |
 |---|---|---|---|
-| `UsableLandConfig` | dataclass/contract | `(minimum_width: 'int', minimum_length: 'int', search_resolution: 'int', maximum_sweep_lines: 'int') -> None` | Reusable search limits and dimensional requirements. |
-| `UsableLandDetails` | dataclass/contract | `(evaluated_rectangle_pairs: 'int', local_buildable_boundary: 'Polygon', selected_local_boundary: 'Polygon', transform_origin: 'Point', transform_x_axis: 'tuple[float, float]', transform_y_axis: 'tuple[float, float]') -> None` | `include_details=True`-only search and road-aligned geometry information. |
+| `UsableLandConfig` | `minimum_width`, `minimum_length`, `search_resolution`, `maximum_sweep_lines` |
+| `UsableLandDetails` | `evaluated_rectangle_pairs`, `local_buildable_boundary`, `selected_local_boundary`, `transform_origin`, `transform_x_axis`, `transform_y_axis` |
 | `UsableLandError` | exception | `(code: 'BuildableSpaceErrorCode', message: 'str', *, details: 'dict[str, object] \| None' = None) -> 'None'` | Documented in the corresponding feature/shared section. |
-| `UsableLandInput` | dataclass/contract | `(buildable_land: 'BuildableLand', land: 'NormalizedLand', config: 'UsableLandConfig') -> None` | Land geometry being processed plus reusable usable-land configuration. |
-| `find_usable_land` | function | `find_usable_land(usable_input: 'UsableLandInput', *, include_details: 'bool' = False) -> 'FeatureExecution[UsableLand, UsableLandDetails]'` | Find the best road-aligned rectangle inside buildable land. |
+| `UsableLandRequest` | dataclass/contract | `(buildable_land: 'BuildableLand', land: 'NormalizedLand') -> None` | Land geometry being processed. |
+| `find_usable_land` | `request`, `config`, `include_details` |
 
 ## API Compatibility
 
 This document targets the current repository source tree, including entries listed as `Unreleased` in `CHANGELOG.md`. Package-wide release/version rules and the current metadata state are documented in [API_GUIDE.md](../API_GUIDE.md#api-versioning-and-compatibility).
+| `UsableLandRequest` | `buildable_land`, `land` |
+| `UsableLandResult` | `usable_land`, `status`, `outcome_message` |
+| `UsableLandStatus` | `COMPLETED`, `NO_USABLE_LAND` |
+| `UsableLandConfigurationError` | Public export; see its feature contract above. |
+| `UsableLandExecutionError` | Public export; see its feature contract above. |
+| `UsableLandInputError` | Public export; see its feature contract above. |

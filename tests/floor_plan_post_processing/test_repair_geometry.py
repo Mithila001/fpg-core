@@ -4,8 +4,13 @@ from shapely.geometry import Polygon, box
 from shapely.ops import unary_union
 
 from fpg_core.domain import RoomType, RoomWidthAxis
-from fpg_core.floor_plan_post_processing.config import WallExtensionConfig, WallExtensionRule
-from fpg_core.floor_plan_post_processing.processors.extension_quality import _original_geometry
+from fpg_core.floor_plan_post_processing.config import (
+    WallExtensionConfig,
+    WallExtensionRule,
+)
+from fpg_core.floor_plan_post_processing.processors.extension_quality import (
+    _original_geometry,
+)
 from fpg_core.floor_plan_post_processing.processors.wall_extension import (
     _analyze_footprint,
     _contact_walls,

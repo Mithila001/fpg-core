@@ -5,7 +5,7 @@ from typing import Any, cast
 import pytest
 from shapely.geometry import box
 
-from fpg_core.domain import ExecutionMode, RoomType
+from fpg_core.domain import RoomType
 from fpg_core.floor_plan_scoring import (
     EvaluationStatus,
     RoomClusteringRule,
@@ -41,9 +41,9 @@ def room(room_id, kind, x, y=0):
     )
 
 
-def evaluate(rooms, proximity=(), clustering=(), mode=ExecutionMode.DEBUG):
+def evaluate(rooms, proximity=(), clustering=(), include_details=True):
     return RoomRelationshipQualityEvaluator().evaluate(
-        cast(Any, SimpleNamespace(rooms=rooms, mode=mode)),
+        cast(Any, SimpleNamespace(rooms=rooms, include_details=include_details)),
         RoomRelationshipQualitySettings(proximity, clustering),
     )
 
@@ -120,7 +120,7 @@ def test_farthest_centroids_and_applicable_weighting():
     )
     assert cluster["room_ids"] == ["b1", "b2", "b3"]
     production = evaluate(
-        rooms, (PROXIMITY, disabled), (CLUSTERING, missing), ExecutionMode.PRODUCTION
+        rooms, (PROXIMITY, disabled), (CLUSTERING, missing), False
     )
     assert production.score == result.score
     assert production.visualization_payload is None

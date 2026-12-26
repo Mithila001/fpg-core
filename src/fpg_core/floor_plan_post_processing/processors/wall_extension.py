@@ -131,7 +131,7 @@ def _exterior_step_targets(footprint, policy, tolerance, profile):
     outward = -1 if policy.direction in ("front", "left") else 1
     for cluster in clusters:
         crowded = len(cluster) > max(2, policy.preferred_max_steps)
-        for first, second in zip(cluster, cluster[1:], strict=True):
+        for first, second in zip(cluster, cluster[1:], strict=False):
             middle = first.after
             outside = [s.position for s in (first.before, second.after)
                        if outward * (s.position - middle.position) > tolerance]

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Complete the 0.3.0 consumer documentation catalog and requirement reference;
+  expose the quantity-configuration exception from its feature root; add
+  distribution checks for the three packaged TOML resources and promote focused
+  Core solver regression tests from the Workspace V2 consumer suite.
 - Expose consumer configuration document decoding/serialization and package the
   P-03-A Full and Average requirement presets with typed Core conversion APIs.
 - Prepare fpg-core 0.3.0 by promoting the V2 feature implementation and its

@@ -79,7 +79,7 @@ def test_opposite_exterior_profiles_share_probes_without_changing_profiles(monke
     from shapely.geometry.base import BaseGeometry
     from shapely.ops import unary_union
 
-    from fpg_core.geometry_analysis.exterior_profile import _exterior_profiles
+    from fpg_core.geometry_analysis import exterior_profiles
 
     footprints = (
         Polygon(((0, 0), (10, 0), (10, 10), (6, 10), (6, 7), (0, 7))),
@@ -101,7 +101,7 @@ def test_opposite_exterior_profiles_share_probes_without_changing_profiles(monke
         separate = {d: exterior_profile(footprint, d) for d in directions}
         separate_count = sum(shape is footprint for shape in calls)
         calls.clear()
-        combined = _exterior_profiles(footprint, directions)
+        combined = exterior_profiles(footprint, directions)
         combined_count = sum(shape is footprint for shape in calls)
         assert combined == separate
         assert tuple(combined) == directions

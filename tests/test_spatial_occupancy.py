@@ -1,7 +1,7 @@
 import pytest
 
 from fpg_core.candidate_scoring import (
-    CandidateScoringInput,
+    CandidateScoringRequest,
     EvaluatorCategory,
     EvaluatorKey,
     EvaluatorRule,
@@ -12,7 +12,6 @@ from fpg_core.candidate_scoring import (
 from fpg_core.domain import (
     CandidateMap,
     CandidatePoint,
-    ExecutionMode,
     FloorPlanGenerationSpec,
     FloorSpec,
     ResolvedCandidateGrid,
@@ -48,12 +47,13 @@ def _score(points, *, area=400):
         (EvaluatorRule(EvaluatorKey("spatial_occupancy"), EvaluatorCategory.QUALITY),)
     )
     result = evaluate_candidate(
-        CandidateScoringInput(spec, candidate),
+        CandidateScoringRequest(spec, candidate),
         registry=create_default_registry(),
         config=config,
-        mode=ExecutionMode.DEBUG,
+        include_details=True,
     )
-    return result.evaluator_results[0]
+    assert result.details is not None
+    return result.details.evaluator_results[0]
 
 
 def test_occupancy_distinguishes_clear_overlap_and_boundary_overflow():

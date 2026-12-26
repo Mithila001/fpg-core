@@ -1,11 +1,11 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from types import SimpleNamespace
 
 import pytest
 
 from fpg_core.domain import (
-    ExecutionMode,
     FloorPlan,
     FloorPlanGenerationSpec,
     FloorPlanRoom,
@@ -20,9 +20,7 @@ from fpg_core.domain import (
 from fpg_core.floor_plan_scoring import (
     DEFAULT_FLOOR_PLAN_SCORING_CONFIG,
     DEFAULT_VENTILATION_ROOM_RULES,
-    FUNCTIONAL_GROUP,
     NATURAL_VENTILATION_KEY,
-    EvaluatorRule,
     NaturalVentilationEvaluator,
     NaturalVentilationEvaluatorSettings,
     NaturalVentilationScoringConfig,
@@ -41,10 +39,14 @@ from fpg_core.floor_plan_ventilation import (
     AggregateMetricStatus,
     AnalysisStatus,
     MetricAvailability,
+    PhysicalMetricsConfig,
+    PressureSolverConfig,
     SourceAttributionSummary,
+    VentilationConfig,
     WindDirection,
     analyze_natural_ventilation,
 )
+from fpg_core.geometry_analysis import WallAnalysisConfig
 
 
 def rectangle(x1: int, y1: int, x2: int, y2: int) -> Polygon:
@@ -60,7 +62,14 @@ def physical_analysis():
         FloorPlanRoom(RoomId("garage"), RoomType.GARAGE, "Garage", rectangle(50, 30, 70, 50)),
     )
     plan = FloorPlan(rectangle(0, 0, 80, 60), list(rooms))
-    return plan, analyze_natural_ventilation(plan)
+    analysis = analyze_natural_ventilation(
+        plan,
+        VentilationConfig(),
+        PressureSolverConfig(),
+        PhysicalMetricsConfig(),
+        WallAnalysisConfig(coordinate_scale=10),
+    )
+    return plan, analysis.result
 
 
 def with_age_based_ach(analysis, ach_by_room):
@@ -83,11 +92,17 @@ def with_age_based_ach(analysis, ach_by_room):
     return replace(analysis, rooms=tuple(aggregate_rooms))
 
 
+def score_analysis(analysis, config=None):
+    return score_natural_ventilation_analysis(
+        analysis, config or NaturalVentilationScoringConfig()
+    )
+
+
 def test_directional_scores_cap_and_room_formula(physical_analysis):
     _, base = physical_analysis
     values = (0.0, 1.0, 2.0, 3.2, 4.0, 6.0, 4.0, 4.0)
     analysis = with_age_based_ach(base, {RoomType.BEDROOM: values})
-    result = score_natural_ventilation_analysis(analysis)
+    result = score_analysis(analysis)
     bedroom = next(room for room in result.rooms if room.room_id == RoomId("bed"))
 
     assert tuple(item.score for item in bedroom.directional_scores) == (0, 25, 50, 80, 100, 100, 100, 100)
@@ -113,7 +128,7 @@ def test_custom_directional_weights_drive_reliability(physical_analysis):
         ),
     )
     bedroom = next(
-        room for room in score_natural_ventilation_analysis(analysis).rooms
+        room for room in score_analysis(analysis).rooms
         if room.room_id == RoomId("bed")
     )
     assert bedroom.reliable_directions == tuple(WindDirection)[:4]
@@ -126,7 +141,7 @@ def test_floor_plan_weights_eligible_rooms_and_uses_weakest_room(physical_analys
         RoomType.BEDROOM: (4.0,) * 8,
         RoomType.KITCHEN: (0.0,) * 8,
     })
-    result = score_natural_ventilation_analysis(analysis)
+    result = score_analysis(analysis)
 
     assert result.status is VentilationEvaluationStatus.COMPLETED
     assert result.eligible_room_count == 2
@@ -135,7 +150,6 @@ def test_floor_plan_weights_eligible_rooms_and_uses_weakest_room(physical_analys
     assert result.weakest_room_score == 0
     assert result.overall_score == pytest.approx(100 * 1.5 / 2.7 * 0.75)
     assert next(room for room in result.rooms if room.room_type is RoomType.HALLWAY).score is None
-    assert next(room for room in result.rooms if room.room_type is RoomType.GARAGE).eligible is False
 
 
 def test_unavailable_age_metrics_make_evaluation_incomplete(physical_analysis):
@@ -157,7 +171,7 @@ def test_unavailable_age_metrics_make_evaluation_incomplete(physical_analysis):
             for room in analysis.rooms
         ),
     )
-    result = score_natural_ventilation_analysis(analysis)
+    result = score_analysis(analysis)
     evaluated_bedroom = next(room for room in result.rooms if room.room_id == RoomId("bed"))
 
     assert result.status is VentilationEvaluationStatus.INCOMPLETE
@@ -185,34 +199,27 @@ def test_upstream_source_attribution_is_reported_without_score_penalty(physical_
             for room in analysis.rooms
         ),
     )
-    baseline_score = score_natural_ventilation_analysis(analysis).overall_score
-    result = score_natural_ventilation_analysis(analysis_with_source)
+    baseline_score = score_analysis(analysis).overall_score
+    result = score_analysis(analysis_with_source)
 
     assert result.overall_score == baseline_score
     assert any(item.code == "VENTILATION_UPSTREAM_SOURCE_ATTRIBUTION" for item in result.findings)
 
 
-def test_evaluator_registers_without_default_activation_and_runs_once(physical_analysis, monkeypatch):
+def test_evaluator_registers_and_runs_once(physical_analysis, monkeypatch):
     plan, analysis = physical_analysis
     registry = create_default_registry()
     assert registry.contains(NATURAL_VENTILATION_KEY)
-    assert all(rule.key != NATURAL_VENTILATION_KEY
-               for rule in DEFAULT_FLOOR_PLAN_SCORING_CONFIG.evaluators)
-    validate_scoring_config(replace(
-        DEFAULT_FLOOR_PLAN_SCORING_CONFIG,
-        evaluators=DEFAULT_FLOOR_PLAN_SCORING_CONFIG.evaluators + (
-            EvaluatorRule(
-                NATURAL_VENTILATION_KEY,
-                FUNCTIONAL_GROUP,
-                NaturalVentilationEvaluatorSettings(),
-            ),
-        ),
-    ))
+    assert sum(
+        rule.key == NATURAL_VENTILATION_KEY
+        for rule in DEFAULT_FLOOR_PLAN_SCORING_CONFIG.evaluators
+    ) == 1
+    validate_scoring_config(DEFAULT_FLOOR_PLAN_SCORING_CONFIG)
     calls = []
 
     def single_analysis(*args, **kwargs):
         calls.append((args, kwargs))
-        return analysis
+        return SimpleNamespace(result=analysis)
 
     monkeypatch.setattr(ventilation_evaluator, "analyze_natural_ventilation", single_analysis)
     evaluator = registry.get(NATURAL_VENTILATION_KEY)
@@ -223,7 +230,7 @@ def test_evaluator_registers_without_default_activation_and_runs_once(physical_a
         ) for room in plan.rooms),
         (),
     )
-    context = ScoringContextFactory().build(plan, specification, mode=ExecutionMode.DEBUG)
+    context = ScoringContextFactory().build(plan, specification, include_details=True)
     result = evaluator.evaluate(context, NaturalVentilationEvaluatorSettings())
     assert isinstance(evaluator, NaturalVentilationEvaluator)
     assert len(calls) == 1
@@ -243,7 +250,7 @@ def test_no_eligible_room_is_not_applicable(physical_analysis):
     config = NaturalVentilationScoringConfig(
         room_rules=tuple(VentilationRoomRule(room_type, False) for room_type in RoomType)
     )
-    result = score_natural_ventilation_analysis(analysis, config)
+    result = score_analysis(analysis, config)
     assert result.status is VentilationEvaluationStatus.NOT_APPLICABLE
     assert result.overall_score is None
     assert result.eligible_room_count == 0

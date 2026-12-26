@@ -25,6 +25,7 @@ From the repository root:
 ```bash
 python tools/check_docs.py
 python tools/generate_public_api_manifest.py --check
+python tools/generate_configuration_reference.py --check
 python -m pytest
 python -m ruff check src tests tools
 python -m mypy src/fpg_core

@@ -17,13 +17,18 @@ Geometry analysis is a shared computational feature: scoring consumes its measur
 
 ## Units and coordinate ownership
 
-Repository examples and Lab use **10 project units = 1 metre** (1 unit = 10 cm). Core processes consistent project units supplied by its consumer; `project_units_per_meter` records the physical conversion and is not a universal enforced scale. Geometry may use floats; preprocessing's chosen floor extents use whole project units and a centered candidate grid may start at half units. Solver/opening CP-SAT integer coordinate scales are internal **conversion settings**, not a new consumer unit system. Make every conversion explicit.
+Repository examples use **10 project units = 1 metre** (1 unit = 10 cm). Core processes consistent project units supplied by its consumer; `project_units_per_meter` records the physical conversion and is not a universal enforced scale. Geometry may use floats; preprocessing's chosen floor extents use whole project units and a centered candidate grid may start at half units. Solver/opening CP-SAT integer coordinate scales are internal **conversion settings**, not a new consumer unit system. Make every conversion explicit.
 
 `FloorPlanGenerationSpec` owns the required rooms and relations for a solve. Room IDs, enum values, and relation strengths are identity/semantic contracts across stages. Changing any public type or default needs a compatibility review and a changelog entry.
 
 ## Return conventions and failure handling
 
-Most entry points return `FeatureExecution(result, details, metadata)`. `details` is `None` in `ExecutionMode.PRODUCTION` and feature-specific in `DEBUG`; `metadata` supplies mode and duration. In particular, solver, post-processing, and openings have structured statuses in their **result** rather than guaranteeing a successful floor plan on every call. Validate status before reading optional plans.
+Most entry points return `FeatureExecution(result, details, metadata)`.
+`ExecutionMetadata` stores `include_details: bool` and elapsed seconds. With
+`include_details=False`, optional details are `None`; with it enabled, features
+may collect diagnostics. Solver, post-processing and openings carry expected
+success/failure statuses in their results; a non-success status is not itself an
+exception. Check status before reading optional plans.
 
 **Exception:** `candidate_scoring.evaluate_candidate()` returns `ScoringResult` directly, with evaluator results/findings and `total_score`; it does **not** return `FeatureExecution`. This is the current API, even though it accepts `mode` for debug evaluator detail.
 
@@ -44,4 +49,8 @@ Assigned routes consume prepared room relations; route distance policies travel 
 the resolved paths, leaving scoring independent of pathfinding. An unusable search
 observation can train Optuna without becoming a usable best result.
 
-Candidate scoring consumes the full preprocessed specification and `FinalCirculation`; solver preparation filters the specification to the cleaned candidate's active hallways. Post-processing mutates its working plan with rollback, whereas openings returns a copy and scoring does not mutate inputs. Valid doors are needed for walking routes in traffic scoring.
+Candidate scoring consumes the full preprocessed specification and
+`FinalCirculation`; solver preparation filters the specification to the cleaned
+candidate's active hallways. Post-processing mutates its working plan with
+rollback, whereas openings returns a copy and scoring does not mutate inputs.
+Valid doors are needed for walking routes in traffic scoring.

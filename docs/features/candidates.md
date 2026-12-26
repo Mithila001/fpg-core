@@ -23,7 +23,7 @@ search_execution = search_candidates(search_input)
 
 ## Candidate Circulation (`fpg_core.candidate_circulation`)
 
-`refine_candidate_circulation(CandidateCirculationInput(candidate=..., config=...), mode=...)` uses the candidate's **existing** grid to route configured room relationships along orthogonal neighbors. `CirculationRouteRule` may specify allowed and **required** intermediate room types; a required transit room must actually occur between endpoints. Traffic classification is recalculated across bounded routing passes (`max_routing_passes`, default `3`).
+`refine_candidate_circulation(CandidateCirculationInput(candidate=..., config=...), include_details=...)` uses the candidate's **existing** grid to route configured room relationships along orthogonal neighbors. `CirculationRouteRule` may specify allowed and **required** intermediate room types; a required transit room must actually occur between endpoints. Traffic classification is recalculated across bounded routing passes (`max_routing_passes`, default `3`).
 
 Unused hallway hints are removed first. If `HallwayConsolidationConfig.enabled`, nearby retained hallway hints can be removed only when all required routes still exist and cost growth is within `max_route_cost_increase_ratio` (default `0.15` from the post-unused-removal baseline). `minimum_separation_grid_steps` defaults to `2.0`. The returned cleaned `CandidateMap` retains the same grid and includes hallway classifications. `DEBUG` adds routes, classifications, removal reasons, and consolidation attempts.
 

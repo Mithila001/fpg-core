@@ -33,7 +33,7 @@ class VerandaExpansionProcessor(FloorPlanProcessor):
                 # Simplifying removes redundant collinear vertices from wall endpoints.
                 living_shape = shapes[living.id].simplify(0)
                 coords = list(living_shape.exterior.coords)
-                for a, b in zip(coords, coords[1:], strict=True):
+                for a, b in zip(coords, coords[1:], strict=False):
                     horizontal = abs(a[1] - b[1]) <= tolerance
                     if not horizontal and abs(a[0] - b[0]) > tolerance:
                         continue

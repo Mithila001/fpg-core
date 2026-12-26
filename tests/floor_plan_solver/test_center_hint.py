@@ -33,10 +33,10 @@ def test_center_hint_is_converted_and_tolerance_tracks_actual_center():
         seed=SeedPolicy(source=SeedSource.CANDIDATE_HINTS, position_tolerance=0),
     )
     hint = RoomPlacementHint(room.id, 40, 40, position_reference="center")
-    request = FloorPlanSolveRequest(spec, config, (hint,))
-    seed = prepare_problem(request).seed.rooms[str(room.id)]
+    request = FloorPlanSolveRequest(spec, (hint,))
+    seed = prepare_problem(request, config).seed.rooms[str(room.id)]
     assert (seed.x, seed.y, seed.center_x, seed.center_y) == (300, 300, 400, 400)
-    result = generate_floor_plan(request).result
+    result = generate_floor_plan(request, config=config).result
     assert result.solved
     points = result.floor_plan.rooms[0].boundary.points
     assert (min(p.x for p in points) + max(p.x for p in points)) / 2 == 40

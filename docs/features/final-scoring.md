@@ -1,6 +1,6 @@
 # Completed floor-plan scoring
 
-Final scoring is distinct from candidate hint scoring. Call `score_floor_plan(FloorPlanScoringInput(floor_plan=..., specification=..., config=create_default_config()), mode=...)` from `fpg_core.floor_plan_scoring`. This returns `FeatureExecution[FloorPlanScoringResult, FloorPlanScoringDetails]` and does not mutate its inputs.
+Final scoring is distinct from candidate hint scoring. Call `score_floor_plan(FloorPlanScoringInput(floor_plan=..., specification=..., config=create_default_config()), include_details=...)` from `fpg_core.floor_plan_scoring`. This returns `FeatureExecution[FloorPlanScoringResult, FloorPlanScoringDetails]` and does not mutate its inputs.
 
 ## Default scoring policy
 

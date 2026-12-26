@@ -1,6 +1,6 @@
 # Floor-plan post-processing
 
-`post_process_floor_plan(PostProcessingRequest(floor_plan=..., config=..., specification=...), mode=...)` runs a configured sequence of geometry processors. Unlike several other features, the supplied `FloorPlan` is the **working mutable object**.
+`post_process_floor_plan(PostProcessingRequest(floor_plan=..., config=..., specification=...), include_details=...)` runs a configured sequence of geometry processors. Unlike several other features, the supplied `FloorPlan` is the **working mutable object**.
 
 ## Pipeline and defaults
 

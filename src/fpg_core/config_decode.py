@@ -1,5 +1,6 @@
 """Small standard-library decoder for typed Core configuration dataclasses."""
 
+from collections.abc import Mapping
 from dataclasses import fields, is_dataclass
 from enum import Enum
 from types import UnionType
@@ -53,7 +54,7 @@ def _decode(annotation: Any, value: Any):
             raise TypeError("Expected an array")
         result = (_decode(args[0], item) for item in value)
         return origin(result)
-    if origin is dict:
+    if origin in (dict, Mapping):
         if not isinstance(value, dict):
             raise TypeError("Expected an object")
         return {_decode(args[0], key): _decode(args[1], item) for key, item in value.items()}

@@ -29,7 +29,7 @@ from .contracts import (
     WallLengthMeasurements,
     WallSurfaceMeasurements,
 )
-from .exceptions import FloorPlanQuantityError
+from .exceptions import FloorPlanQuantityConfigurationError, FloorPlanQuantityError
 from .geometry import derive_physical_geometry
 from .measurements import (
     measure_architecture,
@@ -43,6 +43,7 @@ __all__ = [
     "ArchitecturalMeasurements",
     "BathroomWallTileQuantity",
     "FloorPlanQuantitiesConfig",
+    "FloorPlanQuantityConfigurationError",
     "FloorAreaMeasurements",
     "FloorPlanQuantityRequest",
     "FloorPlanQuantityResult",
