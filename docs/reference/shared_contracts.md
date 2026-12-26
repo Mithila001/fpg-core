@@ -5,7 +5,12 @@ See the [consumer guide](../API_GUIDE.md) for integration and units.
 ### Package-wide aggregate configuration
 
 `FpgCoreConfig` is an optional immutable aggregation boundary; individual operations
-still receive only their feature config. It has no defaults:
+still receive only their feature config. `create_default_fpg_core_config` builds a
+validated aggregate around the consumer's required `BuildableSpaceConfig`.
+`decode_fpg_core_config(document, buildable_space=...)` compiles and validates an
+edited generation document. `configuration_to_document` and
+`decode_configuration_document(Model, document)` encode and decode supported typed
+dataclass configuration values without persistence or profile selection:
 
 ```python
 FpgCoreConfig(
@@ -37,6 +42,13 @@ collects the three shared buildable/usable-land policies. The package-root
 `CandidateSearchConfig` and `PreprocessingConfig` are the same canonical classes
 exported by their feature roots. `canonical_aspect_ratio` is also re-exported as a
 convenience.
+
+`default_generation_document()` returns a newly loaded editable document on every
+call. `compiled_generation_document(document=None)` compiles either the bundled
+document or a fresh copy of the supplied document. Full and Average requirements are
+available through `available_requirement_presets`, `requirement_document`, and
+`requirement_preset`; `decode_requirement_document` validates consumer-authored
+documents into the existing `PreprocessingRequest` contract.
 
 ## Shared Domain Contract Reference
 

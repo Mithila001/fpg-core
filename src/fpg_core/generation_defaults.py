@@ -1,4 +1,5 @@
 """Built-in configuration document for the V2 generation stages."""
+from copy import deepcopy
 from importlib.resources import files
 from tomllib import load
 
@@ -19,11 +20,11 @@ def _decode_nulls(value):
     return value
 
 
-def compiled_generation_document() -> dict:
+def compiled_generation_document(document: dict | None = None) -> dict:
     """Resolve room sizing and cross-stage dimensional and entrance requirements."""
     from .floor_plan_preprocessing.sizing import compile_generation_sizing
 
-    document = default_generation_document()
+    document = default_generation_document() if document is None else deepcopy(document)
     policy = document["generation_policy"]
     compiled = compile_generation_sizing(document, policy)
     entrance = policy["opening_generation"]["main_entrance_policy"]

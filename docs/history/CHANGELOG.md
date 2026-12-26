@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Expose consumer configuration document decoding/serialization and package the
+  P-03-A Full and Average requirement presets with typed Core conversion APIs.
 - Prepare fpg-core 0.3.0 by promoting the V2 feature implementation and its
   generation document. Built-in solver and opening limits now follow the active
   P-03-A `research-default` profile; application-owned initial time budgets remain

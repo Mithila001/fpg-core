@@ -27,6 +27,11 @@ if TYPE_CHECKING:
         create_default_fpg_core_config,
         validate_fpg_core_config,
     )
+    from .configuration_api import (
+        configuration_to_document,
+        decode_configuration_document,
+        decode_fpg_core_config,
+    )
     from .exceptions import (
         CoreError,
         ExecutionError,
@@ -37,6 +42,12 @@ if TYPE_CHECKING:
     from .generation_defaults import (
         compiled_generation_document,
         default_generation_document,
+    )
+    from .requirements import (
+        available_requirement_presets,
+        decode_requirement_document,
+        requirement_document,
+        requirement_preset,
     )
 
 try:
@@ -57,6 +68,9 @@ _EXPORTS: dict[str, tuple[str, str]] = {
     "VentilationConfig": (".config", "VentilationConfig"),
     "WallAnalysisConfig": (".config", "WallAnalysisConfig"),
     "create_default_fpg_core_config": (".config", "create_default_fpg_core_config"),
+    "configuration_to_document": (".configuration_api", "configuration_to_document"),
+    "decode_configuration_document": (".configuration_api", "decode_configuration_document"),
+    "decode_fpg_core_config": (".configuration_api", "decode_fpg_core_config"),
     "CoreError": (".exceptions", "CoreError"),
     "ExecutionError": (".exceptions", "ExecutionError"),
     "InvalidConfigurationError": (".exceptions", "InvalidConfigurationError"),
@@ -64,6 +78,10 @@ _EXPORTS: dict[str, tuple[str, str]] = {
     "validate_fpg_core_config": (".config", "validate_fpg_core_config"),
     "default_generation_document": (".generation_defaults", "default_generation_document"),
     "compiled_generation_document": (".generation_defaults", "compiled_generation_document"),
+    "available_requirement_presets": (".requirements", "available_requirement_presets"),
+    "decode_requirement_document": (".requirements", "decode_requirement_document"),
+    "requirement_document": (".requirements", "requirement_document"),
+    "requirement_preset": (".requirements", "requirement_preset"),
     "canonical_aspect_ratio": (
         ".floor_plan_preprocessing.config",
         "canonical_aspect_ratio",
@@ -84,6 +102,9 @@ __all__ = [
     "VentilationConfig",
     "WallAnalysisConfig",
     "create_default_fpg_core_config",
+    "configuration_to_document",
+    "decode_configuration_document",
+    "decode_fpg_core_config",
     "CoreError",
     "ExecutionError",
     "InvalidConfigurationError",
@@ -92,6 +113,10 @@ __all__ = [
     "canonical_aspect_ratio",
     "default_generation_document",
     "compiled_generation_document",
+    "available_requirement_presets",
+    "decode_requirement_document",
+    "requirement_document",
+    "requirement_preset",
 ]
 
 

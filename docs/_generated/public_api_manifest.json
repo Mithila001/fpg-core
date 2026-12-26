@@ -19,7 +19,7 @@
   "modules": {
     "fpg_core": {
       "source": "src/fpg_core/__init__.py",
-      "export_count": 21,
+      "export_count": 28,
       "exports": [
         "__version__",
         "BuildableSpaceConfig",
@@ -34,6 +34,9 @@
         "VentilationConfig",
         "WallAnalysisConfig",
         "create_default_fpg_core_config",
+        "configuration_to_document",
+        "decode_configuration_document",
+        "decode_fpg_core_config",
         "CoreError",
         "ExecutionError",
         "InvalidConfigurationError",
@@ -41,7 +44,11 @@
         "validate_fpg_core_config",
         "canonical_aspect_ratio",
         "default_generation_document",
-        "compiled_generation_document"
+        "compiled_generation_document",
+        "available_requirement_presets",
+        "decode_requirement_document",
+        "requirement_document",
+        "requirement_preset"
       ]
     },
     "fpg_core.buildable_land": {

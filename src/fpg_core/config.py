@@ -81,12 +81,14 @@ def create_default_fpg_core_config(
 ) -> FpgCoreConfig:
     """Construct the built-in aggregate around consumer-owned land policies."""
     from .candidate_scoring.defaults import create_default_config as candidate_scoring
-    from .floor_plan_openings.profiles import DEFAULT_OPENING_CONFIG
-    from .floor_plan_post_processing.profiles import INITIAL_GENERATION_PROFILE
+    from .floor_plan_openings.profiles import decode_opening_config
+    from .floor_plan_post_processing.profiles import decode_post_processing_profile
     from .floor_plan_preprocessing.config import default_preprocessing_config
     from .floor_plan_scoring.defaults import create_default_config as floor_scoring
     from .floor_plan_solver.profiles import build_default_profiles
+    from .generation_defaults import default_generation_document
 
+    document = default_generation_document()
     config = FpgCoreConfig(
         schema_version=2,
         project_units_per_meter=10,
@@ -95,8 +97,10 @@ def create_default_fpg_core_config(
         candidate_search=CandidateSearchConfig(),
         candidate_scoring=candidate_scoring(),
         floor_plan_solver=build_default_profiles(),
-        post_processing=INITIAL_GENERATION_PROFILE,
-        openings=DEFAULT_OPENING_CONFIG,
+        post_processing=decode_post_processing_profile(document["post_processing"]),
+        openings=decode_opening_config(
+            document["generation_policy"]["opening_generation"]
+        ),
         floor_plan_scoring=floor_scoring(),
         candidate_circulation=candidate_circulation,
         ventilation=VentilationConfig(project_units_per_meter=10),

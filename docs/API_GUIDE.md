@@ -96,6 +96,28 @@ execution override and is not part of the Core default. The document includes th
 compiled preprocessing, constraint, post-processing, evaluation, opening, and
 ventilation settings. Consumers own orchestration budgets and retries.
 
+`compiled_generation_document(document)` compiles a fresh copy of an authored
+document, including room sizing and cross-stage dimensional requirements.
+`decode_fpg_core_config(document, buildable_space=...)` converts an edited
+generation document into validated typed Core settings; the buildable-space
+policy is required because it belongs to the consumer. `configuration_to_document`
+and `decode_configuration_document(Model, document)` serialize and decode typed
+dataclass configuration values. Documents use JSON-compatible dictionaries,
+arrays, scalar values, and enum string values; unknown typed fields are rejected.
+Feature-specific configuration decoders remain the preferred way to customize a
+single feature.
+
+Core also packages the P-03-A Full and Average room requirement documents.
+`available_requirement_presets()` returns their names, `requirement_document(name)`
+returns a fresh editable document, and `requirement_preset(name)` returns the
+validated `PreprocessingRequest`. Consumers can edit the document or pass their
+own document to `decode_requirement_document`; the room inventory is represented
+by one entry per requested room, so changing the list changes room counts. The
+optional `size` value applies to rooms that do not specify `requested_size`.
+Floor limits and room dimensions use project units; the ratio is width divided by
+length. Unsupported room types, fields, ranges, and room counts raise validation
+errors instead of being silently replaced.
+
 ## Feature Documentation Index
 
 | Feature | Consumer document | Preferred operation |
