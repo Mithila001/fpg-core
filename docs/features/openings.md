@@ -1,6 +1,9 @@
 # Door and window generation
 
-Call `generate_openings(OpeningGenerationRequest(floor_plan=..., config=...), mode=...)` from `fpg_core.floor_plan_openings`. The supplied finalized plan **must not already contain openings**. The source is not mutated; a successful result contains a copied plan with interior doors, exterior doors, and windows.
+Call `generate_openings(OpeningGenerationRequest(floor_plan), config=config, include_details=True)`
+from `fpg_core.floor_plan_openings`. Supply a finalized plan without openings.
+A successful result contains a copied plan with interior doors, exterior doors,
+and windows.
 
 ## Model rules
 
@@ -13,6 +16,6 @@ Call `generate_openings(OpeningGenerationRequest(floor_plan=..., config=...), mo
 
 `OpeningGenerationResult` contains `status`, optional `floor_plan`, `profile_name`, and message. Statuses include `OPTIMAL`, `FEASIBLE`, `INFEASIBLE`, `MODEL_INVALID`, `UNKNOWN`, `INVALID_INPUT`. Invalid geometry can produce `INVALID_INPUT` without raising; check result status and plan presence. Configuration problems can raise opening-specific errors.
 
-`ExecutionMode.DEBUG` includes analyzed walls, candidate/demand counts, constraints/objectives, and issue diagnostics. `OpeningFeatureRegistry` extends opening-demand features, not the shared domain schema. Legacy `OpeningGenerationProfile` / `DEFAULT_OPENING_PROFILE` are compatibility names for explicit config presets.
+`include_details=True` includes analyzed walls, candidate/demand counts, constraints/objectives, and issue diagnostics. `OpeningFeatureRegistry` extends opening-demand features, not the shared domain schema. Legacy `OpeningGenerationProfile` / `DEFAULT_OPENING_PROFILE` are compatibility names for explicit config presets.
 
 Sources: `floor_plan_openings/config.py`, `analysis.py`, `model.py`, `runner.py`, `features/`, `constraints/`.

@@ -10,8 +10,8 @@ from ..domain import (
     OpeningId,
     Point,
     RoomId,
+    WallOrientation,
 )
-from .domain import WallOrientation
 from .model import BuiltOpeningModel, PlacementVariables
 
 

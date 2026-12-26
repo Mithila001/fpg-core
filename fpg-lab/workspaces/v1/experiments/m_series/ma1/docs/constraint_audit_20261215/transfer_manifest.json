@@ -1,0 +1,138 @@
+[
+  {
+    "id": "w2_103_s73_baseline",
+    "snapshot": "inputs/103_snapshot.json",
+    "variant": "baseline",
+    "seed": 73,
+    "workers": 2,
+    "seconds": 30
+  },
+  {
+    "id": "w2_103_s73_projection",
+    "snapshot": "inputs/103_snapshot.json",
+    "variant": "geometry:projection_compact_cached",
+    "seed": 73,
+    "workers": 2,
+    "seconds": 30
+  },
+  {
+    "id": "w2_103_s73_contacts",
+    "snapshot": "inputs/103_snapshot.json",
+    "variant": "contact:shared_contacts",
+    "seed": 73,
+    "workers": 2,
+    "seconds": 30
+  },
+  {
+    "id": "w2_103_s73_route_ratio",
+    "snapshot": "inputs/103_snapshot.json",
+    "variant": "hard:route_hull+soft:ceil_both",
+    "seed": 73,
+    "workers": 2,
+    "seconds": 30
+  },
+  {
+    "id": "w2_108_s73_baseline",
+    "snapshot": "inputs/108_snapshot.json",
+    "variant": "baseline",
+    "seed": 73,
+    "workers": 2,
+    "seconds": 30
+  },
+  {
+    "id": "w2_108_s73_projection",
+    "snapshot": "inputs/108_snapshot.json",
+    "variant": "geometry:projection_compact_cached",
+    "seed": 73,
+    "workers": 2,
+    "seconds": 30
+  },
+  {
+    "id": "w2_108_s73_contacts",
+    "snapshot": "inputs/108_snapshot.json",
+    "variant": "contact:shared_contacts",
+    "seed": 73,
+    "workers": 2,
+    "seconds": 30
+  },
+  {
+    "id": "w2_108_s73_route_ratio",
+    "snapshot": "inputs/108_snapshot.json",
+    "variant": "hard:route_hull+soft:ceil_both",
+    "seed": 73,
+    "workers": 2,
+    "seconds": 30
+  },
+  {
+    "id": "refine_103_s73_w1_baseline",
+    "snapshot": "inputs/103_snapshot.json",
+    "variant": "baseline",
+    "seed": 73,
+    "workers": 1,
+    "seconds": 10,
+    "refine_from": "inputs/103_initial_plan.json"
+  },
+  {
+    "id": "refine_103_s73_w1_projection",
+    "snapshot": "inputs/103_snapshot.json",
+    "variant": "geometry:projection_compact_cached",
+    "seed": 73,
+    "workers": 1,
+    "seconds": 10,
+    "refine_from": "inputs/103_initial_plan.json"
+  },
+  {
+    "id": "refine_103_s73_w1_contacts",
+    "snapshot": "inputs/103_snapshot.json",
+    "variant": "contact:shared_contacts",
+    "seed": 73,
+    "workers": 1,
+    "seconds": 10,
+    "refine_from": "inputs/103_initial_plan.json"
+  },
+  {
+    "id": "refine_103_s73_w1_route_ratio",
+    "snapshot": "inputs/103_snapshot.json",
+    "variant": "hard:route_hull+soft:ceil_both",
+    "seed": 73,
+    "workers": 1,
+    "seconds": 10,
+    "refine_from": "inputs/103_initial_plan.json"
+  },
+  {
+    "id": "refine_108_s73_w1_baseline",
+    "snapshot": "inputs/108_snapshot.json",
+    "variant": "baseline",
+    "seed": 73,
+    "workers": 1,
+    "seconds": 10,
+    "refine_from": "inputs/108_initial_plan.json"
+  },
+  {
+    "id": "refine_108_s73_w1_projection",
+    "snapshot": "inputs/108_snapshot.json",
+    "variant": "geometry:projection_compact_cached",
+    "seed": 73,
+    "workers": 1,
+    "seconds": 10,
+    "refine_from": "inputs/108_initial_plan.json"
+  },
+  {
+    "id": "refine_108_s73_w1_contacts",
+    "snapshot": "inputs/108_snapshot.json",
+    "variant": "contact:shared_contacts",
+    "seed": 73,
+    "workers": 1,
+    "seconds": 10,
+    "refine_from": "inputs/108_initial_plan.json"
+  },
+  {
+    "id": "refine_108_s73_w1_route_ratio",
+    "snapshot": "inputs/108_snapshot.json",
+    "variant": "hard:route_hull+soft:ceil_both",
+    "seed": 73,
+    "workers": 1,
+    "seconds": 10,
+    "refine_from": "inputs/108_initial_plan.json"
+  }
+]

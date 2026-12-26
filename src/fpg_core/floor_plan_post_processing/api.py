@@ -2,17 +2,18 @@ from __future__ import annotations
 
 from time import perf_counter
 
-from ..domain import ExecutionMetadata, ExecutionMode, FeatureExecution
+from ..domain import ExecutionMetadata, FeatureExecution
 from .config import (
+    ExteriorBoundaryRegularizationConfig,
     ExteriorStepPolicy,
     FloorPlanPostProcessingConfig,
     GridSnapConfig,
     HallwayMergeConfig,
     NumericPolicy,
     PlaceholderRemovalConfig,
-    PostProcessingProfile,
     ProcessorUse,
     RectilinearSimplificationConfig,
+    VerandaExpansionConfig,
     WallExtensionConfig,
     WallExtensionRule,
 )
@@ -38,11 +39,16 @@ from .exceptions import (
     ValidationError,
 )
 from .pipeline import run_pipeline
-from .profiles import INITIAL_GENERATION_PROFILE, create_default_registry
+from .profiles import (
+    INITIAL_GENERATION_PROFILE,
+    create_default_registry,
+    decode_post_processing_profile,
+)
 from .registry import ProcessorRegistry
 
 __all__ = [
     "ExteriorStepPolicy",
+    "ExteriorBoundaryRegularizationConfig",
     "ConfigurationError",
     "FloorPlanPostProcessingConfig",
     "FloorPlanProcessor",
@@ -56,7 +62,6 @@ __all__ = [
     "PostProcessingDetails",
     "PostProcessingError",
     "PostProcessingExecution",
-    "PostProcessingProfile",
     "PostProcessingRequest",
     "PostProcessingResult",
     "ProcessingFailure",
@@ -70,9 +75,11 @@ __all__ = [
     "RectilinearSimplificationConfig",
     "RollbackError",
     "ValidationError",
+    "VerandaExpansionConfig",
     "WallExtensionConfig",
     "WallExtensionRule",
     "create_default_registry",
+    "decode_post_processing_profile",
     "post_process_floor_plan",
 ]
 
@@ -80,27 +87,33 @@ __all__ = [
 def post_process_floor_plan(
     request: PostProcessingRequest,
     *,
+    config: FloorPlanPostProcessingConfig,
     registry: ProcessorRegistry | None = None,
-    mode: ExecutionMode = ExecutionMode.PRODUCTION,
+    include_details: bool = False,
 ) -> PostProcessingExecution:
     """Run one configured post-processing pipeline on a typed floor plan."""
 
     if not isinstance(request, PostProcessingRequest):
-        raise TypeError("request must be a PostProcessingRequest instance")
-    if not isinstance(mode, ExecutionMode):
-        raise TypeError("mode must be an ExecutionMode instance")
+        raise ValidationError("request must be a PostProcessingRequest instance")
+    if not isinstance(config, FloorPlanPostProcessingConfig):
+        raise ConfigurationError("config must be a FloorPlanPostProcessingConfig instance")
+    if registry is not None and not isinstance(registry, ProcessorRegistry):
+        raise ConfigurationError("registry must be a ProcessorRegistry instance or None")
+    if not isinstance(include_details, bool):
+        raise ValidationError("include_details must be a boolean.")
 
     started_at = perf_counter()
     result, details = run_pipeline(
         request,
+        config,
         registry or create_default_registry(),
-        mode=mode,
+        include_details=include_details,
     )
     return FeatureExecution(
         result=result,
         details=details,
         metadata=ExecutionMetadata(
-            mode=mode,
+            include_details=include_details,
             duration_seconds=perf_counter() - started_at,
         ),
     )

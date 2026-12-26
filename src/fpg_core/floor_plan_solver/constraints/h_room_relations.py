@@ -7,6 +7,7 @@ from .geometry import adjacency_literal
 
 class HardRoomRelationsConstraint:
     key = "room_relations"
+    supports_assumptions = True
 
     def apply(
         self,
@@ -33,6 +34,6 @@ class HardRoomRelationsConstraint:
 
             if relation.match_policy == "and":
                 for adjacent in adjacency_options:
-                    context.model.Add(adjacent == 1).OnlyEnforceIf(source.present)
+                    context.require(context.model.Add(adjacent == 1)).OnlyEnforceIf(source.present)
             else:
-                context.model.AddBoolOr(adjacency_options + [source.present.Not()])
+                context.require(context.model.AddBoolOr(adjacency_options + [source.present.Not()]))

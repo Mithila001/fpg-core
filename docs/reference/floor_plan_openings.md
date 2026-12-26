@@ -14,8 +14,9 @@ required door-network access, and door placement priorities are consumer-configu
 generate_openings(
     request: OpeningGenerationRequest,
     *,
+    config: FloorPlanOpeningsConfig,
     registry: OpeningFeatureRegistry | None = None,
-    mode: ExecutionMode = ExecutionMode.PRODUCTION,
+    include_details: bool = False,
 ) -> OpeningGenerationExecution
 ```
 
@@ -28,7 +29,6 @@ for `FloorPlanOpeningsConfig` and `DEFAULT_OPENING_CONFIG`.
 ```python
 OpeningGenerationRequest(
     floor_plan: FloorPlan,
-    config: FloorPlanOpeningsConfig,
 )
 ```
 
@@ -292,6 +292,63 @@ be disabled. `room_door_limits` remains selectable.
 
 Tier IDs must be unique.
 
+### Opt-in policy extensions
+
+The default profile retains its original policies. Consumers may opt into
+independent `main_entrance_policy`, `secondary_entrance_policy`,
+`cased_opening_policy` and `cased_opening_width_range`. Door policies support
+`wall_span` placement to preserve a continuous wall remainder. A configured
+`cased_opening_pairs` connection uses `OpeningType.DOOR` with
+`OpeningPurpose.CASED_OPENING` (traversable, no physical leaf). Candidate
+widths include the preferred width and practical range endpoints.
+The opt-in `cased_opening_center_threshold` (project units, default null)
+prefers centered placement on a shared span no longer than the threshold,
+including the opening width. Longer spans retain their configured preference.
+With `secondary_entrance_prefer_rear_end=true` (default false), secondary
+entrances on vertical exterior walls prefer their rearward (+Y) end instead
+of the usual corner preference. Both policies only change positioning costs;
+they do not restrict admissible positions or replace wall-side priorities.
+The `main_entrance_room_types` filter restricts exterior main-entrance candidates
+when no veranda exists. The `secondary_entrance_required` setting defaults to
+true; false permits omission, while any selected secondary entrance must
+remain accessible.
+
+`strict_passage_caps` includes exterior entrances in room caps;
+`room_wall_passage_caps` counts all selected passages on a continuous physical
+room edge, not individual analyzed spans. `group_windows_by_wall` selects at
+most one eligible wall per room. Consecutive windows in a group have a gap of
+at most one project unit. `living_veranda_windows` permits a living
+room window on its shared veranda wall with only the living room as owner.
+`hallway_minimum_window_exposure` filters continuous exposed hallway spans.
+`WindowPolicy.maximum_count` is an optional cap, at least the target; the
+initial model only creates target-count window demands.
+
+`ObjectiveConfig.strategy="coverage"` uses one bounded weighted solve:
+window coverage, preferred counts, optional secondary entrance, passage
+economy and positioning, in that order. When
+`FeaturePolicy.prefer_living_dining_cased_opening` is true (default false),
+one direct cased opening per dining room is rewarded ahead of these tiers.
+An indirect route does not remove this preference, but all hard constraints
+still take precedence, and no eligible candidate is required to exist.
+When `FeaturePolicy.prefer_living_hallway_cased_opening_per_wall` is true
+(default false), living-room–hallway cased-opening candidates remain separate
+per contiguous analyzed wall rather than being merged by room pair. The
+coverage strategy rewards one opening per eligible segment at the same
+priority as the living-dining preference. Validation allows multiple such
+connections on different wall segments, but not two on the same segment.
+`FeaturePolicy.prefer_dining_hallway_cased_opening_per_wall` (default false)
+likewise keeps dining-hallway candidates separate and rewards one cased opening
+per physical dining-room wall. It allows repeated connections to the same hallway
+and leaves dining rooms without a total cap when no dining-room cap is configured;
+configure a dining-room
+`room_wall_passage_caps` entry of 1 to enforce one passage per physical wall.
+`FeaturePolicy.prefer_hallway_access` (default false) rewards bedroom, kitchen,
+and bathroom access to hallways ahead of the other coverage preferences. Living
+room access remains a valid fallback, and attached-bathroom rules are unchanged.
+These preferences do not require candidates or override hard constraints.
+Hard access and placement constraints remain mandatory. The default `"legacy"` strategy retains the original
+two-step optimization.
+
 ## Required room access behavior
 
 For a non-empty floor plan, `required_room_access` enforces exactly one selected main
@@ -305,6 +362,16 @@ This is a **hard feasibility condition**, not an objective preference. If the
 combination of `allowed_room_pairs`, door caps, room geometry, available walls, or
 other hard constraints cannot produce a connected required-access network, the solve
 returns `INFEASIBLE`.
+
+When `FeaturePolicy.require_living_hallway_connectivity` is true (default false),
+the same structural constraint also requires every hallway to connect to a living
+room through a selected opening, either directly or via at most one intermediary
+hallway. Only living-room and hallway edges may satisfy this additional hard
+requirement. Other rooms and their allowed openings still participate in the
+ordinary access network; no direct living-room opening is forced when an eligible
+hallway route is selected. Extraction validates the same condition, and `include_details=True`
+diagnostics report `hallway_living_route_unavailable` when the candidate graph
+cannot provide such a route.
 
 Windows and other non-required optional opening demands may still remain unselected.
 
@@ -339,11 +406,11 @@ Status values are:
 
 `OpeningGenerationExecution` is
 `FeatureExecution[OpeningGenerationResult, OpeningDiagnostics]`. `details=None` in
-PRODUCTION. DEBUG diagnostics include raw solver status/timing/objective statistics,
+`include_details=False`. `include_details=True` diagnostics include raw solver status/timing/objective statistics,
 wall count, demand/candidate/selected counts, applied constraint IDs, objective terms,
 and structured `OpeningIssue` values.
 
-DEBUG issues can identify conditions such as no main-entrance or secondary-entrance candidate, a
+`include_details=True` issues can identify conditions such as no main-entrance or secondary-entrance candidate, a
 required-access room with no door candidate, an optional demand with no candidate, an
 unselected optional demand, an undersized exterior door, or `reduced_preferred_clearance`
 with requested and actual clearance at each end.
@@ -353,8 +420,7 @@ The solved result contains a **copy** of the source floor plan with generated
 
 ## Errors / failure conditions
 
-Invalid source floor geometry is returned as `INVALID_INPUT`, with no plan and, in
-DEBUG, an `invalid_input` issue. Infeasibility/model/unknown outcomes are returned
+Invalid source floor geometry raises `OpeningInputError`. Infeasibility/model/unknown outcomes are returned
 statuses. Invalid configurations, duplicate/unknown feature registrations, unknown
 constraint IDs, and other generation contract failures raise the
 `OpeningGenerationError` family. `OpeningConfigurationError` is exported directly.
@@ -389,8 +455,8 @@ opening_source = FloorPlan(
 execution = generate_openings(
     OpeningGenerationRequest(
         floor_plan=opening_source,
-        config=DEFAULT_OPENING_CONFIG,
-    )
+    ),
+    config=DEFAULT_OPENING_CONFIG,
 )
 if not execution.result.solved:
     raise RuntimeError(execution.result.message)
@@ -408,38 +474,45 @@ openings must remain aligned with the final room boundaries.
 
 ## Warnings / diagnostics
 
-Expected generation outcomes are represented by `OpeningGenerationStatus` and `OpeningGenerationResult.message`. In `DEBUG`, `OpeningDiagnostics.issues` contains structured `OpeningIssue(code, message, feature_id, demand_id, wall_id)` records together with solver/search counts, selected counts, applied constraints, objective terms, and CP-SAT diagnostics. `PRODUCTION` omits diagnostics. Configuration/input exceptions remain raised errors.
+Expected generation outcomes are represented by `OpeningGenerationStatus` and `OpeningGenerationResult.message`. In ``include_details=True``, `OpeningDiagnostics.issues` contains structured `OpeningIssue(code, message, feature_id, demand_id, wall_id)` records together with solver/search counts, selected counts, applied constraints, objective terms, and CP-SAT diagnostics. ``include_details=False`` omits diagnostics. Configuration/input exceptions remain raised errors.
 
 ## Public Export Inventory
 
-### `fpg_core.floor_plan_openings` exports (23)
+### `fpg_core.floor_plan_openings` exports (27)
 
 | Export | Kind | Exact contract/value | Coverage |
 |---|---|---|---|
-| `generate_openings` | function | `generate_openings(request: 'OpeningGenerationRequest', *, registry: 'OpeningFeatureRegistry \| None' = None, mode: 'ExecutionMode' = <ExecutionMode.PRODUCTION: 'production'>) -> 'OpeningGenerationExecution'` | Generate openings on a finalized floor plan without mutating it. |
-| `DimensionConfig` | dataclass/contract | `(door_width: 'float' = 10.0, window_width: 'float' = 16.0, minimum_shared_wall: 'float' = 10.0) -> None` | DimensionConfig(door_width: 'float' = 10.0, window_width: 'float' = 16.0, minimum_shared_wall: 'float' = 10.0) |
-| `FeaturePolicy` | dataclass/contract | `(allowed_room_pairs: 'tuple[tuple[RoomType, RoomType], ...]' = ((<RoomType.BEDROOM: 'bedroom'>, <RoomType.LIVING_ROOM: 'living_room'>), (<RoomType.KITCHEN: 'kitchen'>, <RoomType.LIVING_ROOM: 'living_room'>), (<RoomType.KITCHEN: 'kitchen'>, <RoomType.DINING_ROOM: 'dining_room'>), (<RoomType.BATHROOM: 'bathroom'>, <RoomType.LIVING_ROOM: 'living_room'>), (<RoomType.BEDROOM: 'bedroom'>, <RoomType.ATTACHED_BATHROOM: 'attached_bathroom'>), (<RoomType.VERANDA: 'veranda'>, <RoomType.LIVING_ROOM: 'living_room'>), (<RoomType.GARAGE: 'garage'>, <RoomType.LIVING_ROOM: 'living_room'>), (<RoomType.DINING_ROOM: 'dining_room'>, <RoomType.LIVING_ROOM: 'living_room'>), (<RoomType.BEDROOM: 'bedroom'>, <RoomType.HALLWAY: 'hallway'>), (<RoomType.BATHROOM: 'bathroom'>, <RoomType.HALLWAY: 'hallway'>), (<RoomType.LIVING_ROOM: 'living_room'>, <RoomType.HALLWAY: 'hallway'>), (<RoomType.KITCHEN: 'kitchen'>, <RoomType.HALLWAY: 'hallway'>), (<RoomType.DINING_ROOM: 'dining_room'>, <RoomType.HALLWAY: 'hallway'>), (<RoomType.VERANDA: 'veranda'>, <RoomType.HALLWAY: 'hallway'>), (<RoomType.GARAGE: 'garage'>, <RoomType.HALLWAY: 'hallway'>), (<RoomType.HALLWAY: 'hallway'>, <RoomType.HALLWAY: 'hallway'>)), room_door_caps: 'tuple[tuple[RoomType, int], ...]' = ((<RoomType.BEDROOM: 'bedroom'>, 2), (<RoomType.BATHROOM: 'bathroom'>, 1), (<RoomType.LIVING_ROOM: 'living_room'>, 10), (<RoomType.HALLWAY: 'hallway'>, 10), (<RoomType.KITCHEN: 'kitchen'>, 1), (<RoomType.ATTACHED_BATHROOM: 'attached_bathroom'>, 1), (<RoomType.VERANDA: 'veranda'>, 1), (<RoomType.GARAGE: 'garage'>, 1), (<RoomType.DINING_ROOM: 'dining_room'>, 2)), secondary_room_priority: 'tuple[RoomType, ...]' = (<RoomType.KITCHEN: 'kitchen'>, <RoomType.HALLWAY: 'hallway'>), window_room_types: 'tuple[RoomType, ...]' = (<RoomType.BEDROOM: 'bedroom'>, <RoomType.LIVING_ROOM: 'living_room'>, <RoomType.KITCHEN: 'kitchen'>, <RoomType.DINING_ROOM: 'dining_room'>, <RoomType.BATHROOM: 'bathroom'>, <RoomType.ATTACHED_BATHROOM: 'attached_bathroom'>), window_policies: 'tuple[tuple[RoomType, WindowPolicy], ...]' = <factory>, normal_connection_caps: 'tuple[tuple[RoomType, int], ...]' = ((<RoomType.BEDROOM: 'bedroom'>, 1), (<RoomType.KITCHEN: 'kitchen'>, 1), (<RoomType.BATHROOM: 'bathroom'>, 1), (<RoomType.ATTACHED_BATHROOM: 'attached_bathroom'>, 1)), prevent_duplicate_connections: 'bool' = True, main_side_priority: 'tuple[str, ...]' = ('south', 'east', 'north', 'west'), secondary_side_priority: 'tuple[str, ...]' = ('north', 'west', 'east', 'south'), window_side_priority: 'tuple[str, ...]' = ('east', 'north', 'south', 'west'), required_access_room_types: 'tuple[RoomType, ...]' = (<RoomType.BEDROOM: 'bedroom'>, <RoomType.BATHROOM: 'bathroom'>, <RoomType.ATTACHED_BATHROOM: 'attached_bathroom'>, <RoomType.LIVING_ROOM: 'living_room'>, <RoomType.KITCHEN: 'kitchen'>, <RoomType.DINING_ROOM: 'dining_room'>, <RoomType.HALLWAY: 'hallway'>, <RoomType.VERANDA: 'veranda'>, <RoomType.GARAGE: 'garage'>), door_placement_priority: 'tuple[tuple[RoomType, int], ...]' = ((<RoomType.BEDROOM: 'bedroom'>, 100), (<RoomType.BATHROOM: 'bathroom'>, 100), (<RoomType.ATTACHED_BATHROOM: 'attached_bathroom'>, 100), (<RoomType.KITCHEN: 'kitchen'>, 80), (<RoomType.DINING_ROOM: 'dining_room'>, 60), (<RoomType.GARAGE: 'garage'>, 60), (<RoomType.VERANDA: 'veranda'>, 40), (<RoomType.LIVING_ROOM: 'living_room'>, 20), (<RoomType.HALLWAY: 'hallway'>, 10))) -> None` | See FeaturePolicy above. |
-| `FloorPlanOpeningsConfig` | dataclass/contract | `(name: 'str', enabled_features: 'tuple[str, ...]' = ('interior_doors', 'exterior_doors', 'windows'), enabled_constraints: 'tuple[str, ...]' = ('shared_placement', 'room_door_limits', 'required_room_access'), geometry: 'GeometryConfig' = <factory>, dimensions: 'DimensionConfig' = <factory>, policy: 'FeaturePolicy' = <factory>, objective: 'ObjectiveConfig' = <factory>, solver: 'SolverConfig' = <factory>, interior_doors: 'InteriorDoorConfig' = <factory>) -> None` | Reusable configuration controlling opening generation behavior. |
-| `InteriorDoorConfig` | dataclass/contract | `(default: 'InteriorDoorPolicy' = <factory>, overrides: 'tuple[tuple[RoomType, InteriorDoorPolicy], ...]' = <factory>) -> None` | See interior door policy above. |
-| `InteriorDoorPolicy` | dataclass/contract | `(door_width: 'float' = 10.0, preferred_clearance: 'float' = 5.0, minimum_clearance: 'float' = 0.0, minimum_shared_wall: 'float' = 10.0, placement_preference: "Literal['wall_end', 'center']" = 'wall_end') -> None` | See interior door policy above. |
-| `WindowPolicy` | dataclass/contract | `(width: 'float' = 16.0, target_count: 'int' = 1, preferred_clearance: 'float' = 5.0, minimum_clearance: 'float' = 0.0) -> None` | See window policy above. |
-| `GeometryConfig` | dataclass/contract | `(coordinate_scale: 'int' = 10, tolerance: 'float' = 1e-06, corner_clearance: 'float' = 5.0, window_spacing: 'float' = 5.0) -> None` | GeometryConfig(coordinate_scale: 'int' = 10, tolerance: 'float' = 1e-06, corner_clearance: 'float' = 5.0, window_spacing: 'float' = 5.0) |
-| `ObjectiveConfig` | dataclass/contract | `(tier_order: 'tuple[str, ...]' = ('other_interior', 'preferred_hallway', 'bathroom_hallway', 'attached_bathroom', 'window', 'secondary_entrance', 'main_entrance')) -> None` | See FloorPlanOpeningsConfig above. |
-| `SolverConfig` | dataclass/contract | `(max_time_seconds: 'float' = 10.0, num_search_workers: 'int' = 1, random_seed: 'int' = 0, cp_model_presolve: 'bool' = True, log_search_progress: 'bool' = False) -> None` | SolverConfig(max_time_seconds: 'float' = 10.0, num_search_workers: 'int' = 1, random_seed: 'int' = 0, cp_model_presolve: 'bool' = True, log_search_progress: 'bool' = False) |
-| `OpeningDiagnostics` | dataclass/contract | `(raw_status: 'str', wall_time_seconds: 'float' = 0.0, objective_value: 'float \| None' = None, best_objective_bound: 'float \| None' = None, conflicts: 'int' = 0, branches: 'int' = 0, analyzed_wall_count: 'int' = 0, demand_counts: 'Mapping[str, int]' = <factory>, candidate_counts: 'Mapping[str, int]' = <factory>, selected_counts: 'Mapping[str, int]' = <factory>, applied_constraints: 'tuple[str, ...]' = (), objective_terms: 'tuple[str, ...]' = (), issues: 'tuple[OpeningIssue, ...]' = ()) -> None` | OpeningDiagnostics(raw_status: 'str', wall_time_seconds: 'float' = 0.0, objective_value: 'float \| None' = None, best_objective_bound: 'float \| None' = None, conflicts: 'int' = 0, branches: 'int' = 0, analyzed_wall_count: 'int' = 0, demand_counts: 'Mapping[str, int]' = <factory>, candidate_counts: 'Mapping[str, int]' = <factory>, selected_counts: 'Mapping[str, int]' = <factory>, applied_constraints: 'tuple[str, ...]' = (), objective_terms: 'tuple[str, ...]' = (), issues: 'tuple[OpeningIssue, ...]' = ()) |
+| `generate_openings` | `request`, `config`, `registry`, `include_details` |
+| `DimensionConfig` | `door_width`, `window_width`, `minimum_shared_wall` |
+| `FeaturePolicy` | `allowed_room_pairs`, `room_door_caps`, `secondary_room_priority`, `window_room_types`, `window_policies`, `normal_connection_caps`, `prevent_duplicate_connections`, `main_side_priority`, `secondary_side_priority`, `window_side_priority`, `required_access_room_types`, `door_placement_priority`, `strict_passage_caps`, `group_windows_by_wall`, `living_veranda_windows`, `hallway_minimum_window_exposure`, `secondary_entrance_required`, `main_entrance_room_types`, `cased_opening_pairs`, `room_wall_passage_caps`, `require_living_hallway_connectivity`, `prefer_living_dining_cased_opening`, `prefer_living_hallway_cased_opening_per_wall`, `prefer_dining_hallway_cased_opening_per_wall`, `prefer_hallway_access` |
+| `FloorPlanOpeningsConfig` | `name`, `enabled_features`, `enabled_constraints`, `geometry`, `dimensions`, `policy`, `objective`, `solver`, `interior_doors`, `main_entrance_policy`, `secondary_entrance_policy`, `cased_opening_policy`, `cased_opening_width_range`, `secondary_entrance_prefer_rear_end` |
+| `InteriorDoorConfig` | `default`, `overrides` |
+| `InteriorDoorPolicy` | `door_width`, `preferred_clearance`, `minimum_clearance`, `minimum_shared_wall`, `placement_preference`, `center_remaining_space_threshold`, `desired_minimum_clearance` |
+| `WindowPolicy` | `width`, `target_count`, `preferred_clearance`, `minimum_clearance`, `maximum_count` |
+| `GeometryConfig` | `coordinate_scale`, `tolerance`, `corner_clearance`, `window_spacing` |
+| `ObjectiveConfig` | `tier_order`, `strategy` |
+| `SolverConfig` | `max_time_seconds`, `num_search_workers`, `random_seed`, `cp_model_presolve`, `log_search_progress` |
+| `OpeningDiagnostics` | `raw_status`, `wall_time_seconds`, `objective_value`, `best_objective_bound`, `conflicts`, `branches`, `analyzed_wall_count`, `demand_counts`, `candidate_counts`, `selected_counts`, `applied_constraints`, `objective_terms`, `issues` |
 | `OpeningGenerationExecution` | constant/type alias | `_GenericAlias instance` | Documented in the corresponding feature/shared section. |
-| `OpeningGenerationRequest` | dataclass/contract | `(floor_plan: 'FloorPlan', config: 'FloorPlanOpeningsConfig') -> None` | OpeningGenerationRequest(floor_plan: 'FloorPlan', config: 'FloorPlanOpeningsConfig') |
-| `OpeningGenerationResult` | dataclass/contract | `(status: 'OpeningGenerationStatus', floor_plan: 'FloorPlan \| None', profile_name: 'str', message: 'str') -> None` | OpeningGenerationResult(status: 'OpeningGenerationStatus', floor_plan: 'FloorPlan \| None', profile_name: 'str', message: 'str') |
-| `OpeningGenerationStatus` | enum | `OPTIMAL='optimal'; FEASIBLE='feasible'; INFEASIBLE='infeasible'; MODEL_INVALID='model_invalid'; UNKNOWN='unknown'; INVALID_INPUT='invalid_input'` | Documented in the corresponding feature/shared section. |
-| `OpeningIssue` | dataclass/contract | `(code: 'str', message: 'str', feature_id: 'str \| None' = None, demand_id: 'str \| None' = None, wall_id: 'str \| None' = None) -> None` | OpeningIssue(code: 'str', message: 'str', feature_id: 'str \| None' = None, demand_id: 'str \| None' = None, wall_id: 'str \| None' = None) |
+| `OpeningGenerationRequest` | `floor_plan` |
+| `OpeningGenerationResult` | `status`, `floor_plan`, `profile_name`, `message` |
+| `OpeningGenerationStatus` | `OPTIMAL`, `FEASIBLE`, `INFEASIBLE`, `UNKNOWN` |
+| `OpeningIssue` | `code`, `message`, `feature_id`, `demand_id`, `wall_id` |
 | `DEFAULT_OPENING_CONFIG` | dataclass/contract | `constructor has no separately inspectable signature` | Reusable configuration controlling opening generation behavior. |
 | `DEFAULT_OPENING_PROFILE` | dataclass/contract | `constructor has no separately inspectable signature` | Reusable configuration controlling opening generation behavior. |
 | `OpeningGenerationProfile` | dataclass/contract | `(name: 'str', enabled_features: 'tuple[str, ...]' = ('interior_doors', 'exterior_doors', 'windows'), enabled_constraints: 'tuple[str, ...]' = ('shared_placement', 'room_door_limits', 'required_room_access'), geometry: 'GeometryConfig' = <factory>, dimensions: 'DimensionConfig' = <factory>, policy: 'FeaturePolicy' = <factory>, objective: 'ObjectiveConfig' = <factory>, solver: 'SolverConfig' = <factory>, interior_doors: 'InteriorDoorConfig' = <factory>) -> None` | Reusable configuration controlling opening generation behavior. |
 | `OpeningFeatureRegistry` | class/interface/registry | `() -> 'None'` | Documented in the corresponding feature/shared section. |
-| `create_default_registry` | function | `create_default_registry() -> 'OpeningFeatureRegistry'` | Documented in the corresponding feature/shared section. |
+| `create_default_registry` | no arguments |
 | `OpeningConfigurationError` | exception | `constructor has no separately inspectable signature` | Raised for programmer-facing configuration or registry errors. |
 | `OpeningGenerationError` | exception | `constructor has no separately inspectable signature` | Base class for opening-generation failures. |
 
 ## API Compatibility
 
 This document targets the current repository source tree, including entries listed as `Unreleased` in `CHANGELOG.md`. Package-wide release/version rules and the current metadata state are documented in [API_GUIDE.md](../API_GUIDE.md#api-versioning-and-compatibility).
+
+| Export | Contract |
+|---|---|
+| `decode_opening_config` | `payload` |
+| `OpeningInputError` | Public export; see its feature contract above. |
+| `OpeningExtractionError` | Public export; see its feature contract above. |
+| `OpeningModelError` | Public export; see its feature contract above. |

@@ -4,7 +4,7 @@ Supported package-wide contracts and shared types. Feature-specific calls, confi
 
 ## Package Overview
 
-`fpg-core` 0.2.0 is a synchronous Python library of typed domain contracts and
+`fpg-core` 0.3.0 is a synchronous Python library of typed domain contracts and
 computational features for residential floor-plan generation. The supported
 dependency direction is `consumer application -> fpg-core`. Consumers provide
 configuration and request data and own orchestration, HTTP/API transport, persistence,
@@ -20,7 +20,7 @@ mandatory end-to-end pipeline, server, CLI, storage layer, or configuration load
 
 ### Python and distribution metadata
 
-- Distribution name/version: `fpg-core` `0.2.0` from `pyproject.toml`.
+- Distribution name/version: `fpg-core` `0.3.0` from `pyproject.toml`.
 - Python requirement: `>=3.11`; classifiers explicitly list Python 3.11 and 3.12.
 - Package layout: `src/fpg_core`; build backend: `setuptools.build_meta`.
 - The repository does not establish a public package-index URL. From a checkout,
@@ -33,9 +33,10 @@ mandatory end-to-end pipeline, server, CLI, storage layer, or configuration load
 |---|---:|---|
 | `optuna` | `>=3.6` | candidate-search optimization and seeded trials |
 | `ortools` | `>=9.10` | CP-SAT floor-plan and opening solvers |
+| `numpy` | `>=2.0` | numerical array support for airflow features |
 | `shapely` | `>=2.0` | geometry validation, transformation, and scoring |
 
-The package version fallback in an uninstalled source checkout is `0.2.0`; installed
+The package version fallback in an uninstalled source checkout is `0.3.0`; installed
 distributions report their metadata version. Consumers should use distribution
 metadata as authoritative and should not infer compatibility from the fallback.
 
@@ -50,6 +51,19 @@ surface.
 
 Optional package-wide aggregation is documented in [shared contracts](reference/shared_contracts.md#package-wide-aggregate-configuration).
 
+## Getting started
+
+1. Define a parcel polygon and its entry road, then provide your setback profile
+   and validation limits to calculate the buildable envelope. If you need a
+   rectangular floor envelope, pass both returned land objects to the usable-land
+   operation with your minimum width and length. [Parcel example](reference/buildable_land.md#usage-example), [usable-land example](reference/usable_land.md#usage-example).
+2. Supply room requirements as a typed `PreprocessingRequest` or decode a preset
+   or your own requirement document. Choose floor limits that fit your selected
+   envelope and keep the request's lengths in one project unit. [Requirements](reference/requirements.md), [typed preprocessing example](reference/floor_plan_preprocessing.md#usage-example).
+3. Choose the operations your application needs from the feature index. Pass
+   each operation its feature configuration, then consume the returned payload
+   and check any feature-specific status before handing it onward. [Feature documentation](#feature-documentation-index), [execution results](#execution-envelopes).
+
 ## Global Units and Geometry Conventions
 
 - The package does not impose metres, feet, or another physical unit. All coordinates,
@@ -59,6 +73,8 @@ Optional package-wide aggregation is documented in [shared contracts](reference/
 - Points use Cartesian `(x, y)` coordinates. `Polygon.points` is the ordered boundary;
   feature validators state when closure, orientation, convexity, rectilinearity, or
   grid alignment is required.
+- In the local floor-plan frame, x increases rightward and y increases from
+  front to back. For screen diagrams with front at the bottom, flip y when drawing.
 - Solver `coordinate_scale` values convert project coordinates into integer CP-SAT
   units. Larger scales preserve more fractional precision and increase model size.
 - `RoomId`, `OpeningId`, `EvaluatorKey`, and `GroupKey` are `NewType` string identities:
@@ -67,24 +83,95 @@ Optional package-wide aggregation is documented in [shared contracts](reference/
   `openings`, `identity_redirects`, and `applied_transformations` collections are
   intentionally mutable and use per-instance factories.
 
-## Execution Modes and Common Return Envelopes
+## Execution Envelopes
 
-`ExecutionMode` has exactly `PRODUCTION = "production"` and `DEBUG = "debug"`.
-Features returning `FeatureExecution[TResult, TDetails]` always return
-`result`, `details`, and `metadata`. `metadata` is
-`ExecutionMetadata(mode: ExecutionMode, duration_seconds: float)`. PRODUCTION returns
-the same result type with `details=None`; DEBUG returns the documented detail type.
-Candidate scoring is the sole feature here that returns its `ScoringResult` directly
-and accepts the mode only for evaluator context/debug payload policy.
-
-| Mode | Main result | `details` | Metadata |
-|---|---|---|---|
-| `PRODUCTION` | always the feature result contract | `None` | mode and total duration |
-| `DEBUG` | identical result contract | feature-specific details | mode and total duration |
+Features returning `FeatureExecution[TResult, TDetails]` return `result`,
+`details`, and `metadata`. `metadata` is
+`ExecutionMetadata(include_details: bool, duration_seconds: float)`. The
+`include_details` argument controls collection of optional diagnostics and detail
+payloads; it does not change the result type.
+`details` is `None` when `include_details=False`; it contains feature-specific
+diagnostics when enabled. `metadata` always records the flag and elapsed time.
 
 Returned failure statuses are normal results and are distinct from raised validation,
 configuration, registry, and processing exceptions. Each feature section identifies
 which mechanism it uses.
+
+## Generation Defaults
+
+`default_generation_document()` returns a fresh document loaded from the packaged
+`generation_defaults.toml` resource. Promoted computational settings follow the
+active P-03-A `research-default` profile after room sizing compilation: initial,
+refinement A, and refinement B solver limits are 3, 5, and 4 seconds; opening
+generation is limited to 5 seconds. P-03-A's 20-second initial limit is a consumer
+execution override and is not part of the Core default. The authored document
+contains preprocessing, solver constraints, post-processing, final scoring and
+shared generation policies. The scoring section includes settings for its
+natural ventilation evaluator. Consumers own orchestration budgets and retries.
+
+`compiled_generation_document(document)` compiles a fresh copy of an authored
+document, including room sizing and cross-stage dimensional requirements.
+`decode_fpg_core_config(document, buildable_space=...)` converts an edited
+authored generation document into validated typed Core settings; the
+buildable-space policy is required because it belongs to the consumer.
+`default_fpg_core_config_document(buildable_space, ...)` returns a fresh,
+complete snapshot of effective aggregate settings, including candidate scoring,
+quantities, ventilation, metrics, and wall analysis. Candidate circulation is
+`None` unless the consumer supplies a policy. `configuration_to_document(config)`
+serializes a typed aggregate to a snapshot, and `decode_fpg_core_config_snapshot(document)` restores
+it. `decode_fpg_core_config` also recognizes snapshots by their `schema_version`;
+the two document contracts remain distinct because authored generation policies
+contain values that are compiled into derived settings. `decode_configuration_document`
+supports typed feature configs and delegates `FpgCoreConfig` snapshots to the
+aggregate decoder. The snapshot requires every top-level section and uses
+JSON-compatible dictionaries, arrays, scalars, and enum values. Individual
+feature decoders enforce their own field and settings contracts.
+
+This example uses `profile` and `config.validation_limits` from the
+[Buildable Land example](reference/buildable_land.md#usage-example).
+
+```python
+from fpg_core import (
+    BuildableSpaceConfig,
+    decode_fpg_core_config_snapshot,
+    decode_requirement_document,
+    default_fpg_core_config_document,
+    requirement_document,
+)
+from fpg_core.domain import UsableLandConstraints
+from fpg_core.floor_plan_preprocessing import prepare_generation_input
+
+buildable_space = BuildableSpaceConfig(
+    profile, UsableLandConstraints(30, 40, 1, 1000), config.validation_limits
+)
+document = default_fpg_core_config_document(buildable_space)
+document["preprocessing"]["candidate_search_grid_spacing"] = 4
+effective = decode_fpg_core_config_snapshot(document)
+request = decode_requirement_document(
+    requirement_document("average"), config=effective.preprocessing
+)
+prepared = prepare_generation_input(request, config=effective.preprocessing).result
+```
+
+For typed Python customization, start from the feature's published constructor
+or default and use `dataclasses.replace` to edit frozen configs. For document
+customization, use the feature decoder when settings depend on evaluator,
+processor, or constraint identifiers. Fully typed configs can use
+`decode_configuration_document`. The catalog and shared contracts list the
+available routes and identify the source of each effective default.
+[Configuration catalog](reference/configuration.md), [configuration ownership](reference/shared_contracts.md#package-wide-aggregate-configuration).
+
+Core also packages the P-03-A Full and Average room requirement documents; see
+the [requirement document reference](reference/requirements.md).
+`available_requirement_presets()` returns their names, `requirement_document(name)`
+returns a fresh editable document, and `requirement_preset(name)` returns the
+validated `PreprocessingRequest`. Consumers can edit the document or pass their
+own document to `decode_requirement_document`; the room inventory is represented
+by one entry per requested room, so changing the list changes room counts. The
+optional `size` value applies to rooms that do not specify `requested_size`.
+Floor limits and room dimensions use project units; the ratio is width divided by
+length. Unsupported room types, fields, ranges, and room counts raise validation
+errors instead of being silently replaced.
 
 ## Feature Documentation Index
 
@@ -96,11 +183,13 @@ which mechanism it uses.
 | Candidate Search | [candidate_search.md](reference/candidate_search.md) | `search_candidates` |
 | Candidate Circulation | [candidate_circulation.md](reference/candidate_circulation.md) | `refine_candidate_circulation` |
 | Candidate Scoring | [candidate_scoring.md](reference/candidate_scoring.md) | `evaluate_candidate` |
-| Floor Plan Solver | [floor_plan_solver.md](reference/floor_plan_solver.md) | `generate_floor_plan` |
+| Floor Plan Solver | [floor_plan_solver.md](reference/floor_plan_solver.md) | `generate_floor_plan`, `analyze_infeasibility` |
 | Floor Plan Post-Processing | [floor_plan_post_processing.md](reference/floor_plan_post_processing.md) | `post_process_floor_plan` |
 | Floor Plan Openings | [floor_plan_openings.md](reference/floor_plan_openings.md) | `generate_openings` |
+| Floor Plan Ventilation | [floor_plan_ventilation.md](reference/floor_plan_ventilation.md) | `prepare_airflow_network` |
 | Geometry Analysis | [geometry_analysis.md](reference/geometry_analysis.md) | `detect_recesses`, `detect_voids`, `WalkingNavigation` |
 | Floor Plan Scoring | [floor_plan_scoring.md](reference/floor_plan_scoring.md) | `score_floor_plan` |
+| Floor Plan Quantities | [floor_plan_quantities.md](reference/floor_plan_quantities.md) | `calculate_quantities` |
 ## Reusable Example Fixtures
 
 Several feature examples below reuse these fully constructed public contracts. Copy
@@ -253,28 +342,27 @@ surfaces; consumers may catch the documented feature-root base class.
 | Feature | Public default/profile | Exact role and important values |
 |---|---|---|
 | Candidate Scoring | `create_default_config()` | enables zone suitability, exterior clearance, circulation quality, spatial occupancy, and functional group purity, each with weight 1.0; spatial distribution is disabled |
-| Floor Plan Solver | `DEFAULT_PROFILES`; three named constants | `initial_generation`: 5 s, optional candidate hints; `refinement_a`: 2 s, required existing plan, position/size tolerance 10; `refinement_b`: 2 s, required existing plan, tolerances 5. All use coordinate scale 1, enforce `hallway_shared_wall` with a maximum shared wall of 12 project units, and enable the configurable bathroom hallway sharing rule (one unrestricted side plus 10 project units across other sides); all enabled soft constraints default to weight 1 and contribute one 0..100 penalty each |
-| Post-Processing | `INITIAL_GENERATION_PROFILE` | order: placeholder removal, grid snap, problem-driven wall extension, hallway merge, rectilinear simplification; tolerance `1e-6`, grid 1, rejects existing openings |
-| Openings | `DEFAULT_OPENING_CONFIG` / `DEFAULT_OPENING_PROFILE` | name `default_openings`; features `interior_doors`, `exterior_doors`, `windows`; mandatory main and secondary entrances and room access; room-specific window and interior door policies; connection limits; 10 s, one worker, seed 0 |
-| Floor Plan Scoring | `DEFAULT_FLOOR_PLAN_SCORING_CONFIG` / `DEFAULT_SCORING_PROFILE` | critical group: geometry integrity, enclosed voids, inward recess, each threshold 100; functional group: room size consistency, room relationship quality, floor traffic quality, living room balance, and bedroom quality; see the [scoring reference](reference/floor_plan_scoring.md#exact-default-scoring-config) |
+| Floor Plan Solver | `DEFAULT_PROFILES`; three named constants | Packaged limits are 3 s for initial generation, 5 s for refinement A, and 4 s for refinement B. Initial generation uses seed source `none`; refinements require an existing plan. [Solver profiles](reference/floor_plan_solver.md#built-in-profile-construction). |
+| Post-Processing | `INITIAL_GENERATION_PROFILE` | packaged processor order, numeric tolerance/grid, room-type policies and opening rejection behavior are documented in the [post-processing reference](reference/floor_plan_post_processing.md). |
+| Openings | `DEFAULT_OPENING_CONFIG` / `DEFAULT_OPENING_PROFILE` | packaged name `ma1-openings-v2`; features `interior_doors`, `exterior_doors`, `windows`; room access, entrance, connection and placement policies; 5 s, one worker, seed 0 |
+| Floor Plan Scoring | `DEFAULT_FLOOR_PLAN_SCORING_CONFIG` / `DEFAULT_SCORING_PROFILE` | Four strict critical gates followed by architectural quality, including traffic, private-zone quality and natural ventilation. [Effective scoring defaults](reference/floor_plan_scoring.md#effective-default-scoring-config). |
 
-Buildable Land, Usable Land, Preprocessing, Candidate Search, and Candidate
-Circulation intentionally ship no universal jurisdiction/project profile. Their
-consumer supplies domain policy. Defaults shown in individual constructors are
-package defaults, not building-code recommendations.
+Buildable Land, Usable Land, and Candidate Circulation require consumer domain
+policy. Preprocessing supplies `default_preprocessing_config()`; Candidate
+Search supplies `CandidateSearchConfig()`. Defaults provide package baselines
+for project calibration.
 
 ## Compatibility Aliases and Legacy Surfaces
 
 | Compatibility name | Canonical surface | Behavioral difference / migration |
 |---|---|---|
-| `PreprocessingPolicy`, `PreprocessingReferenceData` | `PreprocessingConfig` | identical runtime class; use `PreprocessingConfig` in new code |
+| `PreprocessingPolicy` | `PreprocessingConfig` | identical runtime class |
 | `CandidateSearchSpaceSelection` | `CandidateGridSelection` | identical runtime class; search-space properties are derived views |
 | `CandidateSearchSpace` | `ResolvedCandidateGrid` | legacy origin/size/spacing description; execution requires the resolved grid |
 | circulation `TrafficClass` | `CirculationTrafficClass` | identical enum object |
 | circulation `GridNode` | `CirculationGridNode` | identical dataclass object |
-| `GenerationProfile` | `FloorPlanSolverConfig` | identical runtime class; request field is `config`, not the removed `profile` keyword |
+| `GenerationProfile` | `FloorPlanSolverConfig` | identical runtime class |
 | `ConstraintRegistry.validate_profile()` | `.validate_config()` | same validation; retained for source compatibility |
-| `PostProcessingProfile` | `FloorPlanPostProcessingConfig` | identical runtime class |
 | `OpeningGenerationProfile` | `FloorPlanOpeningsConfig` | identical type alias |
 | `DEFAULT_OPENING_PROFILE` | `DEFAULT_OPENING_CONFIG` | same object |
 | `ScoringProfile` | `FloorPlanScoringConfig` | identical runtime class |
@@ -282,9 +370,18 @@ package defaults, not building-code recommendations.
 | `create_default_profile()` | `create_default_config()` | returns the same floor-plan scoring config |
 
 These names are active compatibility exports; source does not mark them deprecated.
-The current migration-relevant breaking change is the floor-plan solver request field
-rename from `profile=` to `config=`. The serialized/result field
-`FloorPlanSolveResult.profile_name` remains unchanged.
+The principal migration changes recorded for 0.3.0 are:
+
+| Previous use | Current use |
+|---|---|
+| Feature calls with `ExecutionMode` | Pass `include_details=True` to collect details; metadata records that boolean. |
+| `FloorPlanSolveRequest(profile=...)` | Pass `config=` to `generate_floor_plan` alongside the request. |
+| Post-processing coupled to solver config | Supply the shared generation specification and independent post-processing config. |
+| Named legacy exposure constraint settings | Use the generic exposure constraint with explicit `rules`; retired keys/settings are rejected. |
+| Consumer-owned saved profiles assumed to load in Core | Core exposes typed configs and documents, not saved-profile migration or persistence. Validate/recreate consumer-owned profiles against current public contracts. |
+
+See the feature contract for exact inputs and errors before changing saved
+consumer configuration. Core does not automatically migrate consumer profiles.
 
 ## Consumer Integration Checklist
 
@@ -295,13 +392,13 @@ rename from `profile=` to `config=`. The serialized/result field
 - [ ] Preserve room IDs, candidate grids, source-edge indexes, and identity redirects
   across compatible features.
 - [ ] Handle every returned status separately from raised exceptions.
-- [ ] Do not assume DEBUG details exist in PRODUCTION.
+- [ ] Pass `include_details=True` when you need optional diagnostics.
 - [ ] Respect mutation behavior: post-processing mutates its `FloorPlan`; opening
   generation returns a copy; scoring/search inputs are not mutated.
 - [ ] Set solver/search seeds and a single solver worker where repeatable tests matter.
 - [ ] Calibrate jurisdiction/domain parameters; package defaults are not regulations.
 
-Public root and domain exports are listed in [shared contracts](reference/shared_contracts.md#shared-public-export-inventory).
+Public root and domain exports are listed in [shared contracts](reference/shared_contracts.md).
 
 ## API Versioning and Compatibility
 
@@ -318,7 +415,7 @@ After `1.0.0`, use normal Semantic Versioning: MAJOR for breaking public API cha
 
 ### Current metadata state
 
-The checked-in `pyproject.toml` declares distribution version `0.2.0`, while `CHANGELOG.md` contains a `0.2.0` release section plus additional `Unreleased` changes and the source-checkout fallback in `fpg_core.__version__` is `0.2.0`. Consumer documentation in this directory therefore targets the **current source tree**, not a claim that all of these contracts are already published under the `0.2.0` distribution metadata. Before publishing a package release, synchronize the distribution version, changelog, and documentation target.
+The checked-in `pyproject.toml` and source-checkout fallback declare version `0.3.0`. The changelog also contains unreleased changes. Consumer documentation targets the **current source tree**, not a claim that this version has been published.
 
 ## Documentation Scope
 

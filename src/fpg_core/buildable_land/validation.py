@@ -13,7 +13,7 @@ from ..domain import (
     Segment,
 )
 from .config import BuildableLandConfig
-from .exceptions import BuildableLandError
+from .exceptions import BuildableLandInputError
 from .geometry import geometry_tolerance, signed_area
 
 
@@ -27,7 +27,7 @@ def normalize_land_request(
 
     limits = config.validation_limits
     if not limits.minimum_vertex_count <= len(points) <= limits.maximum_vertex_count:
-        raise BuildableLandError(
+        raise BuildableLandInputError(
             BuildableSpaceErrorCode.INVALID_LAND_BOUNDARY,
             "The land boundary has an unsupported number of effective vertices.",
         )
@@ -38,29 +38,29 @@ def normalize_land_request(
         or abs(point.y) > limits.maximum_absolute_coordinate
         for point in points
     ):
-        raise BuildableLandError(
+        raise BuildableLandInputError(
             BuildableSpaceErrorCode.INVALID_LAND_BOUNDARY,
             "Land coordinates exceed the configured limits.",
         )
     if len(set(points)) != len(points):
-        raise BuildableLandError(
+        raise BuildableLandInputError(
             BuildableSpaceErrorCode.INVALID_LAND_BOUNDARY,
             "Duplicate land-boundary points are not supported.",
         )
 
     if len(request.roads) != 1:
-        raise BuildableLandError(
+        raise BuildableLandInputError(
             BuildableSpaceErrorCode.MULTIPLE_MAIN_ENTRY_ROADS,
             "Exactly one main-entry road attachment is required.",
         )
     road = request.roads[0]
     if road.boundary_edge_index < 0 or road.boundary_edge_index >= len(points):
-        raise BuildableLandError(
+        raise BuildableLandInputError(
             BuildableSpaceErrorCode.INVALID_ROAD_ATTACHMENT,
             "The road attachment references an unknown boundary edge.",
         )
     if road.road_type not in config.setback_profile.road_adjustments:
-        raise BuildableLandError(
+        raise BuildableLandInputError(
             BuildableSpaceErrorCode.UNSUPPORTED_ROAD_TYPE,
             "The road type is not configured in the setback profile.",
         )
@@ -69,12 +69,12 @@ def normalize_land_request(
     tolerance = geometry_tolerance(polygon.points)
     shape = ShapelyPolygon([(point.x, point.y) for point in points])
     if not shape.is_valid:
-        raise BuildableLandError(
+        raise BuildableLandInputError(
             BuildableSpaceErrorCode.SELF_INTERSECTING_LAND,
             "The land boundary must be ordered and non-self-intersecting.",
         )
     if shape.area <= tolerance:
-        raise BuildableLandError(
+        raise BuildableLandInputError(
             BuildableSpaceErrorCode.INVALID_LAND_BOUNDARY,
             "The land boundary must have positive area.",
         )
@@ -87,13 +87,13 @@ def normalize_land_request(
             following.y - current.y
         ) * (after.x - following.x)
         if abs(cross) <= tolerance:
-            raise BuildableLandError(
+            raise BuildableLandInputError(
                 BuildableSpaceErrorCode.INVALID_LAND_BOUNDARY,
                 "Intermediate collinear boundary vertices are not supported.",
             )
         current_sign = 1 if cross > 0 else -1
         if cross_sign and current_sign != cross_sign:
-            raise BuildableLandError(
+            raise BuildableLandInputError(
                 BuildableSpaceErrorCode.NON_CONVEX_LAND,
                 "The land boundary must be convex.",
             )

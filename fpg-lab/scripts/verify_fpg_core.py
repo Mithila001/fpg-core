@@ -1,39 +1,29 @@
 from __future__ import annotations
 
 import argparse
-import json
+import os
+import subprocess
 import sys
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from fpg_lab.core.settings import ROOT
-from fpg_lab.integrations.fpg_core.config_codec import (
-    CoreConfigCodec,
-    CoreConfigurationError,
-)
-
-
-def verify_local_core() -> None:
-    import fpg_core
-
-    expected = (ROOT.parent / "src/fpg_core/__init__.py").resolve()
-    actual = Path(fpg_core.__file__).resolve()
-    if actual != expected:
-        raise CoreConfigurationError(
-            f"Lab requires this repository's Core at {expected}; imported {actual}. "
-            "Rerun the Lab setup script."
-        )
+from fpg_lab.foundation.configuration import read_config
+from fpg_lab.foundation.settings import SOURCE_ROOT
+from fpg_lab.workspace_manager.discovery import discover
+from fpg_lab.workspace_manager.lifecycle import worker_command
 
 
 def read_configuration_document(path: Path) -> tuple[dict[str, Any], str | None]:
+    from infrastructure.core_integration.config_codec import CoreConfigurationError
+
     if not path.exists():
         raise CoreConfigurationError(f"Configuration file was not found: {path}")
     try:
-        document = json.loads(path.read_text(encoding="utf-8"))
-    except json.JSONDecodeError as exc:
+        document = read_config(path)
+    except (OSError, ValueError) as exc:
         raise CoreConfigurationError(
-            f"Configuration file is not valid JSON: {path}: {exc.msg}"
+            f"Configuration file could not be read: {path}: {exc}"
         ) from exc
     if not isinstance(document, dict):
         raise CoreConfigurationError(f"{path} must contain a JSON object")
@@ -47,6 +37,26 @@ def read_configuration_document(path: Path) -> tuple[dict[str, Any], str | None]
 
 
 def main() -> None:
+    workspaces = {workspace.id: workspace for workspace in discover()}
+    workspace_id = os.environ.get("FPG_LAB_WORKSPACE")
+    if workspace_id is None:
+        for workspace in workspaces.values():
+            args = sys.argv[1:] if workspace.core_check else []
+            result = subprocess.run(
+                worker_command(workspace, workspace.core_check or "core-path", *args),
+                cwd=SOURCE_ROOT,
+            )
+            if result.returncode:
+                raise SystemExit(f"Workspace {workspace.id} verification failed (code {result.returncode})")
+        return
+
+    from infrastructure.core_integration.config_codec import (
+        FLOW_REQUIRED_SECTIONS,
+        CoreConfigCodec,
+        CoreConfigurationError,
+    )
+    from infrastructure.settings import DEFAULTS
+
     parser = argparse.ArgumentParser(
         description=(
             "Verify the documented fpg-core public API and configuration mapping used by this Lab."
@@ -55,12 +65,11 @@ def main() -> None:
     parser.add_argument(
         "--system-config",
         type=Path,
-        default=ROOT / "seed/system_configuration.default.json",
+        default=DEFAULTS / "system_configuration.default.toml",
     )
     args = parser.parse_args()
 
     try:
-        verify_local_core()
         payload, envelope_version = read_configuration_document(args.system_config)
         validated = CoreConfigCodec().validate_payload(payload)
         configuration_version = str(validated.payload["schema_version"])
@@ -74,7 +83,7 @@ def main() -> None:
         from fpg_core.candidate_circulation import (
             CandidateCirculationConfig,
             CandidateCirculationError,
-            CandidateCirculationInput,
+            CandidateCirculationRequest,
             CirculationRouteRule,
             CirculationTrafficClass,
             DestinationSelection,
@@ -82,7 +91,7 @@ def main() -> None:
             refine_candidate_circulation,
         )
         from fpg_core.candidate_scoring import (
-            CandidateScoringInput,
+            CandidateScoringRequest,
             EvaluatorCategory,
             EvaluatorRule,
             create_default_config,
@@ -91,11 +100,11 @@ def main() -> None:
         )
         from fpg_core.candidate_search import (
             CandidateSearchConfig,
-            CandidateSearchInput,
+            CandidateSearchRequest,
             CandidateSearchSession,
             build_candidate_search_targets,
         )
-        from fpg_core.domain import ExecutionMode, GridRoutingCostProfile, RoomType
+        from fpg_core.domain import GridRoutingCostProfile, RoomType
         from fpg_core.floor_plan_openings import OpeningGenerationRequest, generate_openings
         from fpg_core.floor_plan_post_processing import (
             PostProcessingRequest,
@@ -103,48 +112,45 @@ def main() -> None:
         )
         from fpg_core.floor_plan_preprocessing import (
             FloorLimits,
-            PreprocessingInput,
             PreprocessingRequest,
             RequestedRoom,
             prepare_generation_input,
         )
-        from fpg_core.floor_plan_scoring import FloorPlanScoringInput, score_floor_plan
+        from fpg_core.floor_plan_scoring import FloorPlanScoringRequest, score_floor_plan
         from fpg_core.floor_plan_solver import (
             FloorPlanSolveRequest,
             RoomPlacementHint,
             generate_floor_plan,
         )
 
-        for flow in ("p01a", "p01b", "p01c", "p02a"):
+        for flow in FLOW_REQUIRED_SECTIONS:
             CoreConfigCodec().decode_for_flow(validated.payload, flow)
     except (CoreConfigurationError, ImportError) as exc:
         print(f"FPG Core verification failed:\n{exc}", file=sys.stderr)
         raise SystemExit(2) from exc
 
     checked = (
-        CandidateSearchInput,
+        CandidateSearchRequest,
         CandidateSearchSession,
         CandidateSearchConfig,
         build_candidate_search_targets,
         CandidateCirculationConfig,
         CandidateCirculationError,
-        CandidateCirculationInput,
+        CandidateCirculationRequest,
         CirculationRouteRule,
         CirculationTrafficClass,
         DestinationSelection,
         RoutingCostProfile,
         refine_candidate_circulation,
-        CandidateScoringInput,
+        CandidateScoringRequest,
         EvaluatorCategory,
         EvaluatorRule,
         create_default_config,
         create_default_registry,
         evaluate_candidate,
-        ExecutionMode,
         GridRoutingCostProfile,
         RoomType,
         FloorLimits,
-        PreprocessingInput,
         PreprocessingRequest,
         RequestedRoom,
         prepare_generation_input,
@@ -155,16 +161,19 @@ def main() -> None:
         post_process_floor_plan,
         OpeningGenerationRequest,
         generate_openings,
-        FloorPlanScoringInput,
+        FloorPlanScoringRequest,
         score_floor_plan,
     )
     assert all(item is not None for item in checked)
 
+    from fpg_core import __file__ as core_source
+
+    print(f"Workspace: {workspace_id}\nCore source: {core_source}")
     print(f"FPG Core version: {validated.fpg_core_version}")
     print(f"Configuration schema: {configuration_version}")
     print(f"Configuration hash: {validated.config_hash}")
     print("Configuration mapping and validation: OK")
-    print("Required public P01A/P01B/P01C/P02A API imports and configuration mappings: OK")
+    print("Required public Core API imports and configuration mappings: OK")
 
 
 if __name__ == "__main__":

@@ -1,0 +1,98 @@
+[
+  {
+    "id": "dev_103_s19_w1_axis",
+    "snapshot": "inputs/103_snapshot.json",
+    "variant": "soft:shared_wall_axis_best",
+    "seed": 19,
+    "workers": 1,
+    "seconds": 30
+  },
+  {
+    "id": "dev_103_s19_w1_witness",
+    "snapshot": "inputs/103_snapshot.json",
+    "variant": "geometry:exposure_witness",
+    "seed": 19,
+    "workers": 1,
+    "seconds": 30
+  },
+  {
+    "id": "dev_103_s19_w1_witness_all",
+    "snapshot": "inputs/103_snapshot.json",
+    "variant": "geometry:exposure_witness_all",
+    "seed": 19,
+    "workers": 1,
+    "seconds": 30
+  },
+  {
+    "id": "dev_103_s19_w1_cache",
+    "snapshot": "inputs/103_snapshot.json",
+    "variant": "geometry:comparison_cache",
+    "seed": 19,
+    "workers": 1,
+    "seconds": 30
+  },
+  {
+    "id": "dev_108_s19_w1_axis",
+    "snapshot": "inputs/108_snapshot.json",
+    "variant": "soft:shared_wall_axis_best",
+    "seed": 19,
+    "workers": 1,
+    "seconds": 30
+  },
+  {
+    "id": "dev_108_s19_w1_witness",
+    "snapshot": "inputs/108_snapshot.json",
+    "variant": "geometry:exposure_witness",
+    "seed": 19,
+    "workers": 1,
+    "seconds": 30
+  },
+  {
+    "id": "dev_108_s19_w1_witness_all",
+    "snapshot": "inputs/108_snapshot.json",
+    "variant": "geometry:exposure_witness_all",
+    "seed": 19,
+    "workers": 1,
+    "seconds": 30
+  },
+  {
+    "id": "dev_108_s19_w1_cache",
+    "snapshot": "inputs/108_snapshot.json",
+    "variant": "geometry:comparison_cache",
+    "seed": 19,
+    "workers": 1,
+    "seconds": 30
+  },
+  {
+    "id": "dev_103_s42_w1_axis",
+    "snapshot": "inputs/103_snapshot.json",
+    "variant": "soft:shared_wall_axis_best",
+    "seed": 42,
+    "workers": 1,
+    "seconds": 30
+  },
+  {
+    "id": "dev_103_s42_w1_witness",
+    "snapshot": "inputs/103_snapshot.json",
+    "variant": "geometry:exposure_witness",
+    "seed": 42,
+    "workers": 1,
+    "seconds": 30
+  },
+  {
+    "id": "dev_103_s42_w1_witness_all",
+    "snapshot": "inputs/103_snapshot.json",
+    "variant": "geometry:exposure_witness_all",
+    "seed": 42,
+    "workers": 1,
+    "seconds": 30
+  },
+  {
+    "id": "dev_103_s42_w1_cache",
+    "snapshot": "inputs/103_snapshot.json",
+    "variant": "geometry:comparison_cache",
+    "seed": 42,
+    "workers": 1,
+    "seconds": 30
+  }
+]

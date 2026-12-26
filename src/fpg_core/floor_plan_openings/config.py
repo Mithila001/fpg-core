@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 from math import isfinite
 from typing import Literal
 
-from ..domain import RoomType
+from ..domain import OpeningPurpose, RoomType
 from .constraints import (
     OPENING_CONSTRAINT_IDS,
     STRUCTURAL_OPENING_CONSTRAINT_IDS,
@@ -67,14 +67,25 @@ class InteriorDoorPolicy:
     preferred_clearance: float = 5.0
     minimum_clearance: float = 0.0
     minimum_shared_wall: float = 10.0
-    placement_preference: Literal["wall_end", "center"] = "wall_end"
+    placement_preference: Literal["wall_end", "center", "wall_span"] = "wall_end"
+    center_remaining_space_threshold: float | None = None
+    desired_minimum_clearance: float | None = None
 
     def __post_init__(self) -> None:
+        optional_values = tuple(
+            value
+            for value in (
+                self.center_remaining_space_threshold,
+                self.desired_minimum_clearance,
+            )
+            if value is not None
+        )
         values = (
             self.door_width,
             self.preferred_clearance,
             self.minimum_clearance,
             self.minimum_shared_wall,
+            *optional_values,
         )
         if (
             not all(isfinite(value) for value in values)
@@ -91,9 +102,17 @@ class InteriorDoorPolicy:
             raise OpeningConfigurationError(
                 "preferred clearance must be at least the non-negative minimum"
             )
-        if self.placement_preference not in {"wall_end", "center"}:
+        if self.placement_preference not in {"wall_end", "center", "wall_span"}:
             raise OpeningConfigurationError(
                 "unknown interior door placement preference"
+            )
+        if self.center_remaining_space_threshold is not None and self.center_remaining_space_threshold < 0:
+            raise OpeningConfigurationError("centering threshold must be finite and nonnegative")
+        if self.desired_minimum_clearance is not None and not (
+            self.minimum_clearance <= self.desired_minimum_clearance <= self.preferred_clearance
+        ):
+            raise OpeningConfigurationError(
+                "desired minimum clearance must be between hard minimum and preferred clearance"
             )
 
 
@@ -133,6 +152,7 @@ class WindowPolicy:
     target_count: int = 1
     preferred_clearance: float = 5.0
     minimum_clearance: float = 0.0
+    maximum_count: int | None = None
 
     def __post_init__(self) -> None:
         if (
@@ -152,6 +172,10 @@ class WindowPolicy:
             or self.preferred_clearance < self.minimum_clearance
         ):
             raise OpeningConfigurationError("invalid window count or clearances")
+        if self.maximum_count is not None and (
+            type(self.maximum_count) is not int or self.maximum_count < self.target_count
+        ):
+            raise OpeningConfigurationError("maximum window count must cover the target")
 
 
 @dataclass(frozen=True, slots=True)
@@ -237,7 +261,36 @@ class FeaturePolicy:
         (RoomType.HALLWAY, 10),
     )
 
+    # Optional policies; legacy profiles keep their existing behavior.
+    strict_passage_caps: bool = False
+    group_windows_by_wall: bool = False
+    living_veranda_windows: bool = False
+    hallway_minimum_window_exposure: float = 0.0
+    secondary_entrance_required: bool = True
+    main_entrance_room_types: tuple[RoomType, ...] = ()
+    cased_opening_pairs: tuple[tuple[RoomType, RoomType], ...] = ()
+    room_wall_passage_caps: tuple[tuple[RoomType, int], ...] = ()
+    require_living_hallway_connectivity: bool = False
+    prefer_living_dining_cased_opening: bool = False
+    prefer_living_hallway_cased_opening_per_wall: bool = False
+    prefer_dining_hallway_cased_opening_per_wall: bool = False
+    prefer_hallway_access: bool = False
+
     def __post_init__(self) -> None:
+        if not isfinite(self.hallway_minimum_window_exposure) or self.hallway_minimum_window_exposure < 0:
+            raise OpeningConfigurationError("hallway exposure must be finite and nonnegative")
+        pairs = [frozenset(pair) for pair in self.cased_opening_pairs]
+        if len(pairs) != len(set(pairs)) or not set(pairs).issubset(
+            {frozenset(pair) for pair in self.allowed_room_pairs}
+        ):
+            raise OpeningConfigurationError("cased opening pairs must be unique allowed room pairs")
+        if any(pair & {RoomType.BEDROOM, RoomType.BATHROOM, RoomType.ATTACHED_BATHROOM} for pair in pairs):
+            raise OpeningConfigurationError("private room connections require a door")
+        wall_types = [room_type for room_type, _ in self.room_wall_passage_caps]
+        if len(wall_types) != len(set(wall_types)) or any(
+            type(cap) is not int or cap < 1 for _, cap in self.room_wall_passage_caps
+        ):
+            raise OpeningConfigurationError("wall passage caps must be positive and unique")
         for name, entries in (
             ("window policies", self.window_policies),
             ("normal connection caps", self.normal_connection_caps),
@@ -331,7 +384,11 @@ class ObjectiveConfig:
         "main_entrance",
     )
 
+    strategy: Literal["legacy", "coverage"] = "legacy"
+
     def __post_init__(self) -> None:
+        if self.strategy not in {"legacy", "coverage"}:
+            raise OpeningConfigurationError("unknown opening objective strategy")
         if len(self.tier_order) != len(set(self.tier_order)):
             raise OpeningConfigurationError("objective tiers must be unique")
 
@@ -357,6 +414,22 @@ class FloorPlanOpeningsConfig:
     objective: ObjectiveConfig = field(default_factory=ObjectiveConfig)
     solver: SolverConfig = field(default_factory=SolverConfig)
     interior_doors: InteriorDoorConfig = field(default_factory=InteriorDoorConfig)
+    main_entrance_policy: InteriorDoorPolicy | None = None
+    secondary_entrance_policy: InteriorDoorPolicy | None = None
+    cased_opening_policy: InteriorDoorPolicy | None = None
+    cased_opening_width_range: tuple[float, float] = (10.0, 25.0)
+    secondary_entrance_prefer_rear_end: bool = False
+
+    def door_policy(
+        self, room_types: tuple[RoomType, ...], purpose: OpeningPurpose, *, shared: bool
+    ) -> InteriorDoorPolicy | None:
+        if purpose is OpeningPurpose.MAIN_ENTRANCE and self.main_entrance_policy is not None:
+            return self.main_entrance_policy
+        if purpose is OpeningPurpose.SECONDARY_ENTRANCE and self.secondary_entrance_policy is not None:
+            return self.secondary_entrance_policy
+        if purpose is OpeningPurpose.CASED_OPENING:
+            return self.cased_opening_policy
+        return self.interior_doors.resolve(room_types) if shared else None
 
     def window_policy(self, room_type: RoomType) -> WindowPolicy:
         return dict(self.policy.window_policies).get(
@@ -367,6 +440,13 @@ class FloorPlanOpeningsConfig:
         )
 
     def __post_init__(self) -> None:
+        lower, upper = self.cased_opening_width_range
+        if not all(isfinite(v) for v in (lower, upper)) or not 0 < lower <= upper:
+            raise OpeningConfigurationError("invalid cased opening width range")
+        if self.policy.cased_opening_pairs and self.cased_opening_policy is None:
+            raise OpeningConfigurationError("cased opening pairs require a placement policy")
+        if self.cased_opening_policy is not None and not lower <= self.cased_opening_policy.door_width <= upper:
+            raise OpeningConfigurationError("preferred cased opening width must be within its range")
         if not self.name.strip():
             raise OpeningConfigurationError("configuration name cannot be empty")
         if len(self.enabled_features) != len(set(self.enabled_features)):

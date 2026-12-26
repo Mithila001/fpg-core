@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import math
 
-from ..domain import ExecutionMode
+from ..config_decode import is_finite_number
 from .config import EvaluatorRule, ScoringConfig
 from .exceptions import (
     EvaluatorContractError,
@@ -13,14 +13,14 @@ from .registry import EvaluatorRegistry
 from .types import (
     MAX_EVALUATOR_SCORE,
     MIN_EVALUATOR_SCORE,
-    CandidateScoringInput,
+    CandidateScoringRequest,
     EvaluationStatus,
     EvaluatorCategory,
     EvaluatorResult,
 )
 
 
-def validate_scoring_input(scoring_input: CandidateScoringInput) -> None:
+def validate_scoring_input(scoring_input: CandidateScoringRequest) -> None:
     """Validate only framework-level structural requirements.
 
     Domain-specific checks belong in the project's context factory or in a
@@ -37,6 +37,8 @@ def validate_scoring_config(
     config: ScoringConfig,
     registry: EvaluatorRegistry,
 ) -> None:
+    if type(config.fail_fast_on_critical_failure) is not bool:
+        raise ScoringConfigurationError("fail_fast_on_critical_failure must be a boolean.")
     seen_keys: set[str] = set()
     enabled_quality_weight = 0.0
 
@@ -90,9 +92,18 @@ def _validate_rule(rule: EvaluatorRule) -> None:
     if not str(rule.key).strip():
         raise ScoringConfigurationError("Evaluator key cannot be empty.")
 
-    if not math.isfinite(rule.weight) or rule.weight < 0:
+    if type(rule.enabled) is not bool:
+        raise ScoringConfigurationError(f"Evaluator '{rule.key}' enabled must be a boolean.")
+    if type(rule.order) is not int:
+        raise ScoringConfigurationError(f"Evaluator '{rule.key}' order must be an integer.")
+    if not is_finite_number(rule.weight) or rule.weight < 0:
         raise ScoringConfigurationError(
             f"Evaluator '{rule.key}' has an invalid weight: {rule.weight}."
+        )
+
+    if rule.minimum_score is not None and not is_finite_number(rule.minimum_score):
+        raise ScoringConfigurationError(
+            f"Evaluator '{rule.key}' minimum_score must be a finite number or None."
         )
 
     if rule.category is EvaluatorCategory.CRITICAL:
@@ -112,21 +123,21 @@ def validate_evaluator_result(
     expected_key: str,
     result: EvaluatorResult,
     *,
-    mode: ExecutionMode | None = None,
+    include_details: bool | None = None,
 ) -> None:
     if str(result.evaluator_key) != expected_key:
         raise EvaluatorContractError(
             f"Evaluator '{expected_key}' returned result for '{result.evaluator_key}'."
         )
 
-    if mode is ExecutionMode.PRODUCTION:
+    if not include_details:
         if result.metrics:
             raise EvaluatorContractError(
-                f"Evaluator '{expected_key}' returned DEBUG metrics in PRODUCTION."
+                f"Evaluator '{expected_key}' returned optional metrics when details were not requested."
             )
         if result.details is not None:
             raise EvaluatorContractError(
-                f"Evaluator '{expected_key}' returned DEBUG details in PRODUCTION."
+                f"Evaluator '{expected_key}' returned optional details when details were not requested."
             )
 
     if result.status is EvaluationStatus.COMPLETED:

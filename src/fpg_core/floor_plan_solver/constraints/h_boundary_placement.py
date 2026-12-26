@@ -11,6 +11,7 @@ class BoundaryPlacementConstraint:
     """Apply profile-defined room-type placement rules to floor boundaries."""
 
     key = "boundary_placement"
+    supports_assumptions = True
 
     def apply(
         self,
@@ -70,4 +71,4 @@ class BoundaryPlacementConstraint:
                     constraint = context.model.Add(
                         variables.x_end == context.problem.floor.width - offset
                     )
-                constraint.OnlyEnforceIf(variables.present)
+                context.require(constraint).OnlyEnforceIf(variables.present)

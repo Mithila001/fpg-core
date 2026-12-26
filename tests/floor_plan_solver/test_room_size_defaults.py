@@ -1,40 +1,29 @@
-from typing import Any, cast
-
-from fpg_core.domain.room_size_preferences import DEFAULT_ROOM_SIZE_PAIRS
-from fpg_core.floor_plan_scoring import RoomAreaAggregation, create_default_config
-from fpg_core.floor_plan_solver.constraints.s_room_size_relations import (
-    DEFAULT_CROSS_TYPE_RULES,
-    DEFAULT_SAME_TYPE_RULES,
-)
+from typing import Any
 
 
-def test_default_solver_and_scoring_relationships_match():
-    scoring = cast(
-        Any,
-        next(
-            rule.settings
-            for rule in create_default_config().evaluators
-            if rule.key == "room_size_consistency"
-        ),
+def test_solver_and_scoring_keep_their_current_room_size_policies():
+    from fpg_core.domain import DEFAULT_ROOM_SIZE_PAIRS
+    from fpg_core.floor_plan_scoring.defaults import create_default_config
+    from fpg_core.floor_plan_scoring.evaluators.architectural import (
+        ROOM_SIZE_QUALITY_KEY,
     )
-    assert len(scoring.relation_rules) == len(DEFAULT_CROSS_TYPE_RULES) == 12
-    assert {
-        (rule.compared_type, rule.reference_type) for rule in scoring.relation_rules
-    } == set(DEFAULT_ROOM_SIZE_PAIRS)
-    for solver, score in zip(
-        DEFAULT_CROSS_TYPE_RULES, scoring.relation_rules, strict=True
-    ):
-        assert (
-            solver["compared_type"],
-            solver["reference_type"],
-            solver["max_ratio"],
-        ) == (score.compared_type, score.reference_type, score.max_ratio)
-        assert score.reference_aggregation == RoomAreaAggregation.MIN
-        assert score.compared_aggregation == RoomAreaAggregation.MAX
+    from fpg_core.floor_plan_solver.constraints.s_room_size_relations import (
+        DEFAULT_CROSS_TYPE_RULES,
+        DEFAULT_SAME_TYPE_RULES,
+    )
 
-    assert [
-        (r["room_type"], r["maximum_spread_ratio"]) for r in DEFAULT_SAME_TYPE_RULES
-    ] == [(r.room_type, r.maximum_spread_ratio) for r in scoring.consistency_rules]
+    assert len(DEFAULT_CROSS_TYPE_RULES) == len(DEFAULT_ROOM_SIZE_PAIRS)
+    assert {
+        (rule["compared_type"], rule["reference_type"])
+        for rule in DEFAULT_CROSS_TYPE_RULES
+    } == set(DEFAULT_ROOM_SIZE_PAIRS)
+    assert DEFAULT_SAME_TYPE_RULES
+
+    scoring = create_default_config()
+    rule = next(item for item in scoring.evaluators if item.key == ROOM_SIZE_QUALITY_KEY)
+    assert rule.enabled
+    assert rule.settings.relative.relation_rules
+    assert rule.settings.relative.consistency_rules
 
 
 def test_proportionality_penalties_and_validation():

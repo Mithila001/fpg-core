@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import heapq
 import math
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 from shapely.geometry import LineString, Point, Polygon
 from shapely.ops import polylabel, unary_union
+from shapely.strtree import STRtree
 
 from ..domain import FloorPlan, OpeningPurpose, OpeningType
 
@@ -50,6 +52,10 @@ class WalkingNavigation:
             rooms[room.id] = polygon
         if not rooms:
             raise ValueError("The floor plan has no rooms")
+        self._rooms = rooms
+        self._room_ids = tuple(rooms)
+        self._room_index = STRtree(list(rooms.values()))
+        self._edge_rooms: dict[tuple[int, int], frozenset[str]] = {}
         doors = []
         seen = set()
         for opening in plan.openings:
@@ -69,7 +75,7 @@ class WalkingNavigation:
             seen.add(opening.id)
             if (
                 opening.opening_type is OpeningType.DOOR
-                and opening.purpose is OpeningPurpose.ROOM_CONNECTION
+                and opening.purpose in {OpeningPurpose.ROOM_CONNECTION, OpeningPurpose.CASED_OPENING, OpeningPurpose.MAIN_ENTRANCE}
                 and len(ids) == 2
             ):
                 doors.append(line)
@@ -165,3 +171,117 @@ class WalkingNavigation:
             math.dist(start, end),
             reason="No route with the requested clearance",
         )
+
+    def traversed_room_ids(self, route: WalkingRoute) -> tuple[str, ...]:
+        """Rooms whose interiors the route centerline enters, including endpoints."""
+        if len(route.points) < 2:
+            return ()
+        return tuple(sorted(self._interior_rooms(LineString(route.points))))
+
+    def _interior_rooms(self, line: LineString) -> frozenset[str]:
+        result = set()
+        for index in self._room_index.query(line, predicate="intersects"):
+            room_id = self._room_ids[int(index)]
+            room = self._rooms[room_id]
+            # Touching or following a shared boundary is not a room traversal.
+            if line.intersection(room).difference(room.boundary).length > 1e-6:
+                result.add(room_id)
+        return frozenset(result)
+
+    def _edge_room_ids(self, a: int, b: int) -> frozenset[str]:
+        key = (min(a, b), max(a, b))
+        if key not in self._edge_rooms:
+            self._edge_rooms[key] = self._interior_rooms(
+                LineString([self._vertices[a], self._vertices[b]])
+            )
+        return self._edge_rooms[key]
+
+    def route_with_penalties(
+        self,
+        source_id: str,
+        destination_id: str,
+        room_penalties: Mapping[str, float],
+    ) -> WalkingRoute:
+        """Minimize capped cumulative room-entry penalty, then walking distance.
+
+        Each intermediate room is charged at most once per trip, endpoints are
+        free, and a total of 100 points represents the worst privacy score.
+        Search the existing clearance-aware visibility graph, not the room
+        adjacency graph: every returned segment must remain walkable.
+        """
+        for room_id, value in room_penalties.items():
+            if room_id not in self._rooms or not math.isfinite(value) or not 0 <= value <= 100:
+                raise ValueError("Room penalties require known room IDs and finite values in 0..100")
+        shortest = self.route(source_id, destination_id)
+        if shortest.distance is None:
+            return shortest
+        costs = {
+            room_id: float(value) for room_id, value in sorted(room_penalties.items())
+            if value > 0 and room_id not in (source_id, destination_id)
+        }
+        if not costs:
+            return shortest
+        shortest_cost = min(100.0, math.fsum(
+            costs.get(room_id, 0.0) for room_id in self.traversed_room_ids(shortest)
+        ))
+        if shortest_cost == 0:
+            return shortest
+
+        # A vertex alone is insufficient: an already charged room must not
+        # incur another penalty for the next edge. Keep nondominated labels
+        # keyed by the visited-room bitmask. The shortest ordinary route is a
+        # bound: labels that cannot improve its privacy are never expanded.
+        bits = {room_id: 1 << i for i, room_id in enumerate(costs)}
+        bit_costs = tuple((bits[room_id], value) for room_id, value in costs.items())
+        mask_costs = {0: 0.0}
+
+        def penalty(mask: int) -> float:
+            if mask not in mask_costs:
+                mask_costs[mask] = min(100.0, math.fsum(
+                    value for bit, value in bit_costs if mask & bit
+                ))
+            return mask_costs[mask]
+
+        source = self._vertices.index(self._points[source_id])
+        target = self._vertices.index(self._points[destination_id])
+        labels: list[dict[int, float]] = [{} for _ in self._vertices]
+        labels[source][0] = 0.0
+        previous: dict[tuple[int, int], tuple[int, int]] = {}
+        queue = [(0.0, 0.0, source, 0)]
+        while queue:
+            cost, distance, node, mask = heapq.heappop(queue)
+            if labels[node].get(mask) != distance:
+                continue
+            if node == target:
+                state = (node, mask)
+                path = [node]
+                while state != (source, 0):
+                    state = previous[state]
+                    path.append(state[0])
+                return WalkingRoute(
+                    source_id, destination_id, distance, shortest.direct_distance,
+                    tuple(self._vertices[i] for i in reversed(path)),
+                )
+            for neighbor, weight in self._graph[node]:
+                next_mask = mask
+                for room_id in self._edge_room_ids(node, neighbor):
+                    next_mask |= bits.get(room_id, 0)
+                next_cost = penalty(next_mask)
+                if next_cost >= shortest_cost:
+                    continue
+                candidate = distance + weight
+                other = labels[neighbor]
+                # A shorter label that has already paid for only a subset of
+                # rooms can dominate this label under every future extension.
+                if any((old & next_mask) == old and length <= candidate
+                       for old, length in other.items()):
+                    continue
+                for old, length in tuple(other.items()):
+                    if (old & next_mask) == next_mask and candidate <= length:
+                        del other[old]
+                other[next_mask] = candidate
+                previous[neighbor, next_mask] = (node, mask)
+                heapq.heappush(queue, (next_cost, candidate, neighbor, next_mask))
+        # No privacy improvement exists. The original route is the shortest
+        # among equally scoring alternatives, including veranda/zero-score trips.
+        return shortest

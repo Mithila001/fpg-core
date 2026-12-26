@@ -18,6 +18,7 @@ class BathroomHallwaySharedWallConstraint:
     """Limit bathroom sides shared with hallways and total extra shared length."""
 
     key = "bathroom_hallway_shared_wall"
+    supports_assumptions = True
 
     def apply(self, context: ModelContext, settings: ConstraintSettings) -> None:
         side_count = settings.get("maximum_shared_sides", 1)
@@ -83,7 +84,7 @@ class BathroomHallwaySharedWallConstraint:
                 largest_side,
                 [sum(group) for group in combinations(side_totals, side_count)],
             )
-            context.model.Add(sum(side_totals) - largest_side <= allowance)
+            context.require(context.model.Add(sum(side_totals) - largest_side <= allowance))
 
 
 def _shared_side_overlaps(

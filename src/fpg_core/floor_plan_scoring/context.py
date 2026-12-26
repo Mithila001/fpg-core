@@ -1,19 +1,27 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
 from enum import Enum
 from types import MappingProxyType
-from typing import Any
+from typing import Any, TypeVar, cast
 
 from shapely.errors import ShapelyError
 from shapely.geometry import Polygon
 from shapely.geometry.base import BaseGeometry
 
-from ..domain import ExecutionMode, FloorPlan, FloorPlanGenerationSpec, RoomType
-from ..geometry_analysis import occupied_footprint, room_polygon, shared_boundary
+from ..domain import FloorPlan, FloorPlanGenerationSpec, RoomType
+from ..geometry_analysis import (
+    WalkingNavigation,
+    occupied_footprint,
+    room_polygon,
+    shared_boundary,
+)
+from .config import FloorPlanScoringConfig
 from .exceptions import ScoringInputError
+
+T = TypeVar("T")
 
 
 @dataclass(frozen=True, slots=True)
@@ -54,7 +62,7 @@ class NormalizedRoom:
 @dataclass(frozen=True, slots=True)
 class ScoringContext:
     floor_plan: FloorPlan
-    mode: ExecutionMode
+    include_details: bool
     floor_width: float
     floor_length: float
     floor_points: tuple[tuple[float, float], ...]
@@ -68,6 +76,18 @@ class ScoringContext:
     room_union: BaseGeometry | None
     geometry_build_error: str | None
     shared_boundary_lengths: Mapping[tuple[str, str], float]
+    # Execution-local, lazy measurement cache. Not part of the geometric input.
+    _scoring_config: FloorPlanScoringConfig | None = field(default=None, repr=False, compare=False)
+    _measurements: dict[tuple[object, ...], object] = field(default_factory=dict, repr=False, compare=False)
+
+    def _measure(self, key: tuple[object, ...], compute: Callable[[], T]) -> T:
+        if key not in self._measurements:
+            self._measurements[key] = compute()
+        return cast(T, self._measurements[key])
+
+    def _walking_navigation(self, clearance: float) -> WalkingNavigation:
+        return self._measure(("walking_navigation", clearance),
+                             lambda: WalkingNavigation(self.floor_plan, clearance))
 
 
 class ScoringContextFactory:
@@ -78,7 +98,7 @@ class ScoringContextFactory:
         floor_plan: FloorPlan,
         specification: FloorPlanGenerationSpec,
         *,
-        mode: ExecutionMode,
+        include_details: bool,
     ) -> ScoringContext:
         if floor_plan is None:
             raise ScoringInputError("floor_plan cannot be None.")
@@ -151,7 +171,7 @@ class ScoringContextFactory:
 
         return ScoringContext(
             floor_plan=floor_plan,
-            mode=mode,
+            include_details=include_details,
             floor_width=floor_width,
             floor_length=floor_length,
             floor_points=floor_points,

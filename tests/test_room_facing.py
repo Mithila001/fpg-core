@@ -25,9 +25,12 @@ def solve(kind, other_box, veranda=False, second=None):
             room=SimpleNamespace(room_type=typ, id_key=name),
             x=x,
             y=y,
+            width=width,
+            length=length,
             x_end=x + width,
             y_end=y + length,
             present=present,
+            optional=False,
         )
 
     target = room("target", kind, (5, 5, 5, 5))
@@ -40,6 +43,7 @@ def solve(kind, other_box, veranda=False, second=None):
     counter = iter(range(1000))
     context = SimpleNamespace(
         model=model,
+        require=lambda constraint: constraint,
         problem=SimpleNamespace(
             scale=CoordinateScale(1), floor=SimpleNamespace(width=50, length=50)
         ),

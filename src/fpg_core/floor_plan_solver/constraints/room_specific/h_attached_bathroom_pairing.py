@@ -17,23 +17,10 @@ def _exact_equality_literal(
 ) -> Any:
     """Return a Boolean literal equivalent to ``left == right``."""
 
-    left_le_right = _exact_less_equal_literal(
-        context,
-        left,
-        right,
-        f"{name}_left_le_right",
-    )
-    right_le_left = _exact_less_equal_literal(
-        context,
-        right,
-        left,
-        f"{name}_right_le_left",
-    )
-    return _exact_and_literal(
-        context,
-        (left_le_right, right_le_left),
-        name,
-    )
+    literal = context.model.NewBoolVar(context.new_name(name))
+    context.model.Add(left == right).OnlyEnforceIf(literal)
+    context.model.Add(left != right).OnlyEnforceIf(literal.Not())
+    return literal
 
 
 def _exact_less_equal_literal(
@@ -205,6 +192,7 @@ class AttachedBathroomPairingConstraint:
     """Enforce one-to-one attached-bathroom and bedroom wall connections."""
 
     key = "attached_bathroom_pairing"
+    supports_assumptions = True
 
     def apply(
         self,
@@ -276,12 +264,12 @@ class AttachedBathroomPairingConstraint:
             if not bathroom_pairings:
                 # Required attached bathrooms make the model infeasible;
                 # optional attached bathrooms are forced absent.
-                context.model.Add(attached_bathroom.present == 0)
+                context.require(context.model.Add(attached_bathroom.present == 0))
                 continue
 
             # Every present attached bathroom must share a qualifying wall with
             # exactly one bedroom. An absent optional bathroom has no pairing.
-            context.model.Add(sum(bathroom_pairings) == attached_bathroom.present)
+            context.require(context.model.Add(sum(bathroom_pairings) == attached_bathroom.present))
 
         for bedroom in bedrooms:
             bedroom_pairings = pairings_by_bedroom[bedroom.room.id_key]
@@ -290,4 +278,4 @@ class AttachedBathroomPairingConstraint:
 
             # A present bedroom may serve no more than one attached bathroom.
             # An absent optional bedroom cannot serve any bathroom.
-            context.model.Add(sum(bedroom_pairings) <= bedroom.present)
+            context.require(context.model.Add(sum(bedroom_pairings) <= bedroom.present))

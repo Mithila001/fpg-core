@@ -5,22 +5,59 @@ See the [consumer guide](../API_GUIDE.md) for integration and units.
 ### Package-wide aggregate configuration
 
 `FpgCoreConfig` is an optional immutable aggregation boundary; individual operations
-still receive only their feature config. It has no defaults:
+still receive only their feature config. `create_default_fpg_core_config` builds a
+validated aggregate around the consumer's required `BuildableSpaceConfig`.
+`default_generation_document()` is the authored generation-stage document;
+`compiled_generation_document()` resolves its derived sizing and cross-stage
+values. `decode_fpg_core_config(document, buildable_space=...)` compiles and
+validates an edited authored document.
 
-```python
-FpgCoreConfig(
-    schema_version: int,
-    project_units_per_meter: int,
-    buildable_space: BuildableSpaceConfig,
-    preprocessing: PreprocessingConfig,
-    candidate_search: CandidateSearchConfig,
-    candidate_scoring: candidate_scoring.ScoringConfig,
-    floor_plan_solver: floor_plan_solver.ProfileCatalog,
-    post_processing: floor_plan_post_processing.PostProcessingProfile,
-    openings: floor_plan_openings.OpeningGenerationProfile,
-    floor_plan_scoring: floor_plan_scoring.FloorPlanScoringConfig,
-)
-```
+`default_fpg_core_config_document(buildable_space, ...)` instead returns a fresh,
+complete snapshot of the effective aggregate, including all typed feature
+sections. It includes consumer-owned buildable-space policy and records
+`candidate_circulation` as `null` unless supplied. Serialize the snapshot with
+`configuration_to_document(config)` and restore it with
+`decode_fpg_core_config_snapshot(document)`. `decode_fpg_core_config` also accepts
+this snapshot form, identified by `schema_version`; it does not compile snapshot
+values a second time. `decode_configuration_document(FpgCoreConfig, document)`
+uses the same snapshot decoder. The [field catalog](configuration.md) lists
+constructor fields and types. The table below traces the value of each section
+when Core builds the default aggregate and where to customize it.
+
+| Section | Effective source and configuration route |
+|---|---|
+| `buildable_space` | Supply the consumer's setbacks and limits to `BuildableLandConfig` and convert the usable-land constraints with `UsableLandConfig.from_constraints`. [Buildable land](buildable_land.md#configuration), [usable land](usable_land.md#configuration). |
+| `preprocessing` | The compiled authored document supplies the policy returned by `default_preprocessing_config()`. Use `decode_preprocessing_config` for the standalone section. [Preprocessing](floor_plan_preprocessing.md#configuration). |
+| `candidate_search`, `floor_plan_quantities` | Use the typed constructor defaults, optional sections in the authored document, or edits in the effective snapshot. [Search](candidate_search.md#configuration), [quantities](floor_plan_quantities.md#configuration). |
+| `candidate_circulation` | Supply a typed policy with routing costs and route rules. The aggregate default is `None`. [Circulation](candidate_circulation.md#configuration). |
+| `candidate_scoring` | Use `create_default_config()` from the feature root or edit a portable section with its `decode_scoring_config`. [Candidate scoring](candidate_scoring.md#configuration). |
+| `floor_plan_solver` | The compiled authored document supplies the three stages in `DEFAULT_PROFILES`. Use `decode_solver_profiles` on a stage catalog or choose a typed stage. [Solver profiles](floor_plan_solver.md#built-in-profile-construction). |
+| `post_processing` | The authored document supplies `INITIAL_GENERATION_PROFILE`. Use `decode_post_processing_profile` to restore built-in processor settings. [Post-processing](floor_plan_post_processing.md#configuration). |
+| `openings` | Authored `generation_policy.opening_generation` supplies `DEFAULT_OPENING_CONFIG`. Use `decode_opening_config` for a standalone section. [Openings](floor_plan_openings.md#configuration). |
+| `floor_plan_scoring` | The authored scoring section supplies `DEFAULT_FLOOR_PLAN_SCORING_CONFIG`. Use the final scoring feature's `decode_scoring_config` for that section. [Final scoring](floor_plan_scoring.md#configuration). |
+| `ventilation`, `ventilation_solver`, `ventilation_metrics` | Use `VentilationConfig`, `PressureSolverConfig`, and `PhysicalMetricsConfig`. The aggregate supplies the project unit conversion for preparation and uses constructor defaults for the other settings. [Ventilation](floor_plan_ventilation.md#defaults-and-units), [pressure solver](floor_plan_ventilation.md#pressure-and-airflow-solver), [physical metrics](floor_plan_ventilation.md#physical-airflow-metrics). |
+| `wall_analysis` | `WallAnalysisConfig` uses the project scale in the default aggregate. Standalone callers supply their own wall analysis settings. [Wall analysis](geometry_analysis.md#wall-analysis-configuration). |
+
+The packaged project convention is 10 units per metre. In an effective snapshot,
+keep `ventilation.project_units_per_meter` and `wall_analysis.coordinate_scale`
+equal to `project_units_per_meter` as required by aggregate validation. When
+changing the project unit, convert length and area policies and input geometry
+consistently. Solver preparation and opening geometry have separate integer
+quantization scales. Natural ventilation evaluator settings are nested inside the
+scoring profile and need their own coordinated updates when changing its scale.
+
+In an authored document, `generation_policy.room_sizing` supplies small, medium,
+and large room limits, aspect-ratio ranges, garage dimensions, veranda
+proportions, and hallway width and area limits. The compiler checks authored hallway
+length categories for consistency. Compilation uses it
+to populate preprocessing room references and solver dimension rules.
+`minimum_coverage_ratio` fills the solver coverage constraint,
+`veranda_side_exposure` feeds veranda geometry rules, and
+`opening_generation.main_entrance_policy` contributes the solver's minimum
+veranda/living overlap. Edit the authoritative policy for these values before
+compiling. Edit the resolved feature sections directly when using a snapshot,
+and keep dependent sections consistent when adjusting related dimensions.
+[Preprocessing configuration](floor_plan_preprocessing.md#configuration), [solver configuration](floor_plan_solver.md#configuration), [opening configuration](floor_plan_openings.md#configuration).
 
 `validate_fpg_core_config(config) -> None` accepts only `FpgCoreConfig`, requires
 `schema_version == 2` and positive `project_units_per_meter`, then validates all
@@ -29,14 +66,57 @@ zero; buildable vertex limits of at least four with a positive coordinate cap;
 candidate grids capped at no fewer than nine nodes; unique/consistent preprocessing
 rules, ratios, and size ranges; known solver constraints; valid ordered processors;
 known opening features/constraints; and known floor-plan scoring groups/evaluators.
-It returns `None` on success and raises `FpgCoreConfigError` (a `ValueError`) on
-failure. It does not load configuration from disk or the environment.
+It returns `None` on success. Aggregate consistency failures can raise
+`FpgCoreConfigError` (a `ValueError`), and delegated validation can raise
+feature-specific errors. Feature operations also validate their own inputs.
 
 `BuildableSpaceConfig(active_profile, usable_land_constraints, validation_limits)`
 collects the three shared buildable/usable-land policies. The package-root
 `CandidateSearchConfig` and `PreprocessingConfig` are the same canonical classes
 exported by their feature roots. `canonical_aspect_ratio` is also re-exported as a
 convenience.
+
+`default_generation_document()` returns a newly loaded editable document on every
+call. `compiled_generation_document(document=None)` compiles either the bundled
+document or a fresh copy of the supplied document. Full and Average requirements are
+available through `available_requirement_presets`, `requirement_document`, and
+`requirement_preset`; `decode_requirement_document` validates consumer-authored
+documents into the existing `PreprocessingRequest` contract.
+
+### `fpg_core` exports (30)
+
+| Export | Contract |
+|---|---|
+| `__version__` | Installed package version, with a source-checkout fallback |
+| `CoreError` | Shared exception family |
+| `InvalidInputError` | Shared exception family |
+| `InvalidConfigurationError` | Shared exception family |
+| `ExecutionError` | Shared exception family |
+| `BuildableSpaceConfig` | `active_profile`, `usable_land_constraints`, `validation_limits` |
+| `CandidateSearchConfig` | Canonical feature class re-exported for aggregate consumers. [Configuration field catalog](configuration.md). |
+| `CandidateCirculationConfig` | Canonical feature class re-exported for aggregate consumers. [Configuration field catalog](configuration.md). |
+| `PreprocessingConfig` | Canonical feature class re-exported for aggregate consumers. [Configuration field catalog](configuration.md). |
+| `FloorPlanQuantitiesConfig` | Canonical feature class re-exported for aggregate consumers. [Configuration field catalog](configuration.md). |
+| `VentilationConfig` | Canonical feature class re-exported for aggregate consumers. [Configuration field catalog](configuration.md). |
+| `PressureSolverConfig` | Canonical feature class re-exported for aggregate consumers. [Configuration field catalog](configuration.md). |
+| `PhysicalMetricsConfig` | Canonical feature class re-exported for aggregate consumers. [Configuration field catalog](configuration.md). |
+| `WallAnalysisConfig` | Canonical feature class re-exported for aggregate consumers. [Configuration field catalog](configuration.md). |
+| `FpgCoreConfigError` | Aggregate configuration validation error |
+| `FpgCoreConfig` | `schema_version`, `project_units_per_meter`, `buildable_space`, `preprocessing`, `candidate_search`, `candidate_scoring`, `floor_plan_solver`, `post_processing`, `openings`, `floor_plan_scoring`, `candidate_circulation`, `floor_plan_quantities`, `ventilation`, `ventilation_solver`, `ventilation_metrics`, `wall_analysis` |
+| `create_default_fpg_core_config` | `buildable_space`, `candidate_circulation` |
+| `validate_fpg_core_config` | `config` |
+| `configuration_to_document` | `value` |
+| `decode_configuration_document` | `model`, `document` |
+| `decode_fpg_core_config` | `document`, optional `buildable_space`; snapshots carry their own policy |
+| `decode_fpg_core_config_snapshot` | `document` |
+| `default_fpg_core_config_document` | `buildable_space`, `candidate_circulation` |
+| `compiled_generation_document` | `document` |
+| `default_generation_document` | no arguments |
+| `available_requirement_presets` | no arguments |
+| `decode_requirement_document` | `document`, `config` |
+| `requirement_document` | `name` |
+| `requirement_preset` | `name`, `config` |
+| `canonical_aspect_ratio` | `value`, `rules`, keyword-only `tolerance=1e-6` |
 
 ## Shared Domain Contract Reference
 
@@ -47,10 +127,7 @@ aliases; construct them from non-empty strings where the owning feature requires
 ### Execution contracts
 
 ```python
-ExecutionMode.PRODUCTION  # "production"
-ExecutionMode.DEBUG       # "debug"
-
-ExecutionMetadata(mode: ExecutionMode, duration_seconds: float)
+ExecutionMetadata(include_details: bool, duration_seconds: float)
 FeatureExecution[TResult, TDetails](
     result: TResult,
     details: TDetails | None,
@@ -59,9 +136,8 @@ FeatureExecution[TResult, TDetails](
 ```
 
 Duration is finite, non-negative, and measured in seconds. Except for Candidate
-Scoring's documented direct `ScoringResult`, feature operations in this reference
-return this envelope. DEBUG changes only `details` collection; it does not change the
-normal result type.
+Scoring's documented direct result, feature operations return this envelope.
+`include_details` controls optional detail collection without changing result types.
 
 ### Geometry contracts
 
@@ -221,91 +297,85 @@ FloorPlan(
 The displayed mutable defaults are created per instance by factories. `RoomRole`
 values are `standard` and `solver_placeholder`.
 `RoomMetadata(source_room_ids=(), applied_transformations=())` records provenance.
-Opening types are `door` and `window`; purposes are `room_connection`,
-`main_entrance`, `secondary_entrance`, and `daylight`. Geometry-changing post-processing
+Opening types are `door` (traversable opening family) and `window`; purposes are
+`room_connection`, `cased_opening`, `main_entrance`, `secondary_entrance`,
+and `daylight`. A cased opening has no door leaf and participates in traversal
+like a room connection. Consumers rendering physical doors must distinguish
+its purpose. Geometry-changing post-processing
 mutates the supplied `FloorPlan`; opening generation and both scoring features do not.
 
-## Shared Public Export Inventory
+## Shared Domain Export Inventory
 
-### `fpg_core` exports (8)
-
-| Export | Kind | Exact contract/value | Coverage |
-|---|---|---|---|
-| `__version__` | constant/type alias | `'0.2.0'` | Documented in the corresponding feature/shared section. |
-| `BuildableSpaceConfig` | dataclass/contract | `(active_profile: 'SetbackProfile', usable_land_constraints: 'UsableLandConstraints', validation_limits: 'ValidationLimits') -> None` | BuildableSpaceConfig(active_profile: 'SetbackProfile', usable_land_constraints: 'UsableLandConstraints', validation_limits: 'ValidationLimits') |
-| `CandidateSearchConfig` | dataclass/contract | `(trial_count: 'int' = 500, max_grid_node_count: 'int' = 250000, random_seed: 'int \| None' = None) -> None` | Reusable controls for how Candidate Search performs a search. |
-| `FpgCoreConfig` | dataclass/contract | `(schema_version: 'int', project_units_per_meter: 'int', buildable_space: 'BuildableSpaceConfig', preprocessing: 'PreprocessingConfig', candidate_search: 'CandidateSearchConfig', candidate_scoring: 'CandidateScoringConfig', floor_plan_solver: 'ProfileCatalog', post_processing: 'PostProcessingProfile', openings: 'OpeningGenerationProfile', floor_plan_scoring: 'FloorPlanScoringConfig') -> None` | FpgCoreConfig(schema_version: 'int', project_units_per_meter: 'int', buildable_space: 'BuildableSpaceConfig', preprocessing: 'PreprocessingConfig', candidate_search: 'CandidateSearchConfig', candidate_scoring: 'CandidateScoringConfig', floor_plan_solver: 'ProfileCatalog', post_processing: 'PostProcessingProfile', openings: 'OpeningGenerationProfile', floor_plan_scoring: 'FloorPlanScoringConfig') |
-| `FpgCoreConfigError` | exception | `constructor has no separately inspectable signature` | Documented in the corresponding feature/shared section. |
-| `PreprocessingConfig` | dataclass/contract | `(room_count_rules: 'tuple[RoomCountRule, ...]', supported_aspect_ratios: 'tuple[AspectRatioRule, ...]', room_sizes: 'tuple[RoomSizeReference, ...]', room_relations: 'tuple[RoomRelationReference, ...]', mandatory_room_types: 'tuple[RoomType, ...]', floor_area_buffer: 'float', hallway_area_buffer: 'float', max_hallway_room_count: 'int', hallway_min_width: 'float', candidate_search_grid_spacing: 'int', default_room_size: 'str', max_aspect_residual_units: 'float', min_aspect_ratio: 'float' = 0.5, max_aspect_ratio: 'float' = 2.0, room_size_strategy: 'RoomSizeSelectionStrategy' = <RoomSizeSelectionStrategy.MAJORITY: 'majority'>, size_normalization_exclusions: 'tuple[RoomType, ...]' = (<RoomType.HALLWAY: 'hallway'>,), excess_attached_bathrooms: 'ExcessAttachedBathroomPolicy' = <ExcessAttachedBathroomPolicy.REJECT: 'reject'>) -> None` | PreprocessingConfig(room_count_rules: 'tuple[RoomCountRule, ...]', supported_aspect_ratios: 'tuple[AspectRatioRule, ...]', room_sizes: 'tuple[RoomSizeReference, ...]', room_relations: 'tuple[RoomRelationReference, ...]', mandatory_room_types: 'tuple[RoomType, ...]', floor_area_buffer: 'float', hallway_area_buffer: 'float', max_hallway_room_count: 'int', hallway_min_width: 'float', candidate_search_grid_spacing: 'int', default_room_size: 'str', max_aspect_residual_units: 'float', min_aspect_ratio: 'float' = 0.5, max_aspect_ratio: 'float' = 2.0, room_size_strategy: 'RoomSizeSelectionStrategy' = <RoomSizeSelectionStrategy.MAJORITY: 'majority'>, size_normalization_exclusions: 'tuple[RoomType, ...]' = (<RoomType.HALLWAY: 'hallway'>,), excess_attached_bathrooms: 'ExcessAttachedBathroomPolicy' = <ExcessAttachedBathroomPolicy.REJECT: 'reject'>) |
-| `validate_fpg_core_config` | function | `validate_fpg_core_config(config: 'FpgCoreConfig') -> 'None'` | Documented in the corresponding feature/shared section. |
-| `canonical_aspect_ratio` | function | `canonical_aspect_ratio(value: 'float', rules: 'tuple[AspectRatioRule, ...]', *, tolerance: 'float' = 1e-06) -> 'float \| None'` | Documented in the corresponding feature/shared section. |
-
-
-### `fpg_core.domain` exports (62)
+### `fpg_core.domain` exports (69)
 
 | Export | Kind | Exact contract/value | Coverage |
 |---|---|---|---|
-| `BuildableLand` | dataclass/contract | `(boundary: 'Polygon', area: 'float', edge_setbacks: 'tuple[EdgeSetback, ...]') -> None` | BuildableLand(boundary: 'Polygon', area: 'float', edge_setbacks: 'tuple[EdgeSetback, ...]') |
-| `BuildableSpaceErrorCode` | enum | `INVALID_REQUEST='invalid_request'; INVALID_LAND_BOUNDARY='invalid_land_boundary'; NON_CONVEX_LAND='non_convex_land'; SELF_INTERSECTING_LAND='self_intersecting_land'; INVALID_ROAD_ATTACHMENT='invalid_road_attachment'; MULTIPLE_MAIN_ENTRY_ROADS='multiple_main_entry_roads'; UNSUPPORTED_ROAD_TYPE='unsupported_road_type'; REFERENCE_DATA_ERROR='reference_data_error'; SETBACK_ELIMINATES_BUILDABLE_LAND='setback_eliminates_buildable_land'; BUILDABLE_LAND_CALCULATION_FAILED='buildable_land_calculation_failed'; NO_USABLE_LAND_FOUND='no_usable_land_found'; SEARCH_LIMIT_EXCEEDED='search_limit_exceeded'; USABLE_LAND_CALCULATION_FAILED='usable_land_calculation_failed'; UNEXPECTED_BUILDABLE_SPACE_ERROR='unexpected_buildable_space_error'` | Documented in the corresponding feature/shared section. |
-| `BuildableSpaceReferenceData` | dataclass/contract | `(schema_version: 'int', project_units_per_meter: 'int', active_profile: 'SetbackProfile', usable_land_constraints: 'UsableLandConstraints', validation_limits: 'ValidationLimits') -> None` | BuildableSpaceReferenceData(schema_version: 'int', project_units_per_meter: 'int', active_profile: 'SetbackProfile', usable_land_constraints: 'UsableLandConstraints', validation_limits: 'ValidationLimits') |
-| `BuildableSpaceRequestData` | dataclass/contract | `(land_boundary: 'Polygon', roads: 'tuple[RoadAttachment, ...]') -> None` | BuildableSpaceRequestData(land_boundary: 'Polygon', roads: 'tuple[RoadAttachment, ...]') |
-| `BuildableSpaceResult` | dataclass/contract | `(original_land_area: 'float', buildable_land: 'BuildableLand', usable_land: 'UsableLand', reference_profile: 'str', project_units_per_meter: 'int') -> None` | BuildableSpaceResult(original_land_area: 'float', buildable_land: 'BuildableLand', usable_land: 'UsableLand', reference_profile: 'str', project_units_per_meter: 'int') |
-| `BuildableSpaceStage` | enum | `REQUEST_VALIDATION='request_validation'; REFERENCE_DATA='reference_data'; BUILDABLE_LAND='buildable_land'; USABLE_LAND='usable_land'; RESPONSE='response'` | Documented in the corresponding feature/shared section. |
-| `CandidateMap` | dataclass/contract | `(grid: 'ResolvedCandidateGrid', points: 'tuple[CandidatePoint, ...]') -> None` | A candidate hint map coupled to the exact grid that produced it. |
-| `CandidatePoint` | dataclass/contract | `(room_id: 'RoomId', x: 'float', y: 'float', room_type: 'RoomType \| None' = None, hint_index: 'int' = 1) -> None` | A reusable room hint coordinate passed between generation features. |
-| `CandidateSearchSpace` | dataclass/contract | `(origin_x: 'Coordinate', origin_y: 'Coordinate', width: 'int', length: 'int', grid_spacing: 'int') -> None` | Centered, divisible Candidate Search rectangle in floor coordinates. |
-| `CirculationGrid` | dataclass/contract | `(width: 'float', length: 'float', scale: 'float', origin_x: 'float' = 0.0, origin_y: 'float' = 0.0) -> None` | Axis-aligned routing grid expressed in project units. |
-| `CirculationGridNode` | dataclass/contract | `(x_index: 'int', y_index: 'int', x: 'float', y: 'float') -> None` | One grid node used by an orthogonal circulation path. |
-| `CirculationRouteRule` | dataclass/contract | `(id, name, source_room_type, destination_room_type, destination_selection, traffic_class, allowed_transit_room_types, importance_weight, required_transit_room_types=(), allow_global_transit=True, distance_policy=None)` | Shared routing rule including transit control and optional distance policy. |
-| `CirculationTrafficClass` | enum | `PUBLIC='public'; PRIVATE='private'` | Architectural traffic carried by a configured route. |
-| `ConstraintStrength` | enum | `HARD='hard'; SOFT='soft'` | Documented in the corresponding feature/shared section. |
-| `DestinationSelection` | enum | `ALL_MATCHING='all_matching'; LOWEST_COST_MATCH='lowest_cost_match'; ASSIGNED_RELATION='assigned_relation'` | Determines which matching destinations a route rule selects. |
-| `RouteDistancePolicy` | dataclass/contract | `RouteDistancePolicy(preferred_max_grid_steps, over_limit_score_multiplier)` | Optional soft route-length penalty. |
-| `EdgeClassification` | dataclass/contract | `(edge_index: 'int', side: 'LandSide') -> None` | EdgeClassification(edge_index: 'int', side: 'LandSide') |
-| `EdgeSetback` | dataclass/contract | `(edge_index: 'int', side: 'LandSide', base_setback: 'int', road_adjustment: 'int', final_setback: 'int', road_type: 'RoadType \| None' = None) -> None` | EdgeSetback(edge_index: 'int', side: 'LandSide', base_setback: 'int', road_adjustment: 'int', final_setback: 'int', road_type: 'RoadType \| None' = None) |
-| `ExecutionMetadata` | dataclass/contract | `(mode: 'ExecutionMode', duration_seconds: 'float') -> None` | Small execution-wide metadata shared by all feature operations. |
-| `ExecutionMode` | enum | `PRODUCTION='production'; DEBUG='debug'` | Controls how much non-result execution data a feature may collect. |
-| `FeatureExecution` | dataclass/contract | `(result: 'TResult', details: 'TDetails \| None', metadata: 'ExecutionMetadata') -> None` | Standard envelope returned by completed FPG Core feature operations. |
-| `FloorPlan` | dataclass/contract | `(boundary: fpg_core.domain.geometry.Polygon, rooms: list[fpg_core.domain.floor_plan.FloorPlanRoom], openings: list[fpg_core.domain.floor_plan.FloorPlanOpening] = <factory>, identity_redirects: dict[fpg_core.domain.floor_plan_spec.RoomId, fpg_core.domain.floor_plan_spec.RoomId] = <factory>, applied_transformations: set[str] = <factory>) -> None` | FloorPlan(boundary: fpg_core.domain.geometry.Polygon, rooms: list[fpg_core.domain.floor_plan.FloorPlanRoom], openings: list[fpg_core.domain.floor_plan.FloorPlanOpening] = <factory>, identity_redirects: dict[fpg_core.domain.floor_plan_spec.RoomId, fpg_core.domain.floor_plan_spec.RoomId] = <factory>, applied_transformations: set[str] = <factory>) |
-| `FloorPlanGenerationSpec` | dataclass/contract | `(floor: fpg_core.domain.floor_plan_spec.FloorSpec, rooms: tuple[fpg_core.domain.floor_plan_spec.RoomSpec, ...], room_relations: tuple[fpg_core.domain.floor_plan_spec.RoomRelationSpec, ...]) -> None` | FloorPlanGenerationSpec(floor: fpg_core.domain.floor_plan_spec.FloorSpec, rooms: tuple[fpg_core.domain.floor_plan_spec.RoomSpec, ...], room_relations: tuple[fpg_core.domain.floor_plan_spec.RoomRelationSpec, ...]) |
-| `FloorPlanOpening` | dataclass/contract | `(id: fpg_core.domain.floor_plan.OpeningId, opening_type: fpg_core.domain.floor_plan.OpeningType, purpose: fpg_core.domain.floor_plan.OpeningPurpose, start: fpg_core.domain.geometry.Point, end: fpg_core.domain.geometry.Point, connected_room_ids: tuple[fpg_core.domain.floor_plan_spec.RoomId, ...] = ()) -> None` | FloorPlanOpening(id: fpg_core.domain.floor_plan.OpeningId, opening_type: fpg_core.domain.floor_plan.OpeningType, purpose: fpg_core.domain.floor_plan.OpeningPurpose, start: fpg_core.domain.geometry.Point, end: fpg_core.domain.geometry.Point, connected_room_ids: tuple[fpg_core.domain.floor_plan_spec.RoomId, ...] = ()) |
-| `FloorPlanRoom` | dataclass/contract | `(id: fpg_core.domain.floor_plan_spec.RoomId, room_type: fpg_core.domain.floor_plan_spec.RoomType, name: str, boundary: fpg_core.domain.geometry.Polygon, role: fpg_core.domain.floor_plan.RoomRole = <RoomRole.STANDARD: 'standard'>, parent_room_id: Optional[fpg_core.domain.floor_plan_spec.RoomId] = None, metadata: fpg_core.domain.floor_plan.RoomMetadata = <factory>) -> None` | FloorPlanRoom(id: fpg_core.domain.floor_plan_spec.RoomId, room_type: fpg_core.domain.floor_plan_spec.RoomType, name: str, boundary: fpg_core.domain.geometry.Polygon, role: fpg_core.domain.floor_plan.RoomRole = <RoomRole.STANDARD: 'standard'>, parent_room_id: Optional[fpg_core.domain.floor_plan_spec.RoomId] = None, metadata: fpg_core.domain.floor_plan.RoomMetadata = <factory>) |
-| `FloorSpec` | dataclass/contract | `(width: float, length: float) -> None` | FloorSpec(width: float, length: float) |
-| `FloorWidthAlignment` | enum | `PARALLEL_TO_ENTRY_ROAD='parallel_to_entry_road'; PERPENDICULAR_TO_ENTRY_ROAD='perpendicular_to_entry_road'` | Documented in the corresponding feature/shared section. |
-| `GridRoutingCostProfile` | dataclass/contract | `(empty_node_cost: 'float', traversable_hint_node_cost: 'float', turn_cost: 'float', perimeter_bias_max_cost: 'float') -> None` | Costs shared by orthogonal grid-routing features. |
-| `FinalCirculation` | dataclass/contract | `(routes, hallways)` | Immutable final routes and retained hallway traffic. |
-| `CirculationPathDetails` | dataclass/contract | `(rule_id, rule_name, traffic_class, destination_selection, allowed_transit_room_types, required_transit_room_types, required_transit_point_keys, importance_weight, source_point_key, source_room_id, source_room_type, destination_point_key, destination_room_id, destination_room_type, nodes, step_count, manhattan_step_count, detour_step_count, turn_count, manhattan_reference_cost, costs, path_efficiency_score, distance_policy=None)` | Route endpoints, path, traffic, weight and costs. |
-| `RetainedHallwayTraffic` | dataclass/contract | `(point_key, room_id, hint_index, x, y, public_route_count, private_route_count, public_importance_weight, private_importance_weight, traffic_class)` | Traffic for a retained hallway. |
-| `HallwayClassification` | dataclass/contract | `(room_id: 'RoomId', hint_index: 'int', traffic_class: 'HallwayTrafficClass') -> None` | Production-safe traffic classification for one hallway hint point. |
-| `HallwayRoomCountRange` | dataclass/contract | `(maximum: 'int', minimum: 'int' = 1) -> None` | Allowed number of distinct hallway rooms in one candidate trial. |
-| `HallwayTrafficClass` | enum | `PUBLIC='public'; PRIVATE='private'; MIXED='mixed'; UNCLASSIFIED='unclassified'; UNUSED='unused'` | Traffic role assigned to one hallway hint point. |
-| `LandEdge` | dataclass/contract | `(index: 'int', source_edge_index: 'int', segment: 'Segment') -> None` | LandEdge(index: 'int', source_edge_index: 'int', segment: 'Segment') |
-| `LandSide` | enum | `FRONT='front'; BACK='back'; LEFT='left'; RIGHT='right'` | Documented in the corresponding feature/shared section. |
-| `MatchPolicy` | enum | `AND='and'; OR='or'` | Documented in the corresponding feature/shared section. |
-| `NormalizedLand` | dataclass/contract | `(boundary: 'Polygon', edges: 'tuple[LandEdge, ...]', main_entry_road: 'RoadAttachment') -> None` | NormalizedLand(boundary: 'Polygon', edges: 'tuple[LandEdge, ...]', main_entry_road: 'RoadAttachment') |
+| `BuildableLand` | `boundary`, `area`, `edge_setbacks` |
+| `BuildableSpaceErrorCode` | `INVALID_REQUEST`, `INVALID_LAND_BOUNDARY`, `NON_CONVEX_LAND`, `SELF_INTERSECTING_LAND`, `INVALID_ROAD_ATTACHMENT`, `MULTIPLE_MAIN_ENTRY_ROADS`, `UNSUPPORTED_ROAD_TYPE`, `REFERENCE_DATA_ERROR`, `SETBACK_ELIMINATES_BUILDABLE_LAND`, `BUILDABLE_LAND_CALCULATION_FAILED`, `NO_USABLE_LAND_FOUND`, `SEARCH_LIMIT_EXCEEDED`, `USABLE_LAND_CALCULATION_FAILED`, `UNEXPECTED_BUILDABLE_SPACE_ERROR` |
+| `BuildableSpaceReferenceData` | `schema_version`, `project_units_per_meter`, `active_profile`, `usable_land_constraints`, `validation_limits` |
+| `BuildableSpaceRequestData` | `land_boundary`, `roads` |
+| `BuildableSpaceResult` | `original_land_area`, `buildable_land`, `usable_land`, `reference_profile`, `project_units_per_meter` |
+| `BuildableSpaceStage` | `REQUEST_VALIDATION`, `REFERENCE_DATA`, `BUILDABLE_LAND`, `USABLE_LAND`, `RESPONSE` |
+| `CandidateMap` | `grid`, `points` |
+| `CandidatePoint` | `room_id`, `x`, `y`, `room_type`, `hint_index` |
+| `CandidateSearchSpace` | `origin_x`, `origin_y`, `width`, `length`, `grid_spacing` |
+| `CirculationGrid` | `width`, `length`, `scale`, `origin_x`, `origin_y` |
+| `CirculationGridNode` | `x_index`, `y_index`, `x`, `y` |
+| `CirculationRouteRule` | `id`, `name`, `source_room_type`, `destination_room_type`, `destination_selection`, `traffic_class`, `allowed_transit_room_types`, `importance_weight`, `required_transit_room_types`, `allow_global_transit`, `distance_policy` |
+| `CirculationTrafficClass` | `PUBLIC`, `PRIVATE` |
+| `ConstraintStrength` | `HARD`, `SOFT` |
+| `DestinationSelection` | `ALL_MATCHING`, `LOWEST_COST_MATCH`, `ASSIGNED_RELATION` |
+| `RouteDistancePolicy` | `preferred_max_grid_steps`, `over_limit_score_multiplier` |
+| `EdgeClassification` | `edge_index`, `side` |
+| `EdgeSetback` | `edge_index`, `side`, `base_setback`, `road_adjustment`, `final_setback`, `road_type` |
+| `ExecutionMetadata` | `include_details`, `duration_seconds` |
+| `FeatureExecution` | `result`, `details`, `metadata` |
+| `FloorPlan` | `boundary`, `rooms`, `openings`, `identity_redirects`, `applied_transformations` |
+| `FloorPlanGenerationSpec` | `floor`, `rooms`, `room_relations` |
+| `FloorPlanOpening` | `id`, `opening_type`, `purpose`, `start`, `end`, `connected_room_ids` |
+| `FloorPlanRoom` | `id`, `room_type`, `name`, `boundary`, `role`, `parent_room_id`, `metadata` |
+| `FloorSpec` | `width`, `length` |
+| `FloorWidthAlignment` | `PARALLEL_TO_ENTRY_ROAD`, `PERPENDICULAR_TO_ENTRY_ROAD` |
+| `GridRoutingCostProfile` | `empty_node_cost`, `traversable_hint_node_cost`, `turn_cost`, `perimeter_bias_max_cost` |
+| `FinalCirculation` | `routes`, `hallways` |
+| `CirculationPathDetails` | `rule_id`, `rule_name`, `traffic_class`, `destination_selection`, `allowed_transit_room_types`, `required_transit_room_types`, `required_transit_point_keys`, `importance_weight`, `source_point_key`, `source_room_id`, `source_room_type`, `destination_point_key`, `destination_room_id`, `destination_room_type`, `nodes`, `step_count`, `manhattan_step_count`, `detour_step_count`, `turn_count`, `manhattan_reference_cost`, `costs`, `path_efficiency_score`, `distance_policy` |
+| `RetainedHallwayTraffic` | `point_key`, `room_id`, `hint_index`, `x`, `y`, `public_route_count`, `private_route_count`, `public_importance_weight`, `private_importance_weight`, `traffic_class` |
+| `HallwayClassification` | `room_id`, `hint_index`, `traffic_class` |
+| `HallwayRoomCountRange` | `maximum`, `minimum` |
+| `HallwayTrafficClass` | `PUBLIC`, `PRIVATE`, `MIXED`, `UNCLASSIFIED`, `UNUSED` |
+| `LandEdge` | `index`, `source_edge_index`, `segment` |
+| `LandSide` | `FRONT`, `BACK`, `LEFT`, `RIGHT` |
+| `MatchPolicy` | `AND`, `OR` |
+| `NormalizedLand` | `boundary`, `edges`, `main_entry_road` |
 | `OpeningId` | constant/type alias | `NewType instance` | NewType creates simple unique types with almost zero runtime overhead. |
-| `OpeningPurpose` | enum | `ROOM_CONNECTION='room_connection'; MAIN_ENTRANCE='main_entrance'; SECONDARY_ENTRANCE='secondary_entrance'; DAYLIGHT='daylight'` | Documented in the corresponding feature/shared section. |
-| `OpeningType` | enum | `DOOR='door'; WINDOW='window'` | Documented in the corresponding feature/shared section. |
-| `Point` | dataclass/contract | `(x: 'float', y: 'float') -> None` | Point(x: 'float', y: 'float') |
-| `Polygon` | dataclass/contract | `(points: 'tuple[Point, ...]') -> None` | Polygon(points: 'tuple[Point, ...]') |
-| `RoadAttachment` | dataclass/contract | `(boundary_edge_index: 'int', role: 'RoadRole', road_type: 'RoadType') -> None` | RoadAttachment(boundary_edge_index: 'int', role: 'RoadRole', road_type: 'RoadType') |
-| `RoadRole` | enum | `MAIN_ENTRY='main_entry'` | Documented in the corresponding feature/shared section. |
-| `ResolvedCandidateGrid` | dataclass/contract | `(x_positions: 'tuple[Coordinate, ...]', y_positions: 'tuple[Coordinate, ...]') -> None` | Exact uniform candidate-location and orthogonal-routing grid. |
-| `RoadType` | enum | `MAIN_ROAD='main_road'; PRIVATE_ROAD='private_road'` | Documented in the corresponding feature/shared section. |
+| `OpeningPurpose` | `ROOM_CONNECTION`, `CASED_OPENING`, `MAIN_ENTRANCE`, `SECONDARY_ENTRANCE`, `DAYLIGHT` |
+| `OpeningType` | `DOOR`, `WINDOW` |
+| `Point` | `x`, `y` |
+| `Polygon` | `points` |
+| `RoadAttachment` | `boundary_edge_index`, `role`, `road_type` |
+| `RoadRole` | `MAIN_ENTRY` |
+| `ResolvedCandidateGrid` | `x_positions`, `y_positions` |
+| `RoadType` | `MAIN_ROAD`, `PRIVATE_ROAD` |
 | `RoomId` | constant/type alias | `NewType instance` | NewType creates simple unique types with almost zero runtime overhead. |
-| `RoomMetadata` | dataclass/contract | `(source_room_ids: tuple[fpg_core.domain.floor_plan_spec.RoomId, ...] = (), applied_transformations: tuple[str, ...] = ()) -> None` | Typed post-solver provenance retained with a room. |
-| `RoomRelationSpec` | dataclass/contract | `(source_room_id: fpg_core.domain.floor_plan_spec.RoomId, target_room_ids: tuple[fpg_core.domain.floor_plan_spec.RoomId, ...], match_policy: fpg_core.domain.floor_plan_spec.MatchPolicy, strength: fpg_core.domain.floor_plan_spec.ConstraintStrength) -> None` | RoomRelationSpec(source_room_id: fpg_core.domain.floor_plan_spec.RoomId, target_room_ids: tuple[fpg_core.domain.floor_plan_spec.RoomId, ...], match_policy: fpg_core.domain.floor_plan_spec.MatchPolicy, strength: fpg_core.domain.floor_plan_spec.ConstraintStrength) |
-| `RoomRole` | enum | `STANDARD='standard'; SOLVER_PLACEHOLDER='solver_placeholder'` | Documented in the corresponding feature/shared section. |
-| `RoomSizeSpec` | dataclass/contract | `(min_width: float, max_width: float, min_area: float, max_area: float, width_axis: fpg_core.domain.floor_plan_spec.RoomWidthAxis = <RoomWidthAxis.ANY: 'any'>) -> None` | RoomSizeSpec(min_width: float, max_width: float, min_area: float, max_area: float, width_axis: fpg_core.domain.floor_plan_spec.RoomWidthAxis = <RoomWidthAxis.ANY: 'any'>) |
-| `RoomSpec` | dataclass/contract | `(id: fpg_core.domain.floor_plan_spec.RoomId, room_type: fpg_core.domain.floor_plan_spec.RoomType, name: str, size: fpg_core.domain.floor_plan_spec.RoomSizeSpec) -> None` | RoomSpec(id: fpg_core.domain.floor_plan_spec.RoomId, room_type: fpg_core.domain.floor_plan_spec.RoomType, name: str, size: fpg_core.domain.floor_plan_spec.RoomSizeSpec) |
-| `RoomType` | enum | `BEDROOM='bedroom'; BATHROOM='bathroom'; ATTACHED_BATHROOM='attached_bathroom'; LIVING_ROOM='living_room'; KITCHEN='kitchen'; DINING_ROOM='dining_room'; HALLWAY='hallway'; VERANDA='veranda'; GARAGE='garage'` | Documented in the corresponding feature/shared section. |
-| `RoomWidthAxis` | enum | `ANY='any'; X='x'; Y='y'` | Axis to which the room's width range applies. |
-| `RouteCostBreakdown` | dataclass/contract | `(movement_cost: 'float', perimeter_bias_cost: 'float', turn_cost: 'float', traffic_conflict_cost: 'float', total_cost: 'float') -> None` | Cost components accumulated by one resolved circulation route. |
-| `Segment` | dataclass/contract | `(start: 'Point', end: 'Point') -> None` | Segment(start: 'Point', end: 'Point') |
-| `SetbackCalculationMode` | enum | `BASE_PLUS_ROAD_ADJUSTMENT='base_plus_road_adjustment'` | Documented in the corresponding feature/shared section. |
-| `SetbackProfile` | dataclass/contract | `(name: 'str', status: 'str', description: 'str', calculation_mode: 'SetbackCalculationMode', base_setbacks: 'Mapping[LandSide, int]', road_adjustments: 'Mapping[RoadType, Mapping[LandSide, int]]') -> None` | SetbackProfile(name: 'str', status: 'str', description: 'str', calculation_mode: 'SetbackCalculationMode', base_setbacks: 'Mapping[LandSide, int]', road_adjustments: 'Mapping[RoadType, Mapping[LandSide, int]]') |
-| `UsableLand` | dataclass/contract | `(boundary: 'Polygon', width: 'int', length: 'int', area: 'int', floor_width_alignment: 'FloorWidthAlignment', entry_road_edge_index: 'int') -> None` | UsableLand(boundary: 'Polygon', width: 'int', length: 'int', area: 'int', floor_width_alignment: 'FloorWidthAlignment', entry_road_edge_index: 'int') |
-| `UsableLandConstraints` | dataclass/contract | `(minimum_width: 'int', minimum_length: 'int', search_resolution: 'int', maximum_sweep_lines: 'int') -> None` | UsableLandConstraints(minimum_width: 'int', minimum_length: 'int', search_resolution: 'int', maximum_sweep_lines: 'int') |
-| `ValidationLimits` | dataclass/contract | `(minimum_vertex_count: 'int', maximum_vertex_count: 'int', maximum_absolute_coordinate: 'int') -> None` | ValidationLimits(minimum_vertex_count: 'int', maximum_vertex_count: 'int', maximum_absolute_coordinate: 'int') |
-
-
+| `RoomMetadata` | `source_room_ids`, `applied_transformations` |
+| `RoomRelationSpec` | `source_room_id`, `target_room_ids`, `match_policy`, `strength` |
+| `RoomRole` | `STANDARD`, `SOLVER_PLACEHOLDER` |
+| `RoomSizeSpec` | `min_width`, `max_width`, `min_area`, `max_area`, `width_axis` |
+| `RoomSpec` | `id`, `room_type`, `name`, `size` |
+| `RoomType` | `BEDROOM`, `BATHROOM`, `ATTACHED_BATHROOM`, `LIVING_ROOM`, `KITCHEN`, `DINING_ROOM`, `HALLWAY`, `VERANDA`, `GARAGE` |
+| `RoomWidthAxis` | `ANY`, `X`, `Y` |
+| `RouteCostBreakdown` | `movement_cost`, `perimeter_bias_cost`, `turn_cost`, `traffic_conflict_cost`, `total_cost` |
+| `Segment` | `start`, `end` |
+| `SetbackCalculationMode` | `BASE_PLUS_ROAD_ADJUSTMENT` |
+| `SetbackProfile` | `name`, `status`, `description`, `calculation_mode`, `base_setbacks`, `road_adjustments` |
+| `UsableLand` | `boundary`, `width`, `length`, `area`, `floor_width_alignment`, `entry_road_edge_index` |
+| `UsableLandConstraints` | `minimum_width`, `minimum_length`, `search_resolution`, `maximum_sweep_lines` |
+| `ValidationLimits` | `minimum_vertex_count`, `maximum_vertex_count`, `maximum_absolute_coordinate` |
+| `AnalyzedWall` | `id`, `orientation`, `fixed_coordinate`, `start`, `end`, `kind`, `room_ids`, `exterior_side` |
+| `PreparedFloorPlan` | `walls`, `rooms_by_id`, `scale` |
+| `WallKind` | `EXTERIOR`, `SHARED` |
+| `WallOrientation` | `HORIZONTAL`, `VERTICAL` |
+| `WallSide` | `SOUTH`, `EAST`, `NORTH`, `WEST` |
+| `DEFAULT_ROOM_SIZE_MAX_RATIO` | Public export; see its feature contract above. |
+| `DEFAULT_ROOM_SIZE_PAIRS` | Public export; see its feature contract above. |
+| `DEFAULT_ROOM_SIZE_SPREADS` | Public export; see its feature contract above. |

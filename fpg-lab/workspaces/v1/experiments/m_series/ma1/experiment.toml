@@ -1,0 +1,4 @@
+id = "ma1"
+title = "Flagship Solver Workspace"
+description = "Requirements → preprocess → solve → refine → post-process → score"
+ui = true

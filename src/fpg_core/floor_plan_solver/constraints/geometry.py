@@ -7,13 +7,19 @@ from ..model import ModelContext, RoomVariables
 
 
 def frontmost_wall_y(context: ModelContext) -> Any:
-    """Return the minimum front-edge Y across the mandatory supplied rooms."""
-    front = context.model.NewIntVar(
-        0, context.problem.floor.length, context.new_name("floor_plan_front_y")
-    )
-    context.model.AddMinEquality(
-        front, [room.y for room in context.room_variables.values()]
-    )
+    """Return the minimum front-edge Y across the present rooms."""
+    limit = context.problem.floor.length
+    front = context.model.NewIntVar(0, limit, context.new_name("floor_plan_front_y"))
+    candidates = []
+    for room in context.room_variables.values():
+        if not room.optional:
+            candidates.append(room.y)
+            continue
+        candidate = context.model.NewIntVar(0, limit, context.new_name("front_candidate"))
+        context.model.Add(candidate == room.y).OnlyEnforceIf(room.present)
+        context.model.Add(candidate == limit).OnlyEnforceIf(room.present.Not())
+        candidates.append(candidate)
+    context.model.AddMinEquality(front, candidates)
     return front
 
 
@@ -50,24 +56,40 @@ def adjacency_literal(
     model.Add(first.x_end == second.x).OnlyEnforceIf(first_right)
     model.Add(first.y + minimum_overlap <= second.y_end).OnlyEnforceIf(first_right)
     model.Add(second.y + minimum_overlap <= first.y_end).OnlyEnforceIf(first_right)
+    if first.min_length < minimum_overlap:
+        model.Add(first.length >= minimum_overlap).OnlyEnforceIf(first_right)
+    if second.min_length < minimum_overlap:
+        model.Add(second.length >= minimum_overlap).OnlyEnforceIf(first_right)
     side_literals.append(first_right)
 
     first_left = model.NewBoolVar(context.new_name("touch_left", *pair))
     model.Add(first.x == second.x_end).OnlyEnforceIf(first_left)
     model.Add(first.y + minimum_overlap <= second.y_end).OnlyEnforceIf(first_left)
     model.Add(second.y + minimum_overlap <= first.y_end).OnlyEnforceIf(first_left)
+    if first.min_length < minimum_overlap:
+        model.Add(first.length >= minimum_overlap).OnlyEnforceIf(first_left)
+    if second.min_length < minimum_overlap:
+        model.Add(second.length >= minimum_overlap).OnlyEnforceIf(first_left)
     side_literals.append(first_left)
 
     first_back = model.NewBoolVar(context.new_name("touch_back", *pair))
     model.Add(first.y_end == second.y).OnlyEnforceIf(first_back)
     model.Add(first.x + minimum_overlap <= second.x_end).OnlyEnforceIf(first_back)
     model.Add(second.x + minimum_overlap <= first.x_end).OnlyEnforceIf(first_back)
+    if first.min_width < minimum_overlap:
+        model.Add(first.width >= minimum_overlap).OnlyEnforceIf(first_back)
+    if second.min_width < minimum_overlap:
+        model.Add(second.width >= minimum_overlap).OnlyEnforceIf(first_back)
     side_literals.append(first_back)
 
     first_front = model.NewBoolVar(context.new_name("touch_front", *pair))
     model.Add(first.y == second.y_end).OnlyEnforceIf(first_front)
     model.Add(first.x + minimum_overlap <= second.x_end).OnlyEnforceIf(first_front)
     model.Add(second.x + minimum_overlap <= first.x_end).OnlyEnforceIf(first_front)
+    if first.min_width < minimum_overlap:
+        model.Add(first.width >= minimum_overlap).OnlyEnforceIf(first_front)
+    if second.min_width < minimum_overlap:
+        model.Add(second.width >= minimum_overlap).OnlyEnforceIf(first_front)
     side_literals.append(first_front)
 
     for side in side_literals:
@@ -84,11 +106,12 @@ def exact_or_literal(
     name: str,
 ) -> Any:
     options = tuple(literals)
-    result = context.model.NewBoolVar(context.new_name(name))
     if not options:
-        context.model.Add(result == 0)
-        return result
+        return context.model.NewConstant(0)
+    if len(options) == 1:
+        return options[0]
 
+    result = context.model.NewBoolVar(context.new_name(name))
     context.model.AddBoolOr(list(options)).OnlyEnforceIf(result)
     for option in options:
         context.model.AddImplication(option, result)

@@ -38,63 +38,85 @@ class ExteriorProfile:
 
 def exterior_profile(footprint: BaseGeometry, direction: str) -> ExteriorProfile:
     """Measure the outward silhouette of a rectilinear occupied footprint."""
-    if direction not in ("front", "back", "left", "right"):
-        raise ValueError(f"unknown exterior direction: {direction}")
-    horizontal = direction in ("front", "back")
-    low_side = direction in ("front", "left")
+    return exterior_profiles(footprint, (direction,))[direction]
+
+
+def exterior_profiles(
+    footprint: BaseGeometry, directions: tuple[str, ...]
+) -> dict[str, ExteriorProfile]:
+    """Measure requested outward silhouettes with shared probes per axis."""
+    for direction in directions:
+        if direction not in ("front", "back", "left", "right"):
+            raise ValueError(f"unknown exterior direction: {direction}")
     parts = polygons(footprint)
     if not parts:
-        return ExteriorProfile(direction, (), ())
-    coords = sorted(
-        {
-            (x if horizontal else y)
-            for polygon in parts
-            for ring in (polygon.exterior, *polygon.interiors)
-            for x, y in ring.coords
-        }
-    )
+        return {direction: ExteriorProfile(direction, (), ()) for direction in directions}
     left, bottom, right, top = footprint.bounds
-    segments: list[ExteriorWallSegment] = []
-    for start, end in zip(coords, coords[1:], strict=False):
-        mid = (start + end) / 2
-        probe = (
-            LineString(((mid, bottom), (mid, top)))
-            if horizontal
-            else LineString(((left, mid), (right, mid)))
-        )
-        intersections = lines(footprint.intersection(probe))
-        if not intersections:
+    result: dict[str, ExteriorProfile] = {}
+    for horizontal, axis_directions in (
+        (True, ("front", "back")), (False, ("left", "right"))
+    ):
+        requested = tuple(d for d in axis_directions if d in directions)
+        if not requested:
             continue
-        values = [
-            value
-            for part in intersections
-            for x, y in part.coords
-            for value in ((y if horizontal else x),)
-        ]
-        position = min(values) if low_side else max(values)
-        if segments and segments[-1].end == start and segments[-1].position == position:
-            start = segments.pop().start
-        geometry = (
-            LineString(((start, position), (end, position)))
-            if horizontal
-            else LineString(((position, start), (position, end)))
+        coords = sorted(
+            {
+                (x if horizontal else y)
+                for polygon in parts
+                for ring in (polygon.exterior, *polygon.interiors)
+                for x, y in ring.coords
+            }
         )
-        segments.append(ExteriorWallSegment(start, end, position, geometry))
-    steps = []
-    for before, after in zip(segments, segments[1:], strict=False):
-        if before.end != after.start or before.position == after.position:
-            continue
-        location = before.end
-        geometry = (
-            LineString(((location, before.position), (location, after.position)))
-            if horizontal
-            else LineString(((before.position, location), (after.position, location)))
-        )
-        if not footprint.boundary.covers(geometry):
-            continue
-        steps.append(
-            ExteriorWallStep(
-                location, abs(after.position - before.position), geometry, before, after
+        by_direction: dict[str, list[ExteriorWallSegment]] = {
+            d: [] for d in requested
+        }
+        for start, end in zip(coords, coords[1:], strict=False):
+            mid = (start + end) / 2
+            probe = (
+                LineString(((mid, bottom), (mid, top)))
+                if horizontal
+                else LineString(((left, mid), (right, mid)))
             )
-        )
-    return ExteriorProfile(direction, tuple(segments), tuple(steps))
+            intersections = lines(footprint.intersection(probe))
+            if not intersections:
+                continue
+            values = [
+                value
+                for part in intersections
+                for x, y in part.coords
+                for value in ((y if horizontal else x),)
+            ]
+            for direction in requested:
+                low_side = direction in ("front", "left")
+                position = min(values) if low_side else max(values)
+                segments = by_direction[direction]
+                segment_start = start
+                if segments and segments[-1].end == start and segments[-1].position == position:
+                    segment_start = segments.pop().start
+                geometry = (
+                    LineString(((segment_start, position), (end, position)))
+                    if horizontal
+                    else LineString(((position, segment_start), (position, end)))
+                )
+                segments.append(ExteriorWallSegment(segment_start, end, position, geometry))
+
+        for direction, segments in by_direction.items():
+            steps = []
+            for before, after in zip(segments, segments[1:], strict=False):
+                if before.end != after.start or before.position == after.position:
+                    continue
+                location = before.end
+                geometry = (
+                    LineString(((location, before.position), (location, after.position)))
+                    if horizontal
+                    else LineString(((before.position, location), (after.position, location)))
+                )
+                if not footprint.boundary.covers(geometry):
+                    continue
+                steps.append(
+                    ExteriorWallStep(
+                        location, abs(after.position - before.position), geometry, before, after
+                    )
+                )
+            result[direction] = ExteriorProfile(direction, tuple(segments), tuple(steps))
+    return {direction: result[direction] for direction in directions}

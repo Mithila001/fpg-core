@@ -1,0 +1,8 @@
+id = "v1"
+legacy_layout = true
+core_check = "scripts.verify_fpg_core"
+
+[core]
+revision = "1700e9a128b5ecaf615a20c6c3642231931a9da0"
+version = "0.2.0"
+modifications = []

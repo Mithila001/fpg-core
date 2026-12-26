@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import math
 
+from ..config_decode import is_finite_number
 from .config import FloorPlanScoringConfig, ScoringProfile
 from .evaluators import ROOM_RELATIONSHIP_QUALITY_KEY
 from .exceptions import EvaluatorContractError, ScoringConfigurationError
@@ -25,6 +26,10 @@ def validate_config(
     group_orders: dict[str, int] = {}
     for group in profile.groups:
         key = str(group.key).strip()
+        if type(group.enabled) is not bool or type(group.order) is not int:
+            raise ScoringConfigurationError(
+                f"Scoring group '{key}' requires boolean enabled and integer order."
+            )
         if not key:
             raise ScoringConfigurationError("Scoring group keys cannot be empty.")
         if key in group_keys:
@@ -36,6 +41,11 @@ def validate_config(
         _positive_weight(group.weight, f"Scoring group '{key}'")
         if group.enabled:
             enabled_groups.add(key)
+
+    if type(profile.critical_gates_only) is not bool:
+        raise ScoringConfigurationError("critical_gates_only must be a boolean.")
+    if profile.critical_gates_only and not (enabled_groups - {str(CRITICAL_GROUP)}):
+        raise ScoringConfigurationError("Gate-only scoring requires an enabled quality group.")
 
     if str(CRITICAL_GROUP) not in enabled_groups:
         raise ScoringConfigurationError(
@@ -56,6 +66,10 @@ def validate_config(
     enabled_by_group = {key: 0 for key in enabled_groups}
     for rule in profile.evaluators:
         key = str(rule.key).strip()
+        if type(rule.enabled) is not bool or type(rule.order) is not int:
+            raise ScoringConfigurationError(
+                f"Evaluator '{key}' requires boolean enabled and integer order."
+            )
         if not key:
             raise ScoringConfigurationError("Evaluator keys cannot be empty.")
         if key in evaluator_keys:
@@ -94,6 +108,10 @@ def validate_config(
             if rule.minimum_score is None:
                 raise ScoringConfigurationError(
                     f"Critical evaluator '{key}' requires minimum_score."
+                )
+            if not is_finite_number(rule.minimum_score):
+                raise ScoringConfigurationError(
+                    f"Evaluator '{key}' minimum_score must be a finite number."
                 )
             _score_value(
                 rule.minimum_score, f"threshold for '{key}'", ScoringConfigurationError
@@ -163,15 +181,7 @@ def validate_evaluator_result(expected_key: str, result: object) -> EvaluatorRes
 
 
 def _positive_weight(value: float, label: str) -> None:
-    try:
-        valid = (
-            not isinstance(value, bool)
-            and math.isfinite(float(value))
-            and float(value) > 0
-        )
-    except (TypeError, ValueError):
-        valid = False
-    if not valid:
+    if not is_finite_number(value) or value <= 0:
         raise ScoringConfigurationError(f"{label} requires a finite positive weight.")
 
 

@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-from ...domain import OpeningPurpose, OpeningType, RoomType
+from ...domain import OpeningPurpose, OpeningType, PreparedFloorPlan, RoomType, WallKind
 from ..config import FloorPlanOpeningsConfig
-from ..domain import OpeningDemand, PlacementOption, PreparedFloorPlan, WallKind
+from ..domain import OpeningDemand, PlacementOption
 
 
 class ExteriorDoorFeature:
@@ -13,8 +13,12 @@ class ExteriorDoorFeature:
         prepared: PreparedFloorPlan,
         config: FloorPlanOpeningsConfig,
     ) -> tuple[OpeningDemand, ...]:
-        clearance = round(config.geometry.corner_clearance * prepared.scale)
-        preferred_width = round(config.dimensions.door_width * prepared.scale)
+        main_policy = config.main_entrance_policy
+        secondary_policy = config.secondary_entrance_policy
+        main_clearance = round((main_policy.minimum_clearance if main_policy else config.geometry.corner_clearance) * prepared.scale)
+        main_width = round((main_policy.door_width if main_policy else config.dimensions.door_width) * prepared.scale)
+        secondary_clearance = round((secondary_policy.minimum_clearance if secondary_policy else config.geometry.corner_clearance) * prepared.scale)
+        secondary_width = round((secondary_policy.door_width if secondary_policy else config.dimensions.door_width) * prepared.scale)
         exterior = [wall for wall in prepared.walls if wall.kind is WallKind.EXTERIOR]
         demands: list[OpeningDemand] = []
 
@@ -22,12 +26,11 @@ class ExteriorDoorFeature:
             room.room_type is RoomType.VERANDA for room in prepared.rooms_by_id.values()
         )
         if has_veranda:
-            minimum = round(
-                config.interior_doors.resolve(
-                    (RoomType.LIVING_ROOM, RoomType.VERANDA)
-                ).minimum_shared_wall
-                * prepared.scale
+            veranda_policy = config.door_policy(
+                (RoomType.LIVING_ROOM, RoomType.VERANDA), OpeningPurpose.MAIN_ENTRANCE, shared=True
             )
+            assert veranda_policy is not None
+            minimum = round(veranda_policy.minimum_shared_wall * prepared.scale)
             has_veranda_connection = any(
                 wall.kind is WallKind.SHARED
                 and wall.length >= minimum
@@ -57,22 +60,24 @@ class ExteriorDoorFeature:
             }
             options: list[PlacementOption] = []
             for index, wall in enumerate(exterior):
-                usable = wall.length - 2 * clearance
-                if usable <= 0:
+                usable = wall.length - 2 * main_clearance
+                if usable <= 0 or (main_policy is not None and usable < main_width):
                     continue
                 if wall.exterior_side is None:
                     continue
                 room = prepared.rooms_by_id[wall.room_ids[0]]
+                if config.policy.main_entrance_room_types and room.room_type not in config.policy.main_entrance_room_types:
+                    continue
                 room_rank = 0 if room.room_type is RoomType.LIVING_ROOM else 1
                 side_rank = side_priority[wall.exterior_side.value]
-                width = min(preferred_width, usable)
+                width = min(main_width, usable)
                 options.append(
                     PlacementOption(
                         id=f"main:{index}:{wall.id}",
                         wall_id=wall.id,
                         width=width,
                         preference_rank=room_rank * 4 + side_rank,
-                        undersized=width < preferred_width,
+                        undersized=width < main_width,
                     )
                 )
             demands.append(
@@ -107,8 +112,8 @@ class ExteriorDoorFeature:
             for index, wall in enumerate(exterior):
                 if wall.room_ids[0] not in eligible_rooms:
                     continue
-                usable = wall.length - 2 * clearance
-                if usable < preferred_width:
+                usable = wall.length - 2 * secondary_clearance
+                if usable < secondary_width:
                     continue
                 if wall.exterior_side is None:
                     continue
@@ -117,7 +122,7 @@ class ExteriorDoorFeature:
                     PlacementOption(
                         id=f"secondary:{index}:{wall.id}",
                         wall_id=wall.id,
-                        width=preferred_width,
+                        width=secondary_width,
                         preference_rank=(
                             side_priority[wall.exterior_side.value] * len(room_priority)
                             + room_priority[room.room_type]

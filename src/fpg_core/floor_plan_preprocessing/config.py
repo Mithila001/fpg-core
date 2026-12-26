@@ -2,7 +2,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum
+from math import isfinite
 
+from ..config_decode import decode_dataclass
 from ..domain import (
     ConstraintStrength,
     HallwayRoomCountRange,
@@ -75,6 +77,18 @@ class PreprocessingConfig:
         ExcessAttachedBathroomPolicy.REJECT
     )
 
+    # None retains legacy per-hallway floor budgeting for existing callers.
+    required_area_buffer: float | None = None
+
+    hallway_max_width: float | None = None
+    garage_minimum_length: float | None = None
+
+    def __post_init__(self) -> None:
+        for value, minimum in ((self.hallway_max_width, self.hallway_min_width),
+                               (self.garage_minimum_length, 0)):
+            if value is not None and (not isfinite(value) or value <= 0 or value < minimum):
+                raise ValueError("Invalid hallway width or garage length")
+
     @property
     def client_room_count_rules(self) -> tuple[RoomCountRule, ...]:
         return tuple(rule for rule in self.room_count_rules if rule.client_selectable)
@@ -103,3 +117,24 @@ def canonical_aspect_ratio(
         if abs(value - rule.canonical_value) <= tolerance:
             return rule.canonical_value
     return None
+
+
+def decode_preprocessing_config(document) -> PreprocessingConfig:
+    options = dict(document)
+    # Document relations require known enum values even though Python callers
+    # can construct references with strings for later normalization.
+    options["room_relations"] = tuple(
+        {
+            **item,
+            "match_policy": MatchPolicy(item["match_policy"]),
+            "strength": ConstraintStrength(item["strength"]),
+        }
+        for item in options.get("room_relations", ())
+    )
+    return decode_dataclass(PreprocessingConfig, options)
+
+
+def default_preprocessing_config() -> PreprocessingConfig:
+    from ..generation_defaults import compiled_generation_document
+
+    return decode_preprocessing_config(compiled_generation_document()["preprocessing"])

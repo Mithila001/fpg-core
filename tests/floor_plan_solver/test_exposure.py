@@ -24,6 +24,11 @@ def test_continuous_exposure_is_exact(side, minimum, expected):
             y=y,
             x_end=x + width,
             y_end=y + length,
+            width=width,
+            length=length,
+            min_width=width,
+            min_length=length,
+            optional=False,
         )
 
     target: Any = room("target", (5, 5, 10, 10))
@@ -49,7 +54,7 @@ def test_continuous_exposure_is_exact(side, minimum, expected):
     assert cp_model.CpSolver().Solve(model) == cp_model.INFEASIBLE
 
 
-def _rule_context(boxes):
+def _rule_context(boxes, absent=()):
     from fpg_core.domain import RoomType
     from fpg_core.floor_plan_solver.preparation import CoordinateScale
 
@@ -58,7 +63,7 @@ def _rule_context(boxes):
     rooms = {}
     for name, kind, (x, y, width, length) in boxes:
         present = model.NewBoolVar(name)
-        model.Add(present == 1)
+        model.Add(present == int(name not in absent))
         rooms[name] = SimpleNamespace(
             room=SimpleNamespace(id_key=name, room_type=RoomType(kind)),
             present=present,
@@ -66,12 +71,18 @@ def _rule_context(boxes):
             y=y,
             x_end=x + width,
             y_end=y + length,
+            width=width,
+            length=length,
+            min_width=width,
+            min_length=length,
+            optional=False,
         )
     return cast(
         Any,
         SimpleNamespace(
             model=model,
             room_variables=rooms,
+            require=lambda constraint: constraint,
             exposure_cache={},
             exposure_blocker_cache={},
             problem=SimpleNamespace(
@@ -352,3 +363,106 @@ def test_soft_neighbour_relationships_count_once():
     solver = cp_model.CpSolver()
     assert solver.Solve(context.model) == cp_model.OPTIMAL
     assert solver.Value(penalty) == 5_000
+
+
+@pytest.mark.parametrize("coverage", ["any_segment", "no_exposure"])
+@pytest.mark.parametrize("blocked", [False, True])
+def test_positive_segment_and_no_exposure_are_exact(coverage, blocked):
+    from fpg_core.domain import RoomType
+    from fpg_core.floor_plan_solver import HardConstraintUse
+    from fpg_core.floor_plan_solver.constraints.exposure_rules import (
+        SoftExteriorWallExposure,
+        apply_rules,
+    )
+
+    # Two distant blockers cover the wall, except for one integer unit when
+    # unblocked. The target need not touch the generation boundary.
+    boxes = [
+        ("target", "kitchen", (0, 10, 10, 5)),
+        ("left", "bedroom", (0, 0, 5, 5)),
+        ("right", "bedroom", (5 if blocked else 6, 0, 5 if blocked else 4, 5)),
+    ]
+    settings = {"rules": [{
+        "id": "front",
+        "room_types": (RoomType.KITCHEN,),
+        "match": {"policy": "all"},
+        "requirement": {"side": "front", "coverage": coverage},
+    }]}
+    HardConstraintUse("exterior_wall_exposure", settings)
+    passed = blocked if coverage == "no_exposure" else not blocked
+    context = _rule_context(boxes)
+    apply_rules(context, settings, "exterior_wall_exposure")
+    assert cp_model.CpSolver().Solve(context.model) == (
+        cp_model.OPTIMAL if passed else cp_model.INFEASIBLE
+    )
+
+    context = _rule_context(boxes)
+    penalty = SoftExteriorWallExposure().build_penalty(context, settings)
+    context.model.Minimize(penalty)
+    solver = cp_model.CpSolver()
+    assert solver.Solve(context.model) == cp_model.OPTIMAL
+    assert solver.ObjectiveValue() == (0 if passed else 10_000)
+
+
+def test_absent_room_does_not_qualify_for_no_exposure_count():
+    from fpg_core.domain import RoomType
+    from fpg_core.floor_plan_solver.constraints.exposure_rules import apply_rules
+
+    context = _rule_context([("target", "kitchen", (0, 10, 10, 5))], absent=("target",))
+    rule = {
+        "id": "no_front",
+        "room_types": (RoomType.KITCHEN,),
+        "match": {"policy": "at_least", "count": 1},
+        "requirement": {"side": "front", "coverage": "no_exposure"},
+    }
+    apply_rules(context, {"rules": [rule]}, "exterior_wall_exposure")
+    assert cp_model.CpSolver().Solve(context.model) == cp_model.INFEASIBLE
+
+
+@pytest.mark.parametrize("blocker_width,passed", [(0, False), (1, True), (10, True)])
+def test_not_full_wall_uses_cached_full_wall_literal(blocker_width, passed):
+    from fpg_core.domain import RoomType
+    from fpg_core.floor_plan_solver import HardConstraintUse
+    from fpg_core.floor_plan_solver.constraints.exposure_rules import (
+        SoftExteriorWallExposure,
+        apply_rules,
+    )
+
+    boxes = [("target", "bathroom", (0, 10, 10, 5))]
+    if blocker_width:
+        boxes.append(("blocker", "bedroom", (0, 0, blocker_width, 5)))
+    settings = {"rules": [{
+        "id": "no_full_front",
+        "room_types": (RoomType.BATHROOM,),
+        "match": {"policy": "all"},
+        "requirement": {"side": "front", "coverage": "not_full_wall"},
+    }]}
+    HardConstraintUse("exterior_wall_exposure", settings)
+    context = _rule_context(boxes)
+    apply_rules(context, settings, "exterior_wall_exposure")
+    assert set(context.exposure_cache) == {("target", "front", None)}
+    assert cp_model.CpSolver().Solve(context.model) == (
+        cp_model.OPTIMAL if passed else cp_model.INFEASIBLE
+    )
+
+    context = _rule_context(boxes)
+    penalty = SoftExteriorWallExposure().build_penalty(context, settings)
+    context.model.Minimize(penalty)
+    solver = cp_model.CpSolver()
+    assert solver.Solve(context.model) == cp_model.OPTIMAL
+    assert solver.ObjectiveValue() == (0 if passed else 10_000)
+
+
+def test_absent_room_does_not_qualify_for_not_full_wall_count():
+    from fpg_core.domain import RoomType
+    from fpg_core.floor_plan_solver.constraints.exposure_rules import apply_rules
+
+    context = _rule_context([("target", "bathroom", (0, 10, 10, 5))], absent=("target",))
+    rule = {
+        "id": "no_full_front",
+        "room_types": (RoomType.BATHROOM,),
+        "match": {"policy": "at_least", "count": 1},
+        "requirement": {"side": "front", "coverage": "not_full_wall"},
+    }
+    apply_rules(context, {"rules": [rule]}, "exterior_wall_exposure")
+    assert cp_model.CpSolver().Solve(context.model) == cp_model.INFEASIBLE

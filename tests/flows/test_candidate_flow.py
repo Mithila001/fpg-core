@@ -11,34 +11,30 @@ from tests.flows.scenario import (
 )
 
 from fpg_core.candidate_circulation import (
-    CandidateCirculationInput,
-    CirculationPathNotFoundError,
+    CandidateCirculationError,
+    CandidateCirculationRequest,
     refine_candidate_circulation,
 )
 from fpg_core.candidate_scoring import (
-    CandidateScoringInput,
+    CandidateScoringRequest,
     create_default_registry,
     evaluate_candidate,
 )
 from fpg_core.candidate_search import (
-    CandidateSearchInput,
+    CandidateSearchRequest,
     build_candidate_search_targets,
     search_candidates,
 )
-from fpg_core.domain import ExecutionMode
 from fpg_core.floor_plan_preprocessing import (
-    PreprocessingInput,
     prepare_generation_input,
 )
 
 
 def test_candidate_flow_public_contracts_connect() -> None:
     preprocessing = prepare_generation_input(
-        PreprocessingInput(
-            request=build_preprocessing_request(180.0, 160.0),
-            config=build_preprocessing_config(),
-        ),
-        mode=ExecutionMode.DEBUG,
+        build_preprocessing_request(180.0, 160.0),
+        config=build_preprocessing_config(),
+        include_details=True,
     )
     assert preprocessing.details is not None
     prepared = preprocessing.result
@@ -47,48 +43,51 @@ def test_candidate_flow_public_contracts_connect() -> None:
 
     def score(candidate):
         try:
-            cleaned = refine_candidate_circulation(
-                CandidateCirculationInput(candidate, circulation_config)
-            ).result.candidate
+            circulation = refine_candidate_circulation(
+                CandidateCirculationRequest(candidate), config=circulation_config
+            ).result
+            if circulation.outcome_message is not None:
+                return -1e9
+            cleaned = circulation.candidate
             prepared.generation_spec_for_candidate(cleaned)
-        except (CirculationPathNotFoundError, ValueError):
+        except (CandidateCirculationError, ValueError):
             return -1e9
         return -sum(float(point.x) + float(point.y) for point in candidate.points)
 
     search_config = replace(build_candidate_search_config(), trial_count=100)
     search = search_candidates(
-        CandidateSearchInput(
+        CandidateSearchRequest(
             targets=build_candidate_search_targets(prepared.generation_spec),
             grid=prepared.candidate_grid,
             hallway_room_count_range=prepared.hallway_room_count_range,
-            evaluator=score,
-            config=search_config,
         ),
-        mode=ExecutionMode.DEBUG,
+        evaluator=score,
+        config=search_config,
+        include_details=True,
     )
     assert search.details is not None
 
     circulation = refine_candidate_circulation(
-        CandidateCirculationInput(
+        CandidateCirculationRequest(
             candidate=search.result.candidate,
-            config=circulation_config,
         ),
-        mode=ExecutionMode.DEBUG,
+        config=circulation_config,
+        include_details=True,
     )
-    assert circulation.details is not None
+    assert circulation.details is not None, circulation.result.outcome_message
 
     candidate = circulation.result.candidate
     specification = prepared.generation_spec_for_candidate(candidate)
     scoring = evaluate_candidate(
-        CandidateScoringInput(
+        CandidateScoringRequest(
             specification=specification,
             candidate=candidate,
             hallway_classifications=circulation.result.hallway_classifications,
         ),
         registry=create_default_registry(),
         config=build_candidate_scoring_config(),
-        mode=ExecutionMode.DEBUG,
+        include_details=True,
     )
 
-    assert 0.0 <= scoring.total_score <= 100.0
-    assert scoring.evaluator_results
+    assert 0.0 <= scoring.result.total_score <= 100.0
+    assert scoring.result.evaluator_results

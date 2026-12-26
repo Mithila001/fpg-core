@@ -1,0 +1,4 @@
+id = "t02a"
+title = "Sequence Pair Candidate Search"
+description = "MAP-Elites with rectangular layout evaluation"
+ui = true

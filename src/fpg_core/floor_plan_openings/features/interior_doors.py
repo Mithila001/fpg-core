@@ -2,9 +2,16 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from ...domain import OpeningPurpose, OpeningType, RoomId, RoomType
+from ...domain import (
+    OpeningPurpose,
+    OpeningType,
+    PreparedFloorPlan,
+    RoomId,
+    RoomType,
+    WallKind,
+)
 from ..config import FloorPlanOpeningsConfig
-from ..domain import OpeningDemand, PlacementOption, PreparedFloorPlan, WallKind
+from ..domain import OpeningDemand, PlacementOption
 
 
 class InteriorDoorFeature:
@@ -22,6 +29,15 @@ class InteriorDoorFeature:
             for configured in config.policy.allowed_room_pairs
         )
 
+    @staticmethod
+    def _purpose(room_types: tuple[RoomType, ...], config: FloorPlanOpeningsConfig) -> OpeningPurpose:
+        pair = frozenset(room_types)
+        if pair == {RoomType.LIVING_ROOM, RoomType.VERANDA}:
+            return OpeningPurpose.MAIN_ENTRANCE
+        if any(pair == frozenset(allowed) for allowed in config.policy.cased_opening_pairs):
+            return OpeningPurpose.CASED_OPENING
+        return OpeningPurpose.ROOM_CONNECTION
+
     def build_demands(
         self,
         prepared: PreparedFloorPlan,
@@ -38,7 +54,9 @@ class InteriorDoorFeature:
                 right.room_type,
             } != {RoomType.BEDROOM, RoomType.ATTACHED_BATHROOM}:
                 continue
-            policy = config.interior_doors.resolve((left.room_type, right.room_type))
+            room_types = (left.room_type, right.room_type)
+            policy = config.door_policy(room_types, self._purpose(room_types, config), shared=True)
+            assert policy is not None
             if wall.length >= round(
                 policy.minimum_shared_wall * prepared.scale
             ) and self._allowed(left.room_type, right.room_type, config):
@@ -69,7 +87,7 @@ class InteriorDoorFeature:
         demands: list[OpeningDemand] = []
         for index, (wall, left, right) in enumerate(candidates):
             pair = frozenset((left.room_type, right.room_type))
-            purpose = OpeningPurpose.ROOM_CONNECTION
+            purpose = self._purpose((left.room_type, right.room_type), config)
             category = "other_interior"
             tier = "other_interior"
             if has_veranda and pair == frozenset(
@@ -99,19 +117,34 @@ class InteriorDoorFeature:
                     category = "preferred_hallway"
                     tier = "preferred_hallway"
 
-            policy = config.interior_doors.resolve((left.room_type, right.room_type))
+            policy = config.door_policy((left.room_type, right.room_type), purpose, shared=True)
+            assert policy is not None
             width = round(policy.door_width * prepared.scale)
             clearance = round(policy.minimum_clearance * prepared.scale)
-            options = (
-                (
-                    PlacementOption(
-                        id=f"interior:{index}:{wall.id}",
-                        wall_id=wall.id,
-                        width=width,
-                    ),
+            usable = wall.length - 2 * clearance
+            widths: tuple[int, ...] = (width,) if usable >= width else ()
+            if purpose is OpeningPurpose.CASED_OPENING:
+                minimum = round(config.cased_opening_width_range[0] * prepared.scale)
+                # Prefer the configured width; smaller candidates leave space for other openings.
+                maximum = round(config.cased_opening_width_range[1] * prepared.scale)
+                clearance_width = (
+                    min(width, maximum, wall.length - 2 * round(
+                        policy.desired_minimum_clearance * prepared.scale
+                    ))
+                    if policy.desired_minimum_clearance is not None else None
                 )
-                if wall.length >= width + 2 * clearance
-                else ()
+                widths = tuple(dict.fromkeys(
+                    v for v in (min(width, usable), minimum, min(maximum, usable), clearance_width)
+                    if v is not None and minimum <= v <= usable
+                ))
+            options = tuple(
+                PlacementOption(
+                    id=f"interior:{index}:{wall.id}:{candidate_width}",
+                    wall_id=wall.id,
+                    width=candidate_width,
+                    preference_rank=abs(width - candidate_width) // prepared.scale,
+                )
+                for candidate_width in widths
             )
             demands.append(
                 OpeningDemand(
@@ -127,10 +160,24 @@ class InteriorDoorFeature:
             )
         if not config.policy.prevent_duplicate_connections:
             return tuple(demands)
-        grouped: dict[tuple[RoomId, ...], OpeningDemand] = {}
+        grouped: dict[tuple[tuple[RoomId, ...], str | None], OpeningDemand] = {}
         for demand in demands:
-            previous = grouped.get(demand.room_ids)
-            grouped[demand.room_ids] = (
+            per_wall = (
+                demand.purpose is OpeningPurpose.CASED_OPENING
+                and (
+                    config.policy.prefer_living_hallway_cased_opening_per_wall
+                    and {prepared.rooms_by_id[r].room_type for r in demand.room_ids}
+                    == {RoomType.LIVING_ROOM, RoomType.HALLWAY}
+                    or config.policy.prefer_dining_hallway_cased_opening_per_wall
+                    and {prepared.rooms_by_id[r].room_type for r in demand.room_ids}
+                    == {RoomType.DINING_ROOM, RoomType.HALLWAY}
+                )
+            )
+            # The analyzer already merges contiguous collinear spans with the
+            # same owners. Each original demand represents one distinct span.
+            key = (demand.room_ids, demand.id if per_wall else None)
+            previous = grouped.get(key)
+            grouped[key] = (
                 replace(previous, options=previous.options + demand.options)
                 if previous
                 else demand

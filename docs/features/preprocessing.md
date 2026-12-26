@@ -1,6 +1,6 @@
 # Floor-plan preprocessing
 
-Public entry point: `prepare_generation_input(PreprocessingInput(request=..., config=...), mode=...)` from `fpg_core.floor_plan_preprocessing`.
+Public entry point: `prepare_generation_input(request, config=config, include_details=...)` from `fpg_core.floor_plan_preprocessing`.
 
 ## Responsibilities
 

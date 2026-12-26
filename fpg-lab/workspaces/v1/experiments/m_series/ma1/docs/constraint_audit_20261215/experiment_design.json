@@ -1,0 +1,19 @@
+{
+  "goal": "Improve initial MA1 floor-plan solving through exact constraint formulations, without changing legal layouts, weights, rounding, room identity, optional inventory or hint capabilities.",
+  "primary_measure": "Time to first feasible layout, fixed-budget original objective, success count, and time to match paired baseline final objective; smaller objectives are better.",
+  "acceptance": "No original-model mismatch; no removal or weakening of rules. A robust performance recommendation requires confirmation beyond development seeds; report regressions and failures rather than averaging them away.",
+  "limits": {
+    "max_measured_solver_wall_seconds": 3600,
+    "max_screened_formulations": 18,
+    "no_external_paid_compute": true,
+    "no_production_source_edits": true
+  },
+  "cases": [
+    "Saved103 100x148 13candidates",
+    "Saved108 99x169 15candidates",
+    "Checked-in average fixed2hallways as additional input"
+  ],
+  "baseline": "Current feature-a solver source, actual saved profiles,30second initial budget,1worker primary/2workers confirmation. Original refinement profiles from a common saved initial geometry if a promising initial candidate warrants checking.",
+  "negative_controls": "Include all UNKNOWN and worse-score results. No shorter timeout qualifies as optimization by itself. Fixed budget runtime is not claimed as improved merely because first feasible is earlier.",
+  "writes": "All experimental files in this folder only; publish review and reproducibility artifacts, not runtime/dependency directories."
+}

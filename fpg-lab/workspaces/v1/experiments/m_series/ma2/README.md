@@ -1,0 +1,137 @@
+# M-A-2 — flagship solver workspace
+
+Uses the [Workspace V1 Core snapshot](../../../README.md).
+
+M-A-2 generates floor plans from requirements using preprocessing, an initial
+CP-SAT solve, optional refinement, post-processing, openings and architectural
+evaluation. Its interactive workspace and direct Python API share one pipeline.
+See the [architecture note](../../../../../docs/experiments/ma2-architecture.md) for
+ownership and failure behavior.
+
+## Interactive use
+
+From `fpg-lab/` with the Lab environment active, run
+`python -m fpg_lab run v1/ma2`. Open `http://127.0.0.1:8082/` or pass
+`--port` to choose another port. The Lab host also discovers the experiment at
+`/experiments/ma2`.
+
+Select or edit a requirements preset and configuration, choose hallway and
+refinement settings, then start a run. The workspace supports saved presets and
+profiles, background execution, progress, cancellation, history, retry and
+result export. Run views provide stage inspection, post-processing and opening
+visualizations, evaluation and solver diagnostics. Infeasibility analysis runs
+separately from generation and records its results with the run.
+
+Fixed, random and solver-selected hallway modes accept counts from 1 to 10.
+Random selection uses the resolved seed. Solver mode supplies hallway candidates
+and lets the solver choose active hallways. Refinement A or B can be applied for
+up to five rounds. Unsuccessful refinement rounds leave the latest successful
+plan available for subsequent stages. Retry uses the saved input snapshot.
+
+For a saved headless run, use
+`python -m fpg_lab run v1/ma2 --preset Full --profile research-default`.
+
+## Configuration and local data
+
+The bundled `configuration.default.toml` contains the default configuration.
+The experiment-owned `ma2` section includes room sizing, coverage and opening
+policy. Project dimensions use project units, and areas use square project
+units. The bundled `requirements.default.toml` and
+`requirements.average.toml` seed the Full and Average presets. Named local
+profiles and presets may differ from those bundled defaults.
+
+Each small, medium and large room sizing variant stores `min_width`,
+`max_width`, `min_area` and `max_area` in its `sizes` entry. Compilation
+preserves these limits. The garage minimum length and veranda aspect ratio
+remain separate shape constraints. Hallway widths and minimum area come from
+the hallway settings, and category lengths are references for new runs.
+Existing MA2 profiles with a shared width and area pairs still compile. To set
+independent widths, replace all three area pairs for that room type with
+explicit limits and remove its shared width or veranda depth field.
+
+Bundled state lives in `config/state.toml`. Lab writes local edits to
+`config/local/v1/ma2/state.toml` and compressed runs to `data/v1/m_series/ma2/runs/`.
+The runtime owns the process lock and atomic state writes.
+
+## Direct Python use
+
+Run this code from a workspace script using
+`python -m fpg_lab workspace v1 scripts.<module>`. Call `generate` with
+in-memory dictionaries. This example reads the bundled
+files to provide concrete inputs. The generation call itself does not read or
+write them, initialize storage or start a server.
+
+```python
+from pathlib import Path
+from fpg_lab.foundation.configuration import read_config
+from experiments.m_series.ma2 import generate
+import experiments.m_series.ma2 as ma2
+
+root = Path(ma2.__file__).parent
+requirements = read_config(root / "requirements.average.toml")
+configuration = read_config(root / "configuration.default.toml")
+result = generate(
+    requirements, configuration, hallway_mode="fixed", hallway_count=2,
+    refinement_rounds=1, refinement_choice="a", random_seed=42,
+    initial_time_limit=30, collect_diagnostics=True,
+)
+print(result["status"], result.get("error"))
+print(result.get("floor_plan"), result.get("evaluation"))
+print(result.get("evaluation_status"), result.get("opening_status"))
+print(result["preprocessing_duration_ms"], result["duration_ms"])
+for stage in result.get("stages", []):
+    print(stage["name"], stage["duration_ms"])
+```
+
+Additional settings include `hallway_min`, `hallway_max`,
+`retry_until_feasible` and `maximum_attempts`. The returned dictionary includes
+the resolved `snapshot`, attempts, stage documents, available Core floor plan,
+evaluation and error information. `evaluation_duration_ms` is available in the
+case under `result["cases"]` when evaluation ran. An optional `progress`
+callback receives keyword arguments `cases`, `status` and `error` at execution
+checkpoints. `collect_diagnostics` defaults to false.
+
+Pass `hint_points={"room_id": (x, y)}` to supply advisory room-centre hints
+in project units. Room IDs must appear in the prepared specification and
+coordinates must lie within the floor. Hints use Core's candidate seed without
+position or size restrictions. The supplied configuration still controls hard
+zoning. Disable its `room_zoning` constraint for unconstrained hints.
+The bundled default profile enables hard zoning. Zoning and hints can be used
+together, and zoning remains a hard constraint. To discover valid IDs before
+supplying hints, call `pipeline.prepare_generation(requirements, configuration,
+hallway_count=2)` and inspect the `id` fields in
+`snapshot["input"]["specification"]["rooms"]`. Use the same hallway settings
+for preparation and generation. Coordinates use x increasing rightward and y
+increasing from front to back.
+
+Nonempty hints select the candidate-hints seed policy for the initial solve.
+An incompatible configured seed source or a required candidate seed without
+points produces `invalid_input`. The hint mapping is stored in the returned
+snapshot.
+
+Pass a `threading.Event` as `cancel_event` and call its `set()` method from
+another thread to request cancellation. Cancellation is cooperative between
+stages and attempts. A running solver continues until it returns or reaches its
+configured limit. Available geometry is retained in the result.
+
+Headless `status` values are `completed`, `unsuccessful`, `partial`,
+`invalid_input`, `failed`, and `cancelled`. Inspect `error`,
+`evaluation_status`, `evaluation_error`, `opening_status`, and
+`opening_error` for details. A completed evaluation can itself be invalid.
+Partial and cancelled results may contain usable geometry without completed
+evaluation. Initial infeasibility and an unsolved solver result with status
+`unknown` produce `unsuccessful`. Inspect `attempts` for the solver status.
+Each result has an `execution_id` and total duration. The floor plan,
+evaluation, stage collections and snapshot use `None` or empty collections
+when unavailable. Use `result.get("error")` to inspect failure details.
+Headless execution does not persist runs.
+MA2 emits records through the `experiments.m_series.ma2.pipeline` logger. Consumers
+configure handlers and levels.
+
+## Inherited design references
+
+MA2 inherits the design described in MA1's [generation rationale](../../../../../docs/experiments/ma1-generation.md),
+[wall-extension rationale](../../../../../docs/experiments/ma1-post-processing.md) and
+[evaluation policy](../../../../../docs/experiments/ma1-evaluation.md). These are
+inherited design references. MA2's own configuration and implementation govern
+its current behavior.

@@ -13,6 +13,7 @@ class HallwayDimensionsConstraint:
     """Keep one hallway dimension within the configured corridor-width range."""
 
     key = "hallway_dimensions"
+    supports_assumptions = True
 
     def apply(
         self,
@@ -35,6 +36,13 @@ class HallwayDimensionsConstraint:
                 "hallway_dimensions.maximum_width must be greater than or "
                 "equal to minimum_width"
             )
+
+        maximum_length = settings.get("maximum_length")
+        if maximum_length is not None:
+            if (type(maximum_length) not in (int, float) or not math.isfinite(maximum_length)
+                    or maximum_length < maximum_width):
+                raise InvalidProfileError("hallway_dimensions.maximum_length must be at least maximum_width")
+            maximum_length = context.problem.scale.maximum_length(maximum_length)
 
         minimum_width = context.problem.scale.minimum_length(minimum_width)
         maximum_width = context.problem.scale.maximum_length(maximum_width)
@@ -63,7 +71,11 @@ class HallwayDimensionsConstraint:
 
             # A present hallway chooses exactly one orientation. An absent
             # optional hallway chooses neither orientation.
-            context.model.Add(horizontal + vertical == variables.present)
+            context.require(context.model.Add(horizontal + vertical == variables.present))
+
+            if maximum_length is not None:
+                context.require(context.model.Add(variables.width <= maximum_length)).OnlyEnforceIf(variables.present)
+                context.require(context.model.Add(variables.length <= maximum_length)).OnlyEnforceIf(variables.present)
 
             # Horizontal hallway: length is the corridor width; room width may
             # extend as far as its prepared room-size bounds allow.

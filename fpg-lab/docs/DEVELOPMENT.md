@@ -1,208 +1,92 @@
 # Lab development
 
-Work from `fpg-lab/` with its virtual environment active. For a manual environment
-install use `python -m pip install -e .. -e ".[dev]"`. Setup scripts are listed
-in the [README](../README.md). Use the [Core verification policy](../../docs/development/verification.md)
-to choose focused checks and keep CI configured.
+## Ownership and processes
 
-## Database commands
+`src/fpg_lab/foundation` owns generic configuration, serialization, run
+persistence and activity tracking. `workspace_manager` reads TOML and owns
+child process startup and shutdown. `ui` owns the dashboard and optional
+general page components. Labs run from a checkout. Setuptools installs only
+`src/fpg_lab`; each workspace explicitly provides its own source tree.
 
-Use `python -m scripts.lab_db --database-url <URL>` followed by a command below.
-Omitting the global URL uses the value resolved from the Lab environment.
-Explicit relative SQLite URLs resolve from the working directory. For isolated
-checks, use `sqlite:///./data/phase1-check.db` or an absolute temporary path.
-Stop Lab and headless execution before migration or reset. Runtime and maintenance
-use a local advisory execution lock. Stop older Lab processes manually before
-upgrading from revision 0.
+Each workspace contains `workspace.toml`, a README, `core/fpg_core`,
+`infrastructure`, and `experiments/<series>/<id>`. The launcher starts a fresh
+interpreter using Lab's `sys.executable`, prepends the selected sources, and
+checks the resolved Core source before importing experiments. The snapshot retains
+the `fpg_core` namespace. Imports flow from experiments to their own infrastructure,
+their Core's public API, and generic Lab services. V1's T03A uses V1's MA2
+pipeline for comparison. An experiment can share helpers within its series.
 
-Revision 14 adds P02A run, candidate and attempt tables without changing saved
-profiles or P01 history. Stop Lab, review `migrate --dry-run --json`, then run
-`migrate --json`. Run-only reset includes P02A records. Startup recovery marks
-abandoned P02A runs and active attempts interrupted.
+The dashboard and worker bind to local addresses. A dashboard opens one worker
+on a loopback port, checks readiness, and navigates to the experiment's route.
+Switch within a workspace to reuse its worker. Across workspaces, the old one
+accepts shutdown only when queued and running work is clear. When the dashboard
+closes or exits unexpectedly, the worker detects the end of its ownership pipe,
+waits for activity to finish, and exits. Keep workspace pages under the same
+local browser session as the dashboard. Standalone M-series and P03A UI commands
+run separate servers for development.
 
-Revision 12 upgrades saved profiles to schema 9. Stop Lab, run `migrate --dry-run
---json`, review the proposed profile changes, then run `migrate --json` and
-`profiles validate --all --json`. It enables spatial occupancy, disables spatial
-distribution, replaces grid-step scoring preferences with initial project-unit
-distances, and removes the obsolete fixed clearance widths. It preserves historical
-run snapshots and results. Custom distance settings require review after migration;
-old grid steps are not converted to project units.
+## Choose or create a workspace
 
-| Command | Result |
-| --- | --- |
-| `status --json` | Schema compatibility, revision, profile revisions and table counts. |
-| `migrate --dry-run --json` / `migrate --json` | Report or apply reviewed upgrades. An empty target is initialized with the primary profile. |
-| `seed --json` | Create missing namespace, primary profile and template records. Existing rows and active selection are retained. |
-| `profiles list --json` / `profiles show <id> --json` | Metadata page or one complete profile. |
-| `profiles duplicate <id> --name <name>` / `profiles activate <id>` | Copy or select a validated profile. |
-| `profiles validate --all --json` | Validate every profile and report errors by ID. |
-| `records <table> --limit 25 --offset 0 --json` / `record <table> <id> --json` | Inspect a metadata page or the entire requested record. |
-| `export <table> <id> --output <path>` | Write one record to a new JSON file. |
-| `reset --scope runs --yes` | Delete E02, P01 and P02 run history. |
-| `reset --scope all --yes` | Rebuild and seed the recognized selected database. |
+Use an existing workspace when your experiment uses its Core and configuration
+contracts. Use a new workspace to change a Core contract, isolate a branch of
+Core development or vary an integration that must evolve with that snapshot.
 
-Collection commands default to 25 items and accept limits up to 500. Metadata
-includes IDs and applicable identity, status, parent and timestamp fields. The
-`records` command accepts exact `--status` and `--experiment-id` filters on tables
-with those columns. Use its help for the allowlist. Exit code 1 reports an
-operation, conflict, or validation failure. Exit code 2 reports argument errors.
-Status, inspection and dry run can read a reviewed unversioned database. Use a
-new SQLite target for unknown schemas, or inspect them separately before deciding
-how to recover them.
+1. Add a lowercase directory under `workspaces`. Copy `src/fpg_core` from the
+   official revision, or another workspace's `core/fpg_core`, into its
+   `core/fpg_core`. Use a source copy, including package resources.
+2. Add `workspace.toml` with `id` matching the directory and a `[core]` table with
+   `revision`, `version`, and `modifications`. Preserve origin provenance when
+   branching from an existing workspace and record the parent and any new
+   changes in the README. The `legacy_layout` flag belongs to V1's migration.
+3. Copy only the infrastructure the workspace needs. Put domain validation,
+   configuration codecs, Core payload rendering and feature integrations here.
+   Check that the shared virtual environment's dependencies are compatible.
+4. Run `python -m fpg_lab workspace <id> core-path`; expect a path inside that
+   workspace's `core/fpg_core`. Run `python -m scripts.verify_fpg_core` for the
+   registered Core checks. A workspace can set `core_check` in its manifest to
+   the dotted module that verifies its own contracts. Without it the verifier
+   checks only the workspace's Core source path.
 
-## Change workflow
+## Add or maintain an experiment
 
-Times, room dimensions, rule keys and Core features should be verified using the
-affected [public contract](../../docs/reference/README.md). Keep
-profile normalization on saves and migrations. Put meaningful migration logic
-in `fpg_lab.database.maintenance`, validated profile edits in
-`SystemConfigurationService`, and mappings to supported Core configuration in
-`CoreConfigCodec`. Use `python -m scripts.verify_fpg_core` locally. Run the focused
-adapter and SQLite checks for data changes, `python ../tools/check_docs.py` for
-docs, and update the relevant records and family notes together. Use the
-[Phase 1 handoff](IMPLEMENTATION_HANDOFF.md) for exact verification commands.
+1. Add an importable `experiments/<series>/<id>` package and README in the owning
+   workspace. Put experiment-specific settings, algorithms, pages and tests
+   there. Use established series conventions and add shared series helpers
+   only where they have a caller.
+2. Add `experiment.toml` with `id`, `title`, `description`, and `ui`. For UI
+   experiments, implement `register_pages()` and register `/experiments/<id>`.
+   Reuse shared UI when it fits. Follow the [UI standards](UI_STANDARDS.md).
+3. Add a `__main__.py` for headless execution. Run
+   `python -m fpg_lab run <workspace>/<id> --help` and use
+   `python -m fpg_lab workspace <id> test path/to/tests` for focused tests.
+   Scripts that import workspace packages can run with
+   `python -m fpg_lab workspace <id> scripts.<module>` from the Lab checkout.
+4. Use [Lab configuration layering](../config/README.md). Use
+   `fpg_lab.foundation.run_storage` for workspace-scoped persistence. Register
+   asynchronous computation with `activity.work()` for the entire job and
+   use `activity.submit()` or `activity.thread()` for background jobs so queued
+   work also holds ownership. Wait for the final writes before releasing ownership.
 
-The P01 headless runner collects at most 100 trials and iterations per result,
-and includes total counts. Use `scripts.lab_db records`
-with a bounded page and `record` or `export` with a returned ID to inspect one
-row. E02 cases are contained in the E02 run record; select the desired case or
-fields from its exported JSON.
+## Inspect saved runs
 
-Revision 2 migration removes the obsolete floor-plan-run table and old P01B/C
-runs without a saved preset snapshot. The dry run reports both counts. Profiles,
-templates, presets, saved plans and current runs remain. Export observations
-that matter before applying the migration. Stop Lab before maintenance.
+Files live at `data/<workspace>/<series>/<id>/runs/<run_id>/`. Each run has
+`metadata.json`, `configuration.json` and `results.zlib` when applicable.
+Trial observations or comparison cases may appear at
+`observations/<bucket>/<index>.zlib`. State and run files use atomic replacement
+and publish metadata after payload updates. T02A also supports one unsaved
+run held in memory.
 
-## Revision 3 scoring profile migration
+Use `python -m fpg_lab runs v1/t02a` to find run IDs and
+`python -m fpg_lab show v1/t02a <run_id> --detail` to read a run. Replace
+`--detail` with `--observation <index>` for a single observation. T01A and
+T02A observations start at 1 and T03A comparison cases at 0. Prior run and
+configuration locations are covered in the [migration guide](../config/README.md).
 
-Stop Lab and headless execution. Run these commands from `fpg-lab/` using
-the Lab environment. Include `--database-url <URL>` before the command name
-to select a different database.
+## Promote an improvement
 
-```powershell
-python -m scripts.lab_db migrate --dry-run --json
-python -m scripts.lab_db migrate --json
-```
-
-Revision 3 updates saved scoring configuration in place. It deletes both
-retired evaluator entries from profiles and seeds the four new defaults where
-the former kitchen/dining evaluator was configured. It preserves the other
-scoring settings, profile IDs, active selection, saved layouts and run snapshots.
-Snapshot exports still contain the original measurements. E02B's evaluator views
-use the current set of evaluators. New databases seed the current configuration.
-The dry run reports profiles and hashes that would change. If a custom profile
-would leave an enabled group without an evaluator, the dry run reports a conflict
-and the migration stops without writing. Update the profile so its enabled
-groups have current evaluators before applying the migration.
-
-## Revision 4 post-processing profile migration
-
-Stop Lab and headless execution, then use `python -m scripts.lab_db migrate
---dry-run --json` followed by `python -m scripts.lab_db migrate --json`. The dry
-run reports proposed profile changes and conflicts. Revision 4 replaces obsolete
-wall-extension selections with the new defaults while preserving configured room
-types and maximum distances, removes placeholder-based veranda adjustment, and
-orders cleanup and repair stages. Review the new architectural thresholds before
-using the upgraded profile. Profile IDs and historical run snapshots are retained;
-snapshots are not rewritten. No database reset is required.
-
-## Revision 5 front wall setback profile migration
-
-Revision 5 keeps the existing database schema and adds the new
-`front_wall_setback` hard constraint to the saved initial, refinement A,
-refinement B, and optional P01B refinement profiles that do not already
-contain it. Existing custom setback settings, profile IDs and historical
-run snapshots are preserved. The baseline uses garage 10, veranda 5, and
-living room 10 (only when no veranda exists) in project units.
-
-Stop Lab and headless execution, back up the selected database, and run from
-`fpg-lab/` with the Lab interpreter:
-
-```bash
-python -m scripts.lab_db migrate --dry-run --json
-python -m scripts.lab_db migrate --json
-python -m scripts.lab_db profiles validate --all --json
-```
-
-Review the dry run before applying it. No reset is necessary. To opt out of
-a room policy, remove its rule from the saved solver profile after migration.
-See the [Core contract](../../docs/reference/floor_plan_solver.md#front-wall-setback).
-
-## Revision 6 room quality scoring profile migration
-
-Revision 6 enables `living_room_balance` and `bedroom_quality` for saved profiles
-as functional evaluators. Missing rules use the starter profile settings;
-existing settings, weights and order are retained. If needed the functional
-group is created or enabled. The two rules are non-critical. Profile IDs,
-active selection, other settings and historical snapshots are retained; no
-database reset or DDL change is required. The previous revision's setback
-migration does not rerun on revision 5 databases.
-
-Stop Lab, back up the selected SQLite file, and run the existing
-`migrate --dry-run --json`, `migrate --json` and `profiles validate --all --json`
-commands. Resolve any profile validation conflicts before applying the migration.
-Older custom solver room-size rules using the removed legacy settings must
-already conform to the current solver contract.
-
-
-## Revision 7 opening generation migration
-
-Revision 7 adds E02C run storage and changes saved profiles with zero corner
-clearance to 0.5 metres expressed in each profile?s project units. Nonzero
-clearances, saved plans, other profile settings and historical snapshots are
-preserved. The dry run reports affected profile hashes and conflicts. Stop Lab,
-back up the selected database and use `migrate --dry-run --json` before applying
-`migrate --json`; then run `profiles validate --all --json`. No reset is needed.
-Run-only reset includes E02C runs.
-
-
-## Revision 8 interior door policies
-
-Revision 8 changes saved opening profiles without a SQL schema change. The standard
-interior policy copies each profile's existing door width, minimum shared wall and
-corner clearance as preferred clearance. Its hard minimum is zero. Bathroom and
-attached-bathroom overrides use 0.8 m width and minimum wall, 0.2 m preferred
-clearance and centered placement, scaled to the profile's units. Existing exterior
-and window settings, saved plans, run history and snapshots remain unchanged.
-
-Stop Lab and headless execution, back up the database, then run from `fpg-lab/`:
-
-```powershell
-python -m scripts.lab_db migrate --dry-run --json
-python -m scripts.lab_db migrate --json
-python -m scripts.lab_db profiles validate --all --json
-```
-
-Review the dry-run conflicts and proposed hashes before applying. No reset is needed.
-
-## Revision 9 opening quality policies
-
-Revision 9 adds room-specific window policies, bathroom windows, normal connection
-limits, kitchen-dining connectivity and duplicate prevention. It enables exterior
-doors, windows and room door limits for these policies. Existing standard window
-dimensions and preferred clearance are carried into each profile; bathroom widths
-and preferred clearances are 0.5 m and 0.2 m in profile units. Existing interior
-door dimensions, profile identities, saved plans and historical snapshots remain.
-Secondary entrances are required at the existing configured exterior door width.
-No tables change and no reset is needed. Stop Lab and headless execution, back up
-the database and use the revision 8 commands above, reviewing the dry run first.
-
-## Revision 10 candidate scoring migration
-
-Stop Lab and back up the database. Run `python -m scripts.lab_db migrate --dry-run
---json`, review conflicts, then run `python -m scripts.lab_db migrate --json` and
-`python -m scripts.lab_db profiles validate --all --json`. Revision 10 updates saved
-profiles to schema 7, removes candidate relationship quality and the old error and
-N/A flags, adds circulation quality and functional group purity, and sets candidate
-weights to 1.0. Other settings and historical experiment snapshots are preserved.
-
-## Revision 11 candidate circulation migration
-
-Stop Lab and headless execution, back up the database, and run `python -m
-scripts.lab_db migrate --dry-run --json` before applying `migrate --json` and
-`profiles validate --all --json`. Revision 11 upgrades profiles to schema 8 and
-changes rule 5 to the prepared attached-bathroom assignment with a two-step,
-0.25 distance policy. Other rules, route costs, unrelated settings and historical
-experiment snapshots are retained. A customized rule 5 that is not the reviewed
-old bedroom-to-bathroom rule causes a migration conflict for manual review. No
-database reset is required.
+Compare the selected change with current official Core and isolate the reusable
+behavior from research orchestration. Promote only with authorization. Apply it
+to `src/fpg_core`, verify Core independently, and update its public contracts and
+manifest if needed under the [root rules](../../AGENTS.md). Update a workspace's
+snapshot deliberately once it needs and supports the promoted version. Record the
+new origin and run focused tests for that workspace.

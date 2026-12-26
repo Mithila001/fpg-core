@@ -4,11 +4,11 @@ import math
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from ...domain import RoomType
-from ...domain.room_size_preferences import (
+from ...domain import (
     DEFAULT_ROOM_SIZE_MAX_RATIO,
     DEFAULT_ROOM_SIZE_PAIRS,
     DEFAULT_ROOM_SIZE_SPREADS,
+    RoomType,
 )
 from ..exceptions import InvalidProfileError
 from ..model import ModelContext
@@ -162,15 +162,18 @@ class RoomSizeRelationsConstraint:
             if cache_key not in extrema:
                 rooms = rooms_by_type[room_type]
                 capacity = (max if maximum else min)(v.room.max_area for v in rooms)
-                result = context.model.NewIntVar(
-                    0, capacity, context.new_name("size_extreme")
-                )
-                add = (
-                    context.model.AddMaxEquality
-                    if maximum
-                    else context.model.AddMinEquality
-                )
-                add(result, [v.area for v in rooms])
+                if len(rooms) == 1:
+                    result = rooms[0].area
+                else:
+                    result = context.model.NewIntVar(
+                        0, capacity, context.new_name("size_extreme")
+                    )
+                    add = (
+                        context.model.AddMaxEquality
+                        if maximum
+                        else context.model.AddMinEquality
+                    )
+                    add(result, [v.area for v in rooms])
                 extrema[cache_key] = result, capacity
             return extrema[cache_key]
 

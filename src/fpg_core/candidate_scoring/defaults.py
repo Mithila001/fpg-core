@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
+
+from ..config_decode import decode_dataclass, validate_portable_settings
 from ..domain import LandSide, RoomType
 from .config import (
     EvaluatorRule,
@@ -21,8 +24,9 @@ from .evaluators import (
     SpatialOccupancyEvaluator,
     ZoneSuitabilityEvaluator,
 )
+from .exceptions import ScoringConfigurationError
 from .registry import EvaluatorRegistry
-from .types import EvaluatorCategory
+from .types import EvaluatorCategory, EvaluatorKey
 
 
 def create_default_registry() -> EvaluatorRegistry:
@@ -108,3 +112,89 @@ def create_default_config(
             ),
         )
     )
+
+
+def decode_scoring_config(document: object) -> ScoringConfig:
+    """Decode a portable candidate-scoring configuration with registry types."""
+    if not isinstance(document, Mapping):
+        raise ScoringConfigurationError("Candidate scoring config must be an object")
+    allowed = {"evaluator_rules", "fail_fast_on_critical_failure"}
+    if document.keys() - allowed:
+        raise ScoringConfigurationError("Candidate scoring config has unknown fields")
+    raw_rules = document.get("evaluator_rules")
+    if not isinstance(raw_rules, (list, tuple)):
+        raise ScoringConfigurationError("evaluator_rules must be an array")
+    fail_fast = document.get("fail_fast_on_critical_failure", True)
+    registry = create_default_registry()
+    rules = []
+    for index, raw in enumerate(raw_rules):
+        if not isinstance(raw, Mapping):
+            raise ScoringConfigurationError(f"evaluator_rules[{index}] must be an object")
+        if any(not isinstance(name, str) for name in raw):
+            raise ScoringConfigurationError(f"evaluator_rules[{index}] keys must be strings")
+        unknown = raw.keys() - {
+            "key", "category", "enabled", "order", "weight", "minimum_score", "settings"
+        }
+        if unknown:
+            raise ScoringConfigurationError(
+                f"evaluator_rules[{index}] has unknown fields: {', '.join(sorted(unknown))}"
+            )
+        try:
+            key = EvaluatorKey(raw["key"])
+            category = EvaluatorCategory(raw["category"])
+            registry.get(key)
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ScoringConfigurationError(
+                f"evaluator_rules[{index}] has an invalid or unsupported evaluator"
+            ) from exc
+        settings = raw.get("settings", {})
+        if not isinstance(settings, Mapping) or any(
+            not isinstance(name, str) for name in settings
+        ):
+            raise ScoringConfigurationError(
+                f"evaluator_rules[{index}].settings must be an object with string keys"
+            )
+        settings = dict(settings)
+        typed_setting = None
+        if key == ZONE_SUITABILITY_KEY and "zone_config" in settings:
+            typed_setting = "zone_config"
+            settings["zone_config"] = decode_dataclass(
+                ZoneSuitabilityConfig, settings["zone_config"]
+            )
+        elif key == EXTERIOR_CLEARANCE_KEY and "rules" in settings:
+            typed_setting = "rules"
+            if not isinstance(settings["rules"], (list, tuple)):
+                raise ScoringConfigurationError(
+                    f"evaluator_rules[{index}].settings.rules must be an array"
+                )
+            settings["rules"] = tuple(
+                decode_dataclass(ExteriorClearanceRule, rule)
+                for rule in settings["rules"]
+            )
+        try:
+            for name, value in settings.items():
+                if name != typed_setting:
+                    validate_portable_settings(value)
+            rules.append(
+                EvaluatorRule(
+                    key=key,
+                    category=category,
+                    enabled=raw.get("enabled", True),
+                    order=raw.get("order", 0),
+                    weight=raw.get("weight", 1.0),
+                    minimum_score=raw.get("minimum_score"),
+                    settings=settings,
+                )
+            )
+        except (TypeError, ValueError) as exc:
+            raise ScoringConfigurationError(
+                f"evaluator_rules[{index}] is invalid: {exc}"
+            ) from exc
+    config = ScoringConfig(
+        evaluator_rules=tuple(rules),
+        fail_fast_on_critical_failure=fail_fast,
+    )
+    from .validation import validate_scoring_config
+
+    validate_scoring_config(config, registry)
+    return config

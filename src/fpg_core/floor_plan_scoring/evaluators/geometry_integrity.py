@@ -6,7 +6,6 @@ from shapely.errors import ShapelyError
 from shapely.geometry import LineString, box
 from shapely.geometry.base import BaseGeometry
 
-from ...domain import ExecutionMode
 from ...geometry_analysis import is_rectilinear
 from ..context import ScoringContext
 from ..types import (
@@ -47,7 +46,7 @@ class GeometryIntegrityEvaluator(FloorPlanEvaluator):
         diagonal_polygon_count = 0
         containment_failure_count = 0
         overlap_count = 0
-        debug = context.mode is ExecutionMode.DEBUG
+        details_enabled = context.include_details
         overlaps: dict[tuple[str, ...], BaseGeometry] = {}
 
         if (
@@ -142,7 +141,7 @@ class GeometryIntegrityEvaluator(FloorPlanEvaluator):
                     overlap_area = None
                 if overlap_area is None or overlap_area > config.tolerance:
                     overlap_count += 1
-                    if debug and overlap_area is not None and intersection is not None:
+                    if details_enabled and overlap_area is not None and intersection is not None:
                         overlaps[room_a.room_id, room_b.room_id] = intersection
                     overlap_metrics = (
                         (ScoreMetric("overlap_area", overlap_area, "square_units"),)
@@ -178,7 +177,7 @@ class GeometryIntegrityEvaluator(FloorPlanEvaluator):
                     for finding in findings
                 ],
             }
-            if debug
+            if details_enabled
             else None,
         )
 

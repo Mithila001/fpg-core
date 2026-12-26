@@ -34,6 +34,7 @@ class FloorPlanScoringConfig:
 
     groups: tuple[ScoringGroupRule, ...]
     evaluators: tuple[EvaluatorRule, ...]
+    critical_gates_only: bool = False
 
     def __post_init__(self) -> None:
         groups = tuple(self.groups)

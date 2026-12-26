@@ -7,15 +7,13 @@ from enum import Enum
 from typing import ClassVar, TypeAlias
 
 from ..domain import (
-    ExecutionMode,
     FeatureExecution,
     FloorPlan,
     FloorPlanGenerationSpec,
     Polygon,
     RoomId,
 )
-from ..floor_plan_solver import FloorPlanSolverConfig
-from .config import FloorPlanPostProcessingConfig, NumericPolicy
+from .config import NumericPolicy
 
 
 class PipelineStatus(str, Enum):
@@ -50,6 +48,7 @@ class RepairDiagnostic:
     geometry: tuple[tuple[float, float], ...] = ()
     associated_room_ids: tuple[RoomId, ...] = ()
     shared_walls: tuple[tuple[RoomId, tuple[tuple[float, float], ...]], ...] = ()
+    metrics: Mapping[str, int | float | str | bool] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -67,6 +66,7 @@ class ProcessorExecution:
     rolled_back: bool = False
     outcome: ProcessorOutcome | None = None
     failure: ProcessingFailure | None = None
+    floor_plan_snapshot: FloorPlan | None = None
 
 
 @dataclass(frozen=True)
@@ -74,23 +74,19 @@ class PostProcessingRequest:
     """Processing input for one post-processing execution.
 
     ``floor_plan`` and ``specification`` describe what is being processed.
-    ``config`` controls how the post-processing pipeline performs that work.
     """
 
     floor_plan: FloorPlan
-    config: FloorPlanPostProcessingConfig
     specification: FloorPlanGenerationSpec | None = None
-    solver_config: FloorPlanSolverConfig | None = None
 
 
 @dataclass(frozen=True)
 class PostProcessingContext:
-    mode: ExecutionMode
+    include_details: bool
     specification: FloorPlanGenerationSpec | None
     floor_boundary: Polygon
     numeric: NumericPolicy
     profile_name: str
-    solver_config: FloorPlanSolverConfig | None = None
 
 
 @dataclass(frozen=True)

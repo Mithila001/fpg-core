@@ -31,7 +31,6 @@ from .exceptions import (
 
 _WIDTH_AXIS_BY_ROOM_TYPE: dict[RoomType, RoomWidthAxis] = {
     RoomType.GARAGE: RoomWidthAxis.X,
-    RoomType.VERANDA: RoomWidthAxis.X,
 }
 
 
@@ -91,17 +90,16 @@ def _select_floor(
     policy: PreprocessingPolicy,
 ) -> tuple[FloorSpec, float, float]:
     hallway_count = sum(r.room_type is RoomType.HALLWAY for r in request.rooms)
-    hallway_area = policy.hallway_area_buffer
-    minimum = (
-        sum(room.size.min_area for room in rooms)
-        + hallway_count * hallway_area
-        + policy.floor_area_buffer
-    )
-    maximum = (
-        sum(room.size.max_area for room in rooms)
-        + hallway_count * hallway_area
-        + policy.floor_area_buffer
-    )
+    minimum = sum(room.size.min_area for room in rooms)
+    maximum = sum(room.size.max_area for room in rooms)
+    if policy.required_area_buffer is None:
+        # Preserve the original formula for consumers that have not opted in.
+        allowance = hallway_count * policy.hallway_area_buffer + policy.floor_area_buffer
+        minimum += allowance
+        maximum += allowance
+    else:
+        minimum += policy.required_area_buffer
+        maximum += policy.required_area_buffer + policy.floor_area_buffer
 
     minimum_axis = max(
         [room.size.min_width for room in rooms]
@@ -198,7 +196,7 @@ def _add_hallways(
                 name=room.name,
                 size=RoomSizeSpec(
                     min_width=policy.hallway_min_width,
-                    max_width=max(
+                    max_width=policy.hallway_max_width or max(
                         policy.hallway_min_width,
                         hallway_min_area / policy.hallway_min_width,
                     ),
@@ -303,6 +301,16 @@ def build_preprocessing_context(
         request, reference_data, policy
     )
     floor, minimum, maximum = _select_floor(final_request, non_hallways, policy)
+    if policy.garage_minimum_length is not None:
+        for room in non_hallways:
+            if room.room_type is not RoomType.GARAGE:
+                continue
+            minimum_length = max(policy.garage_minimum_length, room.size.min_width)
+            maximum_width = min(room.size.max_width, floor.width)
+            if (floor.length < minimum_length or maximum_width < room.size.min_width
+                    or maximum_width * floor.length < room.size.min_area
+                    or room.size.min_width * minimum_length > room.size.max_area):
+                raise FloorPreparationError(f"Selected floor cannot fit the dimensions of garage '{room.id}'")
     rooms = _add_hallways(final_request, non_hallways, floor, policy)
     candidate_grid = _build_candidate_grid(floor, policy)
     relations, relation_decisions = _prepare_relations(

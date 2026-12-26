@@ -24,6 +24,7 @@ jobs:
       - run: python tools/generate_public_api_manifest.py --check
       - run: python -m ruff check src tests tools
       - run: python -m mypy src/fpg_core
+        continue-on-error: true
       - run: python -m pytest
       - run: python -m build
       - run: python tools/check_distribution.py

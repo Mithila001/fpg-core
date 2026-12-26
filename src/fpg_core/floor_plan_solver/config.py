@@ -4,8 +4,9 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from decimal import ROUND_CEILING, Decimal
 from enum import Enum
+from math import isfinite
 from types import MappingProxyType
-from typing import Any
+from typing import Any, cast
 
 from .exceptions import InvalidProfileError
 from .exposure_config import validate_exposure_settings
@@ -37,6 +38,45 @@ class HardConstraintUse:
     def __post_init__(self) -> None:
         if not self.key.strip():
             raise InvalidProfileError("Hard constraint key cannot be empty")
+        if self.key == "hallway_connectivity":
+            overlap = self.settings.get("minimum_overlap", 10)
+            if type(overlap) not in (int, float) or not isfinite(overlap) or overlap <= 0:
+                raise InvalidProfileError("hallway_connectivity.minimum_overlap must be positive and finite")
+        if self.key == "circulation_relationships":
+            for name, value in self.settings.items():
+                if (name not in {"minimum_overlap", "maximum_travel", "veranda_living_minimum_overlap"}
+                        or type(value) not in (int, float) or not isfinite(value) or value <= 0):
+                    raise InvalidProfileError(f"Invalid circulation_relationships setting: {name}")
+        if self.key == "aspect_ratio" and "special_dimensions" in self.settings:
+            special = self.settings["special_dimensions"]
+            if not isinstance(special, Mapping) or set(special) - {"garage_minimum_length", "veranda_ratio", "side_exposure"}:
+                raise InvalidProfileError("Invalid special room dimensions")
+            length = special.get("garage_minimum_length")
+            numeric_length = cast(int | float, length)
+            ratio = special.get("veranda_ratio")
+            if (type(length) not in (int, float) or not isfinite(numeric_length) or numeric_length <= 0
+                    or not isinstance(ratio, Mapping) or set(ratio) != {"min_ratio", "max_ratio"}
+                    or any(type(ratio[k]) not in (int, float) or not isfinite(ratio[k]) for k in ratio)
+                    or not 1 <= ratio["min_ratio"] <= ratio["max_ratio"]
+                    or type(special.get("side_exposure", False)) is not bool):
+                raise InvalidProfileError("Invalid special room dimensions")
+        if self.key == "room_zoning":
+            from ..domain import RoomType
+            from .zoning import ALL_ZONES
+            enabled = self.settings.get("enabled", True)
+            rules = self.settings.get("rules")
+            if type(enabled) is not bool or not isinstance(rules, (list, tuple)):
+                raise InvalidProfileError("room_zoning requires a boolean enabled and a rules list")
+            seen = set()
+            for rule in rules:
+                if (not isinstance(rule, Mapping) or not isinstance(rule.get("room_type"), str)
+                        or rule["room_type"] not in {r.value for r in RoomType}):
+                    raise InvalidProfileError("room_zoning contains an invalid room type")
+                room_type = rule["room_type"]
+                cells = rule.get("prohibited")
+                if room_type in seen or not isinstance(cells, (list, tuple)) or any(type(c) is not int or c not in ALL_ZONES for c in cells) or len(set(cells)) != len(cells) or len(cells) == 9:
+                    raise InvalidProfileError("room_zoning rules require unique room types and fewer than nine unique cells in 0..8")
+                seen.add(room_type)
         if self.key == FULLY_SHARED_WALL_KEY:
             validate_fully_shared_wall_settings(self.settings)
         if self.key == FRONT_WALL_SETBACK_KEY:
@@ -63,6 +103,8 @@ class SoftConstraintUse:
             raise InvalidProfileError(
                 f"Soft constraint '{self.key}' must have a finite weight in 0..10"
             )
+        if self.key == FULLY_SHARED_WALL_KEY:
+            validate_fully_shared_wall_settings(self.settings)
         weight = Decimal(str(self.weight)).quantize(
             Decimal("0.1"), rounding=ROUND_CEILING
         )
@@ -101,10 +143,13 @@ class PreparationConfig:
     """Conversion settings between project units and CP-SAT integer units."""
 
     coordinate_scale: int = 10
+    coordinate_step: int = 1
 
     def __post_init__(self) -> None:
         if self.coordinate_scale < 1:
             raise InvalidProfileError("coordinate_scale must be at least 1")
+        if type(self.coordinate_step) is not int or self.coordinate_step < 1:
+            raise InvalidProfileError("coordinate_step must be a positive integer")
 
 
 class SeedSource(str, Enum):
@@ -147,10 +192,19 @@ class FloorPlanSolverConfig:
     solver: SolverConfig = field(default_factory=SolverConfig)
     preparation: PreparationConfig = field(default_factory=PreparationConfig)
     seed: SeedPolicy = field(default_factory=SeedPolicy)
+    # None keeps every supplied room required; a range makes only hallways optional.
+    hallway_count_range: tuple[int, int] | None = None
 
     def __post_init__(self) -> None:
         if not self.name.strip():
             raise InvalidProfileError("Configuration name cannot be empty")
+        if self.hallway_count_range is not None:
+            bounds = self.hallway_count_range
+            if (not isinstance(bounds, (tuple, list)) or len(bounds) != 2
+                    or any(type(value) is not int for value in bounds)
+                    or not 1 <= bounds[0] <= bounds[1]):
+                raise InvalidProfileError("hallway_count_range must contain ordered positive integer bounds")
+            object.__setattr__(self, "hallway_count_range", tuple(bounds))
         self._validate_unique_keys(self.hard_constraints, "hard")
         self._validate_unique_keys(self.soft_constraints, "soft")
 

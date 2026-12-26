@@ -6,8 +6,9 @@
 
 Builds and solves a CP-SAT floor-plan model from request-specific generation data and
 an explicit reusable solver configuration. Every room supplied by the generation
-specification remains mandatory; the solver may move/resize a hallway but does not
-remove a hallway room that upstream stages supplied.
+specification is required by default. An explicit `hallway_count_range=(minimum,
+maximum)` makes supplied hallway candidates optional; non-hallway rooms remain
+mandatory.
 
 ## Public API
 
@@ -16,14 +17,14 @@ generate_floor_plan(
     request: FloorPlanSolveRequest,
     *,
     registry: ConstraintRegistry | None = None,
-    mode: ExecutionMode = ExecutionMode.PRODUCTION,
+    include_details: bool = False,
 ) -> FloorPlanSolveExecution
 
 FloorPlanSolver(registry: ConstraintRegistry | None = None)
 FloorPlanSolver.solve(
     request: FloorPlanSolveRequest,
     *,
-    mode: ExecutionMode = ExecutionMode.PRODUCTION,
+    include_details: bool = False,
 ) -> FloorPlanSolveExecution
 ```
 
@@ -50,7 +51,8 @@ RoomPlacementHint(
 )
 ```
 
-`specification` defines the floor and every room that must be placed. Candidate hints
+`specification` defines the floor and the supplied room inventory, including optional
+hallway candidates when a range is configured. Candidate hints
 are optional seed geometry. `existing_floor_plan` is optional unless the selected seed
 policy requires it. Unknown/duplicate hint room IDs are invalid; hint sizes, when
 provided, must be positive. Prepared hints are clamped to feasible floor/room bounds.
@@ -66,13 +68,17 @@ their original geometry semantics.
 
 These are solver-model invariants rather than selectable registry constraints:
 
-- every `FloorPlanGenerationSpec.rooms` entry is present in the result;
-- every room stays inside the floor boundary;
-- every room satisfies its prepared dimension and area bounds;
-- rooms do not overlap.
+- every supplied non-hallway room is present, and every hallway is required unless
+  a count range is configured;
+- present rooms stay inside the floor and satisfy their prepared dimensions and areas;
+- present rooms do not overlap.
 
-Therefore hallway-count/removal decisions belong upstream. The solver cannot label a
-supplied hallway “unnecessary” and delete it.
+The optional count range has positive integer bounds, with the upper bound no greater
+than the number of supplied hallway candidates. Inactive candidates occupy zero area,
+are excluded from the solution and do not take part in the physical geometry.
+Built-in profiles retain the default of requiring every supplied room. Consumers
+must use the selected room IDs and corresponding relationships for later stages that
+require a fixed inventory. Custom constraints should account for room presence.
 
 ## Configuration
 
@@ -99,6 +105,7 @@ SolverConfig(
 
 PreparationConfig(
     coordinate_scale: int = 10,
+    coordinate_step: int = 1,
 )
 
 SeedPolicy(
@@ -124,12 +131,18 @@ FloorPlanSolverConfig(
 `None` leaves that dimension unbounded and uses hints only, `0` fixes the seeded
 value, and positive values bound movement or size.
 
-`FloorPlanSolverConfig` requires a non-empty name and unique hard/soft constraint keys.
+`FloorPlanSolverConfig` requires a non-empty name and unique hard/soft constraint keys. Its optional `hallway_count_range` defaults to `None` (all rooms required).
 Each profile supplies a finite numeric `SoftConstraintUse.weight` from 0 to 10.
 Extra digits round up to the next tenth (2.42 becomes 2.5). A zero weight skips
 the constraint. Built-in profiles start at 1.0. `SolverConfig.max_time_seconds` must be
 positive; workers, random seed, and relative gap cannot be negative.
-`PreparationConfig.coordinate_scale` must be at least `1`.
+`PreparationConfig.coordinate_scale` must be at least `1`. `coordinate_step` is a
+positive integer in scaled CP-SAT units, defaulting to 1. Room positions and
+dimensions are multiples of this step; floor bounds retain their original scaled
+values. Consequently, a far boundary not divisible by the step cannot be touched,
+and coverage or exterior-wall requirements can become infeasible. Hints are
+aligned to the grid, while hard seed tolerances retain their original bounds.
+Use step 1 for full resolution, including refinement from a coarse result.
 
 Immutable helper methods return modified configs:
 
@@ -143,28 +156,28 @@ config.with_soft_constraints(*uses)
 
 The shipped default profiles enable:
 
-| Key | Exact built-in settings / behavior |
+| Key | Selected built-in settings and behavior |
 |---|---|
 | `aspect_ratio` | min `0.60`, max `1.80`; hallways excluded from this rule; garage override `0.45..0.70`; veranda override `1.20..3.50` |
 | `room_relations` | enforces `HARD` specification relations; `minimum_overlap=10` |
 | `attached_bathroom_pairing` | minimum shared wall `10`; attached-bathroom type paired with bedroom type |
-| `minimum_coverage` | `ratio=0.6` |
+| `minimum_coverage` | Compiled `ratio=0.8` from `generation_policy.minimum_coverage_ratio` |
 | `hallway_connectivity` | `minimum_overlap=10`; hallway type must touch an anchor type and a non-hallway/non-anchor destination; default anchor is living room |
-| `hallway_dimensions` | corridor width is `10..10`; long dimension is capped at half the non-hallway room span, configurable by orientation |
+| `hallway_dimensions` | Corridor width is `10..12` project units; the long dimension is capped at half the non-hallway room span, configurable by orientation. Optional `maximum_length` adds an absolute cap. |
 | `hallway_parallel_overlap` | projected overlap caps for same-orientation hallways: horizontal `40`, vertical `30` units, even when offset |
 | `hallway_shared_wall` | hallway pairs may touch/connect, but their collinear shared-wall overlap may not exceed `maximum_shared_wall=12.0` project units; corner-only contact has zero shared-wall length |
-| `exterior_wall_exposure` | Back exposure for at least one hallway or kitchen, full front and side exposure for garages, and full front exposure for verandas |
+| `exterior_wall_exposure` | Back exposure for at least one hallway or kitchen, front and side exposure for garages, front exposure for verandas, and exterior access for bedrooms, kitchens and bathrooms. Bathrooms cannot have front exposure. |
 | `living_room_front` | Full front exposure for living rooms when no veranda is supplied |
-| `front_wall_setback` | Maximum setback from the frontmost room wall: garage 10, veranda 5, living room 10 project units when no veranda is supplied |
+| `front_wall_setback` | Maximum setback from the frontmost room wall is 30 project units for a garage or veranda, and 10 for a living room when no veranda is supplied. |
 
 
 The generic `boundary_placement` rule remains available for explicit boundary placement. `front_anchor` is no longer registered. Exterior exposure means an unobstructed perpendicular path to the generation boundary; contact with that boundary is not required. Only rooms obstruct these paths. The hard back rule and soft kitchen rule require one continuous exposed segment of at least 10 project units in the default profiles. Veranda and living-room rules require the entire front wall; the living-room rule applies only when there is no veranda. Garage exposure is limited to the projections of its own walls, so the old adjacent-front-corner restriction no longer applies. Openings and post-processing use separate behavior and may not preserve these solver-stage exposure results.
 
-The generic `exterior_wall_exposure` hard and soft constraint accepts `settings.rules`: each rule has an `id`, `room_types`, a `match` mapping (`policy` is `all` or `at_least`, with a positive `count` for the latter), and a `requirement`. Requirements are nested `all`/`any` lists or leaves containing `side` (`front`, `back`, `left`, `right`), `coverage` (`full_wall` or `minimum_continuous_length`), and `minimum_length` for the latter. Soft rules contribute pass-or-fail checks to the combined exposure penalty. Room types are `RoomType` members in Core and strings in Lab JSON. The conditional `living_room_front` constraint uses the same required rule format.
+The generic `exterior_wall_exposure` hard and soft constraint accepts `settings.rules`: each rule has an `id`, `room_types`, a `match` mapping (`policy` is `all` or `at_least`, with a positive `count` for the latter), and a `requirement`. Requirements are nested `all`/`any` lists or leaves containing `side` (`front`, `back`, `left`, `right`), `coverage` (`full_wall`, `not_full_wall`, `any_segment`, `no_exposure`, `minimum_continuous_length`, or `minimum_or_full_wall`), and `minimum_length` only for the two length-based options. `any_segment` requires any positive-length continuous exposed segment (one integer solver coordinate step, not a fixed project-unit minimum). `no_exposure` forbids even a partial exposed segment. `not_full_wall` forbids only complete wall exposure (any positive-length obstruction suffices) and reuses the exact full-wall literal without partial-segment checks. Absent optional rooms never qualify for a count rule. Soft rules contribute pass-or-fail checks to the combined exposure penalty. Room types are `RoomType` members in typed Core settings; consumer document strings must be mapped to these enum members. The conditional `living_room_front` constraint uses the same required rule format.
 
 Validation requires a nonempty rule list, unique nonblank IDs, nonempty room-type lists, and exactly the fields described above. Each `all` or `any` node has a nonempty list of child requirements; leaves cannot contain extra fields. Lengths must be finite positive numbers, and counts positive integers (booleans are rejected). An `all` match applies the requirement to every matching room; `at_least` counts rooms satisfying the complete requirement, not individual matching leaves. Each applicable soft rule counts once in the combined exposure penalty, regardless of how many rooms fail. See the [design rationale](../features/solver.md#exterior-wall-exposure-design-rationale) for the geometry and scope.
 
-To add or change a rule, edit the relevant hard or soft constraint use in the profile, adding another uniquely identified rule to its `rules` list when needed. Use the generic key for ordinary policies; `living_room_front` retains its veranda condition. Core validates settings when constructing constraint uses and checks scaled minimum lengths against the floor span during model construction. Lab JSON maps room-type strings to Core enums and rejects unknown configuration fields.
+To add or change a rule, edit the relevant hard or soft constraint use in the profile, adding another uniquely identified rule to its `rules` list when needed. Use the generic key for ordinary policies; `living_room_front` retains its veranda condition. Core validates settings when constructing constraint uses and checks scaled minimum lengths against the floor span during model construction. Consumer-owned document decoders should map room-type strings to Core enums and reject unknown configuration fields.
 
 For example, to require two bedrooms to have at least 10 continuous project units
 of front or back exposure, add this use to a configuration's hard constraints:
@@ -267,7 +280,7 @@ increase solve time. Oversized integer products are rejected.
 All three built-in profiles use the 12 existing maximum-ratio 1.0 ordering
 preferences and bedroom spread 0.25, with equal multipliers and overall weight
 1.0. Final scoring shares these defaults but evaluates independently; E03A is
-an independent analyzer and is not synchronized automatically. Saved Lab
+an independent analyzer and is not synchronized automatically. Saved consumer
 profiles with the old `rules` setting must be rewritten as `cross_type_rules`;
 remove any `room_size_hierarchy` entry. Profiles with empty settings pick up the
 new defaults automatically. Historical snapshots are not migrated.
@@ -278,7 +291,7 @@ built-in profiles. Custom profiles must include its key explicitly. Settings:
 `additional_shared_length` is a finite non-negative project-unit length (default
 10). All hallway rooms are aggregated by bathroom side; the selected number of
 sides may share freely, and total sharing on the other sides is capped by the
-extra length. Only regular bathrooms are affected. Existing saved Lab profiles
+extra length. Only regular bathrooms are affected. Existing saved consumer profiles
 must add this hard-constraint entry to enable it. Existing experiment snapshots
 are preserved.
 
@@ -295,7 +308,7 @@ The settings contain only a nonempty `rules` list:
 
 | Field | Accepted values |
 | --- | --- |
-| `room_types` | Nonempty list or tuple of `RoomType` members (strings in Lab JSON). |
+| `room_types` | Nonempty list or tuple of `RoomType` members . |
 | `maximum_setback` | Required finite non-negative number of project units; zero aligns the wall with the frontmost wall. Booleans are invalid. |
 | `when` | Optional mapping with exactly `room_type` and Boolean `exists`, testing whether that type occurs in the supplied rooms. |
 
@@ -341,7 +354,7 @@ with these fields per rule.
 
 | Field | Accepted values |
 | --- | --- |
-| `room_types` | Nonempty list or tuple of `RoomType` members in Core, or their string values in Lab JSON. |
+| `room_types` | Nonempty list or tuple of `RoomType` members . |
 | `minimum_shared_sides` | Integer from 0 to 4. Zero adds no geometric requirement. Additional shared sides are allowed. |
 | `arrangement` | `adjacent` selects consecutive sides around the perimeter. `any` allows any group of the specified size. For rectangular rooms, only the two-side case differs between the arrangements. |
 | `uncovered_length_tolerance` | Optional finite non-negative number in project units, default 0. The solver scales it down to the greatest allowed integer length on its coordinate grid. |
@@ -394,6 +407,7 @@ The default registry provides:
 
 - `room_relations`
 - `room_size_relations`
+- `room_orientation` (optional; not enabled in Core's built-in profiles)
 - `floor_cluster_position`
 - `room_center_line` (prefers each room center near the floor width midpoint; optional, not enabled by built-in profiles)
 - `dead_space`
@@ -409,6 +423,7 @@ weight. Hard constraints determine feasibility.
 |---|---|
 | `room_relations` | Percentage of missed soft relationships. Each AND group passes if all targets qualify, and each OR group passes if any target qualifies. |
 | `room_size_relations` | Worst applicable bound per proportionality rule, normalized to 0..100 and averaged by rule multiplier; see [room-size proportionality](#room-size-proportionality). |
+| `room_orientation` | Percentage of matching room slots occupied by a room with its longer side along the nonpreferred axis. |
 | `floor_cluster_position` | Divide the absolute side-margin difference by floor width and front setback by floor length. Average the resulting percentages using the enabled component multipliers. |
 | `dead_space` | Empty area inside the rooms' bounding rectangle as a percentage of that rectangle. |
 | `hallway_efficiency` | Average hallway area as a percentage of floor area and unshared hallway wall as a percentage of total hallway perimeter. Use `area_penalty_multiplier` (default 1) for area and 1 for wall. A zero area multiplier disables the area component. |
@@ -428,6 +443,21 @@ between position and size. For example, 0.1 and 0.1 give the same balance as
 1 and 1. Use the profile's soft constraint weight to control its overall
 contribution. Zero disables a component. The solver rejects ratios too
 precise to represent with safe integer coefficients.
+
+### Room orientation preference
+
+Add an optional `SoftConstraintUse("room_orientation", weight=2.0, settings={"room_types": (RoomType.VERANDA,), "preferred_axis": "x"})` to prefer the veranda's long side parallel to the front boundary.
+
+The settings require a nonempty sequence of `RoomType` members
+and `preferred_axis` equal to `"x"` (parallel to the front) or `"y"`
+(perpendicular). Extra settings are rejected during model construction. Each
+present target room contributes 0 when its preferred-axis dimension is at least
+as long as the other dimension, otherwise 100 points. The combined penalty is
+the average across matching room slots; absent optional rooms contribute zero.
+No matching rooms contribute zero. Equal-sided rooms satisfy either preference.
+Both orientations remain feasible subject to the existing hard constraints.
+Weight 0 disables the objective term. This does not change aspect-ratio limits,
+placement constraints, final scoring, or built-in profile defaults.
 
 ### Authoring a soft constraint
 
@@ -471,14 +501,17 @@ build_default_profiles(
 ```
 
 The returned `ProfileCatalog` contains `initial`, `refinement_a`, and `refinement_b`.
-The public constants `DEFAULT_PROFILES`, `INITIAL_GENERATION_PROFILE`,
-`REFINEMENT_A_PROFILE`, and `REFINEMENT_B_PROFILE` are created from the default
-settings above.
+When a `DefaultProfileSettings` object is passed, its constructor values tune the
+resulting profiles. The no-argument `build_default_profiles()` and public profile
+constants instead load the packaged generation document: solver limits are 3,
+5, and 4 seconds, as listed in the [consumer guide](../API_GUIDE.md#built-in-defaults-and-profiles-reference).
 
-The shipped weights are all 1.0. Initial generation enables the seven core
-preferences from `room_relations` through `exterior_wall_exposure` in the table
-above. Refinement A adds `seed_stability`, and Refinement B also drops
-`floor_cluster_position`. The optional `room_center_line` is off in all three.
+Use `compiled_generation_document()["floor_plan_solver"]` to inspect each
+packaged stage's exact constraint settings and weights. Initial generation
+uses seed source `none`. Both refinements require an existing plan and enable
+`seed_stability`. `room_center_line` has weight zero in all three stages.
+Use `decode_solver_profiles(document)` on the compiled stage catalog after
+edits, or edit the typed profiles directly.
 
 ## Recommended values
 
@@ -505,8 +538,8 @@ FloorPlanSolveResult(
 `floor_plan` is not `None`.
 
 `FloorPlanSolveExecution` is
-`FeatureExecution[FloorPlanSolveResult, SolverDiagnostics]`. In PRODUCTION,
-`details=None`. DEBUG diagnostics are:
+`FeatureExecution[FloorPlanSolveResult, SolverDiagnostics]`. In `include_details=False`,
+`details=None`. `include_details=True` diagnostics are:
 
 ```python
 SolverDiagnostics(
@@ -519,8 +552,12 @@ SolverDiagnostics(
     applied_hard_constraints: tuple[str, ...],
     applied_soft_constraints: tuple[str, ...],
     penalty_terms: tuple[str, ...],
+    first_feasible_seconds: float | None = None,
 )
 ```
+
+`first_feasible_seconds` is the solver wall time at its first solution callback,
+or `None` when no solution was found. It is collected only in `include_details=True` mode.
 
 With hallway efficiency enabled and applicable, `penalty_terms` can contain
 `'hallway_efficiency'`.
@@ -538,7 +575,7 @@ exceptions merely because solving did not produce a plan.
 ## Usage example
 
 ```python
-from fpg_core.domain import ExecutionMode, RoomId
+from fpg_core.domain import RoomId
 from fpg_core.floor_plan_solver import (
     INITIAL_GENERATION_PROFILE,
     FloorPlanSolveRequest,
@@ -549,10 +586,10 @@ from fpg_core.floor_plan_solver import (
 execution = generate_floor_plan(
     FloorPlanSolveRequest(
         specification=example_specification,
-        config=INITIAL_GENERATION_PROFILE,
         candidate_hints=(RoomPlacementHint(RoomId("living"), 20, 10),),
     ),
-    mode=ExecutionMode.DEBUG,
+    config=INITIAL_GENERATION_PROFILE,
+    include_details=True,
 )
 if not execution.result.solved:
     raise RuntimeError(execution.result.message)
@@ -561,49 +598,102 @@ floor_plan = execution.result.floor_plan
 
 ## Important behavioral notes
 
-Upstream search/circulation decides which hallway rooms reach the solver. The solver
-keeps every supplied hallway and can make its geometry smaller through the soft
-hallway-efficiency objective while still satisfying hard width/connectivity rules.
+Upstream stages provide the potential hallway inventory. The solver keeps all
+supplied hallways by default, or selects a subset when `hallway_count_range`
+is configured. The soft hallway-efficiency objective balances occupied area and
+unshared walls while hard width/connectivity rules still apply.
 Connected hallways may later be merged by `floor_plan_post_processing`; that is a
 separate responsibility from solver-side compaction.
 
 
+## Infeasibility analysis
+
+`analyze_infeasibility(request, *, registry=None, max_time_seconds=30.0)`
+is a separate hard-only solve returning an `InfeasibilityAnalysis` contract.
+Use the exact failed stage's specification, configuration, and seed input.
+The operation uses one worker and does not build soft penalties or an objective.
+Normal `generate_floor_plan` does not create assumptions.
+
+On `INFEASIBLE`, `conflicting_constraints` lists a sufficient set of configured
+hard constraint keys, not a necessarily minimal or unique set. An empty set
+means the always-enforced model alone is infeasible. Mandatory presence,
+containment, non-overlap, prepared dimensions/area domains, the structural
+hallway minimum and seed tolerances are never disabled. Uninstrumented custom
+hard constraints remain always enforced and are listed separately.
+`UNKNOWN` means no proof within the search limit; a feasible diagnostic model
+is not a conflict report and may indicate an issue in a soft-penalty encoding.
+
+For custom constraints, opt in with `supports_assumptions = True` on the concrete
+class only after guarding all policy requirements using
+`context.require(model.Add(...))` (or a supported Boolean constraint).
+Keep geometry definitions and cached reifications unconditional. The helper
+adds no enforcement literal during normal generation.
+
 ## Warnings / diagnostics
 
-The solver does not expose a separate warning collection. Expected solver outcomes are represented by `SolverStatus` and `FloorPlanSolveResult.message`; a non-solution status is not automatically an exception. In `DEBUG`, `SolverDiagnostics` contains raw solver status, wall time, objective/bound information, conflicts, branches, applied hard/soft constraint IDs, and penalty terms. `PRODUCTION` omits diagnostics.
+The solver does not expose a separate warning collection. Expected solver outcomes are represented by `SolverStatus` and `FloorPlanSolveResult.message`; a non-solution status is not automatically an exception. In ``include_details=True``, `SolverDiagnostics` contains raw solver status, wall time, objective/bound information, conflicts, branches, applied hard/soft constraint IDs, and penalty terms. ``include_details=False`` omits diagnostics.
 
 ## Public Export Inventory
 
-### `fpg_core.floor_plan_solver` exports (25)
+### `fpg_core.floor_plan_solver` exports (37)
 
 | Export | Kind | Exact contract/value | Coverage |
 |---|---|---|---|
 | `DEFAULT_PROFILES` | dataclass/contract | `constructor has no separately inspectable signature` | ProfileCatalog(initial: 'GenerationProfile', refinement_a: 'GenerationProfile', refinement_b: 'GenerationProfile') |
-| `DefaultProfileSettings` | dataclass/contract | `(coordinate_scale: 'int' = 1, minimum_coverage_ratio: 'float' = 0.6, minimum_adjacency_overlap: 'float' = 10, attached_bathroom_minimum_shared_wall: 'float' = 10.0, initial_max_time_seconds: 'float' = 5.0, refinement_max_time_seconds: 'float' = 2.0, refinement_position_tolerance: 'float' = 10, refinement_size_tolerance: 'float' = 10, max_hallway_shared_wall: 'float' = 12.0, hallway_efficiency_weight: 'float' = 1.0, hallway_area_penalty_multiplier: 'int' = 1, hallway_preferred_max_length: 'float | None' = 40.0, hallway_excess_length_penalty_multiplier: 'int' = 5) -> None` | Central tuning values used to construct the built-in profiles, including hallway compactness weights. |
-| `ConstraintRegistry` | dataclass/contract | `(hard: 'dict[str, HardConstraint]' = <factory>, soft: 'dict[str, SoftConstraint]' = <factory>) -> None` | Runtime collection of available hard and soft constraints. |
+| `DefaultProfileSettings` | `coordinate_scale`, `minimum_coverage_ratio`, `minimum_adjacency_overlap`, `attached_bathroom_minimum_shared_wall`, `initial_max_time_seconds`, `refinement_max_time_seconds`, `refinement_position_tolerance`, `refinement_size_tolerance`, `max_hallway_shared_wall`, `hallway_efficiency_weight`, `hallway_area_penalty_multiplier`, `hallway_preferred_max_length`, `hallway_excess_length_penalty_multiplier` |
+| `ConstraintRegistry` | `hard`, `soft` |
 | `FloorPlanSolveExecution` | constant/type alias | `_GenericAlias instance` | Documented in the corresponding feature/shared section. |
-| `FloorPlanSolveRequest` | dataclass/contract | `(specification: 'FloorPlanGenerationSpec', config: 'FloorPlanSolverConfig', candidate_hints: 'tuple[RoomPlacementHint, ...]' = (), existing_floor_plan: 'FloorPlan \| None' = None) -> None` | Processing input for one floor-plan solve. |
-| `FloorPlanSolveResult` | dataclass/contract | `(status: 'SolverStatus', floor_plan: 'FloorPlan \| None', profile_name: 'str', message: 'str') -> None` | FloorPlanSolveResult(status: 'SolverStatus', floor_plan: 'FloorPlan \| None', profile_name: 'str', message: 'str') |
+| `FloorPlanSolveRequest` | `specification`, `candidate_hints`, `existing_floor_plan` |
+| `FloorPlanSolveResult` | `status`, `floor_plan`, `profile_name`, `message` |
 | `FloorPlanSolver` | class/interface/registry | `(registry: 'ConstraintRegistry \| None' = None) -> 'None'` | Small application service that owns one generic CP-SAT pipeline. |
-| `FloorPlanSolverConfig` | dataclass/contract | `(name: 'str', hard_constraints: 'tuple[HardConstraintUse, ...]', soft_constraints: 'tuple[SoftConstraintUse, ...]', solver: 'SolverConfig' = <factory>, preparation: 'PreparationConfig' = <factory>, seed: 'SeedPolicy' = <factory>) -> None` | Complete reusable configuration for one CP-SAT generation stage. |
+| `FloorPlanSolverConfig` | `name`, `hard_constraints`, `soft_constraints`, `solver`, `preparation`, `seed`, `hallway_count_range` |
 | `FloorPlanSolverError` | exception | `constructor has no separately inspectable signature` | Base exception for invalid solver input or configuration. |
 | `GenerationProfile` | dataclass/contract | `(name: 'str', hard_constraints: 'tuple[HardConstraintUse, ...]', soft_constraints: 'tuple[SoftConstraintUse, ...]', solver: 'SolverConfig' = <factory>, preparation: 'PreparationConfig' = <factory>, seed: 'SeedPolicy' = <factory>) -> None` | Complete reusable configuration for one CP-SAT generation stage. |
-| `HardConstraintUse` | dataclass/contract | `(key: 'str', settings: 'Mapping[str, Any]' = <factory>) -> None` | Configuration for one enabled hard constraint. |
+| `HardConstraintUse` | `key`, `settings` |
 | `INITIAL_GENERATION_PROFILE` | dataclass/contract | `constructor has no separately inspectable signature` | Complete reusable configuration for one CP-SAT generation stage. |
-| `PreparationConfig` | dataclass/contract | `(coordinate_scale: 'int' = 10) -> None` | Conversion settings between project units and CP-SAT integer units. |
-| `ProfileCatalog` | dataclass/contract | `(initial: 'GenerationProfile', refinement_a: 'GenerationProfile', refinement_b: 'GenerationProfile') -> None` | ProfileCatalog(initial: 'GenerationProfile', refinement_a: 'GenerationProfile', refinement_b: 'GenerationProfile') |
+| `PreparationConfig` | `coordinate_scale`, `coordinate_step` |
+| `ProfileCatalog` | `initial`, `refinement_a`, `refinement_b` |
 | `REFINEMENT_A_PROFILE` | dataclass/contract | `constructor has no separately inspectable signature` | Complete reusable configuration for one CP-SAT generation stage. |
 | `REFINEMENT_B_PROFILE` | dataclass/contract | `constructor has no separately inspectable signature` | Complete reusable configuration for one CP-SAT generation stage. |
-| `RoomPlacementHint` | dataclass/contract | `(room_id: 'RoomId', x: 'float', y: 'float', width: 'float \| None' = None, length: 'float \| None' = None, position_reference: "Literal['origin', 'center']" = 'origin') -> None` | Room position and optional size; coordinates default to the lower-left. |
-| `SeedPolicy` | dataclass/contract | `(source: 'SeedSource' = <SeedSource.NONE: 'none'>, require_source: 'bool' = False, apply_hints: 'bool' = True, position_tolerance: 'float \| None' = None, size_tolerance: 'float \| None' = None) -> None` | Controls how candidate or existing-layout geometry is used as a seed. |
-| `SeedSource` | enum | `NONE='none'; CANDIDATE_HINTS='candidate_hints'; EXISTING_FLOOR_PLAN='existing_floor_plan'` | Documented in the corresponding feature/shared section. |
-| `SoftConstraintUse` | dataclass/contract | `(key: 'str', weight: 'float', settings: 'Mapping[str, Any]' = <factory>) -> None` | Configuration for one enabled soft constraint and its objective weight. |
-| `SolverConfig` | dataclass/contract | `(max_time_seconds: 'float' = 30.0, num_search_workers: 'int' = 0, random_seed: 'int \| None' = None, log_search_progress: 'bool' = False, relative_gap_limit: 'float \| None' = None, cp_model_presolve: 'bool' = True) -> None` | OR-Tools runtime settings for one solve. |
-| `SolverDiagnostics` | dataclass/contract | `(raw_status: 'str', wall_time_seconds: 'float', objective_value: 'float \| None', best_objective_bound: 'float \| None', conflicts: 'int', branches: 'int', applied_hard_constraints: 'tuple[str, ...]', applied_soft_constraints: 'tuple[str, ...]', penalty_terms: 'tuple[str, ...]') -> None` | SolverDiagnostics(raw_status: 'str', wall_time_seconds: 'float', objective_value: 'float \| None', best_objective_bound: 'float \| None', conflicts: 'int', branches: 'int', applied_hard_constraints: 'tuple[str, ...]', applied_soft_constraints: 'tuple[str, ...]', penalty_terms: 'tuple[str, ...]') |
-| `SolverStatus` | enum | `OPTIMAL='optimal'; FEASIBLE='feasible'; INFEASIBLE='infeasible'; MODEL_INVALID='model_invalid'; UNKNOWN='unknown'` | Documented in the corresponding feature/shared section. |
-| `build_default_profiles` | function | `build_default_profiles(settings: 'DefaultProfileSettings \| None' = None) -> 'ProfileCatalog'` | Documented in the corresponding feature/shared section. |
-| `generate_floor_plan` | function | `generate_floor_plan(request: 'FloorPlanSolveRequest', *, registry: 'ConstraintRegistry \| None' = None, mode: 'ExecutionMode' = <ExecutionMode.PRODUCTION: 'production'>) -> 'FloorPlanSolveExecution'` | Documented in the corresponding feature/shared section. |
+| `RoomPlacementHint` | `room_id`, `x`, `y`, `width`, `length`, `position_reference` |
+| `SeedPolicy` | `source`, `require_source`, `apply_hints`, `position_tolerance`, `size_tolerance` |
+| `SeedSource` | `NONE`, `CANDIDATE_HINTS`, `EXISTING_FLOOR_PLAN` |
+| `SoftConstraintUse` | `key`, `weight`, `settings` |
+| `SolverConfig` | `max_time_seconds`, `num_search_workers`, `random_seed`, `log_search_progress`, `relative_gap_limit`, `cp_model_presolve` |
+| `SolverDiagnostics` | `raw_status`, `wall_time_seconds`, `objective_value`, `best_objective_bound`, `conflicts`, `branches`, `applied_hard_constraints`, `applied_soft_constraints`, `penalty_terms`, `first_feasible_seconds` |
+| `SolverStatus` | `OPTIMAL`, `FEASIBLE`, `INFEASIBLE`, `UNKNOWN` |
+| `InfeasibilityAnalysis` | `status`, `conflicting_constraints`, `assumed_constraints`, `always_enforced_constraints`, `wall_time_seconds`, `message` |
+| `analyze_infeasibility` | `request`, `config`, `registry`, `max_time_seconds` |
+| `build_default_profiles` | `settings` |
+| `generate_floor_plan` | `request`, `config`, `registry`, `include_details` |
 
 ## API Compatibility
 
 This document targets the current repository source tree, including entries listed as `Unreleased` in `CHANGELOG.md`. Package-wide release/version rules and the current metadata state are documented in [API_GUIDE.md](../API_GUIDE.md#api-versioning-and-compatibility).
+
+## Room zoning
+
+The packaged initial stage enables `room_zoning`. To configure it, supply
+`HardConstraintUse("room_zoning", {"enabled": True, "rules": [{"room_type": "kitchen", "prohibited": [0, 1, 2]}]})`.
+Room types are unique `RoomType` values and prohibited cells are unique integers
+from 0 to 8; all nine cannot be prohibited. Missing room types are unrestricted.
+`enabled=False` retains rules without enforcing them. Use `zone_cell(column, row)`,
+`zone_row(row)`, and `zone_column(column)` to construct cell sets; `GRID_SIZE`
+and `ALL_ZONES` expose the grid. Rows run from front (0) to back (2), columns
+from left (0) to right (2). Equal thirds use the prepared floor dimensions.
+Boundaries belong to the cell on their back/right side. Only the room center is
+constrained, so its walls can extend into prohibited cells. Add it to any
+additional stages that should enforce it.
+
+| Export | Contract |
+|---|---|
+| `zone_cell` | `column`, `row` |
+| `zone_column` | `column` |
+| `zone_row` | `row` |
+| `prepare_refinement_request` | `spec`, `plan` |
+| `with_minimum_coverage` | `config`, `ratio` |
+| `active_specification` | `spec`, `plan` |
+| `decode_solver_profiles` | `document` |
+| `ALL_ZONES` | Public export; see its feature contract above. |
+| `GRID_SIZE` | Public export; see its feature contract above. |
+| `InvalidSolverModelError` | Public export; see its feature contract above. |

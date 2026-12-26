@@ -1,0 +1,4 @@
+id = "t01a"
+title = "Quality-Diversity Candidate Search"
+description = "MAP-Elites hint map exploration"
+ui = true

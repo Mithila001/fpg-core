@@ -15,7 +15,6 @@ from .context import (
 )
 from .contracts import (
     NormalizationRecord,
-    PreprocessingReferenceData,
     PreprocessingRequest,
     RoomDecision,
 )
@@ -229,7 +228,7 @@ def _normalize_strength(value: ConstraintStrength | str) -> ConstraintStrength:
 
 
 def prepare_reference_data(
-    reference_data: PreprocessingReferenceData,
+    reference_data: PreprocessingConfig,
 ) -> PreparedReferenceData:
     sizes = tuple(
         PreparedRoomSizeReference(

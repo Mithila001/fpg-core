@@ -5,6 +5,13 @@ from enum import StrEnum
 from types import MappingProxyType
 from typing import Any
 
+from ..exceptions import (
+    CoreError,
+    ExecutionError,
+    InvalidConfigurationError,
+    InvalidInputError,
+)
+
 
 class PreprocessingStage(StrEnum):
     INPUT_VALIDATION = "input_validation"
@@ -36,7 +43,7 @@ class PreprocessingErrorCode(StrEnum):
     INVALID_PREPROCESSING_OUTPUT = "invalid_preprocessing_output"
 
 
-class FloorPlanPreprocessingError(Exception):
+class FloorPlanPreprocessingError(CoreError):
     """Base class for expected preprocessing failures."""
 
     stage = PreprocessingStage.INPUT_VALIDATION
@@ -55,45 +62,45 @@ class FloorPlanPreprocessingError(Exception):
         self.details = MappingProxyType(dict(details or {}))
 
 
-class InputValidationError(FloorPlanPreprocessingError):
+class InputValidationError(FloorPlanPreprocessingError, InvalidInputError):
     pass
 
 
-class NormalizationError(FloorPlanPreprocessingError):
+class NormalizationError(FloorPlanPreprocessingError, ExecutionError):
     stage = PreprocessingStage.NORMALIZATION
     default_code = PreprocessingErrorCode.NORMALIZATION_FAILED
 
 
-class ReferenceDataError(FloorPlanPreprocessingError):
+class ReferenceDataError(FloorPlanPreprocessingError, InvalidConfigurationError):
     stage = PreprocessingStage.REFERENCE_DATA
     default_code = PreprocessingErrorCode.INVALID_REFERENCE_DATA
 
 
-class BusinessRuleError(FloorPlanPreprocessingError):
+class BusinessRuleError(FloorPlanPreprocessingError, InvalidInputError):
     stage = PreprocessingStage.BUSINESS_RULES
     default_code = PreprocessingErrorCode.INVALID_ROOM_COUNT
 
 
-class RoomPreparationError(FloorPlanPreprocessingError):
+class RoomPreparationError(FloorPlanPreprocessingError, InvalidConfigurationError):
     stage = PreprocessingStage.ROOM_PREPARATION
     default_code = PreprocessingErrorCode.MISSING_ROOM_REFERENCE
 
 
-class RelationPreparationError(FloorPlanPreprocessingError):
+class RelationPreparationError(FloorPlanPreprocessingError, InvalidInputError):
     stage = PreprocessingStage.RELATION_PREPARATION
     default_code = PreprocessingErrorCode.INVALID_ROOM_RELATION
 
 
-class FloorPreparationError(FloorPlanPreprocessingError):
+class FloorPreparationError(FloorPlanPreprocessingError, InvalidInputError):
     stage = PreprocessingStage.FLOOR_PREPARATION
     default_code = PreprocessingErrorCode.FLOOR_LIMITS_INSUFFICIENT
 
 
-class ContextValidationError(FloorPlanPreprocessingError):
+class ContextValidationError(FloorPlanPreprocessingError, ExecutionError):
     stage = PreprocessingStage.CONTEXT_VALIDATION
     default_code = PreprocessingErrorCode.INVALID_PREPARED_CONTEXT
 
 
-class OutputValidationError(FloorPlanPreprocessingError):
+class OutputValidationError(FloorPlanPreprocessingError, ExecutionError):
     stage = PreprocessingStage.OUTPUT_VALIDATION
     default_code = PreprocessingErrorCode.INVALID_PREPROCESSING_OUTPUT

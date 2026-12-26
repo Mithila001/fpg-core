@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 import argparse
-import json
 import sys
 from pathlib import Path
 
-from fpg_lab.core.settings import ROOT
-from fpg_lab.integrations.fpg_core.config_codec import (
+from fpg_lab.foundation.configuration import write_config
+from fpg_lab.foundation.json_storage import write_json
+from infrastructure.settings import DEFAULTS
+from infrastructure.core_integration.config_codec import (
     CoreConfigCodec,
     CoreConfigurationError,
 )
@@ -22,7 +23,7 @@ def main() -> None:
     parser.add_argument(
         "--output",
         type=Path,
-        default=ROOT / "seed/system_configuration.default.json",
+        default=DEFAULTS / "system_configuration.default.toml",
     )
     parser.add_argument("--name", default="research-default")
     parser.add_argument(
@@ -53,11 +54,12 @@ def main() -> None:
         "schema_version": schema_version,
         "configuration_data": validated.payload,
     }
-    args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(
-        json.dumps(document, indent=2, ensure_ascii=False) + "\n",
-        encoding="utf-8",
-    )
+    if args.output.suffix == ".toml":
+        write_config(args.output, document)
+    elif args.output.suffix == ".json":
+        write_json(args.output, document)
+    else:
+        parser.error("--output must end in .toml or .json")
     print(
         f"Exported validated fpg-core {validated.fpg_core_version} "
         f"schema {schema_version} configuration to {args.output}"

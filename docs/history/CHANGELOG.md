@@ -2,7 +2,55 @@
 
 ## Unreleased
 
+- Remove the automatic Lab integration workflow. Lab verification and workspace
+  tests remain available as local checks; Core CI is unchanged.
+- Add complete effective Core configuration snapshots with typed aggregate
+  reconstruction; restore the research document's floor-traffic and private-zone
+  scoring enable states, and reject unsafe generic configuration coercions.
+- Validate scoring control and portable setting values, along with typed document
+  settings for preprocessing, solver stages, and post-processing.
+- Deduplicate configuration reference models and derive distribution version checks
+  from `pyproject.toml`.
+- Complete the 0.3.0 consumer documentation catalog and requirement reference;
+  expose the quantity-configuration exception from its feature root; add
+  distribution checks for the three packaged TOML resources and promote focused
+  Core solver regression tests from the Workspace V2 consumer suite.
+- Expose consumer configuration document decoding/serialization and package the
+  P-03-A Full and Average requirement presets with typed Core conversion APIs.
+- Prepare fpg-core 0.3.0 by promoting the V2 feature implementation and its
+  generation document. Built-in solver and opening limits now follow the active
+  P-03-A `research-default` profile; application-owned initial time budgets remain
+  runtime settings.
+- Replace `ExecutionMode` with an explicit `include_details` boolean in shared
+  execution metadata and feature operations. Callers should pass
+  `include_details=True` when they need diagnostic payloads.
+
+- Improve v8 wall-extension quality with up to three distinct starting-wall attempts for required targets, conservative local-failure reuse and provably unresolved pocket rejection before full footprint analysis.
+
+- Replace wall-extension v7 search with v8 required/optional classification and FWA/FS-driven directional transactions; evaluation counters now count local patch checks.
+
+- MA1 adds exterior exposure compliance, room placement quality, hallway-to-living allocation and area-weighted hallway utilization across traffic/privacy trips. Shared analysis caches are execution-local. Critical and functional evaluation views are grouped; generation policies are unchanged.
+
+- Added privacy-first walking routes and an opt-in Private Zone Quality evaluator. MA1 now evaluates all living/bedroom and unique bedroom pairs, with objective-specific normal-bathroom selection and en-suite exclusions. The previous MA1 traffic allocation is split into separate traffic and privacy scores.
+
+- Added opt-in architectural quality evaluators and `critical_gates_only` scoring. MA1 adopts them after successful openings, with a new Evaluation view; other experiment defaults remain unchanged.
+
 ### Breaking changes
+
+- Remove `fpg_core.floor_plan_scoring.official_generation_scoring()`. It
+  silently disabled `floor_traffic_quality`,
+  `architectural_floor_traffic_quality`, and `private_zone_quality`. Set
+  `EvaluatorRule.enabled` directly on the typed configuration or edit
+  `floor_plan_scoring.evaluators[*].enabled` in a configuration document.
+
+- Lab stores editable experiment configuration as TOML and writes new results
+  below per-series run directories. The [Lab development guide](../../fpg-lab/docs/DEVELOPMENT.md)
+  describes the metadata, observation layout, and headless retrieval commands.
+  Older Lab result stores are outside the active readers.
+
+- Lab moved to a src layout and retired the E/P runtime and standalone training project. Reinstall Lab in its environment, use the new experiment module paths, and see the [Lab setup](../../fpg-lab/README.md) and [configuration guide](../../fpg-lab/config/README.md) for preserved M/T settings.
+
+- Breaking: post-processing no longer accepts a solver configuration or inherits CP-SAT constraints. Remove the `solver_config` argument from `PostProcessingRequest`, `PostProcessingContext` and Lab adapter calls. Supply the shared room specification and independent repair settings instead. MA1 no longer projects solver-specific garage, veranda or other constraints into post-processing. Existing wall-extension geometry and size policies remain in force.
 
 - Breaking: exposure constraints require explicit `rules`. Replace old named exposure keys with `exterior_wall_exposure` and replace saved Lab profiles with current configuration; `living_room_front` remains conditional and requires explicit rules. Old snapshots are not migrated.
 

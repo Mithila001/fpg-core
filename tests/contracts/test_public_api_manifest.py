@@ -21,6 +21,17 @@ def test_public_api_manifest_is_current() -> None:
     assert result.returncode == 0, result.stdout + result.stderr
 
 
+def test_configuration_reference_is_current() -> None:
+    result = subprocess.run(
+        [sys.executable, "tools/generate_configuration_reference.py", "--check"],
+        cwd=PROJECT_ROOT,
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
 def _coverage_section(reference: str, module_name: str) -> str:
     marker = f"### `{module_name}` exports"
     start = reference.find(marker)

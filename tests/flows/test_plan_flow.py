@@ -3,7 +3,6 @@ from __future__ import annotations
 from dataclasses import replace
 
 from fpg_core.domain import (
-    ExecutionMode,
     FloorPlanGenerationSpec,
     FloorSpec,
     RoomId,
@@ -23,7 +22,7 @@ from fpg_core.floor_plan_post_processing import (
     post_process_floor_plan,
 )
 from fpg_core.floor_plan_scoring import (
-    FloorPlanScoringInput,
+    FloorPlanScoringRequest,
     score_floor_plan,
 )
 from fpg_core.floor_plan_scoring import (
@@ -80,8 +79,9 @@ def test_plan_flow_public_contracts_connect() -> None:
     )
 
     solved = generate_floor_plan(
-        FloorPlanSolveRequest(specification=specification, config=solver_config),
-        mode=ExecutionMode.DEBUG,
+        FloorPlanSolveRequest(specification=specification),
+        config=solver_config,
+        include_details=True,
     )
     assert solved.result.solved
     assert solved.details is not None
@@ -91,12 +91,12 @@ def test_plan_flow_public_contracts_connect() -> None:
         PostProcessingRequest(
             floor_plan=solved.result.floor_plan,
             specification=specification,
-            config=FloorPlanPostProcessingConfig(
-                name="targeted_flow_noop",
-                processors=(),
-            ),
         ),
-        mode=ExecutionMode.DEBUG,
+        config=FloorPlanPostProcessingConfig(
+            name="targeted_flow_noop",
+            processors=(),
+        ),
+        include_details=True,
     )
     assert post_processed.result.status is PipelineStatus.SUCCESS
     assert post_processed.details is not None
@@ -104,21 +104,21 @@ def test_plan_flow_public_contracts_connect() -> None:
     openings = generate_openings(
         OpeningGenerationRequest(
             floor_plan=post_processed.result.floor_plan,
-            config=DEFAULT_OPENING_CONFIG,
         ),
-        mode=ExecutionMode.DEBUG,
+        config=DEFAULT_OPENING_CONFIG,
+        include_details=True,
     )
     assert openings.result.solved
     assert openings.details is not None
     assert openings.result.floor_plan is not None
 
     scoring = score_floor_plan(
-        FloorPlanScoringInput(
+        FloorPlanScoringRequest(
             floor_plan=openings.result.floor_plan,
             specification=specification,
-            config=create_default_scoring_config(),
         ),
-        mode=ExecutionMode.DEBUG,
+        config=create_default_scoring_config(),
+        include_details=True,
     )
     assert scoring.details is not None
     assert 0.0 <= scoring.result.total_score <= 100.0
@@ -143,10 +143,9 @@ def test_default_objective_with_multiple_applicable_soft_constraints():
         profile, solver=replace(profile.solver, num_search_workers=1, random_seed=7)
     )
     execution = generate_floor_plan(
-        FloorPlanSolveRequest(
-            FloorPlanGenerationSpec(FloorSpec(40, 30), rooms, ()), config
-        ),
-        mode=ExecutionMode.DEBUG,
+        FloorPlanSolveRequest(FloorPlanGenerationSpec(FloorSpec(40, 30), rooms, ())),
+        config=config,
+        include_details=True,
     )
     assert execution.result.solved
     assert execution.details is not None
@@ -170,7 +169,7 @@ def test_refinement_accepts_fractional_seed_stability_multipliers():
         solver=SolverConfig(max_time_seconds=2, num_search_workers=1, random_seed=1),
     )
     seed = generate_floor_plan(
-        FloorPlanSolveRequest(specification, config)
+        FloorPlanSolveRequest(specification), config=config
     ).result.floor_plan
     assert seed is not None
     from dataclasses import replace
@@ -184,8 +183,9 @@ def test_refinement_accepts_fractional_seed_stability_multipliers():
         )
     )
     execution = generate_floor_plan(
-        FloorPlanSolveRequest(specification, refinement, existing_floor_plan=seed),
-        mode=ExecutionMode.DEBUG,
+        FloorPlanSolveRequest(specification, existing_floor_plan=seed),
+        config=refinement,
+        include_details=True,
     )
     assert execution.result.solved
     assert execution.details is not None

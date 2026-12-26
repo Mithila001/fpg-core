@@ -9,6 +9,8 @@ from .config import (
     RoomSizeReference,
     RoomSizeSelectionStrategy,
     canonical_aspect_ratio,
+    decode_preprocessing_config,
+    default_preprocessing_config,
 )
 from .contracts import (
     CandidateGridSelection,
@@ -18,14 +20,13 @@ from .contracts import (
     NormalizationRecord,
     PreparedGenerationInput,
     PreprocessingExecution,
-    PreprocessingInput,
-    PreprocessingReferenceData,
     PreprocessingReport,
     PreprocessingRequest,
     RelationDecision,
     RequestedRoom,
     RoomDecision,
 )
+from .coverage import calculate_coverage
 from .exceptions import (
     BusinessRuleError,
     ContextValidationError,
@@ -40,8 +41,23 @@ from .exceptions import (
     RelationPreparationError,
     RoomPreparationError,
 )
+from .sizing import (
+    REGULAR_ROOMS,
+    SIZE_CATEGORIES,
+    SIZING_VERSION,
+    SPECIAL_DIMENSIONS,
+    compile_generation_sizing,
+    compile_sizing,
+)
 
 __all__ = [
+    "REGULAR_ROOMS",
+    "SIZE_CATEGORIES",
+    "SPECIAL_DIMENSIONS",
+    "SIZING_VERSION",
+    "compile_generation_sizing",
+    "compile_sizing",
+    "calculate_coverage",
     "AspectRatioRule",
     "BusinessRuleError",
     "CandidateGridSelection",
@@ -57,11 +73,11 @@ __all__ = [
     "NormalizationRecord",
     "OutputValidationError",
     "PreprocessingConfig",
+    "default_preprocessing_config",
+    "decode_preprocessing_config",
     "PreprocessingErrorCode",
     "PreprocessingExecution",
-    "PreprocessingInput",
     "PreprocessingPolicy",
-    "PreprocessingReferenceData",
     "PreprocessingReport",
     "PreprocessingRequest",
     "PreprocessingStage",

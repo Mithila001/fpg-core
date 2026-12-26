@@ -5,7 +5,6 @@ from enum import Enum
 from typing import Literal, TypeAlias
 
 from ..domain import FeatureExecution, FloorPlan, FloorPlanGenerationSpec, RoomId
-from .config import FloorPlanSolverConfig
 
 
 @dataclass(frozen=True, slots=True)
@@ -38,7 +37,6 @@ class FloorPlanSolveRequest:
     """
 
     specification: FloorPlanGenerationSpec
-    config: FloorPlanSolverConfig
     candidate_hints: tuple[RoomPlacementHint, ...] = ()
     existing_floor_plan: FloorPlan | None = None
 
@@ -47,7 +45,6 @@ class SolverStatus(str, Enum):
     OPTIMAL = "optimal"
     FEASIBLE = "feasible"
     INFEASIBLE = "infeasible"
-    MODEL_INVALID = "model_invalid"
     UNKNOWN = "unknown"
 
     @property
@@ -66,6 +63,7 @@ class SolverDiagnostics:
     applied_hard_constraints: tuple[str, ...]
     applied_soft_constraints: tuple[str, ...]
     penalty_terms: tuple[str, ...]
+    first_feasible_seconds: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -84,3 +82,15 @@ FloorPlanSolveExecution: TypeAlias = FeatureExecution[
     FloorPlanSolveResult,
     SolverDiagnostics,
 ]
+
+
+@dataclass(frozen=True, slots=True)
+class InfeasibilityAnalysis:
+    """Hard-only diagnostic solve; conflict keys form a sufficient, not minimal, set."""
+
+    status: SolverStatus
+    conflicting_constraints: tuple[str, ...]
+    assumed_constraints: tuple[str, ...]
+    always_enforced_constraints: tuple[str, ...]
+    wall_time_seconds: float
+    message: str

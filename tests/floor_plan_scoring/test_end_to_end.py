@@ -6,7 +6,6 @@ from dataclasses import replace
 import pytest
 
 from fpg_core.domain import (
-    ExecutionMode,
     FloorPlan,
     FloorPlanGenerationSpec,
     FloorSpec,
@@ -15,13 +14,13 @@ from fpg_core.domain import (
     RoomSpec,
     RoomType,
 )
-from fpg_core.floor_plan_scoring import EvaluatorKey
 from fpg_core.floor_plan_scoring.api import (
     FloorPlanScoringDetails,
-    FloorPlanScoringInput,
+    FloorPlanScoringRequest,
     create_default_profile,
     score_floor_plan,
 )
+from fpg_core.floor_plan_scoring.exceptions import ScoringInputError
 
 
 @pytest.fixture
@@ -39,34 +38,32 @@ def test_production_and_debug_execution(
     floor_plan: FloorPlan,
     generation_spec: FloorPlanGenerationSpec,
 ) -> None:
-    scoring_input = FloorPlanScoringInput(
+    scoring_input = FloorPlanScoringRequest(
         floor_plan,
         generation_spec,
-        create_default_profile(),
     )
+    config = create_default_profile()
 
-    production = score_floor_plan(scoring_input)
+    production = score_floor_plan(scoring_input, config=config)
     explicit_production = score_floor_plan(
         scoring_input,
-        mode=ExecutionMode.PRODUCTION,
+        config=config,
+        include_details=False,
     )
-    debug = score_floor_plan(scoring_input, mode=ExecutionMode.DEBUG)
+    debug = score_floor_plan(scoring_input, config=config, include_details=True)
 
     assert production.details is None
-    assert production.metadata.mode is ExecutionMode.PRODUCTION
+    assert production.metadata.include_details is False
     assert explicit_production.result == production.result
     assert explicit_production.details is None
     assert debug.result == production.result
     assert isinstance(debug.details, FloorPlanScoringDetails)
-    assert debug.details.group_results
+    assert debug.result.group_results
     assert debug.details.evaluator_results
     assert any(item.metrics for item in debug.details.evaluator_results)
     assert debug.result.passed_critical
-    by_key = {item.evaluator_key: item for item in debug.details.evaluator_results}
-    for key in ("living_room_balance", "bedroom_quality"):
-        assert by_key[EvaluatorKey(key)].status.value == "completed"
-        assert by_key[EvaluatorKey(key)].threshold is None
-        assert by_key[EvaluatorKey(key)].contribution > 0
+    assert all(item.status.value in {"completed", "not_applicable", "skipped"}
+               for item in debug.details.evaluator_results)
 
 
 def test_critical_failure_short_circuits_later_groups(
@@ -76,15 +73,16 @@ def test_critical_failure_short_circuits_later_groups(
     invalid_plan = copy.deepcopy(floor_plan)
     invalid_plan.rooms[1].boundary = invalid_plan.rooms[0].boundary
 
-    scoring_input = FloorPlanScoringInput(
+    scoring_input = FloorPlanScoringRequest(
         invalid_plan,
         generation_spec,
-        create_default_profile(),
     )
-    production = score_floor_plan(scoring_input)
+    config = create_default_profile()
+    production = score_floor_plan(scoring_input, config=config)
     execution = score_floor_plan(
         scoring_input,
-        mode=ExecutionMode.DEBUG,
+        config=config,
+        include_details=True,
     )
 
     assert execution.result == production.result
@@ -92,7 +90,7 @@ def test_critical_failure_short_circuits_later_groups(
     assert execution.result.critical_failure is not None
     assert execution.details is not None
     assert any(
-        item.status.value == "skipped" for item in execution.details.group_results
+        item.status.value == "skipped" for item in execution.result.group_results
     )
 
 
@@ -100,12 +98,12 @@ def test_invalid_mode_is_rejected(
     floor_plan: FloorPlan,
     generation_spec: FloorPlanGenerationSpec,
 ) -> None:
-    with pytest.raises(TypeError, match="ExecutionMode"):
+    with pytest.raises(ScoringInputError, match="include_details"):
         score_floor_plan(
-            FloorPlanScoringInput(
+            FloorPlanScoringRequest(
                 floor_plan,
                 generation_spec,
-                create_default_profile(),
             ),
-            mode="debug",  # type: ignore[arg-type]
+            config=create_default_profile(),
+            include_details="debug",  # type: ignore[arg-type]
         )

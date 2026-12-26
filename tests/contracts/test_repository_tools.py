@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import tomllib
 import zipfile
 from pathlib import Path
 
@@ -40,7 +41,12 @@ def test_documentation_roots_skills_and_local_artifact_exclusion(
 def test_distribution_checker_rejects_lab_content_and_dependencies(
     tmp_path: Path,
 ) -> None:
-    wheel = tmp_path / "fpg_core-0.2.0-py3-none-any.whl"
+    version = tomllib.loads(
+        (Path(__file__).resolve().parents[2] / "pyproject.toml").read_text(
+            encoding="utf-8"
+        )
+    )["project"]["version"]
+    wheel = tmp_path / f"fpg_core-{version}-py3-none-any.whl"
     for extra, requires, valid in (
         (None, "optuna>=3.6", True),
         ("fpg_lab/main.py", "optuna", False),
@@ -49,9 +55,15 @@ def test_distribution_checker_rejects_lab_content_and_dependencies(
         with zipfile.ZipFile(wheel, "w") as archive:
             archive.writestr("fpg_core/py.typed", "")
             archive.writestr(
-                "fpg_core-0.2.0.dist-info/METADATA",
-                f"Name: fpg-core\nRequires-Dist: {requires}\n",
+                f"fpg_core-{version}.dist-info/METADATA",
+                f"Name: fpg-core\nVersion: {version}\nRequires-Dist: {requires}\n",
             )
+            for resource in (
+                "generation_defaults.toml",
+                "requirements.default.toml",
+                "requirements.average.toml",
+            ):
+                archive.writestr(f"fpg_core/{resource}", "[sample]\nvalue = 1\n")
             if extra:
                 archive.writestr(extra, "")
         if valid:

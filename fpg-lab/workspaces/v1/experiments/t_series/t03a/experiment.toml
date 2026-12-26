@@ -1,0 +1,4 @@
+id = "t03a"
+title = "Hint Map Evaluation"
+description = "Approximate evaluation of spatial hints"
+ui = true

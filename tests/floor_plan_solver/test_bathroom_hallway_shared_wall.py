@@ -86,6 +86,8 @@ def test_bathroom_shared_side_budget(side_count, second_x, second_y, solved) -> 
         RoomPlacementHint(hallway_2.id, second_x, second_y, 12, 10),
     )
 
-    execution = generate_floor_plan(FloorPlanSolveRequest(specification, config, hints))
+    execution = generate_floor_plan(
+        FloorPlanSolveRequest(specification, hints), config=config
+    )
 
     assert execution.result.solved is solved

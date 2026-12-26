@@ -14,6 +14,10 @@ install, test, and build without Lab, its dependencies, data, or environment.
   projects by default. Code and verified behavior take precedence over prose;
   correct stale guidance in the same change.
 
+Skip fpg-lab/archive/ and generated fpg-lab/data/ in routine searches.
+Consult the archive only on explicit request or for a specific historical
+reference. See the [archive policy](fpg-lab/archive/README.md).
+
 ## Boundaries and project conventions
 
 - Features expose supported operations through `__init__.py` / `api.py`.
@@ -21,6 +25,10 @@ install, test, and build without Lab, its dependencies, data, or environment.
 - HTTP, UI, persistence, workers, file formats, and application orchestration belong
   to consumers. Do not move them into Core for Lab's convenience.
 - Preserve room identities, enum semantics, hard constraints, and seeded behavior.
+- In floor-plan visualizations and development diagrams, front is screen bottom,
+  back is screen top, left and right match the screen. Core coordinates remain
+  x increasing rightward and y increasing from front (0) toward back; flip y
+  when drawing, never reinterpret geometry or zone coordinates.
   Examples use 10 units per metre; consumers own consistent unit conversion.
 - Public contract changes are deliberate migrations with updated docs and tests.
   Avoid speculative abstractions, dependencies, and compatibility layers.
@@ -56,3 +64,23 @@ when exports or package metadata change. Record breaking changes in the
 [changelog](docs/history/CHANGELOG.md). Report checks and remaining gaps accurately.
 
 `docs/personal/` is user-owned scratch space, never project authority.
+
+
+
+## Implementation Continuity and Completion
+
+When the user authorizes implementation of a complete plan, treat all approved phases and deliverables as one execution scope.
+
+- Maintain a checklist of outstanding requirements.
+- Continue autonomously between implementation phases.
+- Do not terminate execution after completing an intermediate milestone.
+- Do not request repeated authorization for work already approved.
+- Do not confuse passing tests with completing the requested functionality.
+- Do not leave required functionality as placeholders or stubs.
+- Before concluding, compare the actual implementation against the complete approved requirements.
+
+Only stop when the authorized scope is complete, a genuine blocker prevents further progress, an execution limit is reached, or additional user permission is required.
+
+When encountering a localized blocker, continue with independent remaining tasks where possible.
+
+This rule does not override explicit requests for phased approval, implementation-only work, or mandatory permission boundaries.

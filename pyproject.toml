@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "fpg-core"
-version = "0.2.0"
+version = "0.3.0"
 description = "Reusable floor-plan generation algorithms and domain contracts."
 readme = "README.md"
 license = {file = "LICENSE"}
@@ -20,6 +20,7 @@ classifiers = [
 dependencies = [
     "optuna>=3.6",
     "ortools>=9.10",
+    "numpy>=2.0",
     "shapely>=2.0",
 ]
 
@@ -42,7 +43,7 @@ where = ["src"]
 include = ["fpg_core*"]
 
 [tool.setuptools.package-data]
-fpg_core = ["py.typed"]
+fpg_core = ["py.typed", "*.toml"]
 
 [tool.ruff]
 target-version = "py311"

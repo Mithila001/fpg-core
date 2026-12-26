@@ -5,14 +5,31 @@ import math
 from shapely.geometry import Polygon as ShapelyPolygon
 
 from ..domain import FloorPlan, RoomId, RoomRole
-from .config import FloorPlanPostProcessingConfig, PostProcessingProfile
+from .config import FloorPlanPostProcessingConfig
 from .exceptions import ConfigurationError, ValidationError
 from .geometry import normalize_polygon, to_shapely
+
+
+def validate_grid_alignment(floor_plan: FloorPlan, *, grid_size: float, tolerance: float) -> None:
+    for label, boundary in [("floor boundary", floor_plan.boundary), *(
+        (f"room {room.id!s}", room.boundary) for room in floor_plan.rooms
+    )]:
+        for point in boundary.points:
+            for coordinate in (point.x, point.y):
+                if abs(coordinate - round(coordinate / grid_size) * grid_size) > tolerance:
+                    raise ValidationError(
+                        f"{label} coordinate {coordinate} is not aligned to grid {grid_size}"
+                    )
 
 
 def validate_config(config: FloorPlanPostProcessingConfig) -> None:
     if not config.name.strip():
         raise ConfigurationError("configuration name cannot be empty")
+    if type(config.reject_existing_openings) is not bool or any(
+        type(use.required) is not bool or type(use.validate_after) is not bool
+        for use in config.processors
+    ):
+        raise ConfigurationError("reject_existing_openings, required, and validate_after must be booleans")
     if not math.isfinite(config.numeric.tolerance) or config.numeric.tolerance <= 0:
         raise ConfigurationError("geometry tolerance must be positive")
     if not math.isfinite(config.numeric.grid_size) or config.numeric.grid_size <= 0:
@@ -22,12 +39,6 @@ def validate_config(config: FloorPlanPostProcessingConfig) -> None:
         raise ConfigurationError(
             "a configuration cannot contain a processor more than once"
         )
-
-
-def validate_profile(profile: PostProcessingProfile) -> None:
-    """Backward-compatible alias for callers using the old profile terminology."""
-
-    validate_config(profile)
 
 
 def validate_floor_plan(

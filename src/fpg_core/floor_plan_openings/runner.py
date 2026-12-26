@@ -14,7 +14,10 @@ from .contracts import (
     OpeningGenerationStatus,
     OpeningIssue,
 )
+from .domain import hallways_without_living_route
+from .exceptions import OpeningExtractionError, OpeningModelError
 from .extractor import extract_floor_plan
+from .features.windows import eligible_window_walls
 from .model import BuiltOpeningModel
 from .validation import validate_generated_floor_plan
 
@@ -27,7 +30,7 @@ def _map_status(status_code: object) -> OpeningGenerationStatus:
     if status_code == cp_model.INFEASIBLE:
         return OpeningGenerationStatus.INFEASIBLE
     if status_code == cp_model.MODEL_INVALID:
-        return OpeningGenerationStatus.MODEL_INVALID
+        raise OpeningModelError("opening generation produced an invalid solver model")
     return OpeningGenerationStatus.UNKNOWN
 
 
@@ -36,9 +39,7 @@ def _message(status: OpeningGenerationStatus) -> str:
         OpeningGenerationStatus.OPTIMAL: "CP-SAT found an optimal opening layout",
         OpeningGenerationStatus.FEASIBLE: "CP-SAT found a feasible opening layout",
         OpeningGenerationStatus.INFEASIBLE: "The opening configuration produced an infeasible model",
-        OpeningGenerationStatus.MODEL_INVALID: "OR-Tools rejected the opening model",
         OpeningGenerationStatus.UNKNOWN: "The solver stopped without an opening solution",
-        OpeningGenerationStatus.INVALID_INPUT: "The floor plan is invalid for opening generation",
     }[status]
 
 
@@ -115,6 +116,23 @@ def _issues(
                 )
             )
 
+    if not solved and built.context.config.policy.require_living_hallway_connectivity:
+        rooms = built.context.prepared.rooms_by_id
+        adjacency: dict[RoomId, set[RoomId]] = {room_id: set() for room_id in rooms}
+        for item in built.context.all_variables:
+            if item.demand.opening_type is OpeningType.DOOR and len(item.wall.room_ids) == 2:
+                left, right = item.wall.room_ids
+                adjacency[left].add(right)
+                adjacency[right].add(left)
+        for room_id in hallways_without_living_route(rooms, adjacency):
+            result.append(
+                OpeningIssue(
+                    "hallway_living_route_unavailable",
+                    f"{rooms[room_id].name} ({room_id!s}) has no possible opening route to a living room "
+                    "directly or via one other hallway. Other room types cannot satisfy hallway connectivity.",
+                )
+            )
+
     required_types = set(built.context.config.policy.required_access_room_types)
     incident_candidate_rooms: set[RoomId] = set()
     for item in built.context.all_variables:
@@ -136,13 +154,9 @@ def _issues(
         if not variables:
             if demand.feature_id == "windows":
                 room = built.context.prepared.rooms_by_id[demand.room_ids[0]]
-                exterior = [
-                    wall
-                    for wall in built.context.prepared.walls
-                    if wall.kind.value == "exterior" and room.id in wall.room_ids
-                ]
+                exterior = eligible_window_walls(built.context.prepared, built.context.config, room.id)
                 reason = (
-                    "no exterior exposure"
+                    "no eligible window wall (exposure or room policy)"
                     if not exterior
                     else "insufficient exterior wall length for the configured window and minimum clearance"
                 )
@@ -155,10 +169,11 @@ def _issues(
                     )
                 )
                 continue
-            required = demand.purpose in {
-                OpeningPurpose.MAIN_ENTRANCE,
-                OpeningPurpose.SECONDARY_ENTRANCE,
-            }
+            required = (
+                demand.purpose is OpeningPurpose.MAIN_ENTRANCE
+                or (demand.purpose is OpeningPurpose.SECONDARY_ENTRANCE
+                    and built.context.config.policy.secondary_entrance_required)
+            )
             result.append(
                 OpeningIssue(
                     "no_required_candidate" if required else "no_candidate",
@@ -193,7 +208,7 @@ def _issues(
                 )
             for item in selected:
                 if item.demand.feature_id == "windows":
-                    room = built.context.prepared.rooms_by_id[item.wall.room_ids[0]]
+                    room = built.context.prepared.rooms_by_id[item.demand.room_ids[0]]
                     policy = built.context.config.window_policy(room.room_type)
                     scale = built.context.prepared.scale
                     start = solver.Value(item.start) / scale
@@ -211,13 +226,15 @@ def _issues(
                                 item.wall.id,
                             )
                         )
-                if item.demand.feature_id == "interior_doors":
-                    door_policy = built.context.config.interior_doors.resolve(
-                        tuple(
-                            built.context.prepared.rooms_by_id[room_id].room_type
-                            for room_id in item.wall.room_ids
-                        )
+                if (item.demand.feature_id == "interior_doors"
+                        or (item.demand.purpose is OpeningPurpose.MAIN_ENTRANCE and built.context.config.main_entrance_policy is not None)
+                        or (item.demand.purpose is OpeningPurpose.SECONDARY_ENTRANCE and built.context.config.secondary_entrance_policy is not None)):
+                    door_policy = built.context.config.door_policy(
+                        tuple(built.context.prepared.rooms_by_id[room_id].room_type for room_id in item.wall.room_ids),
+                        item.demand.purpose, shared=item.wall.kind.value == "shared",
                     )
+                    if door_policy is None:
+                        continue
                     scale = built.context.prepared.scale
                     start = solver.Value(item.start) / scale
                     end = (item.wall.length - solver.Value(item.end)) / scale
@@ -268,7 +285,7 @@ def solve_opening_model(
 
     started = perf_counter()
     status_code = solver.Solve(built.context.model)
-    if status_code == cp_model.OPTIMAL and built.has_objective:
+    if status_code == cp_model.OPTIMAL and built.has_objective and config.objective.strategy == "legacy":
         deficit = sum(
             solver.Value(value) if not isinstance(value, int) else value
             for value in built.clearance_deficits
@@ -292,9 +309,6 @@ def solve_opening_model(
                 status_code = cp_model.FEASIBLE
         else:
             status_code = cp_model.FEASIBLE
-    elif status_code == cp_model.FEASIBLE:
-        # The best clearance was not proven, so do not prioritize optional openings.
-        pass
     status = _map_status(status_code)
     solved = status.has_solution
     floor_plan = None
@@ -306,10 +320,9 @@ def solve_opening_model(
                 source, floor_plan, built.context.prepared, config
             )
         except Exception as exc:  # noqa: BLE001
-            status = OpeningGenerationStatus.MODEL_INVALID
-            solved = False
-            floor_plan = None
-            extraction_issue = OpeningIssue("extraction_failed", str(exc))
+            raise OpeningExtractionError(
+                f"could not extract or validate the generated floor plan: {exc}"
+            ) from exc
         else:
             extraction_issue = None
     else:

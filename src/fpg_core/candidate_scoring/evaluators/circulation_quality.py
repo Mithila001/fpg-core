@@ -3,7 +3,6 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from ...domain import ExecutionMode
 from ..context import ScoringContext
 from ..footprints import boundary_distance, proximity_score
 from ..types import EvaluationStatus, EvaluatorKey, EvaluatorResult
@@ -217,7 +216,7 @@ class CirculationQualityEvaluator(CandidateEvaluator):
                 "penalty_multiplier": multiplier,
                 "base_score": base_score,
             }
-            if context.mode is ExecutionMode.DEBUG
+            if context.include_details
             else None
         )
         return EvaluatorResult(

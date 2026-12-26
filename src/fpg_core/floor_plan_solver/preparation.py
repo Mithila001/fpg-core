@@ -15,7 +15,7 @@ from ..domain import (
     RoomType,
     RoomWidthAxis,
 )
-from .config import SeedSource
+from .config import FloorPlanSolverConfig, SeedSource
 from .contracts import FloorPlanSolveRequest, RoomPlacementHint
 from .exceptions import InvalidSpecificationError, MissingSeedError
 
@@ -473,11 +473,12 @@ def _prepare_existing_floor_plan_seed(
 
 def _prepare_seed(
     request: FloorPlanSolveRequest,
+    config: FloorPlanSolverConfig,
     rooms_by_id: dict[str, PreparedRoom],
     floor: PreparedFloor,
     scale: CoordinateScale,
 ) -> PreparedSeed | None:
-    policy = request.config.seed
+    policy = config.seed
 
     if policy.source is SeedSource.NONE:
         return None
@@ -498,14 +499,16 @@ def _prepare_seed(
 
     if seed is None and policy.require_source:
         raise MissingSeedError(
-            f"Configuration '{request.config.name}' requires {policy.source.value} seed data"
+            f"Configuration '{config.name}' requires {policy.source.value} seed data"
         )
     return seed
 
 
-def prepare_problem(request: FloorPlanSolveRequest) -> PreparedProblem:
+def prepare_problem(
+    request: FloorPlanSolveRequest, config: FloorPlanSolverConfig
+) -> PreparedProblem:
     spec = request.specification
-    scale = CoordinateScale(request.config.preparation.coordinate_scale)
+    scale = CoordinateScale(config.preparation.coordinate_scale)
 
     floor_spec = spec.floor
     floor_width = _positive_float(floor_spec.width, "floor.width")
@@ -522,7 +525,7 @@ def prepare_problem(request: FloorPlanSolveRequest) -> PreparedProblem:
     rooms = _prepare_rooms(tuple(spec.rooms), floor, scale)
     rooms_by_id = {room.id_key: room for room in rooms}
     relations = _prepare_relations(tuple(spec.room_relations), rooms_by_id)
-    seed = _prepare_seed(request, rooms_by_id, floor, scale)
+    seed = _prepare_seed(request, config, rooms_by_id, floor, scale)
 
     return PreparedProblem(
         floor=floor,

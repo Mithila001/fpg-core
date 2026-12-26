@@ -1,0 +1,13 @@
+{
+  "measurement_exclusions": [
+    {
+      "id": "dev_103_s19_w1_grouped",
+      "reason": "Preliminary screen; possible brief process overlap with next baseline, exclude final acceptance statistics; repeat serially if used."
+    },
+    {
+      "id": "dev_108_s19_w1_baseline",
+      "reason": "Preliminary screen; possible brief process overlap with prior grouped variant, exclude final acceptance statistics; repeat serially."
+    }
+  ],
+  "source_evolution": "Candidate modules initially gained additional independent modes while development runs proceeded. Tested mode function bodies were frozen after their initial tests. Confirmation uses final file hashes; outputs record exact hashes."
+}

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from ..config_decode import decode_dataclass
 from ..domain import RoomType
 from .config import (
     FloorPlanSolverConfig,
@@ -214,10 +215,67 @@ def _hallway_efficiency_use(settings: DefaultProfileSettings) -> SoftConstraintU
     )
 
 
+def decode_solver_profiles(document) -> ProfileCatalog:
+    """Build solver stage configurations from a validated profile document."""
+    from typing import Any
+
+    def room_type(value: Any, path: str) -> RoomType:
+        try:
+            return RoomType(value)
+        except ValueError as exc:
+            raise InvalidProfileError(f"{path} has an invalid room type: {value!r}") from exc
+
+    def settings(value: Any, path: str, key: str | None = None) -> Any:
+        if key is not None and (key == "room_types" or key.endswith("_room_types")):
+            if not isinstance(value, (list, tuple)):
+                raise InvalidProfileError(f"{path} must be a room-type list")
+            return tuple(
+                room_type(item, f"{path}[{index}]") for index, item in enumerate(value)
+            )
+        if key in {"room_type", "compared_type", "reference_type"}:
+            return room_type(value, path)
+        if key == "overrides":
+            return {
+                room_type(item_key, path): settings(item_value, f"{path}.{item_key}")
+                for item_key, item_value in value.items()
+            }
+        if isinstance(value, dict):
+            return {
+                item_key: settings(item_value, f"{path}.{item_key}", item_key)
+                for item_key, item_value in value.items()
+            }
+        if isinstance(value, list):
+            return tuple(settings(item, f"{path}[{index}]") for index, item in enumerate(value))
+        return value
+
+    def stage(item):
+        return FloorPlanSolverConfig(
+            name=item["name"],
+            hard_constraints=tuple(
+                HardConstraintUse(use["key"], settings(use.get("settings", {}), use["key"]))
+                for use in item["hard_constraints"]
+            ),
+            soft_constraints=tuple(
+                SoftConstraintUse(use["key"], use["weight"], settings(use.get("settings", {}), use["key"]))
+                for use in item["soft_constraints"]
+            ),
+            solver=decode_dataclass(SolverConfig, item.get("solver", {})),
+            preparation=decode_dataclass(PreparationConfig, item.get("preparation", {})),
+            seed=decode_dataclass(SeedPolicy, item.get("seed", {})),
+            hallway_count_range=item.get("hallway_count_range"),
+        )
+
+    return ProfileCatalog(*(stage(document[name]) for name in ("initial", "refinement_a", "refinement_b")))
+
+
 def build_default_profiles(
     settings: DefaultProfileSettings | None = None,
 ) -> ProfileCatalog:
-    cfg = settings or DefaultProfileSettings()
+    if settings is None:
+        from ..generation_defaults import compiled_generation_document
+
+        return decode_solver_profiles(compiled_generation_document()["floor_plan_solver"])
+    cfg = settings
     preparation = PreparationConfig(coordinate_scale=cfg.coordinate_scale)
     hard = _default_hard_constraints(cfg)
     kitchen_exposure = SoftConstraintUse(

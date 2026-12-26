@@ -4,7 +4,7 @@ import math
 from collections.abc import Mapping
 from typing import Any
 
-from ...domain import ExecutionMode, RoomType
+from ...domain import RoomType
 from ..context import ScoringContext
 from ..footprints import boundary_distance, proximity_score
 from ..types import EvaluationStatus, EvaluatorKey, EvaluatorResult
@@ -206,6 +206,6 @@ class FunctionalGroupPurityEvaluator(CandidateEvaluator):
             EvaluationStatus.COMPLETED,
             sum(d["score"] for d in diagnostics) / len(diagnostics),
             details={"groups": diagnostics}
-            if context.mode is ExecutionMode.DEBUG
+            if context.include_details
             else None,
         )

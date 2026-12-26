@@ -1,0 +1,92 @@
+"setup"."ma1_refinement_count" = 4
+"setup"."ma1_initial_time_limit" = 20.0
+"setup"."ma1_hallway_mode" = "solver"
+"setup"."ma2_preset_draft"."name" = "Full"
+"setup"."ma2_preset_draft"."request"."size" = "medium"
+"setup"."ma2_preset_draft"."request"."floor_limits"."max_width" = 140
+"setup"."ma2_preset_draft"."request"."floor_limits"."max_length" = 160
+"setup"."ma2_preset_draft"."request"."aspect_ratio" = "4:3"
+"setup"."ma2_preset_draft"."request"."rooms" = [
+    { "room_type" = "bedroom", "id" = "bedroom_1", "name" = "Bedroom 1" },
+    { "room_type" = "bedroom", "id" = "bedroom_2", "name" = "Bedroom 2" },
+    { "room_type" = "bedroom", "id" = "bedroom_3", "name" = "Bedroom 3" },
+    { "room_type" = "bathroom", "id" = "bathroom_1", "name" = "Bathroom" },
+    { "room_type" = "attached_bathroom", "id" = "attached_bathroom_1", "name" = "Attached Bathroom 1" },
+    { "room_type" = "living_room", "id" = "living_room_1", "name" = "Living Room" },
+    { "room_type" = "kitchen", "id" = "kitchen_1", "name" = "Kitchen" },
+    { "room_type" = "dining_room", "id" = "dining_room_1", "name" = "Dining Room" },
+    { "room_type" = "veranda", "id" = "veranda_1", "name" = "Veranda" },
+    { "room_type" = "garage", "id" = "garage_1", "name" = "Garage" },
+]
+"setup"."ma2_preset_draft"."expected"."size" = "medium"
+"setup"."ma2_preset_draft"."expected"."floor_limits"."max_width" = 140.0
+"setup"."ma2_preset_draft"."expected"."floor_limits"."max_length" = 160.0
+"setup"."ma2_preset_draft"."expected"."aspect_ratio" = "4:3"
+"setup"."ma2_preset_draft"."expected"."rooms" = [
+    { "room_type" = "bedroom", "id" = "bedroom_1", "name" = "Bedroom 1" },
+    { "room_type" = "bedroom", "id" = "bedroom_2", "name" = "Bedroom 2" },
+    { "room_type" = "bedroom", "id" = "bedroom_3", "name" = "Bedroom 3" },
+    { "room_type" = "bathroom", "id" = "bathroom_1", "name" = "Bathroom" },
+    { "room_type" = "attached_bathroom", "id" = "attached_bathroom_1", "name" = "Attached Bathroom 1" },
+    { "room_type" = "living_room", "id" = "living_room_1", "name" = "Living Room" },
+    { "room_type" = "kitchen", "id" = "kitchen_1", "name" = "Kitchen" },
+    { "room_type" = "dining_room", "id" = "dining_room_1", "name" = "Dining Room" },
+    { "room_type" = "veranda", "id" = "veranda_1", "name" = "Veranda" },
+    { "room_type" = "garage", "id" = "garage_1", "name" = "Garage" },
+]
+"setup"."ma1_refinement_choice" = "b"
+"setup"."ma1_random_seed" = { __fpg_null__ = true }
+"setup"."ma1_retry_feasible" = true
+"setup"."ma1_maximum_attempts" = 3.0
+"setup"."ma1_hallway_count" = 2
+"setup"."ma1_hallway_min" = 1
+"setup"."ma1_hallway_max" = 3
+"setup"."ma1_profile" = "research-default"
+"presets"."Full"."size" = "medium"
+"presets"."Full"."floor_limits"."max_width" = 140.0
+"presets"."Full"."floor_limits"."max_length" = 160.0
+"presets"."Full"."aspect_ratio" = "4:3"
+"presets"."Full"."rooms" = [
+    { "room_type" = "bedroom", "id" = "bedroom_1", "name" = "Bedroom 1" },
+    { "room_type" = "bedroom", "id" = "bedroom_2", "name" = "Bedroom 2" },
+    { "room_type" = "bedroom", "id" = "bedroom_3", "name" = "Bedroom 3" },
+    { "room_type" = "bathroom", "id" = "bathroom_1", "name" = "Bathroom" },
+    { "room_type" = "attached_bathroom", "id" = "attached_bathroom_1", "name" = "Attached Bathroom 1" },
+    { "room_type" = "living_room", "id" = "living_room_1", "name" = "Living Room" },
+    { "room_type" = "kitchen", "id" = "kitchen_1", "name" = "Kitchen" },
+    { "room_type" = "dining_room", "id" = "dining_room_1", "name" = "Dining Room" },
+    { "room_type" = "veranda", "id" = "veranda_1", "name" = "Veranda" },
+    { "room_type" = "garage", "id" = "garage_1", "name" = "Garage" },
+]
+"presets"."Average"."size" = "medium"
+"presets"."Average"."floor_limits"."max_width" = 220.0
+"presets"."Average"."floor_limits"."max_length" = 165.0
+"presets"."Average"."aspect_ratio" = "4:3"
+"presets"."Average"."rooms" = [
+    { "room_type" = "bedroom", "id" = "bedroom_1", "name" = "Bedroom 1" },
+    { "room_type" = "bedroom", "id" = "bedroom_2", "name" = "Bedroom 2" },
+    { "room_type" = "bathroom", "id" = "bathroom_1", "name" = "Bathroom" },
+    { "room_type" = "living_room", "id" = "living_room_1", "name" = "Living Room" },
+    { "room_type" = "kitchen", "id" = "kitchen_1", "name" = "Kitchen" },
+    { "room_type" = "dining_room", "id" = "dining_room_1", "name" = "Dining Room" },
+    { "room_type" = "veranda", "id" = "veranda_1", "name" = "Veranda" },
+    { "room_type" = "garage", "id" = "garage_1", "name" = "Garage" },
+]
+"presets"."m house"."size" = "medium"
+"presets"."m house"."floor_limits"."max_width" = 100.0
+"presets"."m house"."floor_limits"."max_length" = 170.0
+"presets"."m house"."aspect_ratio" = "16:9"
+"presets"."m house"."rooms" = [
+    { "room_type" = "bedroom", "id" = "bedroom_1", "name" = "Bedroom 1" },
+    { "room_type" = "bedroom", "id" = "bedroom_2", "name" = "Bedroom 2" },
+    { "room_type" = "bedroom", "id" = "bedroom_3", "name" = "Bedroom 3" },
+    { "room_type" = "bedroom", "id" = "bedroom_4", "name" = "Bedroom 4" },
+    { "room_type" = "bathroom", "id" = "bathroom_1", "name" = "Bathroom" },
+    { "room_type" = "attached_bathroom", "id" = "attached_bathroom_1", "name" = "Attached Bathroom 1" },
+    { "room_type" = "attached_bathroom", "id" = "attached_bathroom_2", "name" = "Attached Bathroom 2" },
+    { "room_type" = "living_room", "id" = "living_room_1", "name" = "Living Room" },
+    { "room_type" = "kitchen", "id" = "kitchen_1", "name" = "Kitchen" },
+    { "room_type" = "dining_room", "id" = "dining_room_1", "name" = "Dining Room" },
+    { "room_type" = "veranda", "id" = "veranda_1", "name" = "Veranda" },
+    { "room_type" = "garage", "id" = "garage_1", "name" = "Garage" },
+]

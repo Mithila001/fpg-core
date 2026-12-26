@@ -10,6 +10,52 @@
     }
   ],
   "settings": {
-    "python.defaultInterpreterPath": "${workspaceFolder}/.venv"
+    "python.defaultInterpreterPath": "${workspaceFolder}/.venv",
+    "python.analysis.extraPaths": [
+      "${workspaceFolder:FPG Core}/src",
+      "${workspaceFolder:FPG Lab}/src"
+    ],
+    "search.exclude": {
+      "**/archive/**": true,
+      "**/data/**": true,
+      "**/config/local/**": true
+    }
+  },
+  "launch": {
+    "version": "0.2.0",
+    "configurations": [
+      {
+        "name": "FPG Lab",
+        "type": "debugpy",
+        "request": "launch",
+        "module": "fpg_lab",
+        "cwd": "${workspaceFolder:FPG Lab}",
+        "python": "${workspaceFolder:FPG Lab}/.venv/bin/python",
+        "windows": {
+          "python": "${workspaceFolder:FPG Lab}/.venv/Scripts/python.exe"
+        }
+      }
+    ]
+  },
+  "tasks": {
+    "version": "2.0.0",
+    "tasks": [
+      {
+        "label": "Verify Lab imports and Core configuration",
+        "type": "process",
+        "command": "${workspaceFolder:FPG Lab}/.venv/bin/python",
+        "args": [
+          "-m",
+          "scripts.verify_fpg_core"
+        ],
+        "options": {
+          "cwd": "${workspaceFolder:FPG Lab}"
+        },
+        "problemMatcher": [],
+        "windows": {
+          "command": "${workspaceFolder:FPG Lab}/.venv/Scripts/python.exe"
+        }
+      }
+    ]
   }
 }

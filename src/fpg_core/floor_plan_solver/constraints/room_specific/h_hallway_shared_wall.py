@@ -13,6 +13,7 @@ class HallwaySharedWallConstraint:
     """Limit the wall length shared by any two configured hallway rooms."""
 
     key = "hallway_shared_wall"
+    supports_assumptions = True
 
     def apply(
         self,
@@ -172,4 +173,4 @@ def _limit_overlap_if_equal(
     )
     context.model.Add(first_face == second_face).OnlyEnforceIf(touching)
     context.model.Add(first_face != second_face).OnlyEnforceIf(touching.Not())
-    context.model.Add(projected_overlap <= maximum_overlap).OnlyEnforceIf(touching)
+    context.require(context.model.Add(projected_overlap <= maximum_overlap)).OnlyEnforceIf(touching)

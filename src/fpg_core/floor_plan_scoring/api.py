@@ -6,7 +6,6 @@ from time import perf_counter
 
 from ..domain import (
     ExecutionMetadata,
-    ExecutionMode,
     FeatureExecution,
     FloorPlan,
     FloorPlanGenerationSpec,
@@ -22,7 +21,7 @@ from .contracts import (
     EvaluatorDiagnostic,
     FloorPlanScoringDetails,
     FloorPlanScoringExecution,
-    FloorPlanScoringInput,
+    FloorPlanScoringRequest,
 )
 from .defaults import (
     DEFAULT_FLOOR_PLAN_SCORING_CONFIG,
@@ -30,6 +29,7 @@ from .defaults import (
     create_default_config,
     create_default_profile,
     create_default_registry,
+    decode_scoring_config,
 )
 from .evaluators import (
     BEDROOM_QUALITY_KEY,
@@ -68,6 +68,58 @@ from .evaluators import (
     RoomSizeRelationRule,
     RoomTypeConsistencyRule,
 )
+from .evaluators.architectural import (
+    ARCHITECTURAL_RELATIONSHIP_KEY,
+    ARCHITECTURAL_TRAFFIC_KEY,
+    EXTERIOR_SHAPE_QUALITY_KEY,
+    LIVING_SPACE_QUALITY_KEY,
+    ROOM_SIZE_QUALITY_KEY,
+    ArchitecturalRelationshipEvaluator,
+    ArchitecturalRelationshipSettings,
+    ArchitecturalTrafficEvaluator,
+    ArchitecturalTrafficSettings,
+    ExteriorShapeQualityEvaluator,
+    ExteriorShapeQualitySettings,
+    LivingSpaceQualityEvaluator,
+    LivingSpaceQualitySettings,
+    RoomSizeQualityEvaluator,
+    RoomSizeQualitySettings,
+)
+from .evaluators.natural_ventilation import (
+    DEFAULT_NATURAL_VENTILATION_SETTINGS,
+    DEFAULT_VENTILATION_ROOM_RULES,
+    NATURAL_VENTILATION_KEY,
+    DirectionalRoomVentilationScore,
+    NaturalVentilationEvaluation,
+    NaturalVentilationEvaluator,
+    NaturalVentilationEvaluatorSettings,
+    NaturalVentilationScoringConfig,
+    RoomVentilationEvaluation,
+    VentilationEvaluationStatus,
+    VentilationRoomRule,
+    score_natural_ventilation_analysis,
+)
+from .evaluators.private_zone_quality import (
+    PRIVATE_ZONE_QUALITY_KEY,
+    PrivateZoneQualityEvaluator,
+    PrivateZoneQualitySettings,
+)
+from .evaluators.room_placement import (
+    EXTERIOR_EXPOSURE_COMPLIANCE_KEY,
+    ROOM_PLACEMENT_QUALITY_KEY,
+    ExteriorExposureComplianceEvaluator,
+    ExteriorExposureComplianceSettings,
+    RoomPlacementQualityEvaluator,
+    RoomPlacementQualitySettings,
+)
+from .exceptions import (
+    EvaluatorContractError,
+    EvaluatorExecutionError,
+    EvaluatorRegistrationError,
+    FloorPlanScoringError,
+    ScoringConfigurationError,
+    ScoringInputError,
+)
 from .manager import FloorPlanScoreManager
 from .registry import EvaluatorRegistry
 from .types import (
@@ -79,6 +131,7 @@ from .types import (
     EvaluatorExecutionResult,
     EvaluatorKey,
     EvaluatorResult,
+    EvaluatorScoreSummary,
     FindingSeverity,
     FloorPlanScoringResult,
     GroupKey,
@@ -91,35 +144,38 @@ from .validation import validate_config
 
 
 def score_floor_plan(
-    scoring_input: FloorPlanScoringInput,
+    scoring_input: FloorPlanScoringRequest,
     *,
+    config: FloorPlanScoringConfig,
     registry: EvaluatorRegistry | None = None,
-    mode: ExecutionMode = ExecutionMode.PRODUCTION,
+    include_details: bool = False,
 ) -> FloorPlanScoringExecution:
     """Score one completed floor plan without application-layer orchestration."""
 
-    if not isinstance(scoring_input, FloorPlanScoringInput):
-        raise TypeError("scoring_input must be a FloorPlanScoringInput instance.")
+    if not isinstance(scoring_input, FloorPlanScoringRequest):
+        raise ScoringInputError("scoring_input must be a FloorPlanScoringRequest instance.")
+    if not isinstance(config, FloorPlanScoringConfig):
+        raise ScoringConfigurationError("config must be a FloorPlanScoringConfig instance.")
     if registry is not None and not isinstance(registry, EvaluatorRegistry):
-        raise TypeError("registry must be an EvaluatorRegistry instance or None.")
-    if not isinstance(mode, ExecutionMode):
-        raise TypeError("mode must be an ExecutionMode instance.")
+        raise ScoringConfigurationError("registry must be an EvaluatorRegistry instance or None.")
+    if not isinstance(include_details, bool):
+        raise ScoringInputError("include_details must be a boolean.")
 
     started_at = perf_counter()
     manager = FloorPlanScoreManager(
         registry=registry or create_default_registry(),
-        config=scoring_input.config,
+        config=config,
     )
     result, details = manager.score(
         scoring_input.floor_plan,
         scoring_input.specification,
-        mode=mode,
+        include_details=include_details,
     )
     return FeatureExecution(
         result=result,
         details=details,
         metadata=ExecutionMetadata(
-            mode=mode,
+            include_details=include_details,
             duration_seconds=perf_counter() - started_at,
         ),
     )
@@ -130,25 +186,40 @@ def validate_scoring_input(
 ) -> None:
     """Validate the scoring input contract without requiring passing geometry."""
     ScoringContextFactory().build(
-        floor_plan, specification, mode=ExecutionMode.PRODUCTION
+        floor_plan, specification, include_details=False
     )
 
 
 def validate_scoring_config(config: FloorPlanScoringConfig) -> None:
     """Validate group and evaluator rules against the built-in registry."""
+    if not isinstance(config, FloorPlanScoringConfig):
+        raise ScoringConfigurationError("config must be a FloorPlanScoringConfig instance.")
     validate_config(config, create_default_registry())
 
 
 def diagnose_skipped_evaluators(
-    scoring_input: FloorPlanScoringInput,
+    scoring_input: FloorPlanScoringRequest,
     official: FloorPlanScoringExecution,
     *,
+    config: FloorPlanScoringConfig,
     registry: EvaluatorRegistry | None = None,
 ) -> tuple[EvaluatorDiagnostic, ...]:
-    """Independently run gated evaluators from the matching official DEBUG execution."""
-    if official.metadata.mode is not ExecutionMode.DEBUG or official.details is None:
-        raise ValueError(
-            "Diagnostics require the official DEBUG execution for this input."
+    """Independently run gated evaluators from the matching official execution with details requested."""
+    if not isinstance(scoring_input, FloorPlanScoringRequest):
+        raise ScoringInputError("scoring_input must be a FloorPlanScoringRequest instance.")
+    if (
+        not isinstance(official, FeatureExecution)
+        or not isinstance(official.result, FloorPlanScoringResult)
+        or (official.details is not None and not isinstance(official.details, FloorPlanScoringDetails))
+    ):
+        raise ScoringInputError("official must be a FloorPlanScoringExecution instance.")
+    if not isinstance(config, FloorPlanScoringConfig):
+        raise ScoringConfigurationError("config must be a FloorPlanScoringConfig instance.")
+    if registry is not None and not isinstance(registry, EvaluatorRegistry):
+        raise ScoringConfigurationError("registry must be an EvaluatorRegistry instance or None.")
+    if not official.metadata.include_details or official.details is None:
+        raise ScoringInputError(
+            "Diagnostics require the official execution with details requested for this input."
         )
     if official.result.passed_critical:
         return ()
@@ -159,7 +230,7 @@ def diagnose_skipped_evaluators(
         and any(f.code == "SKIPPED_AFTER_CRITICAL_FAILURE" for f in item.findings)
     }
     manager = FloorPlanScoreManager(
-        registry or create_default_registry(), scoring_input.config
+        registry or create_default_registry(), config
     )
     return manager.diagnose(
         scoring_input.floor_plan, scoring_input.specification, skipped
@@ -167,6 +238,30 @@ def diagnose_skipped_evaluators(
 
 
 __all__ = [
+    "EXTERIOR_EXPOSURE_COMPLIANCE_KEY",
+    "ROOM_PLACEMENT_QUALITY_KEY",
+    "ExteriorExposureComplianceEvaluator",
+    "ExteriorExposureComplianceSettings",
+    "RoomPlacementQualityEvaluator",
+    "RoomPlacementQualitySettings",
+    "PRIVATE_ZONE_QUALITY_KEY",
+    "PrivateZoneQualityEvaluator",
+    "PrivateZoneQualitySettings",
+    "ARCHITECTURAL_RELATIONSHIP_KEY",
+    "ARCHITECTURAL_TRAFFIC_KEY",
+    "EXTERIOR_SHAPE_QUALITY_KEY",
+    "LIVING_SPACE_QUALITY_KEY",
+    "ROOM_SIZE_QUALITY_KEY",
+    "ArchitecturalRelationshipEvaluator",
+    "ArchitecturalRelationshipSettings",
+    "ArchitecturalTrafficEvaluator",
+    "ArchitecturalTrafficSettings",
+    "ExteriorShapeQualityEvaluator",
+    "ExteriorShapeQualitySettings",
+    "LivingSpaceQualityEvaluator",
+    "LivingSpaceQualitySettings",
+    "RoomSizeQualityEvaluator",
+    "RoomSizeQualitySettings",
     "FLOOR_TRAFFIC_QUALITY_KEY",
     "FloorTrafficQualityEvaluator",
     "FloorTrafficQualitySettings",
@@ -183,14 +278,19 @@ __all__ = [
     "INWARD_RECESS_KEY",
     "ROOM_RELATIONSHIP_QUALITY_KEY",
     "LIVING_ROOM_BALANCE_KEY",
+    "NATURAL_VENTILATION_KEY",
     "ROOM_SIZE_CONSISTENCY_KEY",
     "BedroomQualityEvaluator",
     "BedroomQualitySettings",
     "EnclosedVoidsEvaluator",
     "EnclosedVoidsSettings",
     "EvaluatorDiagnostic",
+    "EvaluatorContractError",
+    "EvaluatorExecutionError",
+    "EvaluatorRegistrationError",
     "EvaluationStatus",
     "EvaluatorExecutionResult",
+    "EvaluatorScoreSummary",
     "EvaluatorKey",
     "EvaluatorRegistry",
     "EvaluatorResult",
@@ -198,9 +298,10 @@ __all__ = [
     "FindingSeverity",
     "FloorPlanEvaluator",
     "FloorPlanScoringConfig",
+    "FloorPlanScoringError",
     "FloorPlanScoringDetails",
     "FloorPlanScoringExecution",
-    "FloorPlanScoringInput",
+    "FloorPlanScoringRequest",
     "FloorPlanScoringResult",
     "GeometryIntegrityEvaluator",
     "GeometryIntegritySettings",
@@ -218,6 +319,17 @@ __all__ = [
     "RoomRelationshipQualitySettings",
     "LivingRoomBalanceEvaluator",
     "LivingRoomBalanceSettings",
+    "DEFAULT_NATURAL_VENTILATION_SETTINGS",
+    "DEFAULT_VENTILATION_ROOM_RULES",
+    "DirectionalRoomVentilationScore",
+    "NaturalVentilationEvaluation",
+    "NaturalVentilationEvaluator",
+    "NaturalVentilationEvaluatorSettings",
+    "NaturalVentilationScoringConfig",
+    "RoomVentilationEvaluation",
+    "VentilationEvaluationStatus",
+    "VentilationRoomRule",
+    "score_natural_ventilation_analysis",
     "RoomAreaAggregation",
     "RoomSizeConsistencyEvaluator",
     "RoomSizeConsistencySettings",
@@ -232,8 +344,11 @@ __all__ = [
     "create_default_config",
     "create_default_profile",
     "create_default_registry",
+    "decode_scoring_config",
     "diagnose_skipped_evaluators",
     "score_floor_plan",
+    "ScoringConfigurationError",
+    "ScoringInputError",
     "validate_scoring_config",
     "validate_scoring_input",
 ]

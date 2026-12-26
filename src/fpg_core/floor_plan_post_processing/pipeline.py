@@ -5,8 +5,16 @@ import math
 from dataclasses import replace
 from time import perf_counter
 
-from ..domain import ExecutionMode, FloorPlan, RoomType
-from .config import GridSnapConfig, HallwayMergeConfig, WallExtensionConfig
+from ..domain import FloorPlan, RoomType
+from ..exceptions import ExecutionError
+from .config import (
+    ExteriorBoundaryRegularizationConfig,
+    FloorPlanPostProcessingConfig,
+    GridSnapConfig,
+    HallwayMergeConfig,
+    VerandaExpansionConfig,
+    WallExtensionConfig,
+)
 from .contracts import (
     PipelineStatus,
     PostProcessingContext,
@@ -18,9 +26,15 @@ from .contracts import (
     ProcessorOutcome,
     ProcessorStatus,
 )
-from .exceptions import ConfigurationError, PostProcessingError, RollbackError
+from .exceptions import (
+    ConfigurationError,
+    PostProcessingError,
+    ProcessorError,
+    RollbackError,
+    ValidationError,
+)
 from .registry import ProcessorRegistry
-from .validation import validate_config, validate_floor_plan
+from .validation import validate_config, validate_floor_plan, validate_grid_alignment
 
 
 def _restore(target: FloorPlan, snapshot: FloorPlan) -> None:
@@ -36,10 +50,10 @@ def _restore(target: FloorPlan, snapshot: FloorPlan) -> None:
         raise RollbackError(f"could not restore floor-plan snapshot: {exc}") from exc
 
 
-def _preflight(request: PostProcessingRequest, registry: ProcessorRegistry) -> None:
-    validate_config(request.config)
+def _preflight(config: FloorPlanPostProcessingConfig, registry: ProcessorRegistry) -> None:
+    validate_config(config)
     seen: set[str] = set()
-    for use in request.config.processors:
+    for use in config.processors:
         processor = registry.resolve(use.processor_id)
         if not isinstance(use.config, processor.config_type):
             raise ConfigurationError(
@@ -55,6 +69,16 @@ def _preflight(request: PostProcessingRequest, registry: ProcessorRegistry) -> N
 
 
 def _validate_processor_config(config: object) -> None:
+    if isinstance(config, ExteriorBoundaryRegularizationConfig) and any(
+        not math.isfinite(value) or value < 0
+        for value in (
+            config.maximum_front_offset, config.maximum_other_offset,
+            config.general_max_shrinkage, config.general_max_expansion,
+            config.hallway_max_shrinkage, config.hallway_max_expansion,
+            config.veranda_max_shrinkage, config.veranda_max_expansion,
+        )
+    ):
+        raise ConfigurationError("exterior boundary regularization limits must be finite and non-negative")
     if (
         isinstance(config, GridSnapConfig)
         and config.grid_size is not None
@@ -65,6 +89,14 @@ def _validate_processor_config(config: object) -> None:
         not math.isfinite(config.minimum_shared_wall) or config.minimum_shared_wall < 0
     ):
         raise ConfigurationError("minimum shared-wall length cannot be negative")
+    if isinstance(config, VerandaExpansionConfig) and (
+        type(config.enabled) is not bool or any(
+            not math.isfinite(value) or value < 0
+            for value in (config.min_expansion_width, config.max_area_excess,
+                          config.max_width_excess)
+        )
+    ):
+        raise ConfigurationError("invalid veranda expansion limits")
     if isinstance(config, WallExtensionConfig):
         room_types = [rule.room_type for rule in config.rules]
         if any(not isinstance(room_type, RoomType) for room_type in room_types):
@@ -80,6 +112,13 @@ def _validate_processor_config(config: object) -> None:
             raise ConfigurationError(
                 "wall-extension distances must be finite and positive"
             )
+        if any(not math.isfinite(rule.flexibility) or not 0 <= rule.flexibility <= 1 for rule in config.rules):
+            raise ConfigurationError("room flexibility must be between zero and one")
+        if any(not math.isfinite(value) or not 0 < value <= 1 for value in (
+            config.max_relative_area_growth, config.min_partial_wall_coverage,
+            config.max_central_depth_fraction,
+        )) or not math.isfinite(config.max_partial_depth_to_width) or config.max_partial_depth_to_width <= 0:
+            raise ConfigurationError("invalid extension shape limits")
         directions = [policy.direction for policy in config.exterior_steps]
         if len(set(directions)) != 4 or set(directions) != {
             "front",
@@ -101,7 +140,6 @@ def _validate_processor_config(config: object) -> None:
             ):
                 raise ConfigurationError("invalid exterior step policy")
         positive = (
-            config.max_recess_ratio,
             config.min_contact_length,
             config.min_residual_edge,
             config.min_extension_width,
@@ -110,12 +148,15 @@ def _validate_processor_config(config: object) -> None:
             config.hallway_min_extension_depth,
         )
         nonnegative = (
+            config.max_recess_ratio,
+            config.required_recess_ratio,
             config.min_pocket_area,
             config.max_area_excess,
             config.max_width_excess,
         )
         if (
             any(not math.isfinite(value) or value <= 0 for value in positive)
+            or type(config.repair_optional_recesses) is not bool
             or any(not math.isfinite(value) or value < 0 for value in nonnegative)
             or any(
                 type(value) is not int or value < 1
@@ -123,6 +164,8 @@ def _validate_processor_config(config: object) -> None:
                     config.max_recess_levels,
                     config.max_iterations,
                     config.max_candidate_evaluations,
+                    config.max_round_candidate_evaluations,
+                    config.max_extensions_per_room,
                 )
             )
         ):
@@ -138,39 +181,34 @@ def _validate_processor_config(config: object) -> None:
 
 def run_pipeline(
     request: PostProcessingRequest,
+    config: FloorPlanPostProcessingConfig,
     registry: ProcessorRegistry,
     *,
-    mode: ExecutionMode,
+    include_details: bool,
 ) -> tuple[PostProcessingResult, PostProcessingDetails | None]:
-    plan = request.floor_plan
-    collect_details = mode is ExecutionMode.DEBUG
+    # Process only feature-owned data. FloorPlan contains mutable collections and
+    # nested domain objects, so a shallow copy would still leak mutations.
+    plan = copy.deepcopy(request.floor_plan)
+    collect_details = include_details
     executions: list[ProcessorExecution] = []
-    try:
-        _preflight(request, registry)
-        validate_floor_plan(
-            plan,
-            tolerance=request.config.numeric.tolerance,
-            reject_openings=request.config.reject_existing_openings,
-        )
-    except Exception as exc:  # noqa: BLE001
-        code = exc.code if isinstance(exc, PostProcessingError) else "invalid_request"
-        failure = ProcessingFailure(code, str(exc))
-        return (
-            PostProcessingResult(PipelineStatus.FAILED, plan, failure),
-            PostProcessingDetails(()) if collect_details else None,
-        )
+    _preflight(config, registry)
+    validate_floor_plan(
+        plan,
+        tolerance=config.numeric.tolerance,
+        reject_openings=config.reject_existing_openings,
+    )
 
     context = PostProcessingContext(
-        mode=mode,
+        include_details=include_details,
         specification=request.specification,
         floor_boundary=plan.boundary,
-        numeric=request.config.numeric,
-        profile_name=request.config.name,
-        solver_config=request.solver_config,
+        numeric=config.numeric,
+        profile_name=config.name,
     )
     unsuccessful: set[str] = set()
+    grid_active = False
 
-    for use in request.config.processors:
+    for use in config.processors:
         processor = registry.resolve(use.processor_id)
         failed_dependencies = [
             item for item in processor.prerequisites if item in unsuccessful
@@ -226,6 +264,10 @@ def run_pipeline(
                     require_no_placeholders=use.processor_id
                     == "remove_placeholder_rooms",
                 )
+            if grid_active or use.processor_id == "grid_snap":
+                grid = (use.config.grid_size if isinstance(use.config, GridSnapConfig)
+                        and use.config.grid_size is not None else context.numeric.grid_size)
+                validate_grid_alignment(plan, grid_size=grid, tolerance=context.numeric.tolerance)
             if (
                 isinstance(use.config, GridSnapConfig)
                 and use.config.grid_size is not None
@@ -234,15 +276,25 @@ def run_pipeline(
                     context,
                     numeric=replace(context.numeric, grid_size=use.config.grid_size),
                 )
+            if use.processor_id == "grid_snap":
+                grid_active = True
             if collect_details:
                 assert started is not None
                 duration = (perf_counter() - started) * 1000
                 executions.append(
                     ProcessorExecution(
-                        use.processor_id, outcome.status, duration, outcome=outcome
+                        use.processor_id,
+                        outcome.status,
+                        duration,
+                        outcome=outcome,
+                        floor_plan_snapshot=(
+                            copy.deepcopy(plan)
+                            if outcome.status is ProcessorStatus.CHANGED
+                            else None
+                        ),
                     )
                 )
-        except Exception as exc:  # noqa: BLE001
+        except (ProcessorError, ValidationError) as exc:
             duration = 0.0
             if collect_details:
                 assert started is not None
@@ -250,24 +302,9 @@ def run_pipeline(
             try:
                 _restore(plan, snapshot)
             except RollbackError as rollback_exc:
-                failure = ProcessingFailure(
-                    rollback_exc.code, str(rollback_exc), use.processor_id
-                )
-                if collect_details:
-                    executions.append(
-                        ProcessorExecution(
-                            use.processor_id,
-                            ProcessorStatus.FAILED,
-                            duration,
-                            failure=failure,
-                        )
-                    )
-                return (
-                    PostProcessingResult(PipelineStatus.FAILED, plan, failure),
-                    PostProcessingDetails(tuple(executions))
-                    if collect_details
-                    else None,
-                )
+                raise ExecutionError(
+                    f"rollback failed after processor {use.processor_id}: {rollback_exc}"
+                ) from rollback_exc
             code = (
                 exc.code
                 if isinstance(exc, PostProcessingError)
@@ -292,8 +329,19 @@ def run_pipeline(
                     if collect_details
                     else None,
                 )
+        except Exception as exc:  # noqa: BLE001
+            try:
+                _restore(plan, snapshot)
+            except RollbackError as rollback_exc:
+                raise rollback_exc from exc
+            raise ExecutionError(
+                f"processor {use.processor_id} raised an unexpected error: {exc}"
+            ) from exc
 
     try:
+        if grid_active:
+            validate_grid_alignment(plan, grid_size=context.numeric.grid_size,
+                                    tolerance=context.numeric.tolerance)
         validate_floor_plan(
             plan,
             tolerance=context.numeric.tolerance,

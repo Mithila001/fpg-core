@@ -1,0 +1,122 @@
+[
+  {
+    "id": "repeat_108_s19_w1_baseline",
+    "snapshot": "inputs/108_snapshot.json",
+    "variant": "baseline",
+    "seed": 19,
+    "workers": 1,
+    "seconds": 30
+  },
+  {
+    "id": "dev_108_s19_w1_projection",
+    "snapshot": "inputs/108_snapshot.json",
+    "variant": "geometry:projection_compact_cached",
+    "seed": 19,
+    "workers": 1,
+    "seconds": 30
+  },
+  {
+    "id": "dev_108_s19_w1_capacity",
+    "snapshot": "inputs/108_snapshot.json",
+    "variant": "geometry:cumulative_redundancy",
+    "seed": 19,
+    "workers": 1,
+    "seconds": 30
+  },
+  {
+    "id": "dev_108_s19_w1_table",
+    "snapshot": "inputs/108_snapshot.json",
+    "variant": "hard:area_table",
+    "seed": 19,
+    "workers": 1,
+    "seconds": 30
+  },
+  {
+    "id": "dev_103_s42_w1_projection",
+    "snapshot": "inputs/103_snapshot.json",
+    "variant": "geometry:projection_compact_cached",
+    "seed": 42,
+    "workers": 1,
+    "seconds": 30
+  },
+  {
+    "id": "dev_103_s42_w1_capacity",
+    "snapshot": "inputs/103_snapshot.json",
+    "variant": "geometry:cumulative_redundancy",
+    "seed": 42,
+    "workers": 1,
+    "seconds": 30
+  },
+  {
+    "id": "dev_103_s42_w1_table",
+    "snapshot": "inputs/103_snapshot.json",
+    "variant": "hard:area_table",
+    "seed": 42,
+    "workers": 1,
+    "seconds": 30
+  },
+  {
+    "id": "dev_108_s19_w1_ratio_product",
+    "snapshot": "inputs/108_snapshot.json",
+    "variant": "soft:ceil_product",
+    "seed": 19,
+    "workers": 1,
+    "seconds": 30
+  },
+  {
+    "id": "dev_103_s42_w1_ratio_product",
+    "snapshot": "inputs/103_snapshot.json",
+    "variant": "soft:ceil_product",
+    "seed": 42,
+    "workers": 1,
+    "seconds": 30
+  },
+  {
+    "id": "confirm_average_s73_w1_baseline",
+    "snapshot": "inputs/average_snapshot.json",
+    "variant": "baseline",
+    "seed": 73,
+    "workers": 1,
+    "seconds": 30
+  },
+  {
+    "id": "confirm_no_veranda_s73_w1_baseline",
+    "snapshot": "inputs/no_veranda_snapshot.json",
+    "variant": "baseline",
+    "seed": 73,
+    "workers": 1,
+    "seconds": 30
+  },
+  {
+    "id": "dev_103_s42_w1_route_ratio",
+    "snapshot": "inputs/103_snapshot.json",
+    "variant": "hard:route_hull+soft:ceil_both",
+    "seed": 42,
+    "workers": 1,
+    "seconds": 30
+  },
+  {
+    "id": "dev_103_s42_w1_compact",
+    "snapshot": "inputs/103_snapshot.json",
+    "variant": "hard:route_hull+soft:ceil_both+geometry:exposure_witness+geometry:comparison_cache+geometry:projection_compact_cached",
+    "seed": 42,
+    "workers": 1,
+    "seconds": 30
+  },
+  {
+    "id": "dev_108_s19_w1_route_ratio",
+    "snapshot": "inputs/108_snapshot.json",
+    "variant": "hard:route_hull+soft:ceil_both",
+    "seed": 19,
+    "workers": 1,
+    "seconds": 30
+  },
+  {
+    "id": "dev_108_s19_w1_compact",
+    "snapshot": "inputs/108_snapshot.json",
+    "variant": "hard:route_hull+soft:ceil_both+geometry:exposure_witness+geometry:comparison_cache+geometry:projection_compact_cached",
+    "seed": 19,
+    "workers": 1,
+    "seconds": 30
+  }
+]

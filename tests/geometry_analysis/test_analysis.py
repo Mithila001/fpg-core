@@ -72,3 +72,44 @@ def test_exterior_profile_exposure_and_shape_measurements() -> None:
 
     shape = measure_room_shape(footprint)
     assert (shape.width, shape.height, shape.concave_corners) == (10, 10, 1)
+
+
+def test_opposite_exterior_profiles_share_probes_without_changing_profiles(monkeypatch):
+    from shapely.geometry import GeometryCollection
+    from shapely.geometry.base import BaseGeometry
+    from shapely.ops import unary_union
+
+    from fpg_core.geometry_analysis import exterior_profiles
+
+    footprints = (
+        Polygon(((0, 0), (10, 0), (10, 10), (6, 10), (6, 7), (0, 7))),
+        box(0, 0, 20, 20).difference(box(8, 8, 12, 12)),
+        unary_union([box(0, 0, 10, 10), box(12, 4, 16, 14)]),
+        GeometryCollection(),
+    )
+    directions = ("back", "left", "front", "right")
+    intersection = BaseGeometry.intersection
+    calls = []
+
+    def counted(self, other, *args, **kwargs):
+        calls.append(self)
+        return intersection(self, other, *args, **kwargs)
+
+    monkeypatch.setattr(BaseGeometry, "intersection", counted)
+    for footprint in footprints:
+        calls.clear()
+        separate = {d: exterior_profile(footprint, d) for d in directions}
+        separate_count = sum(shape is footprint for shape in calls)
+        calls.clear()
+        combined = exterior_profiles(footprint, directions)
+        combined_count = sum(shape is footprint for shape in calls)
+        assert combined == separate
+        assert tuple(combined) == directions
+        assert 2 * combined_count == separate_count
+        if not footprint.is_empty:
+            assert combined_count > 0
+        # Step clustering uses object identity for adjacent wall segments.
+        for profile in combined.values():
+            assert all(any(step.before is s for s in profile.segments)
+                       and any(step.after is s for s in profile.segments)
+                       for step in profile.steps)

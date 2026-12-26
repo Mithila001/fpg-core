@@ -14,7 +14,6 @@ from .context import NormalizedRequest, PreparedReferenceData, PreprocessingCont
 from .contracts import (
     FloorLimits,
     PreparedGenerationInput,
-    PreprocessingInput,
     PreprocessingRequest,
     RequestedRoom,
 )
@@ -75,12 +74,11 @@ def _validate_attached_bathroom_count(
         )
 
 
-def validate_input(value: PreprocessingInput) -> None:
-    if not isinstance(value, PreprocessingInput):
-        raise InputValidationError("input must be a PreprocessingInput")
-    request = value.request
+def validate_input(request: PreprocessingRequest, config: PreprocessingPolicy) -> None:
     if not isinstance(request, PreprocessingRequest):
         raise InputValidationError("request must be a PreprocessingRequest")
+    if not isinstance(config, PreprocessingPolicy):
+        raise ReferenceDataError("config must be a PreprocessingConfig")
     if not isinstance(request.floor_limits, FloorLimits):
         raise InputValidationError("floor_limits must be a FloorLimits")
     _finite_number(request.floor_limits.max_width, "max_width", positive=True)
@@ -93,7 +91,7 @@ def validate_input(value: PreprocessingInput) -> None:
             raise InputValidationError(f"rooms[{index}] must be a RequestedRoom")
         if room.id is not None and not isinstance(room.id, str):
             raise InputValidationError(f"rooms[{index}].id must be a string or None")
-        if room.room_type not in value.config.allowed_client_room_types:
+        if room.room_type not in config.allowed_client_room_types:
             raise InputValidationError(
                 f"rooms[{index}].room_type cannot be supplied by the client",
                 code=PreprocessingErrorCode.FORBIDDEN_ROOM_TYPE,
@@ -111,7 +109,7 @@ def validate_input(value: PreprocessingInput) -> None:
             "maximum": requirement.maximum,
             "actual": counts[requirement.room_type],
         }
-        for requirement in value.config.client_room_count_rules
+        for requirement in config.client_room_count_rules
         if not requirement.minimum
         <= counts[requirement.room_type]
         <= requirement.maximum
@@ -123,14 +121,12 @@ def validate_input(value: PreprocessingInput) -> None:
             details={"room_counts": invalid_counts},
         )
 
-    if not isinstance(value.config, PreprocessingPolicy):
-        raise InputValidationError("config must be a PreprocessingConfig")
-    for index, size_item in enumerate(value.reference_data.room_sizes):
+    for index, size_item in enumerate(config.room_sizes):
         if not isinstance(size_item, RoomSizeReference):
             raise InputValidationError(
                 f"room_sizes[{index}] must be a RoomSizeReference"
             )
-    for index, relation_item in enumerate(value.reference_data.room_relations):
+    for index, relation_item in enumerate(config.room_relations):
         if not isinstance(relation_item, RoomRelationReference):
             raise InputValidationError(
                 f"room_relations[{index}] must be a RoomRelationReference"
@@ -139,8 +135,8 @@ def validate_input(value: PreprocessingInput) -> None:
             raise InputValidationError(
                 f"room_relations[{index}].required must be a boolean"
             )
-    validate_policy(value.policy)
-    _validate_attached_bathroom_count(request, value.policy)
+    validate_policy(config)
+    _validate_attached_bathroom_count(request, config)
 
 
 def validate_policy(policy: PreprocessingPolicy) -> None:
@@ -161,6 +157,10 @@ def validate_policy(policy: PreprocessingPolicy) -> None:
     _finite_number(policy.floor_area_buffer, "floor_area_buffer")
     if policy.floor_area_buffer < 0:
         raise InputValidationError("floor_area_buffer cannot be negative")
+    if policy.required_area_buffer is not None:
+        _finite_number(policy.required_area_buffer, "required_area_buffer")
+        if policy.required_area_buffer < 0:
+            raise InputValidationError("required_area_buffer cannot be negative")
     _finite_number(policy.hallway_area_buffer, "hallway_area_buffer", positive=True)
     _positive_integer(
         policy.max_hallway_room_count,

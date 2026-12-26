@@ -1,0 +1,23 @@
+{
+  "purpose": "Bounded follow-up of the exact room-area table candidate, which improved both development final objectives but increased RSS. Determine whether improvement persists at seed101 before dismissing or recommending it.",
+  "selection": "Adaptive follow-up after mixed results from the three declared confirmation candidates; not a preregistered independent confirmation.",
+  "cases": [
+    {
+      "id": "additional_103_s101_w1_area_table",
+      "snapshot": "inputs/103_snapshot.json",
+      "variant": "hard:area_table",
+      "seed": 101,
+      "workers": 1,
+      "seconds": 30
+    },
+    {
+      "id": "additional_108_s101_w1_area_table",
+      "snapshot": "inputs/108_snapshot.json",
+      "variant": "hard:area_table",
+      "seed": 101,
+      "workers": 1,
+      "seconds": 30
+    }
+  ],
+  "stop": "Two attempts only; report both outcomes and memory, no universal promotion from these two cases."
+}

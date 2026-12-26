@@ -25,6 +25,7 @@ From the repository root:
 ```bash
 python tools/check_docs.py
 python tools/generate_public_api_manifest.py --check
+python tools/generate_configuration_reference.py --check
 python -m pytest
 python -m ruff check src tests tools
 python -m mypy src/fpg_core
@@ -53,31 +54,17 @@ From `fpg-lab/`, with its interpreter:
 ```bash
 python -m scripts.verify_fpg_core
 python -m pytest
-python -m ruff check fpg_lab scripts tests
-python -m mypy fpg_lab scripts
+python -m fpg_lab workspace v1 test
+python -m fpg_lab workspace v2 test
+python -m ruff check --select F821,F822,F823 src/fpg_lab scripts tests workspaces --exclude core --exclude docs
 ```
 
-The verifier checks the local Core origin, public imports, seed schema, and all P01
-configuration mappings without running solver experiments. The existing suite
-checks orchestration with real preprocessing/search and deterministic substitutes
-for costly stages; it covers branch failures, debug retention, input validation,
-shutdown, recovery, and snapshots. Use targeted test selection for narrow changes.
+The verifier checks both workspace Core paths, public imports and relevant
+configuration mappings without executing an experiment. Use focused tests
+for behavior changes and the relevant [Lab guide](../../fpg-lab/docs/EXPERIMENTS.md)
+when a manual run is in scope. Keep manual outputs under Lab's data directory
+or in an explicit temporary location.
 
-## Manual experiments
-
-Use [Lab's run instructions](../../fpg-lab/README.md) and the
-[P01 family guide](../../fpg-lab/docs/experiments/p01.md). Old root experiment
-runners/viewers are retired. Core-only usage examples remain in the public docs;
-Core integration tests remain independent of Lab.
-
-Run headless experiments against an isolated database. Use explicit small trial
-counts and timeouts for smoke checks. P01C candidate completion does not imply its
-floor-plan branches succeeded. Inspect nested run statuses and errors. Actual
-research runs are not part of default CI.
-
-Automatic CI runs for pull requests targeting `main`, including updates to an open
-pull request; ordinary branch pushes do not trigger it. CI checks Core independently.
-The Lab workflow runs cheap verification on relevant
-Core/Lab changes, runs Lab's suite for Lab changes, and supports manually requesting
-that suite for Core integration changes. Report checks actually run, failures, and
-environment limitations; never claim success for unavailable tooling.
+Core CI runs independently. The Lab verifier, undefined-name lint, and workspace
+tests remain available as local checks; this repository does not run them
+automatically in GitHub Actions.

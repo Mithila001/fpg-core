@@ -13,7 +13,7 @@ Read the [maintenance policy](../../../docs/development/documentation-maintenanc
 and only the affected documents in the [Core map](../../../docs/README.md) or
 [Lab catalogue](../../../fpg-lab/docs/EXPERIMENTS.md). Verify claims against current exports,
 inputs/configuration, validation, execution paths and relevant tests. For Lab decisions and terms, consult its
-[architecture](../../../fpg-lab/docs/ARCHITECTURE.md) and [glossary](../../../fpg-lab/GLOSSARY.md).
+[development guide](../../../fpg-lab/docs/DEVELOPMENT.md) and [glossary](../../../fpg-lab/GLOSSARY.md).
 
 Update the authoritative home of each changed fact: shared Core contracts in the
 reference, feature contracts in consumer feature docs, rationale in internal notes,

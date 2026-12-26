@@ -1,31 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-fresh="No"
-
-while [[ $# -gt 0 ]]; do
-    case "$1" in
-        --fresh)
-            fresh="${2:?--fresh requires Yes or No}"
-            shift 2
-            ;;
-        *)
-            echo "Unknown option: $1" >&2
-            echo "Usage: bash scripts/setup_ubuntu.sh [--fresh Yes|No]" >&2
-            exit 2
-            ;;
-    esac
-done
-
-case "${fresh,,}" in
-    yes) fresh="Yes" ;;
-    no) fresh="No" ;;
-    *)
-        echo "--fresh must be Yes or No" >&2
-        exit 2
-        ;;
-esac
-
 repository_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repository_root"
 
@@ -46,22 +21,11 @@ if [[ ! -f "$resolved_core_path/pyproject.toml" ]]; then
     exit 1
 fi
 
-.venv/bin/python -m pip install --upgrade pip
-.venv/bin/python -m pip install -e "$resolved_core_path" -e ".[dev]"
-
-if [[ ! -f .env ]]; then
-    cp .env.example .env
-fi
+.venv/bin/python -m pip install -e "$resolved_core_path" -e ".[ui,trials,dev]"
 
 .venv/bin/python -m scripts.verify_fpg_core
-if [[ "$fresh" == "Yes" ]]; then
-    .venv/bin/python -m scripts.lab_db reset --scope all --yes
-else
-    .venv/bin/python -m scripts.lab_db migrate --json
-    .venv/bin/python -m scripts.lab_db seed --json
-fi
 
 echo
-echo "FPG Lab initialization completed."
+echo "FPG Lab and workspace Core checks completed."
 echo "Start the Lab with:"
-echo ".venv/bin/python run_lab.py"
+echo ".venv/bin/python -m fpg_lab"

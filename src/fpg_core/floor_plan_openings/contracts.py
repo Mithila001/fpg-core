@@ -6,16 +6,13 @@ from enum import Enum
 from typing import TypeAlias
 
 from ..domain import FeatureExecution, FloorPlan
-from .config import FloorPlanOpeningsConfig
 
 
 class OpeningGenerationStatus(str, Enum):
     OPTIMAL = "optimal"
     FEASIBLE = "feasible"
     INFEASIBLE = "infeasible"
-    MODEL_INVALID = "model_invalid"
     UNKNOWN = "unknown"
-    INVALID_INPUT = "invalid_input"
 
     @property
     def has_solution(self) -> bool:
@@ -54,7 +51,6 @@ class OpeningDiagnostics:
 @dataclass(frozen=True, slots=True)
 class OpeningGenerationRequest:
     floor_plan: FloorPlan
-    config: FloorPlanOpeningsConfig
 
 
 @dataclass(frozen=True, slots=True)
