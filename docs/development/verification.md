@@ -65,6 +65,6 @@ for behavior changes and the relevant [Lab guide](../../fpg-lab/docs/EXPERIMENTS
 when a manual run is in scope. Keep manual outputs under Lab's data directory
 or in an explicit temporary location.
 
-Core CI runs independently. Lab CI verifies Core integration and checks for
-undefined names on relevant Core and Lab changes. It runs active Lab tests
-for Lab changes or on manual request.
+Core CI runs independently. The Lab verifier, undefined-name lint, and workspace
+tests remain available as local checks; this repository does not run them
+automatically in GitHub Actions.

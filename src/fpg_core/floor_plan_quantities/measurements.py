@@ -9,7 +9,7 @@ from shapely.geometry import Polygon, box
 from shapely.geometry.base import BaseGeometry
 from shapely.ops import unary_union
 
-from ..domain import FloorPlan, OpeningPurpose, OpeningType, RoomType, WallOrientation
+from ..domain import FloorPlan, OpeningPurpose, OpeningType, RoomId, RoomType, WallOrientation
 from .config import FloorPlanQuantitiesConfig
 from .contracts import (
     ArchitecturalMeasurements,
@@ -93,7 +93,7 @@ def _schedule(
     geometry: PhysicalFloorPlanGeometry, room_types: dict
 ) -> tuple[tuple[OpeningScheduleEntry, ...], tuple[OpeningScheduleGroup, ...]]:
     entries = []
-    counts = defaultdict(int)
+    counts: dict[tuple[OpeningCategory, float, float, float | None], int] = defaultdict(int)
     for item in geometry.openings:
         opening = item.opening
         width = item.width / PROJECT_UNITS_PER_METRE
@@ -141,7 +141,7 @@ def _surface_for_face(geometry, face, bottom: float, top: float) -> WallFaceMeas
         if intervals and top > bottom
         else box(0, 0, 0, 0)
     )
-    openings = []
+    openings: list[BaseGeometry] = []
     for item in geometry.openings:
         if face.id not in item.face_ids:
             continue
@@ -199,7 +199,7 @@ def measure_wall_surfaces(
     deduction = sum(face.opening_deduction_m2 for face in faces)
     if exposure != "interior" or room_types is None:
         return WallSurfaceMeasurements(gross, deduction, gross - deduction, faces)
-    by_room_raw = defaultdict(lambda: [0.0, 0.0])
+    by_room_raw: dict[RoomId, list[float]] = defaultdict(lambda: [0.0, 0.0])
     for face in faces:
         if face.room_id is not None:
             by_room_raw[face.room_id][0] += face.gross_area_m2
@@ -210,7 +210,7 @@ def measure_wall_surfaces(
         )
         for room_id, values in sorted(by_room_raw.items(), key=lambda item: str(item[0]))
     )
-    by_type_raw = defaultdict(lambda: [0.0, 0.0])
+    by_type_raw: dict[RoomType, list[float]] = defaultdict(lambda: [0.0, 0.0])
     for item in by_room:
         by_type_raw[item.room_type][0] += item.gross_area_m2
         by_type_raw[item.room_type][1] += item.opening_deduction_m2
@@ -313,7 +313,7 @@ def measure_architecture(
         )
         for room in floor_plan.rooms
     )
-    by_type_raw = defaultdict(float)
+    by_type_raw: dict[RoomType, float] = defaultdict(float)
     for room in room_areas:
         by_type_raw[room.room_type] += room.net_area_m2
     floor_areas = FloorAreaMeasurements(

@@ -16,6 +16,7 @@ from shapely.ops import unary_union
 
 from ...domain import RoomType
 from ...geometry_analysis import detect_recesses, exterior_profile, polygons
+from ...geometry_analysis.exterior_profile import ExteriorWallStep
 from ..context import ScoringContext
 from ..exceptions import ScoringConfigurationError
 from ..types import (
@@ -167,7 +168,7 @@ class ExteriorShapeQualityEvaluator(FloorPlanEvaluator):
         local_excess = 0
         seen_steps: set[tuple[tuple[float, float], ...]] = set()
         for direction in ("front", "back", "left", "right"):
-            group = []
+            group: list[ExteriorWallStep] = []
             groups = []
             for step in exterior_profile(footprint, direction).steps:
                 if step.depth < cfg.significant_step:
@@ -434,8 +435,8 @@ def _hallway_utilization(context: ScoringContext, traffic_routes: list[dict]) ->
              "traffic_trip_count": used[room.room_id]["traffic"],
              "privacy_trip_count": used[room.room_id]["privacy"]}
             for room in hallways]
-    area = sum(row["area"] for row in rows)
-    utilized = sum(row["area"] for row in rows if row["used"])
+    area = sum(room.area for room in hallways)
+    utilized = sum(room.area for room in hallways if any(used[room.room_id].values()))
     return clamp_score(100 * utilized / area), rows
 
 
@@ -517,7 +518,7 @@ class ArchitecturalTrafficEvaluator(FloorPlanEvaluator):
                    ScoreMetric("unreachable_trips", sum(r["distance"] is None for r in routes)),
                    ScoreMetric("private_transit_trips", crossings),
                    ScoreMetric("maximum_private_transit_ratio", maximum_private_ratio)]
-        components = []
+        components: list[tuple[str, float, float]] = []
         if base.score is not None:
             scores = {metric.name: metric.value for metric in base.metrics}
             scale = max(cfg.routes.distance_weight, cfg.routes.detour_weight)
@@ -619,7 +620,7 @@ class LivingSpaceQualityEvaluator(FloorPlanEvaluator):
                    ScoreMetric("effective_maximum_share", preferred_high),
                    ScoreMetric("living_balance_score", score)]
         components = [("Living room balance", score, cfg.living_balance_weight)]
-        payload = {"area": area, "residential_area": total, "share": ratio}
+        payload: dict[str, object] = {"area": area, "residential_area": total, "share": ratio}
         hallways = [room for room in residential if room.room_type is RoomType.HALLWAY]
         if hallways and cfg.hallway_balance_weight > 0:
             hallway_area = sum(room.area for room in hallways)

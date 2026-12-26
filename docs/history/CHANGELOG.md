@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Remove the automatic Lab integration workflow. Lab verification and workspace
+  tests remain available as local checks; Core CI is unchanged.
 - Add complete effective Core configuration snapshots with typed aggregate
   reconstruction; restore the research document's floor-traffic and private-zone
   scoring enable states, and reject unsafe generic configuration coercions.

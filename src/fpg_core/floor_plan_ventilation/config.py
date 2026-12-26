@@ -161,8 +161,11 @@ class VentilationConfig:
             raise ValueError("discharge coefficients must be unique and in (0, 1]")
 
     def availability_factor(self, category: OpeningCategory) -> float:
-        index = 1 if self.scenario is VentilationScenario.NORMAL_USE else 2
-        return next(values[index] for values in self.availability if values[0] is category)
+        return next(
+            normal_use if self.scenario is VentilationScenario.NORMAL_USE else open_house
+            for kind, normal_use, open_house in self.availability
+            if kind is category
+        )
 
     def discharge_coefficient(self, category: OpeningCategory) -> float:
         return dict(self.discharge_coefficients)[category]

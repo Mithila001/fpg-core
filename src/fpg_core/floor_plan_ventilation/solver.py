@@ -172,9 +172,9 @@ def _residual_and_jacobian(
     regularization_pa: float,
 ) -> tuple[np.ndarray, np.ndarray, dict[str, float], np.ndarray]:
     count = len(unknown_indexes)
-    residual = np.zeros(count, dtype=float)
-    jacobian = np.zeros((count, count), dtype=float)
-    incident_flow = np.zeros(count, dtype=float)
+    residual: np.ndarray = np.zeros(count, dtype=float)
+    jacobian: np.ndarray = np.zeros((count, count), dtype=float)
+    incident_flow: np.ndarray = np.zeros(count, dtype=float)
     flows: dict[str, float] = {}
     for connection in component_connections:
         start_pressure = (
@@ -222,7 +222,7 @@ def _solve_component(
     external_values = [boundary_pressures[node_id] for node_id in component if node_id in boundary_pressures]
     fixed_pressures = {node_id: boundary_pressures[node_id] for node_id in component if node_id in boundary_pressures}
     lower, upper = min(external_values), max(external_values)
-    pressures = np.full(len(internal_ids), sum(external_values) / len(external_values), dtype=float)
+    pressures: np.ndarray = np.full(len(internal_ids), sum(external_values) / len(external_values), dtype=float)
     iterations = 0
     conservation_limit = PhysicalMetricsConfig().conservation_residual_tolerance_m3_s
 

@@ -136,7 +136,7 @@ def _hallway_sections(
         else:
             a, b, c, _ = merged[prior]
             merged[prior] = (a, b, c, y2)
-    sections = []
+    sections: list[HallwaySection] = []
     covered = []
     for bounds in merged:
         x1, y1, x2, y2 = bounds
@@ -164,6 +164,8 @@ def _hallway_sections(
 
 
 def _side_direction(side: WallSide | None) -> WindDirection | None:
+    if side is None:
+        return None
     return {
         WallSide.SOUTH: WindDirection.FRONT,
         WallSide.NORTH: WindDirection.BACK,
@@ -378,8 +380,8 @@ def prepare_airflow_network(
         wall = min(front_walls, key=lambda item: (item.fixed_coordinate, item.start, item.id))
         width_m = wall.length / wall_scale / scale
         y = wall.fixed_coordinate / wall_scale
-        first, second = wall.start / wall_scale, wall.end / wall_scale
-        geometry = (Point(first, y), Point(second, y))
+        start_x, end_x = wall.start / wall_scale, wall.end / wall_scale
+        geometry = (Point(start_x, y), Point(end_x, y))
         external_id = f"exterior:garage:{garage.id}:front"
         nodes.append(AirflowNode(external_id, NodeKind.EXTERIOR, None, None, None, None, None))
         area = width_m * config.open_garage_entrance_height_m

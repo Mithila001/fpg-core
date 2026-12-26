@@ -37,7 +37,7 @@ def _reachable_from_outdoors(
     nodes, airflows: tuple[DirectedAirflow, ...]
 ) -> set[str]:
     outgoing: dict[str, list[str]] = defaultdict(list)
-    queue = deque()
+    queue: deque[str] = deque()
     reached: set[str] = set()
     for flow in airflows:
         if nodes[flow.source_node_id].kind is NodeKind.EXTERIOR:
@@ -123,8 +123,8 @@ def _source_mixing(
         }
         unknown = [node_id for node_id in component if node_id not in sources]
         unknown_index = {node_id: index for index, node_id in enumerate(unknown)}
-        matrix = np.zeros((len(unknown), len(unknown)), dtype=float)
-        rhs = np.zeros(len(unknown), dtype=float)
+        matrix: np.ndarray = np.zeros((len(unknown), len(unknown)), dtype=float)
+        rhs: np.ndarray = np.zeros(len(unknown), dtype=float)
         for node_id, row in unknown_index.items():
             matrix[row, row] = sum(flow.airflow_m3_s for flow in incoming[node_id])
             for flow in incoming[node_id]:
@@ -293,18 +293,18 @@ def calculate_physical_metrics(
         node_id: {key: 0.0 for key in ("incoming", "outgoing", "outdoor", "enclosed", "exterior_out")}
         for node_id in enclosed_ids
     }
-    for flow in airflows:
-        source_is_exterior = nodes[flow.source_node_id].kind is NodeKind.EXTERIOR
-        target_is_exterior = nodes[flow.target_node_id].kind is NodeKind.EXTERIOR
-        if flow.target_node_id in enclosed_ids:
-            target = stats[flow.target_node_id]
-            target["incoming"] += flow.airflow_m3_s
-            target["outdoor" if source_is_exterior else "enclosed"] += flow.airflow_m3_s
-        if flow.source_node_id in enclosed_ids:
-            source = stats[flow.source_node_id]
-            source["outgoing"] += flow.airflow_m3_s
+    for directed_flow in airflows:
+        source_is_exterior = nodes[directed_flow.source_node_id].kind is NodeKind.EXTERIOR
+        target_is_exterior = nodes[directed_flow.target_node_id].kind is NodeKind.EXTERIOR
+        if directed_flow.target_node_id in enclosed_ids:
+            target_metrics = stats[directed_flow.target_node_id]
+            target_metrics["incoming"] += directed_flow.airflow_m3_s
+            target_metrics["outdoor" if source_is_exterior else "enclosed"] += directed_flow.airflow_m3_s
+        if directed_flow.source_node_id in enclosed_ids:
+            source_metrics = stats[directed_flow.source_node_id]
+            source_metrics["outgoing"] += directed_flow.airflow_m3_s
             if target_is_exterior:
-                source["exterior_out"] += flow.airflow_m3_s
+                source_metrics["exterior_out"] += directed_flow.airflow_m3_s
 
     for node_id in enclosed_ids:
         volume = nodes[node_id].volume_m3
@@ -323,16 +323,16 @@ def calculate_physical_metrics(
             node_id: {key: 0.0 for key in stats[node_id]}
             for node_id in stats
         }
-        for flow in airflows:
-            source_is_exterior = nodes[flow.source_node_id].kind is NodeKind.EXTERIOR
-            target_is_exterior = nodes[flow.target_node_id].kind is NodeKind.EXTERIOR
-            if flow.target_node_id in enclosed_ids:
-                stats[flow.target_node_id]["incoming"] += flow.airflow_m3_s
-                stats[flow.target_node_id]["outdoor" if source_is_exterior else "enclosed"] += flow.airflow_m3_s
-            if flow.source_node_id in enclosed_ids:
-                stats[flow.source_node_id]["outgoing"] += flow.airflow_m3_s
+        for directed_flow in airflows:
+            source_is_exterior = nodes[directed_flow.source_node_id].kind is NodeKind.EXTERIOR
+            target_is_exterior = nodes[directed_flow.target_node_id].kind is NodeKind.EXTERIOR
+            if directed_flow.target_node_id in enclosed_ids:
+                stats[directed_flow.target_node_id]["incoming"] += directed_flow.airflow_m3_s
+                stats[directed_flow.target_node_id]["outdoor" if source_is_exterior else "enclosed"] += directed_flow.airflow_m3_s
+            if directed_flow.source_node_id in enclosed_ids:
+                stats[directed_flow.source_node_id]["outgoing"] += directed_flow.airflow_m3_s
                 if target_is_exterior:
-                    stats[flow.source_node_id]["exterior_out"] += flow.airflow_m3_s
+                    stats[directed_flow.source_node_id]["exterior_out"] += directed_flow.airflow_m3_s
 
     reachable = _reachable_from_outdoors(nodes, airflows) - failed_nodes
     ages: dict[str, float] = {}
@@ -347,13 +347,13 @@ def calculate_physical_metrics(
             ))
             continue
         index = {node_id: i for i, node_id in enumerate(component)}
-        matrix = np.zeros((len(component), len(component)), dtype=float)
+        matrix: np.ndarray = np.zeros((len(component), len(component)), dtype=float)
         rhs = np.asarray([nodes[node_id].volume_m3 for node_id in component], dtype=float)
         for node_id, row in index.items():
             matrix[row, row] = stats[node_id]["outgoing"]
-        for flow in airflows:
-            if flow.target_node_id in index and flow.source_node_id in index:
-                matrix[index[flow.target_node_id], index[flow.source_node_id]] -= flow.airflow_m3_s
+        for directed_flow in airflows:
+            if directed_flow.target_node_id in index and directed_flow.source_node_id in index:
+                matrix[index[directed_flow.target_node_id], index[directed_flow.source_node_id]] -= directed_flow.airflow_m3_s
         try:
             age_values = np.linalg.solve(matrix, rhs)
             if not np.all(np.isfinite(age_values)) or np.any(age_values < -1e-9):
@@ -522,15 +522,15 @@ def calculate_physical_metrics(
             age_status = MetricAvailability.AVAILABLE if age_ach is not None else MetricAvailability.FAILED
 
         incoming_contributions = []
-        for flow in boundary_in:
-            if nodes[flow.source_node_id].kind is NodeKind.EXTERIOR:
+        for directed_flow in boundary_in:
+            if nodes[directed_flow.source_node_id].kind is NodeKind.EXTERIOR:
                 fractions = tuple((category, 0.0) for category in _SOURCE_TYPES)
             else:
-                fractions = node_metric_by_id[flow.source_node_id].outgoing_source_fractions
-            incoming_contributions.append((flow.airflow_m3_s, fractions))
+                fractions = node_metric_by_id[directed_flow.source_node_id].outgoing_source_fractions
+            incoming_contributions.append((directed_flow.airflow_m3_s, fractions))
         outgoing_contributions = [
-            (flow.airflow_m3_s, node_metric_by_id[flow.source_node_id].outgoing_source_fractions)
-            for flow in boundary_out
+            (directed_flow.airflow_m3_s, node_metric_by_id[directed_flow.source_node_id].outgoing_source_fractions)
+            for directed_flow in boundary_out
         ]
         source_failed_member = any(member.source_status is MetricAvailability.FAILED for member in members)
         if flow_failed or source_failed_member:

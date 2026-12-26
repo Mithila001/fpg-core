@@ -124,7 +124,7 @@ def _room_aggregates(
         direction_tuple = tuple(directional)
         summaries = []
         for metric_name in _ROOM_METRICS:
-            values = []
+            values: list[tuple[WindDirection, float, float | None, bool]] = []
             for item in direction_tuple:
                 value = getattr(item.metrics, metric_name) if item.metrics is not None else None
                 unbounded = (metric_name == "mean_air_age_s" and item.metrics is not None
@@ -136,15 +136,15 @@ def _room_aggregates(
 
         source_summaries = []
         for source_type in _SOURCE_TYPES:
-            values = []
+            source_values: list[tuple[WindDirection, float, float | None]] = []
             for item in direction_tuple:
                 fraction = None
                 if item.metrics is not None:
                     fraction = dict(item.metrics.incoming_source_fractions).get(source_type)
                 if fraction is not None and not isfinite(fraction):
                     fraction = None
-                values.append((item.wind_direction, item.weight, fraction))
-            defined = tuple((direction, weight, value) for direction, weight, value in values if value is not None)
+                source_values.append((item.wind_direction, item.weight, fraction))
+            defined = tuple((direction, weight, value) for direction, weight, value in source_values if value is not None)
             coverage = sum(weight for _, weight, _ in defined)
             weighted_mean = (
                 sum(weight * value for _, weight, value in defined) / coverage
@@ -351,7 +351,7 @@ def analyze_prepared_airflow_network(
                 room.room_id,
                 room.section_node_ids,
             ))
-    result = NaturalVentilationAnalysis(
+    analysis_result = NaturalVentilationAnalysis(
         status=status,
         scenario=effective_config.scenario,
         ventilation_config=effective_config,
@@ -367,7 +367,7 @@ def analyze_prepared_airflow_network(
         total_duration_s=perf_counter() - started,
     )
     return FeatureExecution(
-        result=result,
+        result=analysis_result,
         details=None,
         metadata=ExecutionMetadata(include_details, perf_counter() - started),
     )

@@ -293,7 +293,8 @@ class RequiredRoomAccessConstraint:
                 continue
 
             if item.wall.kind is WallKind.SHARED and len(item.wall.room_ids) == 2:
-                pair = tuple(sorted(item.wall.room_ids, key=str))
+                first, second = sorted(item.wall.room_ids, key=str)
+                pair = (first, second)
                 edges.setdefault(pair, []).append(item.selected)
 
             if item.demand.purpose is OpeningPurpose.MAIN_ENTRANCE:

@@ -15,6 +15,7 @@ from ..domain import (
     FloorPlan,
     OpeningPurpose,
     OpeningType,
+    RoomId,
     RoomType,
     WallKind,
     WallOrientation,
@@ -108,8 +109,8 @@ def derive_physical_geometry(
 
     wall_faces: list[WallFace] = []
     opening_faces: dict[str, tuple[str, ...]] = {}
-    interior_faces_claimed = {}
-    exterior_faces_claimed = []
+    interior_faces_claimed: dict[RoomId, list[BaseGeometry]] = {}
+    exterior_faces_claimed: list[BaseGeometry] = []
     for wall_index, wall in enumerate(walls):
         room_ids = wall.room_ids
         face_ids = []

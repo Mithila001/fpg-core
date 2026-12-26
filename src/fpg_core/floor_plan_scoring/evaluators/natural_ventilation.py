@@ -478,7 +478,7 @@ def score_natural_ventilation_analysis(
             "No floor-plan rooms are eligible for direct ventilation scoring.",
             FindingSeverity.INFO,
         ))
-        status = VentilationEvaluationStatus.NOT_APPLICABLE
+        evaluation_status = VentilationEvaluationStatus.NOT_APPLICABLE
         room_mean = weakest_score = overall_score = None
         weakest_id = None
     else:
@@ -498,12 +498,12 @@ def score_natural_ventilation_analysis(
                     config.weighted_room_mean_weight * room_mean
                     + config.weakest_room_weight * weakest_score
                 )
-        status = (
+        evaluation_status = (
             VentilationEvaluationStatus.COMPLETED
             if overall_score is not None and required_metrics_available
             else VentilationEvaluationStatus.INCOMPLETE
         )
-        if status is VentilationEvaluationStatus.INCOMPLETE:
+        if evaluation_status is VentilationEvaluationStatus.INCOMPLETE:
             findings.append(ScoreFinding(
                 "VENTILATION_EVALUATION_INCOMPLETE",
                 "One or more required wind-direction or room age-based ACH results are unavailable; no overall ventilation score is reported.",
@@ -512,7 +512,7 @@ def score_natural_ventilation_analysis(
                       if item.status.value != "complete"),
             ))
     return NaturalVentilationEvaluation(
-        status, overall_score, room_mean, weakest_score, weakest_id, len(eligible_rooms),
+        evaluation_status, overall_score, room_mean, weakest_score, weakest_id, len(eligible_rooms),
         tuple(room_results), analysis, config, tuple(findings),
     )
 

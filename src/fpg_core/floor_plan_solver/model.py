@@ -86,7 +86,7 @@ def _room_domain(model: Any, lower: int, upper: int, optional: bool, name: str) 
 
 def _nearest_hint(variable: Any, value: int, step: int) -> int:
     bounds = variable.domain.flattened_intervals()
-    candidates = []
+    candidates: list[int] = []
     for lower, upper in zip(bounds[::2], bounds[1::2], strict=True):
         first = -(-lower // step) * step
         last = upper // step * step

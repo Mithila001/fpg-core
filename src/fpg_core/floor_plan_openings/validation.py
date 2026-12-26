@@ -371,18 +371,18 @@ def validate_generated_floor_plan(
                     f"opening {opening.id!s} violates minimum window clearance"
                 )
         if opening.opening_type is OpeningType.DOOR:
-            room_types = tuple(prepared.rooms_by_id[room_id].room_type for room_id in match[0].room_ids)
+            door_room_types = tuple(prepared.rooms_by_id[room_id].room_type for room_id in match[0].room_ids)
             if (
                 config.policy.prefer_living_hallway_cased_opening_per_wall
                 and opening.purpose is OpeningPurpose.CASED_OPENING
-                and set(room_types) == {RoomType.LIVING_ROOM, RoomType.HALLWAY}
+                and set(door_room_types) == {RoomType.LIVING_ROOM, RoomType.HALLWAY}
             ):
                 if match[0].id in living_hallway_walls:
                     raise OpeningExtractionError("duplicate living-hallway cased opening on one wall")
                 living_hallway_walls.add(match[0].id)
-            policy = config.door_policy(room_types, opening.purpose, shared=match[0].kind is WallKind.SHARED)
+            policy = config.door_policy(door_room_types, opening.purpose, shared=match[0].kind is WallKind.SHARED)
             if opening.purpose is OpeningPurpose.CASED_OPENING:
-                if not any(frozenset(room_types) == frozenset(pair) for pair in config.policy.cased_opening_pairs):
+                if not any(frozenset(door_room_types) == frozenset(pair) for pair in config.policy.cased_opening_pairs):
                     raise OpeningExtractionError("cased opening connects an ineligible room pair")
                 lower, upper = (round(v * prepared.scale) for v in config.cased_opening_width_range)
                 valid_width = lower <= length <= upper
@@ -435,8 +435,8 @@ def validate_generated_floor_plan(
                     and count > caps.get(prepared.rooms_by_id[room_id].room_type, 10)):
                 raise OpeningExtractionError("room exceeds its total passage limit")
     for room_id, wall_ids in windows_by_room.items():
-        policy = config.window_policy(prepared.rooms_by_id[room_id].room_type)
-        if len(wall_ids) > (policy.maximum_count if policy.maximum_count is not None else policy.target_count):
+        window_policy = config.window_policy(prepared.rooms_by_id[room_id].room_type)
+        if len(wall_ids) > (window_policy.maximum_count if window_policy.maximum_count is not None else window_policy.target_count):
             raise OpeningExtractionError("room exceeds its window count limit")
         if config.policy.group_windows_by_wall and len(set(wall_ids)) > 1:
             raise OpeningExtractionError("room windows are not grouped on one wall")
