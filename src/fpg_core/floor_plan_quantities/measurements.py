@@ -9,7 +9,14 @@ from shapely.geometry import Polygon, box
 from shapely.geometry.base import BaseGeometry
 from shapely.ops import unary_union
 
-from ..domain import FloorPlan, OpeningPurpose, OpeningType, RoomId, RoomType, WallOrientation
+from ..domain import (
+    FloorPlan,
+    OpeningPurpose,
+    OpeningType,
+    RoomId,
+    RoomType,
+    WallOrientation,
+)
 from .config import FloorPlanQuantitiesConfig
 from .contracts import (
     ArchitecturalMeasurements,
