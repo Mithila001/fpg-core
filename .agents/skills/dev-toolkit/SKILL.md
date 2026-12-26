@@ -7,6 +7,27 @@ description: Investigate Python environments, import or runtime errors, unfamili
 
 Use `.agents/toolkit/cli.py` from the repository root with the intended Python interpreter. Choose `environment` for interpreter, working directory and import paths; `repository` for Git state; `data` for JSON or supported compressed JSON structure; `module` for imported APIs and signatures; and `run` for focused code, modules or scripts. Consult `.agents/toolkit/README.md` and subcommand `--help` for options. Use a simpler native command when sufficient.
 
+For Python changes, resolve the intended implementation before checking. Use
+`check --target core` for `src/fpg_core`, `--target lab` for Lab, and
+`--target v2-core` for `fpg-lab/workspaces/v2/core/fpg_core`. Pass the changed
+files relative to the selected project; `check` chooses that project's
+interpreter and Ruff/mypy configuration. It runs both tools by default; use
+`--ruff-only` or `--mypy-only` for a focused pass. V2 checks set mypy's module
+search path to Workspace V2 so imports named `fpg_core` resolve to the intended
+copy. Do not infer V2 type resolution from the editor workspace paths.
+
+Use this verification sequence for code changes:
+
+1. Confirm the target implementation and runtime entry point with
+   `environment`, `module`, or a focused `run` probe when import resolution is
+   relevant.
+2. Run `check` on changed Python files and fix issues introduced by the change.
+   Keep unrelated baseline diagnostics separate and report them.
+3. Use `run --module pytest -- ...` for focused runtime behavior that static
+   checks cannot establish. Do not run broad suites automatically.
+4. Report the exact target, checks run, outcomes, and any baseline or coverage
+   limitations.
+
 **When activating this skill, print `[dev-toolkit] Active`
 once in the terminal before using its capabilities.
 Do not repeat the marker for subsequent commands.**

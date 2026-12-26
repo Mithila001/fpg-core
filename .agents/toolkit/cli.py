@@ -1,21 +1,21 @@
 """Small, standard-library development toolkit. Run with the intended Python."""
 import argparse
-import gzip
 import bz2
-import lzma
-import zlib
-from dataclasses import fields, is_dataclass
-from enum import Enum
+import gzip
 import importlib
 import inspect
 import itertools
 import json
+import lzma
 import os
-from pathlib import Path
 import platform
 import subprocess
 import sys
 import traceback
+import zlib
+from dataclasses import fields, is_dataclass
+from enum import Enum
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -152,6 +152,12 @@ def main():
     mode.add_argument("--script")
     run.add_argument("--timeout", type=int, default=60)
     run.add_argument("args", nargs=argparse.REMAINDER)
+    check = commands.add_parser("check", help="Run focused Ruff and mypy checks")
+    check.add_argument("--target", choices=("core", "lab", "v2-core"), required=True)
+    check.add_argument("--ruff-only", action="store_true", help="Run Ruff only")
+    check.add_argument("--mypy-only", action="store_true", help="Run mypy only")
+    check.add_argument("--timeout", type=int, default=120)
+    check.add_argument("files", nargs="+", help="Python files relative to the selected project")
     args = parser.parse_args()
     os.chdir(inside(ROOT / args.cwd))
     paths = [str(inside(p)) for p in args.python_path]
@@ -221,6 +227,57 @@ def main():
         return subprocess.run(command + extra, timeout=args.timeout,
                               env={**os.environ, "PYTHONIOENCODING": "utf-8",
                                    "PYTHONPATH": pythonpath}).returncode
+    elif args.command == "check":
+        if args.timeout <= 0:
+            raise ValueError("Timeout must be positive")
+        if args.ruff_only and args.mypy_only:
+            raise ValueError("Choose at most one of --ruff-only and --mypy-only")
+        project = ROOT if args.target == "core" else ROOT / "fpg-lab"
+        interpreter = project / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+        if not interpreter.is_file():
+            raise FileNotFoundError(f"Interpreter not found for {args.target}: {interpreter}")
+        config = project / "pyproject.toml"
+        target_root = (project / "workspaces" / "v2" / "core"
+                       if args.target == "v2-core" else project).resolve()
+        files = [str(Path(project / name).resolve()) for name in args.files]
+        for path in files:
+            if not Path(path).is_relative_to(target_root):
+                raise ValueError(f"File must remain inside the {args.target} source: {path}")
+            if not Path(path).is_file() or Path(path).suffix != ".py":
+                raise ValueError(f"Expected an existing Python file: {path}")
+        tools = (["ruff"] if args.ruff_only else ["mypy"] if args.mypy_only
+                 else ["ruff", "mypy"])
+        env = {**os.environ, "PYTHONIOENCODING": "utf-8"}
+        if args.target == "v2-core":
+            env["MYPYPATH"] = str(project / "workspaces" / "v2" / "core")
+        failed = False
+        for tool in tools:
+            command = [str(interpreter), "-m", tool]
+            if tool == "ruff":
+                command += ["check", "--config", str(config), "--output-format", "concise"]
+            else:
+                command += ["--config-file", str(config), "--no-error-summary"]
+            if tool == "mypy" and args.target == "v2-core":
+                command += ["--no-incremental"]
+            command += files
+            print(f"[{args.target} {tool}] {' '.join(command[1:])}")
+            try:
+                result = subprocess.run(command, cwd=project, env=env, text=True,
+                                        encoding="utf-8", errors="replace",
+                                        capture_output=True, timeout=args.timeout)
+            except subprocess.TimeoutExpired:
+                print(f"{tool} timed out after {args.timeout}s", file=sys.stderr)
+                failed = True
+                continue
+            if result.stdout:
+                print(result.stdout, end="")
+            if result.stderr:
+                print(result.stderr, end="", file=sys.stderr)
+            if result.returncode:
+                if "No module named" in result.stderr:
+                    print(f"{tool} is missing from {interpreter}", file=sys.stderr)
+                failed = True
+        return 1 if failed else 0
     return 0
 
 

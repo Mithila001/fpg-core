@@ -12,7 +12,28 @@ python .agents/toolkit/cli.py data path/to/result.json --pointer /cases/0 --valu
 python .agents/toolkit/cli.py module json --member loads
 python .agents/toolkit/cli.py run --code "import sys; print(sys.executable)"
 python .agents/toolkit/cli.py --cwd fpg-lab run --module fpg_lab -- --help
+python .agents/toolkit/cli.py check --target core src/fpg_core/config.py
+python .agents/toolkit/cli.py check --target lab src/fpg_lab/cli/__main__.py
+python .agents/toolkit/cli.py check --target v2-core workspaces/v2/core/fpg_core/config.py
 ```
+
+`check` runs Ruff and mypy against the listed Python files using the selected
+project's virtual environment and `pyproject.toml`. `core` selects the root
+Core; `lab` selects Lab; `v2-core` selects the Workspace V2 Core under Lab and
+sets mypy's module search path to that implementation. File paths are relative
+to the selected project and must stay inside it; V2 Core paths must remain
+inside `workspaces/v2/core`. Use
+`--ruff-only` or `--mypy-only` to run one tool. The command does not run pytest;
+use `run --module pytest -- ...` for focused runtime checks, for example:
+
+```sh
+python .agents/toolkit/cli.py --cwd fpg-lab run --module pytest -- workspaces/v2/experiments/p_series/p03a/tests/test_ma1_special_shapes.py -q
+```
+
+On Windows, invoke `cli.py` with the root `.venv/Scripts/python.exe` (or the
+appropriate toolkit interpreter); on Linux, use `.venv/bin/python`. `check`
+selects the target project's local interpreter itself, so the caller's Python
+does not affect analysis.
 
 Use each subcommand's --help for arguments. --cwd precedes the subcommand and is relative to the repository root. File arguments are relative to that working directory. Data supports UTF-8 JSON, gzip, zlib, bzip2 and XZ/LZMA JSON. Compression is selected by suffix or recognized gzip/bzip2/XZ header; use .zlib for zlib. Invalid pointers report the current path and available keys or array length. Schema inspection samples the first few entries per container; increase --limit or navigate using --pointer to inspect more. --value prints at most 8000 characters and may truncate JSON. Avoid printing secrets. JSON files are loaded into memory.
 
