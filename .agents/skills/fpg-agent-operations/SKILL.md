@@ -41,4 +41,6 @@ Omit `--require mcp` unless real MCP integration is in scope. Scopes: `core`, `l
 - On Git dubious ownership, verify the repository path and use a command-local git -c safe.directory="<absolute repository path>" option where permitted. Never disable ownership checks globally.
 - On environment failure, correct the identified cause before retrying. Do not cycle through guessed paths or interpreters.
 - Establish a focused baseline before substantial changes when inexpensive. Keep shared fixtures immutable; copy inputs to temporary storage and isolate generated data.
+- Managed tests use isolated, repository-local temporary directories and disable pytest caching by default. Do not supply a custom basetemp unless needed.
+- Do not repeat checks already covered by a successful broader verification run unless relevant files changed or additional diagnostic evidence is required.
 - Run focused checks proportional to impact and required root completion checks. Report actual results and unverified gaps; do not label failures pre-existing without evidence.
