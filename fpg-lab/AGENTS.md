@@ -18,4 +18,4 @@ and the [development guide](docs/DEVELOPMENT.md). Use the
 
 ## CodeGraph
 
-Prefer CodeGraph MCP for structural exploration, dependency tracing, and impact analysis. Verify details through targeted file reads. The index covers `fpg-lab/`, not the parent Core. Avoid unnecessary reindexing.
+Follow the root fpg-agent-operations skill for CodeGraph and Serena usage. Scope queries to the owning workspace; do not assume the index or projectPath enforces workspace boundaries.

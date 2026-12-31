@@ -6,6 +6,8 @@ install, test, and build without Lab, its dependencies, data, or environment.
 
 ## Start with the affected area
 
+For development tasks, invoke [fpg-agent-operations](.agents/skills/fpg-agent-operations/SKILL.md) by default before exploration or implementation.
+
 - Core task: inspect the feature's public exports, callers, and focused docs below.
   Review Lab only when the changed contract or observable behavior may affect it.
 - Lab task: follow [Lab instructions](fpg-lab/AGENTS.md). Consult Core's consumer

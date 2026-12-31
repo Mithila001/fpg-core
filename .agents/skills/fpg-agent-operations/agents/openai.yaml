@@ -1,0 +1,3 @@
+interface:
+  display_name: "FPG Agent Operations"
+  short_description: "Reliable FPG workspace and coding tool operations"
