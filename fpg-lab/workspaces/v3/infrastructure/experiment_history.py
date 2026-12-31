@@ -26,9 +26,15 @@ DEFAULT_RECORDING_ROOT = Path(__file__).resolve().parents[3] / "data" / "v3" / "
 def _document(path: Path) -> dict[str, Any] | None:
     try:
         value = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeError, json.JSONDecodeError):
+    except (OSError, UnicodeError, ValueError):
         return None
     return value if isinstance(value, dict) else None
+
+
+def _valid_id(value: Any) -> bool:
+    return (isinstance(value, str) and bool(value) and value not in {".", ".."}
+            and "\x00" not in value and "/" not in value and "\\" not in value
+            and Path(value).name == value)
 
 
 class ExperimentHistory:
@@ -42,8 +48,7 @@ class ExperimentHistory:
             records = []
             for path in self.root.glob("*/experiment.json"):
                 record = _document(path)
-                if (record is None or not isinstance(record.get("experiment_id"), str) or not record["experiment_id"]
-                        or Path(record["experiment_id"]).name != record["experiment_id"]):
+                if record is None or not _valid_id(record.get("experiment_id")) or record["experiment_id"] != path.parent.name:
                     continue
                 records.append(self._normalize(record))
         except OSError:
@@ -51,10 +56,10 @@ class ExperimentHistory:
         return sorted(records, key=lambda item: str(item.get("created_at", "")), reverse=True)
 
     def load(self, experiment_id: str) -> dict[str, Any] | None:
-        if not experiment_id or Path(experiment_id).name != experiment_id:
+        if not _valid_id(experiment_id):
             return None
         record = _document(self.root / experiment_id / "experiment.json")
-        return self._normalize(record) if record is not None else None
+        return self._normalize(record) if record is not None and record.get("experiment_id") == experiment_id else None
 
     @staticmethod
     def _normalize(record: dict[str, Any]) -> dict[str, Any]:
@@ -79,15 +84,20 @@ class ExperimentHistory:
         result["reader_limitations"] = list(dict.fromkeys(limitations))
         return result
 
-    def evaluations(self, experiment_id: str) -> list[dict[str, Any]]:
-        record = self.load(experiment_id) or {}
+    def evaluations(self, experiment_id: str, *, record: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+        record = record if record is not None else self.load(experiment_id) or {}
         items = record.get("evaluations", [])
-        return sorted((item for item in items if isinstance(item, dict)),
-                      key=lambda item: item.get("evaluation_sequence") if isinstance(item.get("evaluation_sequence"), int) else -1) if isinstance(items, list) else []
+        return sorted((item for item in items if isinstance(item, dict)
+                       and type(item.get("evaluation_sequence")) is int and item["evaluation_sequence"] > 0),
+                      key=lambda item: item["evaluation_sequence"]) if isinstance(items, list) else []
 
-    def candidate(self, experiment_id: str, evaluation: dict[str, Any]) -> Candidate | None:
-        record = self.load(experiment_id) or {}
+    def candidate(self, experiment_id: str, evaluation: dict[str, Any], *, record: dict[str, Any] | None = None) -> Candidate | None:
+        record = record if record is not None else self.load(experiment_id) or {}
+        if not isinstance(evaluation, dict):
+            return None
         ref = evaluation.get("candidate_geometry_ref") or evaluation.get("candidate_fingerprint")
+        if not isinstance(ref, str) or not ref:
+            return None
         data = record.get("candidate_geometry", {}).get(ref) if isinstance(record.get("candidate_geometry"), dict) else None
         if not isinstance(data, dict):
             return None
@@ -103,15 +113,18 @@ class ExperimentHistory:
                 segment=tuple(Point2(_number(p["x"]), _number(p["y"])) for p in item["segment"]),
                 rooms=tuple(item["rooms"]),
             ) for item in data["openings"])
-            if any(len(opening.segment) != 2 for opening in openings):
+            if (any(not isinstance(room.id, str) or not room.id or len(room.polygon.vertices) < 3 for room in rooms)
+                    or any(not isinstance(opening.id, str) or not opening.id or len(opening.segment) != 2
+                           or any(not isinstance(room, str) for room in opening.rooms) for opening in openings)):
                 return None
             return Candidate(rooms, openings)
-        except (ArithmeticError, KeyError, TypeError, ValueError):
+        except (ArithmeticError, AttributeError, KeyError, TypeError, ValueError):
             return None
 
-    def requirements(self, experiment_id: str) -> Requirements | None:
-        record = self.load(experiment_id) or {}
-        data = record.get("trusted_task_snapshot", {}).get("requirements")
+    def requirements(self, experiment_id: str, *, record: dict[str, Any] | None = None) -> Requirements | None:
+        record = record if record is not None else self.load(experiment_id) or {}
+        snapshot = record.get("trusted_task_snapshot")
+        data = snapshot.get("requirements") if isinstance(snapshot, dict) else None
         if not isinstance(data, dict):
             return None
         try:
@@ -119,26 +132,33 @@ class ExperimentHistory:
                 return None
             polygon = Polygon2(tuple(Point2(_number(p["x"]), _number(p["y"]))
                                      for p in data["buildable"]["vertices"]))
+            if len(polygon.vertices) < 3:
+                return None
             rooms = tuple(RoomRequirement(item["id"], RoomType(item["type"]), item["size"], item.get("attached_to"))
                           for item in data["rooms"])
             return Requirements(polygon, data["front"], data["size"], rooms,
                                 _number(data["max_occupied_area"]) if data.get("max_occupied_area") is not None else None,
                                 tuple(tuple(item) for item in data.get("required_openings", [])))
-        except (ArithmeticError, KeyError, TypeError, ValueError):
+        except (ArithmeticError, AttributeError, KeyError, TypeError, ValueError):
             return None
 
     def evidence(self, experiment_id: str, evaluation: dict[str, Any]) -> dict[str, Any] | None:
+        if not _valid_id(experiment_id) or not isinstance(evaluation, dict):
+            return None
         ref = evaluation.get("detailed_evidence_ref")
         if not isinstance(ref, str):
             return None
-        directory = (self.root / experiment_id).resolve()
-        path = (directory / ref).resolve()
+        try:
+            directory = (self.root / experiment_id).resolve()
+            path = (directory / ref).resolve()
+        except (OSError, RuntimeError, ValueError):
+            return None
         if directory not in path.parents:
             return None
         return _document(path)
 
     def activity(self, experiment_id: str, limit: int = 30) -> list[dict[str, Any]]:
-        if limit <= 0 or not experiment_id or Path(experiment_id).name != experiment_id:
+        if limit <= 0 or not _valid_id(experiment_id):
             return []
         path = self.root / experiment_id / "activity.jsonl"
         try:

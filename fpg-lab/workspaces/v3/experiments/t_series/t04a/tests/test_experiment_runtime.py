@@ -256,3 +256,54 @@ def test_real_evaluator_result_is_persisted_without_a_second_evaluation(tmp_path
     assert history.requirements("real-eval") is not None
     assert history.candidate("real-eval", item) is not None
     assert history.evidence("real-eval", item)["evaluation_id"] == response.data["evaluation_id"]
+
+
+def test_target_and_evidence_are_published_with_best(tmp_path, monkeypatch):
+    run = session(tmp_path)
+    original = run._persist
+    snapshots = []
+    def capture():
+        original()
+        snapshots.append(json.loads(run._record_path.read_text()))
+    monkeypatch.setattr(run, '_persist', capture)
+    run.call('evaluate_candidate', result, CANDIDATE)
+    for record in snapshots:
+        if record['best_candidate']:
+            assert record['target_achieved'] and record['status_summary']['target_achieved']
+            assert record['evaluations'][0]['detailed_evidence_unavailable']
+    events = [json.loads(line)['event'] for line in run._activity_path.read_text().splitlines()]
+    assert events.count('target_achieved') == 1
+
+
+def test_failed_geometry_survives_later_equivalent_evaluation(tmp_path):
+    run = session(tmp_path)
+    def fail(context, document):
+        raise RuntimeError('failed')
+    with pytest.raises(RuntimeError):
+        run.call('evaluate_candidate', fail, CANDIDATE)
+    original_ref = run._record['evaluations'][0]['candidate_geometry_ref']
+    run.call('evaluate_candidate', result, CANDIDATE)
+    record = json.loads(run._record_path.read_text())
+    assert original_ref in record['candidate_geometry']
+    assert record['evaluations'][0]['outcome'] == 'failed'
+
+
+def test_budget_exhaustion_does_not_skip_pending_cleanup(tmp_path):
+    run = session(tmp_path, max_evaluations=1)
+    run._evaluations = 1
+    run._start_evaluation_record(None, 'bad', 'bad')
+    run.close()
+    record = json.loads(run._record_path.read_text())
+    assert record['status'] == 'budget_exhausted'
+    assert record['evaluations'][0]['outcome'] == 'failed'
+    assert record['evaluations'][0]['completed_at']
+
+
+def test_invalid_unicode_is_recorded_as_failed_submission(tmp_path):
+    run = session(tmp_path)
+    def fail(context, document):
+        raise UnicodeEncodeError('utf8', document, 0, 1, 'invalid')
+    with pytest.raises(UnicodeEncodeError):
+        run.call('evaluate_candidate', fail, '\ud800')
+    record = json.loads(run._record_path.read_text())
+    assert record['evaluations'][0]['outcome'] == 'failed'

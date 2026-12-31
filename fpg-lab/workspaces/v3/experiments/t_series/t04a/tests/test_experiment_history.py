@@ -27,3 +27,43 @@ def test_quality_progression_preserves_missing_score_observations():
         {"evaluation_sequence": 3, "validity": "valid", "quality_score_available": True, "quality_score": 66},
     ])
     assert data == {"sequence": [1, 2, 3], "score": [71, None, 66], "best": [71, 71, 71]}
+
+
+def test_history_rejects_invalid_identities_and_tolerates_malformed_references(tmp_path):
+    root = tmp_path / "records"
+    run = root / "one"
+    run.mkdir(parents=True)
+    path = run / "experiment.json"
+    history = ExperimentHistory(root)
+    path.write_text(json.dumps({"experiment_id": "other", "schema_version": 1}), encoding="utf-8")
+    assert history.list_experiments() == []
+    assert history.load("one") is None
+    assert history.load("..") is None
+    assert history.evidence("..", {"detailed_evidence_ref": "secret"}) is None
+
+    path.write_text(json.dumps({
+        "experiment_id": "one", "schema_version": 99,
+        "trusted_task_snapshot": {"requirements": {"front": []}},
+        "candidate_geometry": {"broken": {"rooms": [None], "openings": []}},
+        "evaluations": [None, {"evaluation_sequence": []},
+                        {"evaluation_sequence": 1, "candidate_geometry_ref": []}],
+    }), encoding="utf-8")
+    record = history.load("one")
+    assert record and "Unsupported" in record["reader_limitations"][0]
+    items = history.evaluations("one", record=record)
+    assert len(items) == 1
+    assert history.candidate("one", items[0], record=record) is None
+    assert history.candidate("one", {"candidate_geometry_ref": "broken"}, record=record) is None
+    assert history.requirements("one", record=record) is None
+    assert history.evidence("one", {"detailed_evidence_ref": "../secret"}) is None
+    assert history.evidence("one", {"detailed_evidence_ref": "missing.json"}) is None
+    assert history.evidence("one", {"detailed_evidence_ref": "bad\u0000path"}) is None
+
+
+def test_snapshot_reader_uses_supplied_record_without_reloading(tmp_path):
+    history = ExperimentHistory(tmp_path)
+    snapshot = {"evaluations": [{"evaluation_sequence": 1}], "candidate_geometry": {},
+                "trusted_task_snapshot": {}}
+    assert history.evaluations("missing", record=snapshot) == snapshot["evaluations"]
+    assert history.candidate("missing", snapshot["evaluations"][0], record=snapshot) is None
+    assert history.requirements("missing", record=snapshot) is None

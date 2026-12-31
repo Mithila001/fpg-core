@@ -113,3 +113,11 @@ before an evaluation can run. Candidate JSON is never used as policy input.
 The policy file is an independent V3 copy of the planning draft. Changes to it
 do not load or migrate V1/V2 configuration. The `requirements.default.toml` and
 `requirements.average.toml` files are trusted starter presets.
+
+The read-only AI experiment monitor discovers records while it is open, follows
+new evaluations unless a candidate is selected manually, and keeps historical
+records available after an experiment ends. Its displayed active duration is a
+local estimate between persisted updates; terminal records show their frozen
+duration. Graceful shutdown records an outcome for admitted pending evaluations.
+A hard process termination can leave the last durable record pending because no
+final evaluation result can be safely inferred.

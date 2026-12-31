@@ -149,6 +149,7 @@ class ExperimentSession:
         self._record["status"] = self._state
         self._record["elapsed_seconds"] = round(self._elapsed(), 3)
         self._record["status_summary"] = self._status_data()
+        self._record["elapsed_seconds"] = self._record["status_summary"]["elapsed_seconds"]
         temporary = self._record_path.with_suffix(".json.tmp")
         with temporary.open("w", encoding="utf-8", newline="\n") as stream:
             json.dump(self._record, stream, ensure_ascii=False, indent=2, allow_nan=False)
@@ -236,7 +237,7 @@ class ExperimentSession:
                 candidate_text = kwargs.get("candidate_document", args[0] if args else None)
                 try:
                     candidate = parse_candidate_json(candidate_text)
-                except (ContractError, TypeError) as exc:
+                except Exception as exc:
                     parse_error = str(exc)
                     submission_issue = "resource_limited" if isinstance(exc, ResourceLimitError) else "malformed"
                 evaluation_record = self._start_evaluation_record(candidate, parse_error, candidate_text)
@@ -266,10 +267,13 @@ class ExperimentSession:
                 canonical_fingerprint = (data.get("provenance") or {}).get("candidate_fingerprint")
                 if candidate is not None and isinstance(canonical_fingerprint, str):
                     submitted_fingerprint = evaluation_record.get("candidate_fingerprint")
-                    self._record["candidate_geometry"].pop(submitted_fingerprint, None)
+                    if submitted_fingerprint != canonical_fingerprint and not any(
+                        item is not evaluation_record and item.get("candidate_geometry_ref") == submitted_fingerprint
+                        for item in self._record["evaluations"]
+                    ):
+                        self._record["candidate_geometry"].pop(submitted_fingerprint, None)
                     geometry = _json_value(canonical_candidate(candidate))
                     self._record["candidate_geometry"].setdefault(canonical_fingerprint, geometry)
-                    evaluation_record["submitted_candidate_fingerprint"] = submitted_fingerprint
                     evaluation_record["candidate_fingerprint"] = canonical_fingerprint
                     evaluation_record["candidate_geometry_ref"] = canonical_fingerprint
                 self._record_malformed_or_rejected(
@@ -281,7 +285,6 @@ class ExperimentSession:
                      else "completed" if candidate else "malformed"),
                     parse_error, duration,
                 )
-                self._update_best(response, len(self._record["evaluations"]))
                 evaluation_id = (data.get("evaluation_id") if isinstance(data, dict) else None)
                 if evaluation_id and self._evidence_provider is not None:
                     try:
@@ -301,6 +304,15 @@ class ExperimentSession:
                             evaluation_record["detailed_evidence_unavailable"] = True
                     except (OSError, TypeError, ValueError):
                         evaluation_record["detailed_evidence_unavailable"] = True
+                if evaluation_id and "detailed_evidence_ref" not in evaluation_record:
+                    evaluation_record["detailed_evidence_unavailable"] = True
+                previous_best = self._record["best_candidate"]
+                previous_target = self._target_achieved
+                self._update_best(response, len(self._record["evaluations"]))
+                if self._record["best_candidate"] != previous_best:
+                    self._event("new_best_valid_candidate", "ok")
+                if self._target_achieved and not previous_target:
+                    self._event("target_achieved", "ok")
                 event = ("candidate_evaluation_failed"
                          if response.status in {OperationStatus.INVALID_INPUT, OperationStatus.RESOURCE_LIMIT,
                                                 OperationStatus.INTERNAL_ERROR}
@@ -322,6 +334,8 @@ class ExperimentSession:
             "outcome": "pending",
         }
         if candidate is not None:
+            item["submitted_candidate_fingerprint"] = fingerprint(candidate)
+            candidate = canonical_candidate(candidate)
             candidate_fingerprint = fingerprint(candidate)
             self._record["candidate_geometry"].setdefault(candidate_fingerprint, _json_value(candidate))
             item["candidate_fingerprint"] = candidate_fingerprint
@@ -329,7 +343,7 @@ class ExperimentSession:
         if parse_error:
             item["parse_error"] = parse_error
         if isinstance(candidate_text, str):
-            item["submitted_document_fingerprint"] = hashlib.sha256(candidate_text.encode("utf-8")).hexdigest()
+            item["submitted_document_fingerprint"] = hashlib.sha256(candidate_text.encode("utf-8", errors="surrogatepass")).hexdigest()
         item["candidate_fingerprint"] = fingerprint(candidate) if candidate is not None else None
         if candidate is not None:
             item["candidate_geometry_ref"] = item["candidate_fingerprint"]
@@ -377,7 +391,6 @@ class ExperimentSession:
                     "candidate_fingerprint": self._record["evaluations"][-1].get("candidate_fingerprint"),
                     "quality_score": score,
                 }
-                self._event("new_best_valid_candidate", "ok")
             if score >= self.config.target_quality_score:
                 self._target_achieved = True
                 self._record["target_achieved"] = True
@@ -420,8 +433,12 @@ class ExperimentSession:
 
     def _terminal(self, state: str, event: str, detail: str | None = None) -> None:
         with self._lock:
+            for item in self._record["evaluations"]:
+                if item["outcome"] == "pending":
+                    self._record_malformed_or_rejected(item, None, "failed", detail or "Experiment ended before evaluation completed.")
             self._exhaust_if_needed()
             if self._state in {"completed", "interrupted", "failed", "budget_exhausted"}:
+                self._persist()
                 if state == "completed":
                     self._record["agent_acknowledged_at"] = _utc_now()
                     self._event("agent_completion_acknowledged", "ok", detail=detail)
@@ -440,8 +457,7 @@ class ExperimentSession:
             self._event(event, "ok", detail=detail)
 
     def close(self) -> None:
-        if self._state not in {"completed", "interrupted", "failed", "budget_exhausted"}:
-            self.interrupt()
+        self.interrupt()
 
     def __enter__(self) -> ExperimentSession:
         return self
