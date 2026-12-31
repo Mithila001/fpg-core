@@ -149,8 +149,8 @@ _SCRIPT = r"""
     return yes;
   }
   function labelPoint(ring) {
-    const ys=ring.map(p=>p[1]).sort((a,b)=>a-b), candidates=[];
-    for(let i=0;i+1<ys.length;i++)candidates.push((ys[i]+ys[i+1])/2);
+    const ys=[...new Set(ring.map(p=>p[1]))].sort((a,b)=>a-b), candidates=[];
+    for(let i=0;i+1<ys.length;i++)if(ys[i+1]>ys[i])candidates.push((ys[i]+ys[i+1])/2);
     let best=null;
     for(const y of candidates){const xs=[];
       for(let i=0,j=ring.length-1;i<ring.length;j=i++){
@@ -158,10 +158,22 @@ _SCRIPT = r"""
         if((ay>y)!==(by>y))xs.push(ax+(bx-ax)*(y-ay)/(by-ay));
       }
       xs.sort((a,b)=>a-b);
-      for(let i=0;i+1<xs.length;i+=2)if(!best||xs[i+1]-xs[i]>best.width)
-        best={x:(xs[i]+xs[i+1])/2,y,width:xs[i+1]-xs[i]};
+      for(let i=0;i+1<xs.length;i+=2){
+        const width=xs[i+1]-xs[i],x=(xs[i]+xs[i+1])/2;
+        if(width<=0||!inside(ring,x,y))continue;
+        let clearance=Infinity;
+        for(let j=0;j<ring.length;j++){
+          const [ax,ay]=ring[j],[bx,by]=ring[(j+1)%ring.length];
+          const dx=bx-ax,dy=by-ay,len2=dx*dx+dy*dy;
+          const t=len2?clamp(((x-ax)*dx+(y-ay)*dy)/len2,0,1):0;
+          clearance=Math.min(clearance,Math.hypot(x-(ax+t*dx),y-(ay+t*dy)));
+        }
+        if(!best||width>best.width+1e-9||
+           (Math.abs(width-best.width)<=1e-9&&clearance>best.clearance))
+          best={x,y,width,clearance};
+      }
     }
-    return best ? [best.x,best.y] : ring[0];
+    return best ? [best.x,best.y] : null;
   }
   function draw(s) {
     const c=s.ctx;c.clearRect(0,0,s.w,s.h);c.fillStyle="#191b20";c.fillRect(0,0,s.w,s.h);
@@ -170,7 +182,8 @@ _SCRIPT = r"""
       c.strokeStyle="#aeb9c4";c.lineWidth=2;c.stroke();}
     for(const room of d.rooms){trace(s,room.ring);c.fillStyle=room.color+(room.id===s.hover?"a0":"55");c.fill();
       c.strokeStyle=room.color;c.lineWidth=room.id===s.hover?2.5:1.5;c.stroke();
-      const [x,y]=screen(s,...labelPoint(room.ring));
+      const anchor=labelPoint(room.ring);if(!anchor)continue;
+      const [x,y]=screen(s,...anchor);
       const [x0]=room.ring.reduce((a,p)=>[Math.min(a[0],p[0])],[Infinity]);
       const [x1]=room.ring.reduce((a,p)=>[Math.max(a[0],p[0])],[-Infinity]);
       c.save();trace(s,room.ring);c.clip();c.textAlign="center";c.textBaseline="middle";
