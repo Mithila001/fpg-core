@@ -1,4 +1,4 @@
-﻿# V3 MCP design experiments
+# V3 MCP design experiments
 
 This V3 workspace can expose its existing AI Communication Layer over a local
 stdio MCP server. The MCP adapter delegates to the existing communication
@@ -115,10 +115,25 @@ cd 'F:\OnGoinProject\House Plane Generator Projects\fpg-core\fpg-lab'
 .\.venv\Scripts\python.exe -m fpg_lab
 ```
 
-Open the printed Lab URL, open the V3 T-04-A experiment, then choose **AI
-Experiments**. The direct route is
-`http://127.0.0.1:8080/experiments/t04a/ai-experiments` with the default Lab
-port. The monitor reads the same `--recording-root` used by the MCP server.
+Open the printed Lab URL and the V3 T-04-A experiment. Its default page,
+`/experiments/t04a` (also available at `/experiments/t04a/ai-experiments`),
+is the AI Experiment Manager. Select a requirements preset or custom trusted
+file, policy, unique ID, target and budgets, then choose **Prepare experiment**.
+Copy the generated TOML entry into the external Codex host configuration and
+restart Codex. The entry uses the Lab interpreter, V3 working directory and
+the manager's actual recording root. Preparing does not start a server, write
+host configuration or create an experiment record. The external host creates
+the record when it starts the server.
+
+Open the monitor immediately from the preparation dialog, or select a recorded
+run from the live newest-first history. The dedicated route is
+`/experiments/t04a/ai-experiments/<experiment-id>`. The monitor shows geometry,
+candidate history, run overview and selected evaluation in a full-height dark
+workspace. Evaluation details, original configuration and activity are
+available in dialogs. The manual evaluator is available via a secondary link.
+The Simulation mode remains unavailable until a synthetic driver is implemented.
+
+The monitor reads the same `--recording-root` used by the MCP server.
 For a custom root, set `FPG_V3_MCP_RECORDING_ROOT` for the Lab process to that
 same directory. It polls persistent records once per second while an experiment
 is active. A hard server termination can leave status as active; the monitor
@@ -148,9 +163,10 @@ time or a quiet activity log.
 2. Install the optional MCP extra into the existing Lab environment using the
    command above, then restart Codex so its configured stdio host launches the
    server.
-3. Start Lab with `python -m fpg_lab` from `fpg-lab/`, open T-04-A, and choose
-   **AI Experiments**. Select the new ID; it appears when the MCP host creates
-   its record.
+3. Start Lab with `python -m fpg_lab` from `fpg-lab/` and open T-04-A.
+   Select the new ID from the experiment history when the MCP host creates
+   its record. Alternatively, prepare the server entry in the manager first
+   and open the waiting monitor directly.
 4. Start the external design-agent session in Codex and provide it the reusable
    initialization prompt above. The MCP host starts the server as needed; do
    not launch a second server by hand.
@@ -245,4 +261,5 @@ architectural evaluation result. The Lab reader remains independent of MCP.
 - If Codex shows no tools, restart Codex, check the command/interpreter and
   working directory, and inspect the server's stderr output. MCP protocol
   messages use stdout and must not be mixed with application output.
+
 

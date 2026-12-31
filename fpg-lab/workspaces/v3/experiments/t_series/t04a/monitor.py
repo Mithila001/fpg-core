@@ -1,4 +1,4 @@
-"""Read-only live monitor and replay view for recorded MCP experiments."""
+"""Canvas-first live inspection and replay of persisted MCP experiments."""
 
 from __future__ import annotations
 
@@ -8,284 +8,528 @@ import os
 import time
 from pathlib import Path
 
-from infrastructure.experiment_history import ExperimentHistory, quality_progression
-from infrastructure.visualization import FloorPlanCanvas
 from nicegui import ui
 
-from fpg_lab.ui.components import shell
+from fpg_lab.ui.components import action_button, shell
+from infrastructure.experiment_history import DEFAULT_RECORDING_ROOT, ExperimentHistory, quality_progression
+from infrastructure.visualization import FloorPlanCanvas
 
-from .__main__ import ROOT
+from infrastructure.evaluation.aggregation import RULE_DOMAIN
+from .workspace_style import duration_text, readable, score_text, status_class, workspace_style
+
+MANAGER_ROUTE = "/experiments/t04a"
+DOMAINS = ("room_shape", "room_sizing", "footprint", "utilization", "exposure_placement", "openings", "circulation", "relationships")
 
 
-async def monitor_view() -> None:
-    shell("T-04-A · AI Experiments", back_link="/experiments/t04a")
-    ui.dark_mode().enable()
-    overview = ui.label("Loading AI experiment history…").classes("text-sm")
-    await ui.context.client.connected()
-    root = PathFromEnv()
-    history = ExperimentHistory(root)
-    selector = ui.select([], value=None, label="Experiment").classes("w-full")
-    row = ui.row().classes("w-full items-start gap-3 flex-wrap")
-    selected = {"sequence": None, "follow": True, "signature": None, "shown": None, "chart": None}
+def recording_root() -> Path:
+    configured = os.environ.get("FPG_V3_MCP_RECORDING_ROOT")
+    return Path(configured).expanduser() if configured else DEFAULT_RECORDING_ROOT
 
-    with row:
-        with ui.column().classes("grow min-w-0").style("flex: 3 1 650px"):
-            controls = ui.row().classes("items-center gap-2")
-            canvas = FloorPlanCanvas()
-            with controls:
-                previous = ui.button("Previous")
-                position = ui.label("No candidate")
-                following = ui.button("Next")
-                latest = ui.button("Latest")
-                best_button = ui.button("Best")
-                follow = ui.checkbox("Follow latest", value=True)
-                ui.button("Zoom in", on_click=lambda: canvas.camera("in")).props("flat dense")
-                ui.button("Zoom out", on_click=lambda: canvas.camera("out")).props("flat dense")
-                ui.button("Fit", on_click=lambda: canvas.camera("fit")).props("flat dense")
-            chart = ui.echart({
-                "tooltip": {"trigger": "axis"},
-                "xAxis": {"type": "category", "name": "Evaluation"},
-                "yAxis": {"type": "value", "min": 0, "max": 100, "name": "Official quality"},
-                "series": [],
-            }).classes("w-full h-48")
-            feedback = ui.expansion("Evaluation feedback", icon="fact_check").classes("w-full")
-            with feedback:
-                feedback_text = ui.column().classes("w-full gap-2")
-                raw_feedback = ui.expansion("Raw response data")
-                with raw_feedback:
-                    raw_feedback_text = ui.label().classes("text-xs whitespace-pre-wrap")
-                evidence = ui.expansion("Detailed recorded evidence")
-                with evidence:
-                    evidence_text = ui.label().classes("text-xs whitespace-pre-wrap")
-        with ui.column().classes("min-w-72 max-w-full").style("flex: 1 1 280px"):
-            ui.label("Candidate history").classes("font-semibold")
-            candidate_list = ui.column().classes("w-full gap-1")
-            ui.label("Recent activity").classes("font-semibold mt-4")
-            activity_list = ui.column().classes("w-full gap-1")
 
-    current = {"evaluations": [], "record": None, "elapsed_anchor": None, "elapsed_at": None}
+# Retain the former helper for any local callers.
+PathFromEnv = recording_root
 
-    def select_sequence(sequence: int | None, *, user_action: bool = False) -> None:
-        if user_action:
-            selected["follow"] = False
-            follow.value = False
-        selected["sequence"] = sequence
-        items = current["evaluations"]
-        item = next((entry for entry in items if entry.get("evaluation_sequence") == sequence), None)
-        record = current["record"] or {}
-        requirements = history.requirements(selector.value, record=record)
-        candidate = history.candidate(selector.value, item, record=record) if item else None
-        # The geometry itself, rather than the sequence, determines whether to redraw.
-        message = "Candidate geometry is unavailable for this submission." if item and candidate is None else "Select an evaluation"
-        display_key = (selector.value, candidate, requirements, message)
-        if selected["shown"] != display_key:
-            canvas.show(candidate, requirements if candidate else None, message,
-                        preserve_camera=selected["shown"] is not None)
-            selected["shown"] = display_key
-        position.set_text(f"Evaluation {sequence} / {len(items)}" if item else "No candidate selected")
-        if item:
-            response = item.get("response") if isinstance(item.get("response"), dict) else {}
-            response_data = response.get("data") if isinstance(response.get("data"), dict) else {}
-            payload = response_data
-            raw_feedback_text.set_text(json.dumps({
-                "outcome": item.get("outcome"), "validity": item.get("validity"),
-                "execution_status": response_data.get("execution_status"),
-                "official_quality_score": item.get("quality_score") if item.get("quality_score_available") else None,
-                "response": item.get("response"), "error": item.get("error") or item.get("parse_error"),
-            }, ensure_ascii=False, indent=2))
-            feedback_text.clear()
-            with feedback_text:
-                validity = payload.get("validity", item.get("validity", "unavailable"))
-                outcome = item.get("outcome", "unavailable")
-                quality = payload.get("quality") if isinstance(payload.get("quality"), dict) else {}
-                score = item.get("quality_score") if item.get("quality_score_available") else None
-                ui.label(f"Validity: {validity} · Execution: {payload.get('execution_status', outcome)}")
-                ui.label(f"Official quality score: {score if score is not None else 'Unavailable'}")
-                coverage = quality.get("coverage") if isinstance(quality.get("coverage"), dict) else {}
-                if coverage:
-                    ui.label(f"Quality coverage: {coverage.get('weighted', 'Unavailable')}")
-                mandatory = payload.get("mandatory") if isinstance(payload.get("mandatory"), dict) else {}
-                violations = mandatory.get("violations", [])
-                blocked = mandatory.get("blocked_or_undetermined", [])
-                for title, rows in (("Failed mandatory rules", violations), ("Blocked or undetermined checks", blocked)):
-                    with ui.expansion(f"{title} ({len(rows) if isinstance(rows, list) else 0})"):
-                        for rule in rows if isinstance(rows, list) else []:
-                            if not isinstance(rule, dict):
-                                continue
-                            ui.label(f"{rule.get('rule_id', 'Rule')} · {rule.get('status', 'unavailable')}").classes("font-medium")
-                            for finding in rule.get("findings", []) if isinstance(rule.get("findings"), list) else []:
-                                if isinstance(finding, dict):
-                                    measurement = finding.get("actual")
-                                    expected = finding.get("expected")
-                                    ui.label(f"{finding.get('message', finding.get('code', 'Finding'))}"
-                                             + (f" · actual {measurement}" if measurement is not None else "")
-                                             + (f" · expected {expected}" if expected is not None else "")).classes("text-sm")
-                                    subjects = finding.get("subjects")
-                                    if subjects:
-                                        ui.label(f"Affected: {', '.join(map(str, subjects))}").classes("text-xs lab-muted")
-                deficiencies = payload.get("quality_deficiencies", [])
-                with ui.expansion(f"Significant quality deficiencies ({len(deficiencies) if isinstance(deficiencies, list) else 0})"):
-                    for finding in deficiencies if isinstance(deficiencies, list) else []:
-                        if isinstance(finding, dict):
-                            ui.label(f"{finding.get('rule_id', finding.get('code', 'Quality'))} · {finding.get('message', finding.get('status', ''))}").classes("text-sm")
-                error = item.get("error") or item.get("parse_error")
-                if error:
-                    ui.label(f"Error: {error}").classes("text-sm text-warning")
-            detail = history.evidence(selector.value, item)
-            evidence_text.set_text(json.dumps(detail, ensure_ascii=False, indent=2) if detail else
-                                   "Detailed evidence is unavailable in this record.")
+
+def mapping(value) -> dict:
+    return value if isinstance(value, dict) else {}
+
+
+def rows(value) -> list[dict]:
+    return [item for item in value if isinstance(item, dict)] if isinstance(value, list) else []
+
+
+def official_score(item: dict):
+    value = item.get("quality_score")
+    return value if item.get("quality_score_available") and item.get("validity") == "valid" and finite_score(value) else None
+
+
+def finite_score(value) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) and 0 <= value <= 100
+
+
+def response_data(item: dict) -> dict:
+    return mapping(mapping(item.get("response")).get("data"))
+
+
+def evidence_projection(evidence: dict) -> dict:
+    """Adapt the recorded EvaluationResult, retaining older projected records."""
+    result = mapping(evidence.get("result"))
+    if not result:
+        return evidence
+    return {
+        "mandatory": {"rules": result.get("rules")},
+        "quality": {
+            "status": result.get("quality_status"), "score": result.get("quality_score"),
+            "domains": result.get("domain_scores"), "domain_weights": result.get("domain_weights"),
+            "coverage": result.get("coverage"), "rules": result.get("quality_rules"),
+            "weights": mapping(result.get("measurements")).get("quality_contributions"),
+        },
+    }
+
+
+def mandatory_groups(payload: dict, evidence: dict) -> tuple[list, list, list]:
+    mandatory = mapping(evidence_projection(evidence).get("mandatory"))
+    all_rules = rows(mandatory.get("rules"))
+    if isinstance(mandatory.get("rules"), list):
+        return ([r for r in all_rules if r.get("status") == "fail"],
+                [r for r in all_rules if r.get("status") in {"blocked", "undetermined", "error"}], all_rules)
+    compact = mapping(payload.get("mandatory"))
+    return (rows(compact.get("violations")),
+            rows(compact.get("blocked_or_undetermined", compact.get("blocked"))), [])
+
+
+def quality_domains(payload: dict, evidence: dict) -> dict:
+    return mapping(mapping(evidence_projection(evidence).get("quality")).get("domains")) or mapping(mapping(payload.get("quality")).get("domains"))
+
+
+def _json(value) -> str:
+    return json.dumps(value, indent=2, ensure_ascii=False, default=str)
+
+
+def _code_document(value):
+    text = _json(value)
+    action_button("Copy JSON", role="subtle", icon="content_copy", on_click=lambda: ui.clipboard.write(text)).props("dense")
+    ui.code(text, language="json").classes("w-full overflow-auto")
+
+
+def _finding(finding: dict):
+    ui.label(str(finding.get("message") or finding.get("reason") or finding.get("code") or "Finding")).classes("text-sm break-words")
+    subjects = finding.get("subjects")
+    if subjects:
+        ui.label("Affected: " + (", ".join(map(str, subjects)) if isinstance(subjects, list) else str(subjects))).classes("t04-muted")
+    actual, expected = finding.get("actual"), finding.get("expected")
+    if actual is not None or expected is not None:
+        units = str(finding.get("units") or "")
+        ui.label(f"Actual: {actual if actual is not None else '—'}   ·   Expected: {expected if expected is not None else '—'} {units}").classes("t04-muted break-all")
+
+
+def _rule(rule: dict, *, include_measurements=False, contribution=None):
+    with ui.column().classes("t04-rule"):
+        with ui.row().classes("w-full items-center justify-between"):
+            ui.label(str(rule.get("rule_id") or rule.get("code") or "Rule")).classes("font-semibold")
+            status = str(rule.get("status") or "")
+            score = rule.get("raw_score", rule.get("score"))
+            ui.label(" · ".join(part for part in (readable(status) if status else "", score_text(score) if score is not None else "") if part)).classes("t04-muted")
+        if rule.get("quality_points_lost") is not None:
+            ui.label(f"Quality points lost: {score_text(rule['quality_points_lost'])}" +
+                     (" (diagnostic only)" if rule.get("diagnostic_only") else "")).classes("t04-muted")
+        if rule.get("reason"):
+            ui.label(str(rule["reason"])).classes("t04-muted")
+        if rule.get("applicability"):
+            ui.label("Applicability: " + readable(rule["applicability"])).classes("t04-muted")
+        if isinstance(contribution, dict):
+            weight = contribution.get("effective_weight")
+            points = contribution.get("contribution")
+            configured = contribution.get("configured_weight")
+            weights = []
+            if isinstance(weight, (int, float)):
+                weights.append(f"Effective weight: {weight:.2%}")
+            if configured is not None:
+                weights.append(f"Configured weight: {configured}")
+            if points is not None:
+                weights.append(f"Contribution: {score_text(points)} points")
+            if weights:
+                ui.label(" · ".join(weights)).classes("t04-muted")
+        findings = rows(rule.get("findings"))
+        for finding in findings or ([rule] if rule.get("message") else []):
+            _finding(finding)
+        if include_measurements and rule.get("measurements"):
+            ui.code(_json(rule["measurements"]), language="json").classes("w-full max-h-40 overflow-auto")
+
+
+def _dialog(title: str, subtitle: str, sections: dict):
+    """Freeze a selected record at dialog open; polling never rebuilds an open dialog."""
+    with ui.dialog() as dialog, ui.card().classes("t04-dialog"):
+        with ui.row().classes("t04-dialog-head w-full items-center justify-between"):
+            with ui.column().classes("gap-0"):
+                ui.label(title).classes("text-lg font-semibold")
+                ui.label(subtitle).classes("t04-muted")
+            action_button(icon="close", role="subtle", on_click=dialog.close).props("dense").tooltip("Close")
+        with ui.element("div").classes("t04-dialog-grid"):
+            nav = ui.column().classes("t04-dialog-nav")
+            body = ui.column().classes("t04-dialog-body")
+        buttons = {}
+        def select(name):
+            for label, button in buttons.items():
+                button.classes(add="t04-candidate-selected" if label == name else "", remove="" if label == name else "t04-candidate-selected")
+            body.clear()
+            with body:
+                ui.label(name).classes("text-xl font-semibold")
+                sections[name]()
+        with nav:
+            for name in sections:
+                buttons[name] = action_button(name, role="subtle", on_click=lambda name=name: select(name)).props("dense").classes("w-full")
+        select(next(iter(sections)))
+    dialog.open()
+
+
+def _evaluation_dialog(experiment_id: str, item: dict, evidence: dict):
+    payload = response_data(item)
+    quality = mapping(evidence_projection(evidence).get("quality"))
+    domains = quality_domains(payload, evidence)
+    violations, blocked, mandatory = mandatory_groups(payload, evidence)
+    quality_rules = rows(quality.get("rules"))
+    details = rows(payload.get("quality_deficiencies", payload.get("quality_issues")))
+    selected_score = official_score(item)
+
+    def summary():
+        ui.label(f"Validity: {readable(item.get('validity') or item.get('outcome'))}").classes(status_class(item.get("validity", "")))
+        ui.label(f"Official quality: {score_text(selected_score)} / 100").classes("t04-value")
+        ui.label(f"Execution: {readable(payload.get('execution_status', item.get('outcome')))}").classes("t04-muted")
+        if not evidence:
+            ui.label("Detailed recorded evidence is unavailable. Showing recorded AI feedback only.").classes("t04-warn")
+        if item.get("error") or item.get("parse_error"):
+            ui.label(str(item.get("error") or item.get("parse_error"))).classes("t04-warn")
+        for finding in details:
+            _rule(finding)
+
+    def mandatory_section():
+        if mandatory:
+            for status in ("fail", "blocked", "undetermined", "error", "pass", "not_applicable"):
+                matching = [r for r in mandatory if r.get("status") == status]
+                if matching:
+                    ui.label(f"{readable(status)} ({len(matching)})").classes("font-semibold mt-2")
+                    for rule in matching:
+                        _rule(rule, include_measurements=True)
         else:
-            feedback_text.clear()
-            with feedback_text:
-                ui.label("No evaluation selected.")
-            raw_feedback_text.set_text("")
-            evidence_text.set_text("No detailed evidence available.")
-        if user_action:
-            selected["signature"] = None
-            refresh()
+            for heading, group in (("Failed checks", violations), ("Blocked or undetermined", blocked)):
+                ui.label(heading).classes("font-semibold")
+                if not group:
+                    ui.label("None recorded").classes("t04-muted")
+                for rule in group:
+                    _rule(rule)
+            ui.label("Complete rule list unavailable.").classes("t04-muted")
 
-    def move(offset: int) -> None:
-        items = current["evaluations"]
-        if not items:
+    def domain_section(domain):
+        weight = mapping(quality.get("domain_weights")).get(domain)
+        ui.label(f"Domain score: {score_text(domains.get(domain))}" + (f" · Weight: {weight}" if weight is not None else "")).classes("t04-value")
+        matching = [r for r in quality_rules if RULE_DOMAIN.get(r.get("rule_id")) == domain]
+        if not matching:
+            matching = [r for r in details if RULE_DOMAIN.get(r.get("rule_id")) == domain]
+        if not matching:
+            ui.label("No rule-level evidence recorded for this domain.").classes("t04-muted")
+        for rule in matching:
+            _rule(rule, include_measurements=True, contribution=mapping(quality.get("weights")).get(rule.get("rule_id")))
+
+    def technical():
+        ui.label("Recorded response").classes("font-semibold")
+        _code_document(item)
+        ui.label("Detailed recorded evidence").classes("font-semibold")
+        if evidence:
+            _code_document(evidence)
+        else:
+            ui.label("Unavailable").classes("t04-muted")
+
+    sections = {"Summary": summary, "Mandatory checks": mandatory_section}
+    for domain in DOMAINS:
+        sections[readable(domain)] = lambda domain=domain: domain_section(domain)
+    sections["Technical data"] = technical
+    _dialog("Evaluation details", f"{experiment_id} / Candidate #{item.get('evaluation_sequence')}", sections)
+
+
+async def monitor_view(experiment_id: str) -> None:
+    shell(None)
+    ui.dark_mode().enable()
+    workspace_style()
+    history = ExperimentHistory(recording_root())
+    current = {"record": None, "items": [], "sequence": None, "shown": None, "item": {}, "evidence": {},
+               "candidate_signature": None, "feedback_signature": None, "chart_signature": None, "record_anchor": None, "anchor_time": None}
+    with ui.column().classes("t04-root t04-monitor") as workspace:
+        with ui.row().classes("t04-toolbar"):
+            with ui.row().classes("items-center gap-2 no-wrap"):
+                action_button(icon="arrow_back", role="subtle", on_click=lambda: ui.navigate.to(MANAGER_ROUTE)).props("dense").tooltip("Experiment manager")
+                ui.label(experiment_id).classes("font-semibold max-w-48 truncate").tooltip(experiment_id)
+                status = ui.label("Waiting for record").classes("t04-status")
+            with ui.row().classes("items-center gap-1 no-wrap"):
+                previous = action_button(icon="chevron_left", role="subtle").props("dense").tooltip("Previous candidate")
+                position = ui.label("— / —").classes("text-sm tabular-nums px-1")
+                following = action_button(icon="chevron_right", role="subtle").props("dense").tooltip("Next candidate")
+                latest = action_button("Latest", role="subtle").props("dense")
+                best_button = action_button("Best", role="general").props("dense outline")
+                follow = ui.switch("Follow latest", value=True).props("dense").classes("text-xs")
+            with ui.row().classes("items-center gap-1"):
+                with action_button(icon="more_horiz", role="subtle").props("dense").tooltip("Experiment information"):
+                    with ui.menu() as menu:
+                        ui.menu_item("Experiment configuration", on_click=lambda: open_configuration())
+                        ui.menu_item("Activity log", on_click=lambda: open_activity())
+        with ui.element("div").classes("t04-grid"):
+            with ui.element("div").classes("t04-canvas-area"):
+                canvas = FloorPlanCanvas()
+                with ui.column().classes("t04-canvas-actions"):
+                    action_button(icon="add", role="subtle", on_click=lambda: canvas.camera("in")).props("dense").tooltip("Zoom in")
+                    action_button(icon="remove", role="subtle", on_click=lambda: canvas.camera("out")).props("dense").tooltip("Zoom out")
+                    action_button(icon="fit_screen", role="subtle", on_click=lambda: canvas.camera("fit")).props("dense").tooltip("Fit plan")
+            with ui.element("div").classes("t04-side"):
+                with ui.tabs().classes("w-full").props("dense active-color=primary indicator-color=primary align=justify") as tabs:
+                    overview_tab = ui.tab("Overview")
+                    candidate_tab = ui.tab("Candidates")
+                    evaluation_tab = ui.tab("Evaluation")
+                with ui.tab_panels(tabs, value=evaluation_tab).classes("w-full").props("keep-alive"):
+                    with ui.tab_panel(overview_tab):
+                        with ui.element("div").classes("t04-metrics"):
+                            metrics = {}
+                            for name in ("Best quality", "Elapsed time", "Evaluations", "Valid candidates"):
+                                with ui.column().classes("gap-1"):
+                                    ui.label(name).classes("t04-muted")
+                                    value = ui.label("—").classes("t04-value")
+                                    sub = ui.label("").classes("t04-muted")
+                                    metrics[name] = value, sub
+                        ui.separator().classes("my-2")
+                        overview_note = ui.label().classes("text-sm")
+                        ui.label("Quality progression").classes("font-semibold mt-2")
+                        chart = ui.echart({
+                            "backgroundColor": "transparent", "textStyle": {"color": "#bfc7d2"},
+                            "color": ["#75beff", "#83d6a4", "#e5c07b"],
+                            "tooltip": {"trigger": "axis"}, "legend": {"bottom": 0, "textStyle": {"color": "#bfc7d2"}},
+                            "grid": {"left": 36, "right": 12, "top": 14, "bottom": 54},
+                            "xAxis": {"type": "category", "data": [], "axisLabel": {"color": "#bfc7d2"}},
+                            "yAxis": {"type": "value", "min": 0, "max": 100, "axisLabel": {"color": "#bfc7d2"}, "splitLine": {"lineStyle": {"color": "#43464b"}}},
+                            "series": [],
+                        }).classes("w-full h-56")
+                        limitations = ui.label().classes("t04-warn text-xs")
+                    with ui.tab_panel(candidate_tab):
+                        candidate_count = ui.label("No submissions").classes("t04-muted")
+                        listing = ui.column().classes("w-full gap-2")
+                    with ui.tab_panel(evaluation_tab):
+                        feedback = ui.column().classes("w-full gap-3")
+                        details_button = action_button("View detailed evaluation", role="general", icon="open_in_full",
+                                                       on_click=lambda: open_evaluation()).classes("w-full mt-3").style("position: sticky; bottom: 0; z-index: 1")
+
+    # Build the initial document before awaiting the connection. Render dynamic
+    # geometry only after the NiceGUI client can execute JavaScript.
+    await ui.context.client.connected()
+    ui.run_javascript(f"""
+        (() => {{
+          const root = getHtmlElement({workspace.id});
+          if (!root) return;
+          const resize = () => root.style.setProperty('--t04-height',
+              Math.max(240, window.innerHeight - root.getBoundingClientRect().top - 12) + 'px');
+          resize();
+          window.addEventListener('resize', resize);
+        }})();
+    """)
+
+    def open_configuration():
+        record = current["record"] or {}
+        def overview():
+            config = mapping(record.get("execution_configuration"))
+            for key, value in config.items():
+                ui.label(readable(key)).classes("t04-muted")
+                ui.label(str(value)).classes("break-all")
+            if not config:
+                ui.label("No recorded configuration yet.").classes("t04-muted")
+        def snapshot():
+            _code_document(record.get("trusted_task_snapshot") or {})
+        def provenance():
+            _code_document(record.get("trusted_configuration") or {})
+        _dialog("Experiment configuration", experiment_id, {"Execution settings": overview, "Trusted snapshot": snapshot, "Provenance": provenance})
+
+    def open_activity():
+        def log():
+            events = history.activity(experiment_id, 100)
+            if not events:
+                ui.label("No recorded activity.").classes("t04-muted")
+            for event in reversed(events):
+                with ui.column().classes("t04-rule"):
+                    ui.label(readable(event.get("capability") or event.get("event"))).classes("font-semibold")
+                    duration = event.get("duration_seconds")
+                    ui.label(f"{event.get('timestamp', '')} · {readable(event.get('operation_status'))}" +
+                             (f" · {duration:.2f}s" if isinstance(duration, (int, float)) else "")).classes("t04-muted")
+                    if event.get("detail") or event.get("error"):
+                        ui.label(str(event.get("detail") or event.get("error"))).classes("text-sm break-words")
+        _dialog("Activity log", experiment_id, {"Recent activity": log})
+
+    def open_evaluation():
+        if current["item"]:
+            _evaluation_dialog(experiment_id, current["item"], current["evidence"])
+
+    def select(sequence, user_action=True):
+        if user_action:
+            follow.value = False
+        current["sequence"] = sequence
+        refresh()
+
+    def move(offset):
+        sequences = [i["evaluation_sequence"] for i in current["items"]]
+        if not sequences:
             return
-        indexes = [item.get("evaluation_sequence") for item in items]
-        try:
-            index = indexes.index(selected["sequence"])
-        except ValueError:
-            index = len(indexes) - 1
-        index = max(0, min(len(indexes) - 1, index + offset))
-        select_sequence(indexes[index], user_action=True)
+        index = sequences.index(current["sequence"]) if current["sequence"] in sequences else len(sequences)-1
+        select(sequences[max(0, min(len(sequences)-1, index+offset))])
 
     previous.on_click(lambda: move(-1))
     following.on_click(lambda: move(1))
-    latest.on_click(lambda: select_sequence(current["evaluations"][-1].get("evaluation_sequence") if current["evaluations"] else None, user_action=True))
+    latest.on_click(lambda: select(current["items"][-1]["evaluation_sequence"]) if current["items"] else None)
+    best_button.on_click(lambda: select(mapping((current["record"] or {}).get("best_candidate")).get("evaluation_sequence")))
+    follow.on_value_change(lambda _: refresh())
 
-    def select_best() -> None:
-        record = current["record"] or {}
-        best = record.get("best_candidate") or {}
-        select_sequence(best.get("evaluation_sequence"), user_action=True)
+    def update_feedback(item, evidence):
+        payload = response_data(item)
+        valid = item.get("validity") or item.get("outcome") or "unavailable"
+        score = official_score(item)
+        violations, blocked, _ = mandatory_groups(payload, evidence)
+        quality = mapping(evidence_projection(evidence).get("quality")) or mapping(payload.get("quality"))
+        coverage = mapping(quality.get("coverage")).get("weighted")
+        domains = quality_domains(payload, evidence)
+        feedback.clear()
+        with feedback:
+            if not item:
+                ui.label("Waiting for a candidate submission.").classes("t04-muted")
+                return
+            with ui.row().classes("w-full justify-between items-center"):
+                ui.label(f"Candidate #{item.get('evaluation_sequence')}").classes("font-semibold")
+                ui.label(readable(valid)).classes(status_class(valid) + " font-semibold text-sm")
+            with ui.row().classes("items-baseline gap-1"):
+                ui.label(score_text(score)).classes("t04-score")
+                ui.label("/ 100").classes("t04-muted")
+            ui.label("Official quality score" if score is not None else "Official score unavailable").classes("t04-muted")
+            ui.label(f"Execution: {readable(payload.get('execution_status', item.get('outcome')))}").classes("t04-muted")
+            if isinstance(coverage, (int, float)) and not isinstance(coverage, bool):
+                ui.label(f"Quality coverage: {coverage:.0%} · {readable(quality.get('status'))}").classes("t04-muted")
+            if item.get("error") or item.get("parse_error"):
+                ui.label(str(item.get("error") or item.get("parse_error"))).classes("t04-warn text-sm")
+            ui.separator()
+            ui.label("Mandatory evaluation").classes("font-semibold")
+            if valid == "valid" and not violations and not blocked:
+                ui.label("No failed mandatory rules").classes("t04-good text-sm")
+            else:
+                ui.label(f"{len(violations)} failed · {len(blocked)} blocked or undetermined" if
+                         isinstance(payload.get("mandatory"), dict) or evidence else
+                         "Mandatory evaluation unavailable").classes("t04-warn text-sm")
+            for rule in (violations + blocked)[:3]:
+                _rule(rule)
+            ui.separator()
+            ui.label("Architectural quality").classes("font-semibold")
+            if score is None and domains:
+                ui.label("Diagnostic scores only; no official score.").classes("t04-warn text-xs")
+            for domain in DOMAINS if domains else ():
+                value = domains.get(domain)
+                with ui.column().classes("w-full gap-1"):
+                    with ui.row().classes("w-full justify-between items-center"):
+                        ui.label(readable(domain)).classes("text-xs")
+                        ui.label(score_text(value)).classes("text-xs tabular-nums")
+                    if finite_score(value):
+                        ui.linear_progress(value=value/100, color="primary", show_value=False).props("size=5px").classes("rounded")
+            if not domains:
+                ui.label("Domain scores unavailable.").classes("t04-muted")
+            issues = rows(payload.get("quality_deficiencies", payload.get("quality_issues")))
+            if issues:
+                ui.label("Quality findings").classes("font-semibold")
+                for rule in issues[:3]:
+                    _rule(rule)
 
-    best_button.on_click(select_best)
-    follow.on_value_change(lambda event: selected.update(follow=bool(event.value)))
-
-    def refresh() -> None:
-        records = history.list_experiments()
-        ids = [item["experiment_id"] for item in records]
-        if selector.options != ids:
-            selector.set_options(ids)
-        if not selector.value and ids:
-            selector.value = ids[0]
-        if not selector.value:
-            overview.set_text("Waiting for an AI experiment to be recorded.")
-            return
-        record = next((entry for entry in records if entry["experiment_id"] == selector.value), None)
+    def refresh():
+        record = history.load(experiment_id)
+        # Keep the last good view through a transient read error.
         if record is None:
-            overview.set_text("Record is unavailable or unreadable; retrying.")
-            return
-        if (record == current["record"] and record.get("status") in
-                ("completed", "interrupted", "failed", "budget_exhausted") and selected["signature"] is not None):
+            status.set_text("Record unavailable" if current["record"] else "Waiting for record")
             return
         if record != current["record"]:
-            current["elapsed_anchor"] = record.get("elapsed_seconds")
-            current["elapsed_at"] = time.monotonic()
+            current["record_anchor"] = record.get("elapsed_seconds")
+            current["anchor_time"] = time.monotonic()
         current["record"] = record
-        items = history.evaluations(selector.value, record=record)
-        current["evaluations"] = items
-        status = record.get("status_summary") or {}
-        best = record.get("best_candidate") or {}
-        score = best.get("quality_score")
-        valid_count = status.get("valid_candidate_count", record.get("valid_candidate_count", 0))
-        valid_no_score = status.get("valid_candidates_without_score", record.get("valid_candidates_without_score", 0))
-        score_state = ("no valid design" if not valid_count else
-                       "valid design; official score unavailable" if score is None else "official score available")
-        target = status.get("target_quality_score", (record.get("execution_configuration") or {}).get("target_quality_score"))
-        if isinstance(target, bool) or not isinstance(target, (int, float)) or not math.isfinite(target) or not 0 <= target <= 100:
-            target = None
-        reason = record.get("termination_reason")
-        recorded_status = record.get("status", "unknown")
-        elapsed = record.get("elapsed_seconds")
-        elapsed_label = f"{elapsed:.1f}s" if isinstance(elapsed, (int, float)) else "unavailable"
-        if recorded_status == "active" and isinstance(current["elapsed_anchor"], (int, float)):
-            elapsed_label = f"~{current['elapsed_anchor'] + max(0, time.monotonic() - current['elapsed_at']):.1f}s estimate (recorded {elapsed_label})"
-        execution_config = record.get("execution_configuration") or {}
-        time_budget = execution_config.get("max_duration_seconds", "—")
-        evaluation_budget = execution_config.get("max_evaluations", "—")
-        shown_status = "active · process unconfirmed" if recorded_status == "active" else recorded_status
-        limitations = record.get("reader_limitations", [])
-        if not history.requirements(selector.value, record=record) and not limitations:
-            limitations = ["Trusted requirements snapshot unavailable or malformed."]
-        overview.set_text(
-            f"{record.get('experiment_id')} · {shown_status} · "
-            f"elapsed {elapsed_label} · "
-            f"budget {time_budget}s · "
-            f"evaluations {len(items)}/{evaluation_budget} · "
-            f"valid {valid_count} ({valid_no_score} without official score; {score_state}) · "
-            f"best {score if score is not None else 'Unavailable'} · target {target if target is not None else 'Unavailable'} · "
-            f"achieved {'yes' if record.get('target_achieved') else 'no'}" +
-            (f" · termination {reason}" if reason else "") +
-            (" · " + "; ".join(limitations) if limitations else "")
-        )
-        if selected["follow"] and items:
-            selected["sequence"] = items[-1].get("evaluation_sequence")
-        elif selected["sequence"] is not None and not any(i.get("evaluation_sequence") == selected["sequence"] for i in items):
-            selected["sequence"] = None
-        select_sequence(selected["sequence"])
-        sequences = [item.get("evaluation_sequence") for item in items]
-        index = sequences.index(selected["sequence"]) if selected["sequence"] in sequences else -1
-        previous.set_enabled(index > 0)
-        following.set_enabled(0 <= index < len(items) - 1)
-        latest.set_enabled(bool(items) and index != len(items) - 1)
+        items = history.evaluations(experiment_id, record=record)
+        current["items"] = items
+        sequences = [i["evaluation_sequence"] for i in items]
+        if follow.value:
+            current["sequence"] = sequences[-1] if sequences else None
+        elif current["sequence"] not in sequences:
+            current["sequence"] = None
+        sequence = current["sequence"]
+        index = sequences.index(sequence) if sequence in sequences else -1
+        item = items[index] if index >= 0 else {}
+        current["item"] = item
+        config = mapping(record.get("execution_configuration"))
+        summary = mapping(record.get("status_summary"))
+        best = mapping(record.get("best_candidate"))
         best_sequence = best.get("evaluation_sequence")
-        best_button.set_enabled(best_sequence in sequences and score is not None)
-        signature = (selected["sequence"], best_sequence, json.dumps(items, sort_keys=True, default=str))
-        if signature != selected["signature"]:
-            candidate_list.clear()
-            with candidate_list:
-                best_sequence = (record.get("best_candidate") or {}).get("evaluation_sequence")
-                for item in items:
-                    seq = item.get("evaluation_sequence")
-                    outcome = item.get("outcome", "unknown")
-                    valid = item.get("validity") or outcome
-                    q = item.get("quality_score") if item.get("quality_score_available") else None
-                    mark = " · BEST" if seq == best_sequence else ""
-                    duration = item.get("duration_seconds")
-                    duration_label = f"{duration:.2f}s" if isinstance(duration, (int, float)) else "time unavailable"
-                    title = f"#{seq} · {valid}{mark} · {q if q is not None else 'no score'} · {duration_label}"
-                    color = "text-positive" if valid == "valid" else "text-negative" if valid == "invalid" else "text-warning"
-                    ui.button(title, on_click=lambda seq=seq: select_sequence(seq, user_action=True)).props("flat dense").classes(f"w-full justify-start {color}" + (" bg-blue-10" if seq == selected["sequence"] else ""))
-            selected["signature"] = signature
+        score = best.get("quality_score")
+        target = summary.get("target_quality_score", config.get("target_quality_score"))
+        target = target if finite_score(target) else None
+        run_status = record.get("status", "unknown")
+        status.set_text("Active (recorded)" if run_status == "active" else readable(run_status))
+        status.classes(remove="t04-good t04-bad t04-warn lab-accent", add=status_class(run_status))
+        position.set_text(f"{sequence if sequence is not None else '—'} / {len(items)}")
+        previous.set_enabled(index > 0)
+        following.set_enabled(0 <= index < len(items)-1)
+        latest.set_enabled(bool(items) and index != len(items)-1)
+        best_button.set_enabled(best_sequence in sequences and finite_score(score))
+        details_button.set_enabled(bool(item))
+        elapsed = record.get("elapsed_seconds")
+        estimated = run_status == "active" and isinstance(current["record_anchor"], (int, float))
+        if estimated:
+            elapsed = current["record_anchor"] + max(0, time.monotonic()-current["anchor_time"])
+        valid = summary.get("valid_candidate_count", record.get("valid_candidate_count", 0))
+        no_score = summary.get("valid_candidates_without_score", record.get("valid_candidates_without_score", 0))
+        for name, value, sub in (
+            ("Best quality", score_text(score), f"Target: {score_text(target)}"),
+            ("Elapsed time", ("~" if estimated else "") + duration_text(elapsed), f"Budget: {duration_text(config.get('max_duration_seconds'))}"),
+            ("Evaluations", f"{len(items)} / {config.get('max_evaluations', '—')}", "Submissions used"),
+            ("Valid candidates", str(valid), f"{no_score} without official score"),
+        ):
+            metrics[name][0].set_text(value)
+            metrics[name][1].set_text(sub)
+        reason = record.get("termination_reason")
+        overview_note.set_text(("Target achieved" if record.get("target_achieved") else "Target not achieved") +
+                               (f" · {readable(reason)}" if reason else ""))
+        req = history.requirements(experiment_id, record=record)
+        notes = list(record.get("reader_limitations") or [])
+        if not req and not notes:
+            notes.append("Trusted requirements snapshot unavailable.")
+        if run_status == "active":
+            notes.append("Active is the recorded status; the external process is not confirmed. Elapsed time is estimated.")
+        limitations.set_text("\n".join(notes))
+        candidate = history.candidate(experiment_id, item, record=record) if item else None
+        message = "Geometry unavailable for this submission" if item and not candidate else "Waiting for a candidate"
+        geometry_key = (candidate, req, message)
+        if geometry_key != current["shown"]:
+            keep = current["shown"] is not None and current["shown"][0] is not None and candidate is not None
+            canvas.show(candidate, req if candidate else None, message, preserve_camera=keep)
+            current["shown"] = geometry_key
+        evidence = history.evidence(experiment_id, item) or {} if item else {}
+        current["evidence"] = evidence
+        feedback_key = (item, evidence)
+        if feedback_key != current["feedback_signature"]:
+            update_feedback(item, evidence)
+            current["feedback_signature"] = feedback_key
+        list_key = (sequence, best_sequence, [(i["evaluation_sequence"], i.get("validity"), i.get("outcome"), official_score(i), i.get("duration_seconds")) for i in items])
+        if list_key != current["candidate_signature"]:
+            candidate_count.set_text(f"{len(items)} submissions · {valid} valid")
+            listing.clear()
+            with listing:
+                if not items:
+                    ui.label("No submissions yet.").classes("t04-muted")
+                for seq, validity, outcome, quality_score, duration in reversed(list_key[2]):
+                    active = seq == sequence
+                    with action_button(role="subtle", on_click=lambda seq=seq: select(seq)).props(
+                        f'no-caps unelevated aria-label="Inspect candidate {seq}"'
+                    ).classes(
+                        "t04-candidate" + (" t04-candidate-selected" if active else "")
+                    ):
+                        with ui.column().classes("gap-0 items-start"):
+                            ui.label(f"#{seq}" + (" · Best" if seq == best_sequence else "")).classes("font-semibold text-sm")
+                            ui.label(readable(validity or outcome)).classes(status_class(validity or outcome) + " text-xs")
+                        with ui.column().classes("gap-0 items-end"):
+                            ui.label(score_text(quality_score)).classes("font-semibold text-base")
+                            ui.label(f"{duration:.2f}s" if isinstance(duration, (int,float)) else "—").classes("t04-muted")
+            current["candidate_signature"] = list_key
         data = quality_progression(items)
-        chart_signature = (tuple(data["sequence"]), tuple(data["score"]), tuple(data["best"]), target)
-        if chart_signature != selected["chart"]:
+        chart_key = (data, target)
+        if chart_key != current["chart_signature"]:
             chart.options["xAxis"]["data"] = [str(v) for v in data["sequence"]]
             chart.options["series"] = [
                 {"name": "Official score", "type": "line", "connectNulls": False, "data": data["score"]},
                 {"name": "Best so far", "type": "line", "connectNulls": True, "data": data["best"]},
-                {"name": "Target", "type": "line", "symbol": "none", "lineStyle": {"type": "dashed"},
-                 "data": [target] * len(items) if target is not None else [None] * len(items)},
+                {"name": "Target", "type": "line", "symbol": "none", "lineStyle": {"type": "dashed"}, "data": [target]*len(items)},
             ]
             chart.update()
-            selected["chart"] = chart_signature
-        activity_list.clear()
-        with activity_list:
-            for event in history.activity(selector.value, 8):
-                capability = event.get("capability") or event.get("capability_name") or "Event"
-                outcome = event.get("operation_status") or event.get("outcome") or event.get("status") or "recorded"
-                duration = event.get("duration_ms")
-                duration_text = f" · {duration / 1000:.2f}s" if isinstance(duration, (int, float)) else ""
-                detail = event.get("error") or event.get("detail") or event.get("event") or ""
-                ui.label(f"{event.get('timestamp', '')} · {capability} · {outcome}{duration_text} · {detail}").classes("text-xs lab-muted")
-    def switch_experiment(_event=None) -> None:
-        selected.update(sequence=None, follow=True, signature=None, shown=None, chart=None)
-        current["record"] = None
-        follow.value = True
-        refresh()
+            current["chart_signature"] = chart_key
 
-    selector.on_value_change(switch_experiment)
-    timer = ui.timer(1.0, refresh)
+    previous.disable()
+    following.disable()
+    latest.disable()
+    best_button.disable()
+    details_button.disable()
+    update_feedback({}, {})
+    canvas.show(None, None, "Waiting for a candidate")
     refresh()
-
-
-def PathFromEnv() -> Path:
-    configured = os.environ.get("FPG_V3_MCP_RECORDING_ROOT")
-    return Path(configured) if configured else ROOT.parents[4] / "data" / "v3" / "mcp-experiments"
+    ui.timer(1.0, refresh)

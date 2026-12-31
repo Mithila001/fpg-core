@@ -1,7 +1,12 @@
 # T-04-A: Independent Floor Plan Evaluation
 
 Open **T-04-A · Independent Floor Plan Evaluation** from the FPG Lab dashboard.
-The `/experiments/t04a` input view provides Full and Average trusted
+The default `/experiments/t04a` page is the AI Experiment Manager. Prepare
+trusted settings and copy a Codex MCP configuration there, then launch the
+external agent in its own host. Recorded runs appear newest-first and open a
+dedicated canvas-first monitor. Simulation is reserved for a later driver.
+The small **Manual evaluator** link opens `/experiments/t04a/manual`, which
+provides Full and Average trusted
 requirements presets, editable requirements JSON, candidate JSON examples,
 geometry preview and an explicit Evaluate action. Evaluation Results keeps the
 submitted report tied to the candidate and requirements that produced it; edits
@@ -114,10 +119,11 @@ The policy file is an independent V3 copy of the planning draft. Changes to it
 do not load or migrate V1/V2 configuration. The `requirements.default.toml` and
 `requirements.average.toml` files are trusted starter presets.
 
-The read-only AI experiment monitor discovers records while it is open, follows
+The read-only AI experiment manager discovers records while it is open. The monitor follows
 new evaluations unless a candidate is selected manually, and keeps historical
 records available after an experiment ends. Its displayed active duration is a
 local estimate between persisted updates; terminal records show their frozen
 duration. Graceful shutdown records an outcome for admitted pending evaluations.
 A hard process termination can leave the last durable record pending because no
 final evaluation result can be safely inferred.
+

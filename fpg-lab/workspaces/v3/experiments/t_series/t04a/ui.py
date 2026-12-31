@@ -115,7 +115,7 @@ def _state() -> dict:
 
 
 async def input_view() -> None:
-    shell("T-04-A · Independent Floor Plan Evaluation", back_link="/")
+    shell("T-04-A · Independent Floor Plan Evaluation", back_link="/experiments/t04a")
     ui.dark_mode().enable()
     open_results_handler = None
     ui.add_head_html("""<style>
@@ -303,17 +303,17 @@ def _finding_text(finding: dict) -> str:
 
 
 async def results_view() -> None:
-    shell("T-04-A · Evaluation Results", back_link="/experiments/t04a")
+    shell("T-04-A · Evaluation Results", back_link="/experiments/t04a/manual")
     ui.dark_mode().enable()
     with ui.row().classes("w-full items-center justify-between"):
         ui.label("Evaluation Results").classes("text-2xl font-semibold")
-        ui.link("← Floor Plan Input", "/experiments/t04a").classes("text-sm")
+        ui.link("← Floor Plan Input", "/experiments/t04a/manual").classes("text-sm")
     async def build_page() -> None:
         state = _state()
         result = state.get("result")
         if not result:
             ui.label("No evaluation has been submitted in this session.")
-            action_button("Open Floor Plan Input", role="main", on_click=lambda: ui.navigate.to("/experiments/t04a"))
+            action_button("Open Floor Plan Input", role="main", on_click=lambda: ui.navigate.to("/experiments/t04a/manual"))
             return
         report = result["detailed"]
         status = report.get("validity", "undetermined").upper()
@@ -397,3 +397,4 @@ async def results_view() -> None:
         ui.label(" · ".join(f"{key.replace('_fingerprint', '')}: {value}" for key, value in submitted.items())).classes("text-xs lab-muted break-all")
 
     ui.context.client.on_connect(build_page)
+

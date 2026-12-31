@@ -92,7 +92,6 @@ class FloorPlanCanvas:
                 padding: 5px 8px; border-radius: 4px; background: #191b20ed;
                 color: #c7d1df; font-size: 12px; pointer-events: none; }
         """)
-        ui.add_head_html("<script>" + _SCRIPT + "</script>")
         with ui.element("div").classes("v3-canvas-shell"):
             self.canvas = ui.element("canvas").classes("v3-plan-canvas").props(
                 'tabindex=0 aria-label="Floor plan. Drag to pan, wheel to zoom, Home to fit."'
@@ -104,16 +103,19 @@ class FloorPlanCanvas:
     def show(self, candidate: Candidate | None, requirements: Requirements | None, message="Load a floor plan",
              *, preserve_camera: bool = False) -> None:
         self._data = geometry_payload(candidate, requirements, message)
+        # Dynamic pages may create this canvas after the initial head was sent.
+        # Install the renderer in the same client operation as the payload.
         ui.run_javascript(
-            f"window.fpgV3Canvas.receive(getHtmlElement({self.canvas.id}),"
-            f"getHtmlElement({self.hud.id}),{json.dumps(self._data, allow_nan=False)},{str(preserve_camera).lower()})"
+            "if (!window.fpgV3Canvas) {" + _SCRIPT + "}\n"
+            f"window.fpgV3Canvas.enqueue({self.canvas.id},{self.hud.id},"
+            f"{json.dumps(self._data, allow_nan=False)},{str(preserve_camera).lower()})"
         )
 
     def camera(self, action: str) -> None:
         if action not in {"fit", "in", "out"}:
             raise ValueError("camera action must be 'fit', 'in' or 'out'")
         ui.run_javascript(
-            f"window.fpgV3Canvas.camera(getHtmlElement({self.canvas.id}),{json.dumps(action)})"
+            f"window.fpgV3Canvas?.camera(getHtmlElement({self.canvas.id}),{json.dumps(action)})"
         )
 
 
@@ -159,7 +161,7 @@ _SCRIPT = r"""
       for(let i=0;i+1<xs.length;i+=2)if(!best||xs[i+1]-xs[i]>best.width)
         best={x:(xs[i]+xs[i+1])/2,y,width:xs[i+1]-xs[i]};
     }
-    return best||ring[0];
+    return best ? [best.x,best.y] : ring[0];
   }
   function draw(s) {
     const c=s.ctx;c.clearRect(0,0,s.w,s.h);c.fillStyle="#191b20";c.fillRect(0,0,s.w,s.h);
@@ -199,12 +201,12 @@ _SCRIPT = r"""
       room?room.label+" · "+room.type:""].filter(Boolean).join(" · ");
   }
   function mount(canvas,hud) {
-    const s={canvas,hud,ctx:canvas.getContext("2d"),data:{rooms:[],openings:[]},w:0,h:0,scale:1,fit:1,ox:0,oy:0,drag:null,hover:null};
+    const s={canvas,hud,ctx:canvas.getContext("2d"),data:{rooms:[],openings:[],boundary:[]},w:0,h:0,scale:1,fit:1,ox:0,oy:0,drag:null,hover:null};
     canvas._fpgV3=s;
     const resize=()=>{const r=canvas.getBoundingClientRect();if(!r.width||!r.height)return;
       s.w=r.width;s.h=r.height;const dpr=Math.min(window.devicePixelRatio||1,2);
       canvas.width=Math.round(r.width*dpr);canvas.height=Math.round(r.height*dpr);s.ctx.setTransform(dpr,0,0,dpr,0,0);fit(s);};
-    new ResizeObserver(resize).observe(canvas);
+    new ResizeObserver(resize).observe(canvas);resize();
     canvas.addEventListener("wheel",e=>{e.preventDefault();const r=canvas.getBoundingClientRect();
       zoom(s,e.clientX-r.left,e.clientY-r.top,Math.exp(-e.deltaY*.002));},{passive:false});
     canvas.addEventListener("pointerdown",e=>{if(e.button!==0)return;canvas.focus({preventScroll:true});
@@ -220,9 +222,27 @@ _SCRIPT = r"""
       else {const d={ArrowLeft:[40,0],ArrowRight:[-40,0],ArrowUp:[0,40],ArrowDown:[0,-40]}[e.key];if(d){s.ox+=d[0];s.oy+=d[1];draw(s);}}});
     return s;
   }
+  const pending = new Map();
   window.fpgV3Canvas={
-    receive(canvas,hud,data,keepCamera=false){if(!canvas||!hud)return;const s=canvas._fpgV3||mount(canvas,hud);s.data=data;s.hover=null;if(keepCamera)draw(s);else fit(s);},
+    enqueue(canvasId,hudId,data,keepCamera=false){
+      const token=Symbol(); pending.set(canvasId,token);
+      const deliver=(attempt=0)=>{
+        if(pending.get(canvasId)!==token)return;
+        let canvas,hud;
+        try { canvas=getHtmlElement(canvasId);hud=getHtmlElement(hudId); } catch (_) {}
+        if(canvas instanceof HTMLCanvasElement && hud){
+          pending.delete(canvasId);
+          window.fpgV3Canvas.receive(canvas,hud,data,keepCamera);
+        } else if(attempt<60){requestAnimationFrame(()=>deliver(attempt+1));}
+        else {pending.delete(canvasId);console.warn("Floor plan canvas did not mount",canvasId);}
+      };
+      deliver();
+    },
+    receive(canvas,hud,data,keepCamera=false){if(!canvas||!hud)return;const s=canvas._fpgV3||mount(canvas,hud);
+      const hadBounds=Boolean(s.data.bounds);s.data=data;s.hover=null;
+      if(keepCamera&&hadBounds&&s.w&&s.h)draw(s);else fit(s);},
     camera(canvas,action){const s=canvas?._fpgV3;if(!s)return;if(action==="fit")fit(s);else zoom(s,s.w/2,s.h/2,action==="in"?1.3:1/1.3);}
   };
 })();
 """
+

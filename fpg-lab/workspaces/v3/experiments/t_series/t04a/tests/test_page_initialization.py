@@ -18,7 +18,9 @@ def test_t04a_routes_return_initial_documents_from_workspace_worker(monkeypatch)
             url = manager.open(workspace, "/experiments/t04a")
             base = f"{urlsplit(url).scheme}://{urlsplit(url).netloc}"
             for route, title in (
-                ("/experiments/t04a", "Independent Floor Plan Evaluation"),
+                ("/experiments/t04a", "AI Experiments"),
+                ("/experiments/t04a/manual", "Independent Floor Plan Evaluation"),
+                ("/experiments/t04a/ai-experiments/waiting-run", "waiting-run"),
                 ("/experiments/t04a/results", "Evaluation Results"),
                 ("/experiments/t04a/ai-experiments", "AI Experiments"),
             ):
@@ -29,3 +31,4 @@ def test_t04a_routes_return_initial_documents_from_workspace_worker(monkeypatch)
                 assert title in document
         finally:
             manager.close()
+
