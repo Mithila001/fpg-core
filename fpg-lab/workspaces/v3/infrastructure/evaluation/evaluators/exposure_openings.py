@@ -285,7 +285,7 @@ def _placement_rules(candidate, requirements, policy, shapes, footprint):
     return results
 
 
-def _opening_rules(candidate, policy, shapes, footprint, front, matched_ids=None, service_route_facts=None):
+def _opening_rules(candidate, policy, shapes, footprint, front, matched_ids=None, service_route_facts=None, navigation=None):
     if all(not _rule_config(policy, rule_id)["enabled"] for rule_id in ("OP-08", "OP-09", "OP-10", "OP-11", "OP-12")):
         return [_disabled(rule_id) for rule_id in ("OP-08", "OP-09", "OP-10", "OP-11", "OP-12")]
     matched = _matched_openings(candidate, shapes, footprint, matched_ids)
@@ -370,10 +370,18 @@ def _opening_rules(candidate, policy, shapes, footprint, front, matched_ids=None
             ordered = sorted(openings, key=lambda item: item.id)
             pairs.append({"rooms": room_pair, "opening_ids": [item.id for item in ordered]})
         duplicates = [pair for pair in pairs if len(pair["opening_ids"]) > 1]
-        if duplicates:
-            results.append(_blocked("OP-10", "Multiple valid openings join the same room pair; distinct circulation functions or useful alternate paths cannot be distinguished from the current candidate contract.", {"valid_interior_opening_count": len(pedestrian), "ambiguous_room_pairs": duplicates}))
+        edges = navigation.get("portal_edges", {}) if navigation else {}
+        ambiguous, alternatives = [], []
+        for pair in duplicates:
+            signatures = [frozenset(frozenset(edge) for edge in edges.get(opening_id, ())) for opening_id in pair["opening_ids"]]
+            if all(signatures) and len(set(signatures)) == len(signatures):
+                alternatives.append(pair)
+            else:
+                ambiguous.append(pair)
+        if ambiguous:
+            results.append(_blocked("OP-10", "The available connectivity evidence does not establish whether these openings are useful alternatives.", {"valid_interior_opening_count": len(pedestrian), "ambiguous_room_pairs": ambiguous, "alternative_room_pairs": alternatives}))
         else:
-            results.append(_result("OP-10", 100.0, {"valid_interior_opening_count": len(pedestrian), "redundant_opening_count": 0, "redundant_share": 0.0, "room_pairs": pairs}))
+            results.append(_result("OP-10", 100.0, {"valid_interior_opening_count": len(pedestrian), "redundant_opening_count": 0, "redundant_share": 0.0, "room_pairs": pairs, "alternative_room_pairs": alternatives}))
     else:
         results.append(_na("OP-10", "No valid interior pedestrian opening is present.", {"valid_interior_openings": []}))
 
@@ -439,7 +447,7 @@ def _opening_rules(candidate, policy, shapes, footprint, front, matched_ids=None
     return results
 
 
-def evaluate(candidate: Candidate, requirements: Requirements, policy: Policy, *, matched_ids=None, service_route_facts=None) -> tuple[RuleResult, ...]:
+def evaluate(candidate: Candidate, requirements: Requirements, policy: Policy, *, matched_ids=None, service_route_facts=None, navigation=None) -> tuple[RuleResult, ...]:
     """Return EX/PL/OP quality outcomes in stable rule order."""
     if requirements.front not in _FRONT:
         return tuple(_blocked(rule_id, "Trusted front orientation is unsupported.") for rule_id in ("EX-03", "PL-01", "PL-02", "PL-03", "OP-08", "OP-09", "OP-10", "OP-11", "OP-12"))
@@ -466,7 +474,7 @@ def evaluate(candidate: Candidate, requirements: Requirements, policy: Policy, *
         if footprint.is_empty or not footprint.is_valid:
             return tuple(_blocked(rule_id, "Building footprint union is unavailable.") for rule_id in ("EX-03", "PL-01", "PL-02", "PL-03", "OP-08", "OP-09", "OP-10", "OP-11", "OP-12"))
         placements = _placement_rules(candidate, requirements, policy, shapes, footprint)
-        openings = _opening_rules(candidate, policy, shapes, footprint, requirements.front, matched_ids, service_route_facts)
+        openings = _opening_rules(candidate, policy, shapes, footprint, requirements.front, matched_ids, service_route_facts, navigation)
         result = tuple(placements + openings)
         expected = ("EX-03", "PL-01", "PL-02", "PL-03", "OP-08", "OP-09", "OP-10", "OP-11", "OP-12")
         if tuple(rule.rule_id for rule in result) != expected:

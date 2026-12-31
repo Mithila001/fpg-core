@@ -17,7 +17,7 @@ from infrastructure.evaluation import (
     validate_requirements,
 )
 from infrastructure.evaluation.contracts import ContractError
-from infrastructure.evaluation.domain import Requirements
+from infrastructure.evaluation.domain import Requirements, thaw
 from nicegui import app, run, ui
 
 from fpg_lab.foundation.activity import activity
@@ -28,7 +28,6 @@ from .__main__ import ROOT
 _EXECUTOR = ThreadPoolExecutor(max_workers=1, thread_name_prefix="t04a-evaluation")
 _POLICY_PATH = ROOT / "configuration.default.toml"
 _ACTIVE_EVALUATION = False
-_SNAPSHOTS = {}
 _RULE_DOMAIN = {
     **dict.fromkeys(("SH-01", "SH-02", "SH-03", "SH-04"), "room_shape"),
     **dict.fromkeys(("SI-01", "SI-02", "SI-03"), "room_sizing"),
@@ -78,22 +77,26 @@ def _requirements_fixture() -> dict:
     return json.loads((ROOT / "fixtures" / "valid_no_hallway.requirements.json").read_text(encoding="utf-8"))
 
 
-def _evaluate_snapshot(candidate_text: str, requirements_text: str) -> tuple[dict, dict, dict]:
+def _evaluate_snapshot(candidate_text: str, requirements_text: str) -> tuple[dict, dict, dict, dict]:
     candidate = parse_candidate_json(candidate_text)
     requirements = parse_requirements_json(requirements_text)
     policy = load_policy_file(_POLICY_PATH)
     validate_requirements(requirements, policy)
     result = evaluate(candidate, requirements, policy=policy)
-    snapshot_id = uuid4().hex
-    _SNAPSHOTS[snapshot_id] = result
-    if len(_SNAPSHOTS) > 32:
-        _SNAPSHOTS.pop(next(iter(_SNAPSHOTS)))
-    return project(result, "compact"), project(result, "detailed"), {
+    snapshot = {
+        "id": uuid4().hex,
+        "candidate": candidate_text,
+        "requirements": requirements_text,
+        "policy": json.dumps(thaw(policy.data), sort_keys=True, ensure_ascii=False),
+        "result": project(result, "detailed"),
+    }
+    return project(result, "compact"), snapshot["result"], {
         "candidate_fingerprint": result.provenance.candidate_fingerprint,
         "requirements_fingerprint": result.provenance.requirements_fingerprint,
         "policy_fingerprint": result.policy_fingerprint,
         "policy_profile": policy.profile_id,
-    }, snapshot_id
+    }, snapshot
+
 
 
 def _state() -> dict:
@@ -251,11 +254,11 @@ async def input_view() -> None:
                 return
             submitted_revision = state.get("revision", 0)
             future = activity.submit(_EXECUTOR, _evaluate_snapshot, candidate_text, requirements_text)
-            compact, detailed, provenance, snapshot_id = await run.io_bound(future.result)
+            compact, detailed, provenance, snapshot = await run.io_bound(future.result)
             current_candidate, current_requirements = await current_documents()
             state.update(candidate=current_candidate, requirements=current_requirements,
                          result={"compact": compact, "detailed": detailed}, submitted=provenance,
-                         snapshot_id=snapshot_id, stale=state.get("revision", 0) != submitted_revision)
+                         snapshot_id=snapshot["id"], snapshot=snapshot, stale=state.get("revision", 0) != submitted_revision)
             app.storage.tab["t04a_state"] = state
             canvas.show(parse_candidate_json(candidate_text), parse_requirements_json(requirements_text))
             ui.navigate.to("/experiments/t04a/results")

@@ -1,0 +1,71 @@
+"""Mandatory dimensions evaluation."""
+
+from ..domain import RoomType
+from ..spatial_analysis.geometry import _grid_rectangle
+from .common import _finding, _rr
+
+
+def _mandatory_room_sizes(candidate, req, policy, valid, hallways):
+    results = []
+    required = {item.id: item for item in req.rooms}
+    size_policy = policy.data["room_sizes"]
+    failures = []
+    uncertain = []
+    for room in candidate.rooms:
+        if room.id not in required or room.id not in valid:
+            continue
+        spec = required[room.id]
+        bounds = size_policy[spec.type.value][spec.size]
+        area = valid[room.id].area
+        area_uncertainty = policy.data["numeric"]["area_uncertainty"]
+        if area < bounds["min_area"] - area_uncertainty or area > bounds["max_area"] + area_uncertainty:
+            failures.append(_finding("DM-01", "ROOM_AREA_OUT_OF_RANGE", "Room area is outside the trusted mandatory area range.", (room.id,), area, {"min": bounds["min_area"], "max": bounds["max_area"]}, "project units²"))
+        elif area < bounds["min_area"] or area > bounds["max_area"]:
+            uncertain.append(_finding("DM-01", "ROOM_AREA_WITHIN_NUMERIC_UNCERTAINTY", "Room area is too close to a mandatory bound to establish satisfaction.", (room.id,), area, {"min": bounds["min_area"], "max": bounds["max_area"]}, "project units²"))
+    results.append(_rr("DM-01", failures + uncertain,
+                       status="undetermined" if uncertain and not failures else None,
+                       reason="room area is within numeric uncertainty of a mandatory bound" if uncertain and not failures else None))
+    for rule in ("DM-02", "DM-03", "DM-04"):
+        rule_failures = []
+        blocked = []
+        measurements = {}
+        for room in candidate.rooms:
+            if room.id not in valid:
+                continue
+            config = size_policy.get(room.type.value, {})
+            if rule == "DM-02" and room.type.value in {"bedroom", "bathroom", "attached_bathroom", "living_room", "kitchen", "dining_room"}:
+                minimum = config.get("min_usable_width")
+                if minimum:
+                    witness, complete = _grid_rectangle(valid[room.id], minimum)
+                    measurements[room.id] = witness
+                    if not complete:
+                        blocked.append(room.id)
+                    elif witness is None:
+                        rule_failures.append(_finding(rule, "NO_USABLE_PRIMARY_REGION", "No contained primary rectangle meets the trusted minimum dimensions.", (room.id,), None, {"width": minimum, "length": minimum}, "project units"))
+            if rule == "DM-03" and room.type == RoomType.GARAGE:
+                width, length = config.get("min_usable_width", 24), config.get("min_usable_length", 48)
+                witness, complete = _grid_rectangle(valid[room.id], width, length)
+                if witness is None and complete:
+                    witness, complete = _grid_rectangle(valid[room.id], length, width)
+                measurements[room.id] = witness
+                if not complete:
+                    blocked.append(room.id)
+                elif witness is None:
+                    rule_failures.append(_finding(rule, "GARAGE_REGION_TOO_SMALL", "Garage lacks a contained vehicle-sized region.", (room.id,), None, {"width": width, "length": length}, "project units"))
+            if rule == "DM-04" and room.type == RoomType.VERANDA:
+                depth = config.get("min_usable_depth", 15)
+                witness, complete = _grid_rectangle(valid[room.id], depth)
+                measurements[room.id] = witness
+                if not complete:
+                    blocked.append(room.id)
+                elif witness is None:
+                    rule_failures.append(_finding(rule, "VERANDA_REGION_TOO_SMALL", "Veranda lacks a connected usable region with the required depth and width.", (room.id,), None, {"depth": depth, "width": depth}, "project units"))
+            if rule == "DM-04" and room.type == RoomType.HALLWAY:
+                status, reason, opening_ids = hallways[room.id]
+                measurements[room.id] = {"status": status, "openings": opening_ids}
+                if status == "fail":
+                    rule_failures.append(_finding(rule, "HALLWAY_CLEARANCE_TOO_NARROW", reason, (room.id,), None, policy.data["rules"]["circulation"]["hallway_clear_width"], "project units"))
+                elif status == "undetermined":
+                    blocked.append(room.id)
+        results.append(_rr(rule, rule_failures, status="undetermined" if blocked and not rule_failures else None, measurements=measurements, reason="usable-region or hallway-clearance analysis is inconclusive" if blocked and not rule_failures else None))
+    return results

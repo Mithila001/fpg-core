@@ -157,6 +157,7 @@ max_area = 2600
 
 [room_sizes.veranda]
 min_usable_depth = 15
+min_usable_breadth = 15
 
 [room_sizes.veranda.small]
 min_area = 300
@@ -252,7 +253,7 @@ preferred_aspect = 2
 zero_aspect = 4
 room_types = ["bedroom","living_room","dining_room","kitchen","bathroom","attached_bathroom"]
 
-# Branch enumeration semantics pending.
+# Largest-core residual-wing heuristic; broad usable wings are not penalized.
 [scoring.rules."SH-02"]
 enabled = true
 weight = 30

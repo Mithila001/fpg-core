@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import heapq
 
-from shapely.geometry import LineString, Polygon
+from shapely.geometry import LineString, Point, Polygon, box
 
 from ..domain import Finding, RoomType, RuleResult, freeze
 from ..scoring import decreasing, weighted_mean
@@ -12,6 +12,34 @@ from ..scoring import decreasing, weighted_mean
 
 def _shape(room):
     return Polygon([(float(p.x), float(p.y)) for p in room.polygon.vertices])
+
+
+def _inside_distance(region, start, end):
+    """Bounded visibility-graph distance within a clearance region."""
+    cover = region.buffer(1e-8)
+    if cover.covers(LineString([start, end])):
+        return start.distance(end)
+    vertices = list(region.exterior.coords)[:-1]
+    if len(vertices) > 128 or region.interiors:
+        return None
+    points = [start, end, *(Point(x, y) for x, y in vertices)]
+    distances = {0: 0.0}
+    queue = [(0.0, 0)]
+    while queue:
+        distance, index = heapq.heappop(queue)
+        if distance != distances.get(index):
+            continue
+        if index == 1:
+            return distance
+        for target, point in enumerate(points):
+            if target == index:
+                continue
+            step = points[index].distance(point)
+            value = distance + step
+            if value < distances.get(target, float("inf")) and cover.covers(LineString([points[index], point])):
+                distances[target] = value
+                heapq.heappush(queue, (value, target))
+    return None
 
 
 def _paths(candidate, matched, navigation):
@@ -42,10 +70,18 @@ def _paths(candidate, matched, navigation):
             continue
         if tuple(sorted((left, right))) not in permitted_pairs:
             continue
-        portal = LineString([(float(p.x), float(p.y)) for p in opening.segment]).interpolate(0.5, normalized=True)
-        # Distances through each room are straight-line lower-bound proxies. Route existence
-        # still requires the validated actual portal graph; score records approximate assurance.
-        cost = anchors[left].distance(portal) + anchors[right].distance(portal)
+        centers = navigation.get("portal_centers", {}) if navigation else {}
+        variants = []
+        for (opening_id, a, b), (pa, pb) in centers.items():
+            if opening_id != opening.id or {a[0], b[0]} != {left, right}:
+                continue
+            da = _inside_distance(safe_regions[a[0]][a[1]], anchors[a[0]], Point(pa))
+            db = _inside_distance(safe_regions[b[0]][b[1]], anchors[b[0]], Point(pb))
+            if da is not None and db is not None:
+                variants.append(da + db + Point(pa).distance(Point(pb)))
+        if not variants:
+            continue
+        cost = min(variants)
         graph[left].append((right, cost, opening.id))
         graph[right].append((left, cost, opening.id))
     return rooms, shapes, anchors, graph
@@ -150,8 +186,7 @@ def _ci06(candidate, requirements, policy, navigable, graph, anchors):
             findings.append(Finding("CI-06", "ROUTE_UNAVAILABLE", "No route through validated usable openings was established.", subjects, evidence=freeze({"assurance": "unavailable"})))
         for source, target, found in choices:
             distance, traversed, openings, _ = found
-            # Direct polygon distance is a valid geometric lower bound; route length is a
-            # feasible graph proxy, not an exact clearance-aware shortest path.
+            # The anchor route is clearance-aware but is not a shortest-path proof.
             direct = anchors[source.id].distance(anchors[target.id])
             detour = distance / max(direct, 1e-9)
             dscore = decreasing(distance, cfg["preferred_length"], cfg["zero_length"])
@@ -243,6 +278,50 @@ def _relationships(candidate, policy):
     return tuple(outputs)
 
 
+def _unused_hallway_branches(shape, openings):
+    """Prune unused leaves from a bounded tree of rectilinear hallway cells."""
+    xs = sorted({x for x, _ in shape.exterior.coords})
+    ys = sorted({y for _, y in shape.exterior.coords})
+    # ponytail: tree-shaped cell graphs only; cyclic or large grids need a richer partition.
+    if (len(xs)-1) * (len(ys)-1) > 256:
+        return None
+    cells = {(i, j): box(x0, y0, x1, y1)
+             for i, (x0, x1) in enumerate(zip(xs, xs[1:]))
+             for j, (y0, y1) in enumerate(zip(ys, ys[1:]))
+             if shape.covers(box(x0, y0, x1, y1))}
+    graph = {cell: {other for other in ((cell[0]-1, cell[1]), (cell[0]+1, cell[1]),
+                                       (cell[0], cell[1]-1), (cell[0], cell[1]+1)) if other in cells}
+             for cell in cells}
+    if not cells or sum(map(len, graph.values())) != 2 * (len(cells)-1):
+        return None
+    seen, todo = set(), [next(iter(cells))]
+    while todo:
+        node = todo.pop()
+        if node not in seen:
+            seen.add(node)
+            todo.extend(graph[node] - seen)
+    if len(seen) != len(cells):
+        return None
+    terminals = set()
+    for opening in openings:
+        line = LineString([(float(point.x), float(point.y)) for point in opening.segment])
+        touched = {key for key, cell in cells.items() if cell.boundary.intersection(line).length > 1e-8}
+        if not touched:
+            return None
+        terminals.update(touched)
+    todo = [key for key, neighbors in graph.items() if len(neighbors) <= 1 and key not in terminals]
+    removed = set()
+    while todo:
+        key = todo.pop()
+        if key in removed or key in terminals:
+            continue
+        removed.add(key)
+        for neighbor in graph[key] - removed:
+            if len(graph[neighbor] - removed) <= 1 and neighbor not in terminals:
+                todo.append(neighbor)
+    return sum(cells[key].area for key in removed)
+
+
 def evaluate(candidate, requirements, policy, *, matched=frozenset(), navigation=None):
     rule_settings = policy.data["scoring"]["rules"]
     rooms, shapes, anchors, graph = _paths(candidate, matched, navigation)
@@ -251,7 +330,7 @@ def evaluate(candidate, requirements, policy, *, matched=frozenset(), navigation
     else:
         navigable = navigation.get("navigable_openings", frozenset()) if navigation else frozenset()
         ci06 = _ci06(candidate, requirements, policy, navigable, graph, anchors)
-    # A conservative blockage is explicit until complete free-space branch classification exists.
+    # Hallway branch classification is limited to simple corridor shapes.
     hallways = [room for room in candidate.rooms if room.type == RoomType.HALLWAY]
     if not rule_settings["CI-07"]["enabled"]:
         ci07 = RuleResult("CI-07", "disabled", reason="disabled by trusted policy", applicability="disabled")
@@ -270,8 +349,7 @@ def evaluate(candidate, requirements, policy, *, matched=frozenset(), navigation
             xs = {point[0] for point in shape.exterior.coords[:-1]}
             ys = {point[1] for point in shape.exterior.coords[:-1]}
             regions = safe_regions.get(hall.id, ())
-            # ponytail: classify whole simple hallway rooms at room-graph resolution; upgrade to geometric branch partitioning when that analysis exists.
-            if len(xs) != 2 or len(ys) != 2 or len(regions) != 1:
+            if len(regions) != 1:
                 blocked.append(hall.id)
                 continue
             start = (hall.id, 0)
@@ -282,24 +360,35 @@ def evaluate(candidate, requirements, policy, *, matched=frozenset(), navigation
                 for nxt in portal_graph.get(node, ()):
                     if nxt not in seen:
                         seen.add(nxt)
-                        todo.append(nxt)
+                        if nxt[0] in rooms and rooms[nxt[0]].type == RoomType.HALLWAY:
+                            todo.append(nxt)
             functional = {room_id for room_id, _ in seen if room_id in rooms and rooms[room_id].type != RoomType.HALLWAY}
             entry_connected = bool(main and main.rooms and any(node[0] == main.rooms[0] for node in seen))
             useful = len(functional) >= 2 or (entry_connected and bool(functional))
+            unused = 0.0
             if not useful:
-                unserved_area += shape.area
-            records.append({"hallway_id": hall.id, "area": shape.area,
+                unused = shape.area
+            elif len(shape.exterior.coords) > 7:
+                navigable_ids = navigation.get("navigable_openings", frozenset()) if navigation else frozenset()
+                terminals = [opening for opening in candidate.openings if hall.id in opening.rooms
+                             and (opening.id in navigable_ids or opening is main)]
+                unused = _unused_hallway_branches(shape, terminals)
+                if unused is None:
+                    blocked.append(hall.id)
+                    continue
+            unserved_area += unused
+            records.append({"hallway_id": hall.id, "area": shape.area, "unused_branch_area": unused,
                             "functional_destinations": tuple(sorted(functional)),
                             "main_entry_connected": entry_connected,
                             "classification": "useful" if useful else "unserved_dead_end"})
         if blocked:
-            ci07 = RuleResult("CI-07", "blocked", measurements=freeze({"hallways": records, "unclassified_hallway_ids": tuple(sorted(blocked))}), reason="branch usefulness is only classified for one-component rectangular hallway regions", applicability="applicable")
+            ci07 = RuleResult("CI-07", "blocked", measurements=freeze({"hallways": records, "unclassified_hallway_ids": tuple(sorted(blocked))}), reason="hallway branch graph is cyclic, too large, or lacks usable opening evidence", applicability="applicable")
         else:
             share = unserved_area / total_area if total_area else 0.0
             cfg = rule_settings["CI-07"]
             score = decreasing(share, cfg["preferred_unserved_share"], cfg["zero_unserved_share"])
-            findings = (Finding("CI-07", "UNSERVED_HALLWAY_AREA", "A simple hallway region serves no route between distinct functional destinations.", tuple(item["hallway_id"] for item in records if item["classification"] == "unserved_dead_end"), freeze(share), freeze({"preferred_max": cfg["preferred_unserved_share"], "zero_at": cfg["zero_unserved_share"]}), "share"),) if share > cfg["preferred_unserved_share"] else ()
-            ci07 = RuleResult("CI-07", "measured", findings, freeze({"hallways": records, "unserved_area": unserved_area, "total_hallway_area": total_area, "unserved_area_share": share, "classification": "simple hallway room graph proxy"}), applicability="applicable", raw_score=score)
+            findings = (Finding("CI-07", "UNSERVED_HALLWAY_AREA", "A hallway region serves no route between distinct functional destinations.", tuple(item["hallway_id"] for item in records if item["classification"] == "unserved_dead_end"), freeze(share), freeze({"preferred_max": cfg["preferred_unserved_share"], "zero_at": cfg["zero_unserved_share"]}), "share"),) if share > cfg["preferred_unserved_share"] else ()
+            ci07 = RuleResult("CI-07", "measured", findings, freeze({"hallways": records, "unserved_area": unserved_area, "total_hallway_area": total_area, "unserved_area_share": share, "classification": "bounded hallway cell-tree and room graph proxy"}), applicability="applicable", raw_score=score)
     # Through-traffic is scored on the configured routine route families and their
     # actual permitted room traversal. Route search minimizes room penalties first.
     penalty_cfg = policy.data["scoring"]["rules"]["CI-08"]["intermediate_room_penalties"]

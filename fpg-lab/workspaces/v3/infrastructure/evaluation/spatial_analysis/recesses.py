@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from shapely.geometry import box
+from shapely.geometry import LineString, box
 
 from ..domain import Finding, RuleResult, freeze
 
@@ -43,11 +43,24 @@ def analyze_recesses(footprint, policy) -> RuleResult:
         # Corner subtraction is an ordinary offset. One straight mouth is the supported pocket model.
         if len(sides) >= 2:
             continue
-        if len(sides) != 1 or len(spans) != 1 or not pocket.equals(box(*pocket.bounds)):
-            return RuleResult("FP-02", "undetermined", reason="recess mouth or section is not a single rectangular pocket")
+        if len(sides) != 1 or len(spans) != 1:
+            return RuleResult("FP-02", "undetermined", reason="recess does not have a single supported mouth")
+        coordinates = list(pocket.exterior.coords)
+        if any(abs(a[0]-b[0]) > 1e-8 and abs(a[1]-b[1]) > 1e-8 for a, b in zip(coordinates, coordinates[1:])):
+            return RuleResult("FP-02", "undetermined", reason="non-rectilinear pocket sections are unsupported")
+        side = next(iter(sides))
+        px0, py0, px1, py1 = pocket.bounds
+        vertical = side in {"south", "north"}
+        levels = sorted({p[1] if vertical else p[0] for p in coordinates})
+        for lo, hi in zip(levels, levels[1:]):
+            center = (lo + hi) / 2
+            section = LineString([(px0-1, center), (px1+1, center)] if vertical else [(center, py0-1), (center, py1+1)])
+            cut = pocket.intersection(section)
+            if cut.geom_type != "LineString":
+                return RuleResult("FP-02", "undetermined", reason="branched pocket sections are unsupported")
         mouth = spans[0].length
-        depth = pocket.area / mouth if mouth else float("inf")
-        measured.append({"index": index, "mouth_width": mouth, "depth": depth})
+        depth = (py1-py0) if vertical else (px1-px0)
+        measured.append({"index": index, "mouth_width": mouth, "depth": depth, "area": pocket.area})
         if mouth + 1e-8 < minimum:
             failures.append(_finding("RECESS_MOUTH_TOO_NARROW", "Inward recess mouth is narrower than policy permits.", mouth, minimum, "project units", {"pocket": index}))
         elif depth / mouth > max_ratio + 1e-8:

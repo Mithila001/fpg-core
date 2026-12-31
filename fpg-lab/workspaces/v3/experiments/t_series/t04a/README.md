@@ -5,7 +5,8 @@ The `/experiments/t04a` input view provides Full and Average trusted
 requirements presets, editable requirements JSON, candidate JSON examples,
 geometry preview and an explicit Evaluate action. Evaluation Results keeps the
 submitted report tied to the candidate and requirements that produced it; edits
-mark an earlier result stale. The interface does not create or repair plans.
+mark an earlier result stale. The tab retains the submitted candidate, requirements, resolved policy and result
+as a snapshot for its current evaluation. The interface does not create or repair plans.
 
 The bundled examples are `valid_no_hallway`, `valid_l_shape`, and
 `invalid_outside_boundary`. They load their matching `Example` requirements
@@ -51,7 +52,7 @@ or `undetermined`. Every mandatory rule has a stable result (`pass`, `fail`,
 message and, in detailed output, measurements, units and evidence. A malformed
 candidate, invalid trusted requirements, invalid policy, and a resource limit
 produce distinct `input_error` kinds and process exit codes. The evaluator never
-edits or repairs a candidate and does not produce a quality score in Phase 1.
+edits or repairs a candidate.
 This is not building-code certification.
 
 Resource bounds are 2 MB per document, 256 rooms, 2,048 openings, 4,096
@@ -62,19 +63,16 @@ whose side meets the room type's configured minimum usable dimension. This
 allows L-shaped rooms with a qualifying primary region without treating their
 bounding box as usable space. `DM-03` checks both garage rectangle orientations.
 
-Circulation models a 6-unit square walking footprint by eroding room polygons
+Circulation models a policy-configured square walking footprint by eroding room polygons
 and connecting only validated, sufficiently wide doors and passages. Privacy
-rules restrict the room graph during route search. `CI-05` checks hallway
-regions against the configured clear width; this does not simulate furniture,
+rules restrict the room graph during route search. `DM-04` and `CI-05` share opening-to-opening hallway clearance analysis at the configured width; exact-width centre regions that collapse in the geometry backend remain undetermined; this does not simulate furniture,
 door swings, wall thickness, vehicle turning or building-code egress. The
 geometry backend uses double-precision Shapely/GEOS predicates with policy
 uncertainty bands; results near configured area or distance boundaries are
 reported as undetermined where checked. Unsupported concave pocket shapes are
 also undetermined rather than treated as passing.
 
-`FP-02` measures single rectangular recess pockets against policy. Corner
-offsets are not treated as recesses. Unsupported pocket decompositions return
-`undetermined`; that uncertainty prevents an overall `valid` result.
+`FP-02` measures single-mouth rectilinear recess pockets against policy using their maximum depth. Corner offsets are not treated as recesses. Branched sections and unsupported pocket decompositions return `undetermined`; that uncertainty prevents an overall `valid` result.
 
 Phase 2 evaluates 27 architectural quality rules in eight domains. Quality
 rules return raw scores on a 0–100 scale and their own measurements; the
@@ -95,22 +93,11 @@ consumers; it does not re-evaluate or change the result.
 The geometric preferences are provisional. The current implementation reports
 these evidence limits instead of guessing:
 
-- SH-02 blocks concave-room branch quality until useful wings can be separated
-  from inefficient appendages. A broad L shape is not scored as inherently bad.
-- SH-04 blocks a room subject when its policy lacks a usable-core dimension;
-  the veranda policy specifies depth but no breadth.
-- FP-05 reuses FP-02's complete single-rectangular-pocket analysis. Unsupported
-  pocket decomposition blocks the quality result.
-- CI-06 and CI-08 use the validated, clearance-aware Phase 1 portal graph for
-  permitted connectivity. Their path lengths are explicitly labeled approximate
-  anchor proxies, not shortest-path proofs. CI-07 classifies simple rectangular,
-  single-component hallway rooms by the number of connected functional room
-  destinations (or an entrance plus a destination); other hallway geometry is
-  blocked until branch geometry can be classified.
-- OP-10 blocks duplicate openings on the same unordered room pair because the
-  current input cannot establish whether they serve different functions or
-  useful alternate routes. OP-12 labels a service-entry route length as
-  approximate when the portal graph establishes reachability.
+- SH-02 uses a bounded largest-core and residual-wing heuristic. Broad wings are not penalized solely for concavity; complex decompositions may require further review.
+- SH-04 uses configured usable dimensions, including `room_sizes.veranda.min_usable_breadth`; a policy omitting that optional value blocks veranda usable-area scoring. SI-01 accepts optional `[scoring.rules."SI-01".preferred_area_bands.<room_type>_<size>]` tables with positive `min` and `max` values. Missing bands are not scored.
+- FP-05 shares FP-02's single-mouth rectilinear pocket analysis; branched or unsupported decompositions block the quality result.
+- CI-06 and CI-08 use validated clearance-aware portal crossings and bounded visibility paths via room anchors. Their path lengths are approximations, not shortest-path proofs. CI-07 classifies single-component hallways and prunes unused branches when their bounded rectilinear cell graph is a tree; cyclic or oversized decompositions remain blocked.
+- OP-10 identifies alternatives when openings reach different clearance components; other duplicate-opening purposes remain uncertain. OP-12 labels its service-entry route proxy as approximate.
 
 These scores need empirical review with varied conventional and unconventional
 layouts before the provisional thresholds should be treated as calibrated

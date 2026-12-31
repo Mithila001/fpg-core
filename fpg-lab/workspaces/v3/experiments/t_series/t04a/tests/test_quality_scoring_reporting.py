@@ -38,6 +38,7 @@ def test_aggregation_normalizes_weights_and_keeps_blocked_evidence_in_denominato
     complete = aggregate_quality(rules, policy, "valid")
     assert complete["quality_score"] == pytest.approx(80)
     assert complete["coverage"]["weighted"] == pytest.approx(1)
+    assert complete["coverage"]["measured_weight"] == pytest.approx(complete["coverage"]["enabled_weight"])
     blocked_rules = tuple(
         RuleResult(item.rule_id, "blocked", applicability="unknown") if item.rule_id == "FP-05" else item
         for item in rules
@@ -46,6 +47,8 @@ def test_aggregation_normalizes_weights_and_keeps_blocked_evidence_in_denominato
     assert partial["quality_score"] is None
     assert partial["quality_status"] == "incomplete"
     assert partial["coverage"]["weighted"] < 1
+    assert partial["coverage"]["measured_weight"] == pytest.approx(
+        partial["coverage"]["weighted"] * partial["coverage"]["enabled_weight"])
     invalid = aggregate_quality(rules, policy, "invalid")
     assert invalid["quality_score"] is None
     assert invalid["quality_status"] == "mandatory_invalid"

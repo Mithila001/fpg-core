@@ -10,6 +10,7 @@
   ],
   "openings": [
     {"id": "entry", "kind": "door", "role": "main_entrance", "segment": [[14, 0], [26, 0]], "rooms": ["living"]},
+    {"id": "living_veranda", "kind": "door", "role": "connection", "segment": [[25, 40], [35, 40]], "rooms": ["living", "veranda"]},
     {"id": "living_kitchen", "kind": "door", "role": "connection", "segment": [[40, 14], [40, 24]], "rooms": ["living", "kitchen"]},
     {"id": "kitchen_bedroom", "kind": "door", "role": "connection", "segment": [[60, 14], [60, 24]], "rooms": ["kitchen", "bedroom"]},
     {"id": "bath_veranda", "kind": "door", "role": "connection", "segment": [[20, 50], [20, 60]], "rooms": ["bathroom", "veranda"]},

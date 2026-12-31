@@ -255,6 +255,25 @@
         "bedroom",
         "dining"
       ]
+    },
+    {
+      "id": "living_veranda",
+      "kind": "door",
+      "role": "connection",
+      "segment": [
+        [
+          25,
+          40
+        ],
+        [
+          35,
+          40
+        ]
+      ],
+      "rooms": [
+        "living",
+        "veranda"
+      ]
     }
   ]
 }

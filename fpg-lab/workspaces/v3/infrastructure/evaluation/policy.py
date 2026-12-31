@@ -27,7 +27,7 @@ QUALITY_FIELDS = {
     "SH-02": {"enabled", "weight", "preferred_depth_width", "zero_depth_width", "worst_branch_weight", "room_types"},
     "SH-03": {"enabled", "weight", "short_wall_length", "preferred_short_perimeter_share", "zero_short_perimeter_share", "room_types"},
     "SH-04": {"enabled", "weight", "zero_usable_share", "preferred_usable_share", "room_types"},
-    "SI-01": {"enabled", "weight", "lower_zero_factor", "upper_zero_factor"},
+    "SI-01": {"enabled", "weight", "lower_zero_factor", "upper_zero_factor", "preferred_area_bands"},
     "SI-02": {"enabled", "weight", "full_penalty_ratio_delta", "relations"},
     "SI-03": {"enabled", "weight", "bedroom", "bathroom", "attached_bathroom"},
     "FP-03": {"enabled", "weight", "reference_span", "preferred_excess_turns", "zero_excess_turns", "short_step_length", "significant_step"},
@@ -104,7 +104,7 @@ def _validate(data: dict) -> str:
         if room_type == "garage":
             allowed.add("min_usable_length")
         if room_type == "veranda":
-            allowed.add("min_usable_depth")
+            allowed.update({"min_usable_depth", "min_usable_breadth"})
         config = _keys(config, allowed, f"room_sizes.{room_type}")
         if room_type != "hallway":
             for category in SIZES:
@@ -162,12 +162,21 @@ def _validate(data: dict) -> str:
     if not isinstance(scoring["rules"], dict) or set(scoring["rules"]) != QUALITY_IDS:
         raise ContractError("policy scoring.rules must define exactly the supported quality rule IDs")
     for rule_id, values in scoring["rules"].items():
-        values = _keys(values, QUALITY_FIELDS[rule_id], f"scoring.rules.{rule_id}", required=QUALITY_FIELDS[rule_id])
+        values = _keys(values, QUALITY_FIELDS[rule_id], f"scoring.rules.{rule_id}", required=QUALITY_FIELDS[rule_id] - ({"preferred_area_bands"} if rule_id == "SI-01" else set()))
         if type(values["enabled"]) is not bool:
             raise ContractError(f"policy scoring.rules.{rule_id}.enabled must be boolean")
         _positive_number(values["weight"], f"scoring.rules.{rule_id}.weight", zero=True)
         for key, value in values.items():
             if key in {"enabled", "weight"}:
+                continue
+            if rule_id == "SI-01" and key == "preferred_area_bands":
+                bands = _keys(value, {f"{room}_{size}" for room in ROOMS for size in SIZES}, "scoring.rules.SI-01.preferred_area_bands")
+                for name, item in bands.items():
+                    item = _keys(item, {"min", "max"}, f"scoring.rules.SI-01.preferred_area_bands.{name}", required={"min", "max"})
+                    for field in ("min", "max"):
+                        _positive_number(item[field], f"scoring.rules.SI-01.preferred_area_bands.{name}.{field}")
+                    if item["min"] > item["max"]:
+                        raise ContractError(f"policy SI-01 preferred band {name} has min greater than max")
                 continue
             if isinstance(value, dict):
                 nested_names = set(ROOMS) | {"hallway", "interior_door", "bathroom_door", "main_entrance", "secondary_entrance", "passage", "window", "bathroom_window", "living_room", "veranda", "garage", "communal", "bedrooms", "bathroom_bedroom", "bedroom_kitchen", "dining_kitchen", "bedroom_living", "dining_bedroom", "veranda_living", "ensuite_common", "kitchen_living", "dining_living", "living_to_bedroom", "bedroom_pair", "bedroom_to_kitchen", "non_ensuite_bedroom_to_common_bath", "kitchen_to_dining", "living_to_dining", "veranda_to_living", "veranda_to_kitchen", "living_to_common_bath", "authorized_approach_interface", "other_permitted", "preferred_spread", "zero_spread", "preferred_setback", "zero_setback", "preferred_distance", "zero_distance", "preferred_length", "zero_length", "preferred_unserved_share", "zero_unserved_share"}

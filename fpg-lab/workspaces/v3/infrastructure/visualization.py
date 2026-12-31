@@ -180,8 +180,18 @@ _SCRIPT = r"""
         c.beginPath();c.moveTo(x1+nx,y1+ny);c.lineTo(x2+nx,y2+ny);c.moveTo(x1-nx,y1-ny);c.lineTo(x2-nx,y2-ny);c.stroke();}
     }
     c.font="12px system-ui,sans-serif";c.textAlign="center";c.fillStyle="#aeb9c4";
-    const [l,b,r,t]=d.bounds,[fx,fy]=screen(s,(l+r)/2,b),[bx,by]=screen(s,(l+r)/2,t);
-    c.fillText("FRONT · "+(d.front||"unspecified"),fx,fy+17);c.fillText("BACK",bx,by-14);
+    const [l,b,r,t]=d.bounds;
+    if(d.boundary.length && d.front){
+      const xs=d.boundary.map(p=>p[0]),ys=d.boundary.map(p=>p[1]);
+      const left=Math.min(...xs),right=Math.max(...xs),bottom=Math.min(...ys),top=Math.max(...ys);
+      const positions={south:[(left+right)/2,bottom,0,17],north:[(left+right)/2,top,0,-14],
+        west:[left,(bottom+top)/2,-12,0],east:[right,(bottom+top)/2,12,0]};
+      const opposite={south:"north",north:"south",west:"east",east:"west"};
+      for(const [direction,text] of [[d.front,"FRONT " + d.front],[opposite[d.front],"BACK"]]){
+        const [x,y,dx,dy]=positions[direction],point=screen(s,x,y);
+        c.textAlign=dx<0?"right":dx>0?"left":"center";c.fillText(text,point[0]+dx,point[1]+dy);
+      }
+    }
     const extent=(r-l)/d.units_per_meter+" × "+(t-b)/d.units_per_meter+" m";
     const room=d.rooms.find(x=>x.id===s.hover);
     s.hud.textContent=[extent,d.rooms.length+" rooms",Math.round(100*s.scale/s.fit)+"% zoom",

@@ -108,7 +108,7 @@ def aggregate_quality(rules: tuple[RuleResult, ...], policy, mandatory_validity:
         "quality_score": official,
         "domain_scores": freeze(domain_scores),
         "domain_weights": freeze({domain: global_weights[domain] / global_total if global_total and domain in active_domains else 0.0 for domain in global_weights}),
-        "coverage": freeze({"weighted": coverage, "measured_weight": weighted_present,
+        "coverage": freeze({"weighted": coverage, "measured_weight": weighted_present * global_total,
                             "enabled_weight": global_total, "scoring_enabled": scoring_enabled}),
         "contributions": freeze(contributions),
     }

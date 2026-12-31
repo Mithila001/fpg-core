@@ -44,7 +44,7 @@ def _line_turn_count(ring):
     return count
 
 
-def _footprint_results(candidate: Candidate, policy: Policy):
+def _footprint_results(candidate: Candidate, policy: Policy, *, footprint=None, recess=None):
     ids = ("FP-03", "FP-04", "FP-05")
     rules = {rule_id: _setting(policy, rule_id) for rule_id in ids}
     if not candidate.rooms:
@@ -57,7 +57,7 @@ def _footprint_results(candidate: Candidate, policy: Policy):
         shapes = [(room.id, _polygon(room)) for room in candidate.rooms]
         if any(shape.is_empty or not shape.is_valid or shape.area <= 0 for _, shape in shapes):
             raise ValueError("invalid room polygon")
-        occupied = unary_union([shape for _, shape in shapes])
+        occupied = footprint if footprint is not None else unary_union([shape for _, shape in shapes])
     except Exception:
         return tuple(_result(rule_id, status="blocked", reason="valid footprint geometry is unavailable") for rule_id in ids)
 
@@ -118,7 +118,8 @@ def _footprint_results(candidate: Candidate, policy: Policy):
     else:
         from ..spatial_analysis.recesses import analyze_recesses
 
-        recess = analyze_recesses(occupied, policy)
+        if recess is None:
+            recess = analyze_recesses(occupied, policy)
         if recess.status == "undetermined":
             fp05 = _result("FP-05", status="blocked", applicability="unknown", reason=recess.reason or "complete pocket enumeration is unavailable")
         else:
@@ -143,7 +144,7 @@ def _footprint_results(candidate: Candidate, policy: Policy):
                     if mouth < float(recess_policy["min_width"]) or ratio > max_ratio:
                         continue
                     severity = min(1.0, max(0.0, (ratio - preferred_ratio) / (max_ratio - preferred_ratio)))
-                    area = mouth * depth
+                    area = float(pocket["area"])
                     weighted_area += area * severity
                     measured.append({"mouth_width": mouth, "depth": depth, "depth_to_width_ratio": ratio, "severity": severity, "area": area})
                 share = weighted_area / occupied_area if occupied_area > 0 else 0.0
@@ -199,7 +200,7 @@ def _utilization_results(candidate: Candidate, policy: Policy):
     return ut02, ut03
 
 
-def evaluate(candidate: Candidate, requirements: Requirements, policy: Policy) -> tuple[RuleResult, ...]:
+def evaluate(candidate: Candidate, requirements: Requirements, policy: Policy, *, footprint=None, recess=None) -> tuple[RuleResult, ...]:
     """Evaluate FP-03..05 and UT-02..03 without altering candidate geometry."""
     del requirements  # These rules use submitted occupied geometry and trusted policy only.
-    return (*_footprint_results(candidate, policy), *_utilization_results(candidate, policy))
+    return (*_footprint_results(candidate, policy, footprint=footprint, recess=recess), *_utilization_results(candidate, policy))

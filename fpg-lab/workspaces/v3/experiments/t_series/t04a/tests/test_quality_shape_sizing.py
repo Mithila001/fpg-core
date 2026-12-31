@@ -30,12 +30,11 @@ def test_shape_rules_measure_actual_room_polygons_and_allow_l_shape():
     results = {item.rule_id: item for item in evaluate(candidate, requirements, policy)}
     assert results["SH-01"].status == "measured"
     assert results["SH-01"].raw_score is not None
-    assert results["SH-02"].status == "blocked"
-    assert results["SH-02"].raw_score is None
+    assert results["SH-02"].status == "measured"
+    assert results["SH-02"].raw_score == 100
     assert results["SH-03"].status == "measured"
-    assert results["SH-04"].status == "blocked"
-    assert "veranda" in results["SH-04"].measurements["blocked_subjects"]
-    assert any(row[0] == "living" for row in results["SH-04"].measurements["measured_subjects"])
+    assert results["SH-04"].status == "measured"
+    assert any(row["room_id"] == "veranda" for row in results["SH-04"].measurements["rooms"])
 
 
 def test_shape_score_is_monotone_for_rectangular_aspect_and_short_walls():
@@ -74,3 +73,30 @@ def test_unmatched_optional_type_does_not_create_a_relation_penalty():
     results = {item.rule_id: item for item in evaluate(candidate, no_bath, policy)}
     assert "bathroom_bedroom" not in repr(results["SI-02"].measurements)
 
+
+
+def test_preferred_area_band_is_optional_and_distinct_from_mandatory_bounds():
+    from infrastructure.evaluation.policy import load_policy_toml
+
+    candidate, requirements, _ = _inputs()
+    text = (ROOT / "configuration.default.toml").read_text(encoding="utf-8")
+    policy = load_policy_toml(text + '\n[scoring.rules."SI-01".preferred_area_bands.living_room_medium]\nmin = 1500\nmax = 1700\n')
+    result = next(item for item in evaluate(candidate, requirements, policy) if item.rule_id == "SI-01")
+    assert result.status == "measured"
+    assert result.raw_score == 100
+    assert result.measurements["rooms"][0]["room_id"] == "living"
+    import pytest
+    from infrastructure.evaluation.contracts import ContractError
+    with pytest.raises(ContractError):
+        load_policy_toml(text + '\n[scoring.rules."SI-01".preferred_area_bands.living_room_medium]\nmin = 1700\nmax = 1500\n')
+
+
+def test_narrow_long_appendage_scores_lower_than_a_broad_wing():
+    candidate, requirements, policy = _inputs()
+    room = next(room for room in candidate.rooms if room.id == "living")
+    polygon = parse_candidate_json('{"schema_version":1,"rooms":[{"id":"living","type":"living_room",'
+        '"polygon":[[0,0],[40,0],[40,15],[80,15],[80,25],[40,25],[40,40],[0,40]]}],"openings":[]}').rooms[0].polygon
+    candidate = replace(candidate, rooms=tuple(replace(item, polygon=polygon) if item.id == room.id else item for item in candidate.rooms))
+    result = next(item for item in evaluate(candidate, requirements, policy) if item.rule_id == "SH-02")
+    living = next(item for item in result.measurements["rooms"] if item["room_id"] == "living")
+    assert living["score"] < 100

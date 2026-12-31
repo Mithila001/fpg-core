@@ -36,3 +36,18 @@ def test_invalid_example_keeps_out_of_boundary_candidate_geometry_visible():
     assert result.validity == "invalid"
     payload = geometry_payload(candidate, requirements)
     assert payload["bounds"][0] < 0
+
+
+def test_evaluation_snapshot_retains_immutable_inputs_and_resolved_policy():
+    import json
+    from experiments.t_series.t04a.ui import _evaluate_snapshot
+    from infrastructure.evaluation.domain import thaw
+
+    candidate_text = (ROOT / "fixtures/valid_no_hallway.candidate.json").read_text(encoding="utf-8")
+    requirements_text = (ROOT / "fixtures/valid_no_hallway.requirements.json").read_text(encoding="utf-8")
+    _, detailed, provenance, snapshot = _evaluate_snapshot(candidate_text, requirements_text)
+    assert snapshot["candidate"] == candidate_text
+    assert snapshot["requirements"] == requirements_text
+    assert json.loads(snapshot["policy"]) == thaw(load_policy_file(ROOT / "configuration.default.toml").data)
+    assert snapshot["result"] == detailed
+    assert detailed["provenance"]["policy_fingerprint"] == provenance["policy_fingerprint"]

@@ -58,7 +58,9 @@ def test_ci06_and_ci08_use_configured_routine_portal_routes():
     matched = frozenset(opening.id for opening in openings)
     safe_regions = {room.id: [Polygon([(float(p.x), float(p.y)) for p in room.polygon.vertices]).buffer(-3, join_style="mitre")] for room in rooms}
     graph = {("living", 0): {("kitchen", 0)}, ("kitchen", 0): {("living", 0), ("dining", 0)}, ("dining", 0): {("kitchen", 0)}}
-    navigation = {"safe_regions": safe_regions, "portal_graph": graph, "navigable_openings": matched}
+    from infrastructure.evaluation.mandatory.circulation import _routing_checks
+    shapes = {room.id: Polygon([(float(p.x), float(p.y)) for p in room.polygon.vertices]) for room in rooms}
+    _, navigation = _routing_checks(candidate, requirements, policy, shapes, matched, {}, with_facts=True)
     results = {item.rule_id: item for item in evaluate(candidate, requirements, policy, matched=matched, navigation=navigation)}
     assert results["CI-06"].status == "measured", (results["CI-06"].reason, results["CI-06"].measurements)
     assert results["CI-06"].measurements["routes"]
@@ -107,3 +109,13 @@ def test_ci08_caps_room_penalties_before_shortest_distance_tie_break():
     assert distance == 3
     assert penalty == 100
 
+
+
+def test_ci07_identifies_unserved_branch_in_tree_shaped_hallway():
+    from infrastructure.evaluation.evaluators.circulation_relationships import _unused_hallway_branches
+    from shapely.geometry import box
+
+    shape = box(0, 10, 30, 20).union(box(10, 20, 20, 30))
+    left = Opening("left", OpeningKind.DOOR, OpeningRole.CONNECTION, (Point2(0, 10), Point2(0, 20)), ("hall", "a"))
+    right = Opening("right", OpeningKind.DOOR, OpeningRole.CONNECTION, (Point2(30, 10), Point2(30, 20)), ("hall", "b"))
+    assert _unused_hallway_branches(shape, (left, right)) == 100

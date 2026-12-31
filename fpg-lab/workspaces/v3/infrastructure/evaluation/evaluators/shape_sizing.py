@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from itertools import combinations
 
-from shapely.geometry import LineString, Polygon, box
+from shapely.geometry import LineString, Polygon
 from shapely.ops import unary_union
 
 from ..domain import Candidate, Finding, Policy, Requirements, Room, RuleResult, freeze
 from ..scoring import band, decreasing, increasing, weighted_mean
+from ..spatial_analysis.geometry import _contained_rectangles
 
 _RULES = ("SH-01", "SH-02", "SH-03", "SH-04", "SI-01", "SI-02", "SI-03")
 _MAX_RECTANGLES = 150_000  # Same bounded exhaustive witness budget as Phase 1 DM-02.
@@ -28,22 +28,8 @@ def _finding(rule_id: str, code: str, message: str, subjects=(), actual=None, ex
 
 
 def _rectangles(region: Polygon, min_x: float, min_y: float):
-    """Enumerate vertex-aligned contained rectangles; return None on work-budget exhaustion."""
-    xs = sorted({x for x, _ in region.exterior.coords[:-1]})
-    ys = sorted({y for _, y in region.exterior.coords[:-1]})
-    count = len(xs) * (len(xs) - 1) * len(ys) * (len(ys) - 1) // 4
-    if count > _MAX_RECTANGLES:
-        return None
-    found = []
-    for x0, x1 in combinations(xs, 2):
-        if x1 - x0 < min_x:
-            continue
-        for y0, y1 in combinations(ys, 2):
-            if y1 - y0 >= min_y:
-                rect = box(x0, y0, x1, y1)
-                if region.covers(rect):
-                    found.append(rect)
-    return found
+    rectangles = _contained_rectangles(region, min_x, min_y, work_limit=_MAX_RECTANGLES)
+    return None if rectangles is None else list(rectangles)
 
 
 def _minimum_dimensions(room: Room, policy: Policy) -> tuple[float, float] | None:
@@ -53,9 +39,9 @@ def _minimum_dimensions(room: Room, policy: Policy) -> tuple[float, float] | Non
     if room.type.value == "garage":
         return float(sizes["min_usable_width"]), float(sizes["min_usable_length"])
     if room.type.value == "veranda":
-        # Policy specifies minimum depth but no breadth for a quality core.
-        # Do not turn the depth into an invented square-room requirement.
-        return None
+        if "min_usable_breadth" not in sizes or "min_usable_depth" not in sizes:
+            return None
+        return float(sizes["min_usable_depth"]), float(sizes["min_usable_breadth"])
     if "min_usable_width" in sizes:
         width = float(sizes["min_usable_width"])
         return width, width
@@ -104,17 +90,48 @@ def _shape_rules(candidate: Candidate, requirements: Requirements, policy: Polic
         findings = tuple(_finding("SH-01", "ROOM_PROPORTION_OUTSIDE_PREFERENCE", "The largest qualifying usable core is more elongated than the preferred proportion.", (room_id,), aspect, {"preferred_max": rule["preferred_aspect"], "zero_at": rule["zero_aspect"]}, "ratio", {"core_bounds": bounds}) for room_id, aspect, room_score, bounds in per_room if room_score < 100)
         output.append(_result("SH-01", score, {"rooms": tuple({"room_id": rid, "core_aspect": aspect, "score": s, "core_bounds": bounds} for rid, aspect, s, bounds in per_room)}, findings=findings))
 
-    # SH-02: branch classification is intentionally blocked for non-rectangles.
-    # A concavity alone cannot establish a narrow, functionally unnecessary appendage.
+    # ponytail: largest-core decomposition can group complex wings; upgrade to bounded branch partitioning when needed.
     rule = settings["SH-02"]
     applicable = [room for room in subjects if room.type.value in set(rule["room_types"])]
-    branch_unknown = [room.id for room in applicable if len(_shape(room).exterior.coords) > 5]
+    records, blocked = [], []
+    for room in applicable:
+        shape = _shape(room)
+        dimensions = _minimum_dimensions(room, policy)
+        if dimensions is None or shape.is_empty or not shape.is_valid:
+            blocked.append(room.id)
+            continue
+        rectangles = _rectangles(shape, *dimensions)
+        if not rectangles:
+            blocked.append(room.id)
+            continue
+        core = max(rectangles, key=lambda rect: rect.area)
+        remainder = shape.difference(core)
+        parts = list(remainder.geoms) if remainder.geom_type == "MultiPolygon" else ([] if remainder.is_empty else [remainder])
+        branches = []
+        for part in parts:
+            if part.geom_type != "Polygon" or part.area <= 1e-8:
+                continue
+            x0, y0, x1, y1 = part.bounds
+            breadth = min(x1-x0, y1-y0)
+            connection = part.boundary.intersection(core.boundary).length
+            if connection <= 1e-8:
+                blocked.append(room.id)
+                break
+            depth = part.area / connection
+            ratio = depth / connection
+            score = 100.0 if breadth >= min(dimensions) else decreasing(ratio, rule["preferred_depth_width"], rule["zero_depth_width"])
+            branches.append({"area": part.area, "breadth": breadth, "connection_width": connection, "depth_to_connection": ratio, "score": score})
+        else:
+            weighted = sum(item["score"] * item["area"] for item in branches) / sum(item["area"] for item in branches) if branches else 100.0
+            worst = min((item["score"] for item in branches), default=100.0)
+            weight = float(rule["worst_branch_weight"])
+            records.append({"room_id": room.id, "branches": branches, "score": weight * worst + (1-weight) * weighted})
     if not applicable:
         output.append(_result("SH-02", None, {"subjects": ()}, status="not_applicable", applicability="not_applicable", reason="No requested room type is configured for appendage scoring."))
-    elif branch_unknown:
-        output.append(_result("SH-02", None, {"unclassified_concave_rooms": tuple(branch_unknown)}, status="blocked", reason="The configured orthogonal branch decomposition is not established; concavity alone does not distinguish an inefficient appendage from a useful L-shaped region."))
+    elif blocked:
+        output.append(_result("SH-02", None, {"rooms": records, "blocked_subjects": tuple(blocked)}, status="blocked", reason="The room core or residual branch connections could not be classified."))
     else:
-        output.append(_result("SH-02", 100.0, {"classified_branches": (), "rooms_checked": tuple(room.id for room in applicable)}))
+        output.append(_result("SH-02", sum(item["score"] for item in records) / len(records), {"rooms": records, "method": "largest contained core and residual wings"}))
 
     # SH-03: true polygon edges are already free of collinear representational splits.
     rule = settings["SH-03"]
@@ -150,6 +167,12 @@ def _shape_rules(candidate: Candidate, requirements: Requirements, policy: Polic
         if rectangles is None:
             blocked.append(room.id)
             continue
+        if dimensions[0] != dimensions[1]:
+            rotated = _rectangles(shape, dimensions[1], dimensions[0])
+            if rotated is None:
+                blocked.append(room.id)
+                continue
+            rectangles += rotated
         usable_area = unary_union(rectangles).area if rectangles else 0.0
         share = min(1.0, usable_area / shape.area) if shape.area else 0.0
         score = increasing(share, float(rule["zero_usable_share"]), float(rule["preferred_usable_share"]))
@@ -171,9 +194,22 @@ def _sizing_rules(candidate: Candidate, requirements: Requirements, policy: Poli
     areas = {room.id: _shape(room).area for room in subjects}
     output = []
 
-    # No preferred bands are in the current runtime policy schema. Mandatory size
-    # categories are not reused as preferences, which would count DM-01 twice.
-    output.append(_result("SI-01", None, {"subjects": ()}, status="not_applicable", applicability="not_applicable", reason="The resolved policy has no explicit preferred room-area bands; mandatory room-size limits are not a quality target."))
+    rule = settings["SI-01"]
+    bands = rule.get("preferred_area_bands", {})
+    measurements = []
+    for room in subjects:
+        spec = requested[room.id]
+        limits = bands.get(f"{spec.type.value}_{spec.size}")
+        if limits is None:
+            continue
+        lower, upper = float(limits["min"]), float(limits["max"])
+        area = areas[room.id]
+        score = band(area, lower * rule["lower_zero_factor"], lower, upper, upper * rule["upper_zero_factor"])
+        measurements.append({"room_id": room.id, "area": area, "preferred_min": lower, "preferred_max": upper, "score": score})
+    if measurements:
+        output.append(_result("SI-01", sum(item["score"] for item in measurements) / len(measurements), {"rooms": measurements}))
+    else:
+        output.append(_result("SI-01", None, {"subjects": ()}, status="not_applicable", applicability="not_applicable", reason="No applicable preferred room-area band is configured."))
 
     rule = settings["SI-02"]
     req_by_type_size = defaultdict(list)

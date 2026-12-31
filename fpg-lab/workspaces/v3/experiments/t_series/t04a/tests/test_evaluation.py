@@ -145,7 +145,8 @@ def test_window_does_not_count_as_a_traversable_connection():
     candidate_text = candidate_text.replace('"kind": "door", "role": "connection", "segment": [[40, 14]', '"kind": "window", "role": "connection", "segment": [[40, 14]', 1)
     result = evaluate(parse_candidate_json(candidate_text), parse_requirements_json(requirements_text), policy=policy)
     assert next(rule for rule in result.rules if rule.rule_id == "OP-01").status == "fail"
-    assert next(rule for rule in result.rules if rule.rule_id == "CI-01").status == "fail"
+    # The other openings still provide a route; the window itself is rejected.
+    assert next(rule for rule in result.rules if rule.rule_id == "CI-01").status == "pass"
 
 
 def test_grouped_window_spacing_without_group_identity_is_undetermined():
@@ -168,3 +169,61 @@ def test_deep_narrow_inward_recess_fails_its_measured_policy_limit():
     result = _recess_result(u_shape, policy)
     assert result.status == "fail"
     assert result.findings[0].code == "RECESS_TOO_DEEP"
+
+
+def test_private_intermediate_cannot_connect_communal_destinations():
+    import json
+    policy, candidate_text, requirements_text = _fixture_inputs()
+    candidate = json.loads(candidate_text)
+    candidate["openings"] = [item for item in candidate["openings"] if item["id"] != "living_veranda"]
+    result = evaluate(parse_candidate_json(json.dumps(candidate)), parse_requirements_json(requirements_text), policy=policy)
+    rules = {rule.rule_id: rule for rule in result.rules}
+    assert rules["CI-02"].status == "fail"
+    assert any("dining" in finding.subjects for finding in rules["CI-02"].findings)
+    assert rules["CI-03"].status == "fail"
+    assert rules["CI-04"].status == "fail"
+
+
+def test_hallway_clearance_checks_opening_to_opening_bottleneck():
+    from types import SimpleNamespace as N
+    from shapely.geometry import Polygon
+    from infrastructure.evaluation.spatial_analysis.hallways import analyze_hallways
+
+    policy = load_policy_file(ROOT / "configuration.default.toml")
+    point = lambda x, y: N(x=x, y=y)
+    door = lambda name, x: N(id=name, rooms=("hall",), kind=N(value="door"),
+                              role=N(value="connection"), segment=(point(x, 4), point(x, 16)))
+    candidate = N(rooms=(N(id="hall", type=N(value="hallway")),), openings=(door("a", 0), door("b", 60)))
+    broad = Polygon([(0,0), (60,0), (60,20), (0,20)])
+    bottleneck = Polygon([(0,0), (25,0), (25,6), (35,6), (35,0), (60,0),
+                          (60,20), (35,20), (35,14), (25,14), (25,20), (0,20)])
+    assert analyze_hallways(candidate, {"hall": broad}, {"a", "b"}, policy)["hall"][0] == "pass"
+    assert analyze_hallways(candidate, {"hall": bottleneck}, {"a", "b"}, policy)["hall"][0] == "fail"
+
+
+def test_portal_search_finds_crossing_away_from_midpoint():
+    from shapely.geometry import Polygon
+    from infrastructure.evaluation.mandatory.circulation import _routing_checks
+
+    policy, _, requirements_text = _fixture_inputs()
+    candidate = parse_candidate_json('{"schema_version":1,"rooms":['
+        '{"id":"a","type":"living_room","polygon":[[0,0],[20,0],[20,20],[17,20],[17,10],[0,10]]},'
+        '{"id":"b","type":"kitchen","polygon":[[20,0],[40,0],[40,20],[20,20]]}],'
+        '"openings":[{"id":"door","kind":"door","role":"connection",'
+        '"segment":[[20,0],[20,20]],"rooms":["a","b"]}]}')
+    shapes = {room.id: Polygon([(float(p.x), float(p.y)) for p in room.polygon.vertices]) for room in candidate.rooms}
+    _, facts = _routing_checks(candidate, parse_requirements_json(requirements_text), policy, shapes, {"door"}, {}, with_facts=True)
+    assert "door" in facts["navigable_openings"]
+    centers = next(iter(facts["portal_centers"].values()))
+    assert centers[0][1] < 10
+
+
+def test_recess_analysis_measures_single_mouth_stepped_pocket():
+    from shapely.geometry import box
+    from shapely.ops import unary_union
+    policy = load_policy_file(ROOT / "configuration.default.toml")
+    footprint = box(0, 0, 100, 100).difference(unary_union((box(20, 0, 80, 20), box(30, 20, 70, 40))))
+    result = _recess_result(footprint, policy)
+    assert result.status == "pass"
+    assert result.measurements["pockets"][0]["depth"] == 40
+    assert result.measurements["pockets"][0]["area"] == 2000
