@@ -1,10 +1,25 @@
 # T-04-A: Independent Floor Plan Evaluation
 
+Open **T-04-A · Independent Floor Plan Evaluation** from the FPG Lab dashboard.
+The `/experiments/t04a` input view provides Full and Average trusted
+requirements presets, editable requirements JSON, candidate JSON examples,
+geometry preview and an explicit Evaluate action. Evaluation Results keeps the
+submitted report tied to the candidate and requirements that produced it; edits
+mark an earlier result stale. The interface does not create or repair plans.
+
+The bundled examples are `valid_no_hallway`, `valid_l_shape`, and
+`invalid_outside_boundary`. They load their matching `Example` requirements
+document; the separate Full and Average TOML presets are also available. The L-shaped
+veranda is passed to the evaluator as its submitted polygon, without
+replacing it with a rectangle. The canvas displays the buildable boundary and
+candidate room/opening geometry for inspection; rendering alone does not imply
+validity.
+
 This headless trial evaluates candidate JSON using separately supplied trusted
 requirements and a trusted TOML policy. The candidate cannot provide criteria,
 sizes, weights, tolerances, scores, buildable geometry, or derived facts.
 
-Run `python -m fpg_lab run v3/t04a --help`. Pass candidate JSON as the first
+Run `python -m fpg_lab run v3/t04a --help` for the headless entry point. Pass candidate JSON as the first
 argument; trusted requirements accept JSON or TOML and policy accepts TOML:
 
 ```text
@@ -101,6 +116,12 @@ These scores need empirical review with varied conventional and unconventional
 layouts before the provisional thresholds should be treated as calibrated
 architectural guidance. None of the geometric opening or circulation measures
 simulates daylight, ventilation, furniture, construction or code compliance.
+
+The UI reads `configuration.default.toml` through the same trusted policy
+loader used by the CLI and displays its profile ID and fingerprint. Adjust
+quality domain weights in `[scoring.weights]` and rule weights in
+`[scoring.rules.<rule-id>]`; the policy loader validates the complete file
+before an evaluation can run. Candidate JSON is never used as policy input.
 
 The policy file is an independent V3 copy of the planning draft. Changes to it
 do not load or migrate V1/V2 configuration. The `requirements.default.toml` and

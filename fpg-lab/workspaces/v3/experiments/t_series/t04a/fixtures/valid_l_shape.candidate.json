@@ -1,0 +1,260 @@
+{
+  "schema_version": 1,
+  "rooms": [
+    {
+      "id": "living",
+      "type": "living_room",
+      "polygon": [
+        [
+          0,
+          0
+        ],
+        [
+          40,
+          0
+        ],
+        [
+          40,
+          40
+        ],
+        [
+          0,
+          40
+        ]
+      ]
+    },
+    {
+      "id": "kitchen",
+      "type": "kitchen",
+      "polygon": [
+        [
+          40,
+          0
+        ],
+        [
+          60,
+          0
+        ],
+        [
+          60,
+          40
+        ],
+        [
+          40,
+          40
+        ]
+      ]
+    },
+    {
+      "id": "bedroom",
+      "type": "bedroom",
+      "polygon": [
+        [
+          60,
+          0
+        ],
+        [
+          95,
+          0
+        ],
+        [
+          95,
+          40
+        ],
+        [
+          60,
+          40
+        ]
+      ]
+    },
+    {
+      "id": "bathroom",
+      "type": "bathroom",
+      "polygon": [
+        [
+          0,
+          40
+        ],
+        [
+          20,
+          40
+        ],
+        [
+          20,
+          75
+        ],
+        [
+          0,
+          75
+        ]
+      ]
+    },
+    {
+      "id": "veranda",
+      "type": "veranda",
+      "polygon": [
+        [
+          20,
+          40
+        ],
+        [
+          60,
+          40
+        ],
+        [
+          60,
+          65
+        ],
+        [
+          50,
+          65
+        ],
+        [
+          50,
+          75
+        ],
+        [
+          20,
+          75
+        ]
+      ]
+    },
+    {
+      "id": "dining",
+      "type": "dining_room",
+      "polygon": [
+        [
+          60,
+          40
+        ],
+        [
+          95,
+          40
+        ],
+        [
+          95,
+          75
+        ],
+        [
+          60,
+          75
+        ]
+      ]
+    }
+  ],
+  "openings": [
+    {
+      "id": "entry",
+      "kind": "door",
+      "role": "main_entrance",
+      "segment": [
+        [
+          14,
+          0
+        ],
+        [
+          26,
+          0
+        ]
+      ],
+      "rooms": [
+        "living"
+      ]
+    },
+    {
+      "id": "living_kitchen",
+      "kind": "door",
+      "role": "connection",
+      "segment": [
+        [
+          40,
+          5
+        ],
+        [
+          40,
+          15
+        ]
+      ],
+      "rooms": [
+        "living",
+        "kitchen"
+      ]
+    },
+    {
+      "id": "kitchen_bedroom",
+      "kind": "door",
+      "role": "connection",
+      "segment": [
+        [
+          60,
+          14
+        ],
+        [
+          60,
+          24
+        ]
+      ],
+      "rooms": [
+        "kitchen",
+        "bedroom"
+      ]
+    },
+    {
+      "id": "bath_veranda",
+      "kind": "door",
+      "role": "connection",
+      "segment": [
+        [
+          20,
+          50
+        ],
+        [
+          20,
+          60
+        ]
+      ],
+      "rooms": [
+        "bathroom",
+        "veranda"
+      ]
+    },
+    {
+      "id": "veranda_dining",
+      "kind": "door",
+      "role": "connection",
+      "segment": [
+        [
+          60,
+          50
+        ],
+        [
+          60,
+          60
+        ]
+      ],
+      "rooms": [
+        "veranda",
+        "dining"
+      ]
+    },
+    {
+      "id": "bedroom_dining",
+      "kind": "door",
+      "role": "connection",
+      "segment": [
+        [
+          70,
+          40
+        ],
+        [
+          80,
+          40
+        ]
+      ],
+      "rooms": [
+        "bedroom",
+        "dining"
+      ]
+    }
+  ]
+}
