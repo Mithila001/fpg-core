@@ -31,7 +31,13 @@ from .ai_communication.contracts import OperationStatus, Response
 from .evaluation.contracts import ResourceLimitError, parse_candidate_json
 from .evaluation.domain import Candidate, canonical_candidate, fingerprint
 
-_DEFAULT_RECORDING_ROOT = Path(__file__).resolve().parents[3] / "data" / "v3" / "mcp-experiments"
+DEFAULT_RECORDING_ROOT = Path(__file__).resolve().parents[3] / "data" / "v3" / "mcp-experiments"
+
+
+def recording_root() -> Path:
+    """Return the shared V3 recording location, including the Lab override."""
+    configured = os.environ.get("FPG_V3_MCP_RECORDING_ROOT")
+    return Path(configured).expanduser() if configured else DEFAULT_RECORDING_ROOT
 _MAX_ACTIVITY_BYTES = 1_000_000
 _MAX_ACTIVITY_EVENTS = 1_000
 
@@ -66,7 +72,7 @@ class ExperimentConfig:
     target_quality_score: float = 90
     max_duration_seconds: float = 1200
     max_evaluations: int = 30
-    recording_root: Path = _DEFAULT_RECORDING_ROOT
+    recording_root: Path = DEFAULT_RECORDING_ROOT
 
     def __post_init__(self) -> None:
         if (not isinstance(self.experiment_id, str) or not self.experiment_id
@@ -149,7 +155,8 @@ class ExperimentSession:
         evidence_provider: Callable[[str], dict[str, Any] | None] | None = None,
     ) -> ExperimentSession:
         """Activate a validated prepared record while its exclusive claim is held."""
-        if not claim_path.is_file():
+        if (claim_path.resolve().parent != (Path(config.recording_root).expanduser().resolve() / config.experiment_id)
+                or not claim_path.is_file()):
             raise RuntimeError("exclusive execution ownership is required")
         if (record.get("experiment_id") != config.experiment_id or record.get("status") != "prepared"
                 or record.get("task_context_id") != context.id):

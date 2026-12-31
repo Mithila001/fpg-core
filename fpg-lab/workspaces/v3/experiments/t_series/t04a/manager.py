@@ -3,19 +3,19 @@
 from __future__ import annotations
 
 import json
+import os
+import secrets
 import sys
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import quote
 
-from nicegui import ui
+from infrastructure.experiment_history import ExperimentHistory
+from infrastructure.experiment_preparation import prepare_experiment
+from infrastructure.experiment_runtime import DEFAULT_RECORDING_ROOT, ExperimentConfig
+from nicegui import run, ui
 
 from fpg_lab.ui.components import action_button, shell
-from infrastructure.evaluation import (
-    load_policy_file, parse_requirements_json, parse_requirements_toml, validate_requirements,
-)
-from infrastructure.experiment_runtime import ExperimentConfig
-from infrastructure.experiment_history import ExperimentHistory
 
 from .__main__ import ROOT
 from .monitor import recording_root
@@ -26,22 +26,25 @@ MONITOR_ROUTE = MANAGER_ROUTE + "/ai-experiments"
 MANUAL_ROUTE = MANAGER_ROUTE + "/manual"
 
 
-def codex_configuration(config: ExperimentConfig, *, interpreter: str, cwd: Path) -> str:
-    """Build a TOML entry matching the existing stdio MCP CLI, without writing host files."""
-    args = [
-        "-m", "infrastructure.mcp_server", "--experiment-id", config.experiment_id,
-        "--requirements", str(config.requirements_path.resolve()),
-        "--policy", str(config.policy_path.resolve()),
-        "--target-quality-score", str(config.target_quality_score),
-        "--max-duration-seconds", str(int(config.max_duration_seconds)),
-        "--max-evaluations", str(config.max_evaluations),
-        "--recording-root", str(config.recording_root.resolve()),
-    ]
+def codex_configuration(*, interpreter: str, cwd: Path, recording_root: Path | None = None) -> str:
+    """Build stable MCP TOML without writing host files or binding an experiment."""
+    def absolute(value: str | Path) -> str:
+        raw = os.fspath(value)
+        if len(raw) >= 3 and raw[1] == ":" and raw[2] in "\\/":
+            return raw
+        return str(Path(raw).expanduser().resolve())
+
+    root = absolute(recording_root if recording_root is not None else DEFAULT_RECORDING_ROOT)
+    args = ["-m", "infrastructure.mcp_server"]
+    if root != absolute(DEFAULT_RECORDING_ROOT):
+        args.extend(["--recording-root", root])
     return (
         "[mcp_servers.fpg_v3]\n"
         f"command = {json.dumps(interpreter, ensure_ascii=False)}\n"
         f"args = {json.dumps(args, ensure_ascii=False)}\n"
-        f"cwd = {json.dumps(str(cwd.resolve()), ensure_ascii=False)}\n"
+        f"cwd = {json.dumps(absolute(cwd), ensure_ascii=False)}\n"
+        "startup_timeout_sec = 60\n"
+        "tool_timeout_sec = 120\n"
     )
 
 
@@ -63,13 +66,23 @@ async def manager_view() -> None:
     with ui.column().classes("t04-root t04-manager gap-4"):
         with ui.row().classes("w-full items-center justify-between"):
             ui.label("T-04-A · AI Experiments").classes("text-2xl font-semibold")
-            ui.link("Manual evaluator ↗", MANUAL_ROUTE).classes("t04-muted no-underline")
+            with ui.row().classes("items-center gap-4"):
+                action_button("MCP setup", role="subtle", on_click=lambda: setup_dialog.open()).props("dense")
+                ui.link("Manual evaluator ↗", MANUAL_ROUTE).classes("t04-muted no-underline")
+        setup_text = codex_configuration(interpreter=sys.executable, cwd=ROOT.parents[2], recording_root=history.root)
+        with ui.dialog() as setup_dialog, ui.card().classes("w-full max-w-3xl p-5 gap-3"):
+            ui.label("One-time MCP setup").classes("text-lg font-semibold")
+            ui.label("Add this server entry to your MCP host configuration and restart the host once. Future experiments only require an experiment ID. Use /mcp in Codex to verify the connection and discovered tools.").classes("text-sm t04-muted")
+            ui.code(setup_text, language="toml").classes("w-full max-h-64 overflow-auto")
+            action_button("Copy TOML", role="general", icon="content_copy", on_click=lambda: ui.clipboard.write(setup_text))
         with ui.element("div").classes("t04-manager-grid"):
             with ui.column().classes("t04-panel"):
                 ui.label("Experiment setup").classes("text-base font-semibold")
                 mode = ui.toggle({"external": "External AI", "simulation": "Simulation"}, value="external").props("no-caps color=grey-9 toggle-color=blue-9 text-color=grey-3").classes("w-full")
                 with ui.column().classes("w-full gap-3") as form:
-                    name = ui.input("Experiment ID", value=datetime.now(timezone.utc).strftime("ai-%Y%m%d-%H%M%S")).props("outlined dense").classes("w-full")
+                    def suggested_id():
+                        return datetime.now(UTC).strftime("ai-%Y%m%d-%H%M%S-") + secrets.token_hex(2)
+                    name = ui.input("Experiment ID", value=suggested_id()).props("outlined dense").classes("w-full")
                     ui.label("Requirements preset").classes("t04-muted")
                     preset = ui.toggle({"Full": "Full", "Average": "Average", "Example": "Example", "Custom": "Custom"}, value="Average").props("dense no-caps color=grey-9 toggle-color=blue-9 text-color=grey-3").classes("w-full")
                     custom = ui.input("Requirements path").props("outlined dense").classes("w-full")
@@ -94,7 +107,10 @@ async def manager_view() -> None:
                         seconds = ui.number("Time budget (s)", value=1200, min=1, step=1).props("outlined dense").classes("flex-1 min-w-0")
                         evaluations = ui.number("Evaluations", value=30, min=1, step=1).props("outlined dense").classes("flex-1 min-w-0")
                     error = ui.label().classes("t04-bad text-xs")
-                    def prepare():
+                    async def prepare():
+                        if not prepare_button.enabled:
+                            return
+                        prepare_button.set_enabled(False)
                         try:
                             workspace = ROOT.parents[2]
                             paths = {"Full": ROOT / "requirements.default.toml", "Average": ROOT / "requirements.average.toml",
@@ -106,36 +122,37 @@ async def manager_view() -> None:
                                 req_path = workspace / Path(custom.value).expanduser()
                             policy_path = workspace / Path(policy_path_value["value"]).expanduser()
                             config = ExperimentConfig(
-                                experiment_id=name.value.strip(), requirements_path=req_path, policy_path=policy_path,
+                                experiment_id=name.value.strip(), requirements_path=req_path.resolve(), policy_path=policy_path.resolve(),
                                 target_quality_score=target.value, max_duration_seconds=_positive_integer(seconds.value, "Time budget"),
                                 max_evaluations=_positive_integer(evaluations.value, "Evaluation budget"), recording_root=history.root,
                             )
-                            if (history.root / config.experiment_id).exists():
-                                raise ValueError("This experiment ID already exists. Choose a new one.")
-                            raw = req_path.read_text(encoding="utf-8")
-                            if req_path.suffix.lower() == ".json":
-                                req = parse_requirements_json(raw)
-                            elif req_path.suffix.lower() == ".toml":
-                                req = parse_requirements_toml(raw)
-                            else:
-                                raise ValueError("Requirements must be JSON or TOML.")
-                            validate_requirements(req, load_policy_file(policy_path))
-                            config_text = codex_configuration(config, interpreter=sys.executable, cwd=workspace)
+                            prepared_id = config.experiment_id
+                            await run.io_bound(prepare_experiment, config)
+                        except FileExistsError:
+                            error.set_text("This experiment ID already exists. Choose a new one.")
+                            prepare_button.set_enabled(True)
+                            return
                         except Exception as exc:
                             error.set_text(str(exc))
+                            prepare_button.set_enabled(True)
                             return
                         error.set_text("")
-                        with ui.dialog() as dialog, ui.card().classes("p-5 gap-3").style("width: 760px; max-width: 90vw"):
+                        prepare_button.set_enabled(True)
+                        name.set_value(suggested_id())
+                        refresh()
+                        prompt = f"Generate a floor plan for FPG experiment {prepared_id}."
+                        with ui.dialog() as dialog, ui.card().classes("p-5 gap-3").style("width: 620px; max-width: 90vw"):
                             with ui.row().classes("w-full items-center justify-between"):
-                                ui.label("External AI configuration").classes("text-lg font-semibold")
+                                ui.label("Experiment prepared").classes("text-lg font-semibold")
                                 action_button(icon="close", role="subtle", on_click=dialog.close).props("dense")
-                            ui.label("Replace the fpg_v3 server entry in your Codex config.toml, then restart Codex. No agent has been started.").classes("text-sm lab-muted")
-                            ui.code(config_text, language="toml").classes("w-full max-h-64 overflow-auto")
+                            ui.label(prepared_id).classes("font-mono break-all")
+                            action_button("Copy ID", role="subtle", icon="content_copy", on_click=lambda: ui.clipboard.write(prepared_id)).props("dense")
+                            ui.code(prompt, language="text").classes("w-full")
                             with ui.row().classes("w-full justify-end"):
-                                action_button("Copy TOML", role="general", icon="content_copy", on_click=lambda: ui.clipboard.write(config_text))
-                                action_button("Open monitor", role="main", on_click=lambda: ui.navigate.to(monitor_url(config.experiment_id)))
+                                action_button("Copy prompt", role="general", icon="content_copy", on_click=lambda: ui.clipboard.write(prompt))
+                                action_button("Open monitor", role="main", on_click=lambda: ui.navigate.to(monitor_url(prepared_id)))
                         dialog.open()
-                    action_button("Prepare experiment", role="main", icon="settings", on_click=prepare).classes("w-full")
+                    prepare_button = action_button("Prepare experiment", role="main", icon="settings", on_click=prepare).classes("w-full")
                 with ui.column().classes("w-full gap-2") as simulation:
                     ui.label("Synthetic experiment driver is not implemented yet.").classes("t04-muted")
                 simulation.set_visibility(False)
@@ -169,7 +186,7 @@ async def manager_view() -> None:
             listing.clear()
             with listing:
                 if not rows:
-                    ui.label("No experiments recorded. Prepare a configuration and connect an external AI to begin.").classes("t04-muted p-4")
+                    ui.label("No experiments yet. Prepare an experiment to begin.").classes("t04-muted p-4")
                 for exp_id, created, status, score, kind in rows:
                     with ui.element("a").props(f'href="{monitor_url(exp_id)}"').classes(
                         "t04-history-row" + (" t04-history-new" if exp_id in new_ids else "")

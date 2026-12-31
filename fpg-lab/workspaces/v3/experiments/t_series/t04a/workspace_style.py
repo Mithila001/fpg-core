@@ -94,6 +94,8 @@ def status_class(status: str) -> str:
         return "t04-bad"
     if status == "active":
         return "lab-accent"
+    if status == "prepared":
+        return "lab-accent"
     return "t04-warn"
 
 

@@ -87,3 +87,60 @@ def test_claims_reject_second_process_and_allow_sequential_runs(tmp_path, mcp_se
     assert json.loads((root / "second/experiment.json").read_text(encoding="utf-8"))["status"] == "interrupted"
     assert json.loads((root / "untouched/experiment.json").read_text(encoding="utf-8"))["status"] == "prepared"
     second.close()
+
+
+def test_start_response_identity_and_missing_snapshot_error(tmp_path, mcp_server):
+    root = tmp_path / "records"
+    prepare(root, "ready")
+    server, sessions = mcp_server.create_mcp_server(recording_root=root)
+    response = server.tools["start_experiment"]("ready")
+    assert response["capability"] == "start_experiment"
+    assert response["status"] == "ok"
+    server.tools["complete_experiment"]("ready")
+    prepare(root, "missing-input")
+    (root / "missing-input/trusted_inputs/policy.toml").unlink()
+    failure = server.tools["start_experiment"]("missing-input")
+    assert failure["error"]["code"] == "missing_trusted_snapshot"
+    sessions.close()
+
+
+def test_failed_claim_write_is_structured_and_removes_own_marker(tmp_path, monkeypatch, mcp_server):
+    root = tmp_path / "records"
+    prepare(root, "claim-failure")
+    server, sessions = mcp_server.create_mcp_server(recording_root=root)
+    def fail_flush(_descriptor):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(mcp_server.os, "fsync", fail_flush)
+
+    response = server.tools["start_experiment"]("claim-failure")
+
+    assert response["status"] == "invalid_input"
+    assert response["error"]["code"] == "execution_claim_failed"
+    assert not (root / "claim-failure/.execution.lock").exists()
+    sessions.close()
+
+
+def test_prepared_runs_execute_sequentially_through_mcp_tools(tmp_path, mcp_server):
+    from infrastructure.experiment_history import ExperimentHistory
+
+    root = tmp_path / "records"
+    prepare(root, "run-a")
+    prepare(root, "run-b")
+    server, sessions = mcp_server.create_mcp_server(recording_root=root)
+    tools = server.tools
+    tools["start_experiment"]("run-a")
+    candidate = (Path(__file__).resolve().parents[1] / "fixtures/valid_no_hallway.candidate.json").read_text(encoding="utf-8")
+    evaluated = tools["evaluate_candidate"]("run-a", candidate)
+    assert evaluated["status"] == "ok"
+    assert tools["get_experiment_status"]("run-a")["data"]["evaluation_count"] == 1
+    tools["complete_experiment"]("run-a")
+    history = ExperimentHistory(root)
+    saved_a = history.load("run-a")
+    assert saved_a["status"] == "completed" and len(saved_a["evaluations"]) == 1
+    (root / "run-a/.execution.lock").touch()
+    assert tools["start_experiment"]("run-a")["error"]["code"] == "experiment_already_completed"
+    tools["start_experiment"]("run-b")
+    assert tools["get_experiment_status"]("run-b")["data"]["status"] == "active"
+    assert history.load("run-a") == saved_a
+    sessions.close()

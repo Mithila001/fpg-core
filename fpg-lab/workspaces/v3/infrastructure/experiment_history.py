@@ -7,6 +7,9 @@ import math
 from pathlib import Path
 from typing import Any
 
+from infrastructure.experiment_runtime import DEFAULT_RECORDING_ROOT as _DEFAULT_RECORDING_ROOT
+from infrastructure.experiment_runtime import recording_root as default_recording_root
+
 from .evaluation.domain import (
     Candidate,
     Opening,
@@ -20,7 +23,7 @@ from .evaluation.domain import (
     RoomType,
 )
 
-DEFAULT_RECORDING_ROOT = Path(__file__).resolve().parents[3] / "data" / "v3" / "mcp-experiments"
+DEFAULT_RECORDING_ROOT = _DEFAULT_RECORDING_ROOT
 
 
 def _document(path: Path) -> dict[str, Any] | None:
@@ -41,7 +44,7 @@ class ExperimentHistory:
     """Inspect experiment snapshots without importing or starting the MCP SDK."""
 
     def __init__(self, recording_root: Path | None = None):
-        self.root = Path(recording_root or DEFAULT_RECORDING_ROOT).expanduser()
+        self.root = Path(recording_root if recording_root is not None else default_recording_root()).expanduser()
 
     def list_experiments(self) -> list[dict[str, Any]]:
         try:

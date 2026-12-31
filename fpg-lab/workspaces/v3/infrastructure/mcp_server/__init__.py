@@ -19,7 +19,7 @@ from infrastructure.evaluation import (
     parse_requirements_toml,
 )
 from infrastructure.experiment_preparation import load_prepared_experiment
-from infrastructure.experiment_runtime import ExperimentConfig, ExperimentSession
+from infrastructure.experiment_runtime import ExperimentConfig, ExperimentSession, recording_root
 
 try:
     from mcp.server.fastmcp import FastMCP
@@ -28,7 +28,7 @@ except ImportError as exc:  # pragma: no cover - depends on optional extra
 
 _LOG = logging.getLogger(__name__)
 _DEFAULTS = Path(__file__).resolve().parents[2] / "experiments" / "t_series" / "t04a"
-_RECORDING_DEFAULT = Path(__file__).resolve().parents[4] / "data" / "v3" / "mcp-experiments"
+_RECORDING_DEFAULT = recording_root()
 _INSTRUCTIONS = """FPG V3 provides independent residential floor plan evaluation for prepared experiments.
 
 When the user requests a floor plan for an experiment ID, call start_experiment with that ID to initialize execution and retrieve the trusted task definition.
@@ -76,6 +76,7 @@ class _Sessions:
         self.lock = threading.RLock()
         self.session = legacy
         self.claim: Path | None = None
+        self.claim_identity: tuple[int, int] | None = None
 
     def start(self, experiment_id: str) -> dict[str, Any]:
         with self.lock:
@@ -103,13 +104,20 @@ class _Sessions:
                 self._release_claim()
                 self.session = None
             existing_claim = self.root / experiment_id / ".execution.lock"
-            if existing_claim.exists():
-                return _lifecycle_error("start_experiment", "experiment_owned",
-                                        "Another process owns this experiment.")
             try:
                 prepared = load_prepared_experiment(experiment_id, self.root)
-            except FileNotFoundError:
-                return _lifecycle_error("start_experiment", "unknown_experiment", f"Prepared experiment {experiment_id} was not found.")
+            except FileNotFoundError as exc:
+                directory = self.root / experiment_id
+                record_path = directory / "experiment.json"
+                if not directory.exists():
+                    code = "unknown_experiment"
+                elif not record_path.exists():
+                    code = "corrupted_experiment_record"
+                elif "trusted_inputs" in str(exc) or "requirements." in str(exc) or "policy.toml" in str(exc):
+                    code = "missing_trusted_snapshot"
+                else:
+                    code = "corrupted_experiment_record"
+                return _lifecycle_error("start_experiment", code, str(exc))
             except (OSError, ValueError, KeyError, TypeError) as exc:
                 try:
                     persisted_status = json.loads((self.root / experiment_id / "experiment.json").read_text(encoding="utf-8")).get("status")
@@ -120,18 +128,34 @@ class _Sessions:
                     "budget_exhausted": "experiment_budget_exhausted",
                     "interrupted": "experiment_interrupted",
                     "failed": "experiment_failed",
-                    "active": "experiment_owned",
                 }.get(persisted_status, "corrupted_prepared_experiment")
+                if persisted_status == "active":
+                    code = "experiment_owned" if existing_claim.exists() else "experiment_not_startable"
                 return _lifecycle_error("start_experiment", code, str(exc))
+            if existing_claim.exists():
+                return _lifecycle_error("start_experiment", "experiment_owned", "Another process owns this experiment.")
             claim = self.root / experiment_id / ".execution.lock"
+            descriptor = None
+            created_identity = None
             try:
                 descriptor = os.open(claim, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+                stat = os.fstat(descriptor)
+                created_identity = (stat.st_dev, stat.st_ino)
                 with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
+                    descriptor = None
                     stream.write(str(os.getpid()))
                     stream.flush()
                     os.fsync(stream.fileno())
             except FileExistsError:
                 return _lifecycle_error("start_experiment", "experiment_owned", "Another process owns this experiment.")
+            except OSError as exc:
+                if descriptor is not None:
+                    try:
+                        os.close(descriptor)
+                    except OSError:
+                        pass
+                self._remove_claim(claim, created_identity)
+                return _lifecycle_error("start_experiment", "execution_claim_failed", str(exc))
             try:
                 # Reload after the claim; never trust the pre-claim state check.
                 prepared = load_prepared_experiment(experiment_id, self.root)
@@ -142,22 +166,28 @@ class _Sessions:
                     evidence_provider=lambda evaluation_id: detailed_evaluation_record(prepared.context, evaluation_id),
                 )
             except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError) as exc:
-                claim.unlink(missing_ok=True)
+                self._remove_claim(claim, created_identity)
                 status = getattr(locals().get("prepared"), "record", {}).get("status")
                 code = {"completed": "experiment_already_completed", "budget_exhausted": "experiment_budget_exhausted",
                         "interrupted": "experiment_interrupted", "failed": "experiment_failed"}.get(
                             status, "corrupted_prepared_experiment")
                 return _lifecycle_error("start_experiment", code, str(exc))
             except Exception:
-                claim.unlink(missing_ok=True)
-                raise
+                self._remove_claim(claim, created_identity)
+                return _lifecycle_error("start_experiment", "experiment_initialization_failed", "Experiment initialization failed.")
             self.session, self.claim = session, claim
+            self.claim_identity = created_identity
             return self._start_response(session)
 
     @staticmethod
     def _start_response(session: ExperimentSession) -> dict[str, Any]:
         response = session.call("get_task_context", ai.get_task_context).to_dict()
+        response["capability"] = "start_experiment"
+        if response.get("status") != "ok":
+            return response
         format_response = session.call("get_candidate_format", ai.get_candidate_format)
+        if format_response.status != ai.OperationStatus.OK:
+            return format_response.to_dict() | {"capability": "start_experiment"}
         task_data = response.get("data") or {}
         task_data["candidate_format"] = format_response.data
         response["data"] = task_data
@@ -205,17 +235,33 @@ class _Sessions:
 
     def _release_claim(self) -> None:
         if self.claim is not None:
-            self.claim.unlink(missing_ok=True)
+            self._remove_claim(self.claim, self.claim_identity)
             self.claim = None
+            self.claim_identity = None
+
+    @staticmethod
+    def _remove_claim(path: Path, identity: tuple[int, int] | None) -> None:
+        if identity is None:
+            return
+        try:
+            stat = path.stat()
+            if (stat.st_dev, stat.st_ino) == identity:
+                path.unlink()
+        except FileNotFoundError:
+            pass
+        except OSError:
+            _LOG.exception("Could not release this process's incomplete experiment claim")
 
     def close(self, failure: str | None = None) -> None:
         with self.lock:
-            if self.session is not None:
-                if failure:
-                    self.session.fail(failure)
-                elif self.session.status()["status"] == "active":
-                    self.session.interrupt()
-            self._release_claim()
+            try:
+                if self.session is not None:
+                    if failure:
+                        self.session.fail(failure)
+                    elif self.session.status()["status"] == "active":
+                        self.session.interrupt()
+            finally:
+                self._release_claim()
 
 
 def create_mcp_server(
@@ -241,7 +287,7 @@ def create_mcp_server(
     def start_experiment(experiment_id: str) -> dict[str, Any]:
         return sessions.start(experiment_id)
 
-    @server.tool(description="Get the trusted task definition and candidate format for the active experiment ID. Requires start_experiment first.")
+    @server.tool(description="Get the trusted task definition for the active experiment ID. Use get_candidate_format for the complete candidate schema. Requires start_experiment first.")
     def get_task_context(experiment_id: str) -> dict[str, Any]:
         return sessions.invoke(experiment_id, "get_task_context", ai.get_task_context)
 

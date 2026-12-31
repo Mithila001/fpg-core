@@ -83,3 +83,14 @@ def test_corrupted_snapshot_is_rejected(tmp_path, inputs):
     snapshot.write_text(snapshot.read_text() + " ")
     with pytest.raises(ValueError, match="integrity"):
         load_prepared_experiment("prepared-1", tmp_path / "records")
+
+
+def test_persisted_trusted_task_snapshot_must_match_resolved_context(tmp_path, inputs):
+    requirements, policy = copied_inputs(tmp_path, inputs)
+    prepare_experiment(config(tmp_path, requirements, policy))
+    path = tmp_path / "records/prepared-1/experiment.json"
+    record = json.loads(path.read_text(encoding="utf-8"))
+    record["trusted_task_snapshot"]["policy"]["profile_id"] = "different-policy"
+    path.write_text(json.dumps(record), encoding="utf-8")
+    with pytest.raises(ValueError, match="integrity"):
+        load_prepared_experiment("prepared-1", tmp_path / "records")

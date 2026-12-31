@@ -1,34 +1,49 @@
 """Focused checks for launch preparation and recorded evidence presentation."""
 
 import tomllib
+from pathlib import Path
 
 from experiments.t_series.t04a.manager import codex_configuration, monitor_url
-from experiments.t_series.t04a.monitor import evidence_projection, mandatory_groups, official_score, quality_domains
-from infrastructure.experiment_runtime import ExperimentConfig
+from experiments.t_series.t04a.monitor import (
+    evidence_projection,
+    mandatory_groups,
+    official_score,
+    quality_domains,
+)
+from infrastructure.experiment_runtime import DEFAULT_RECORDING_ROOT
 
 
 def test_codex_configuration_matches_stdio_contract(tmp_path):
-    config = ExperimentConfig("ai-test", tmp_path / "trusted inputs.json", tmp_path / "policy.toml",
-                              target_quality_score=91.5, max_duration_seconds=42,
-                              max_evaluations=6, recording_root=tmp_path / "records")
     interpreter = str(tmp_path / "python")
-    parsed = tomllib.loads(codex_configuration(config, interpreter=interpreter, cwd=tmp_path))
+    parsed = tomllib.loads(codex_configuration(interpreter=interpreter, cwd=tmp_path))
     entry = parsed["mcp_servers"]["fpg_v3"]
     assert entry["command"] == interpreter
     assert entry["cwd"] == str(tmp_path.resolve())
-    assert entry["args"][:2] == ["-m", "infrastructure.mcp_server"]
-    args = dict(zip(entry["args"][2::2], entry["args"][3::2]))
-    assert args == {
-        "--experiment-id": "ai-test",
-        "--requirements": str(config.requirements_path.resolve()),
-        "--policy": str(config.policy_path.resolve()),
-        "--target-quality-score": "91.5",
-        "--max-duration-seconds": "42",
-        "--max-evaluations": "6",
-        "--recording-root": str(config.recording_root.resolve()),
-    }
-    assert not config.recording_root.exists()
+    assert entry["args"] == ["-m", "infrastructure.mcp_server"]
+    assert entry["startup_timeout_sec"] == 60 and entry["tool_timeout_sec"] == 120
+    custom = tmp_path / "recordings with spaces"
+    custom_entry = tomllib.loads(codex_configuration(
+        interpreter=interpreter, cwd=tmp_path, recording_root=custom
+    ))["mcp_servers"]["fpg_v3"]
+    assert custom_entry["args"] == ["-m", "infrastructure.mcp_server", "--recording-root", str(custom.resolve())]
+    assert "--experiment-id" not in custom_entry["args"]
+    default_entry = tomllib.loads(codex_configuration(
+        interpreter=interpreter, cwd=tmp_path, recording_root=DEFAULT_RECORDING_ROOT
+    ))["mcp_servers"]["fpg_v3"]
+    assert default_entry["args"] == ["-m", "infrastructure.mcp_server"]
     assert monitor_url("ai-test").endswith("/ai-experiments/ai-test")
+
+
+def test_windows_paths_with_spaces_round_trip_as_toml():
+    interpreter = r"C:\Program Files\FPG Lab\.venv\Scripts\python.exe"
+    cwd = Path(r"C:\Program Files\FPG Lab\workspaces\v3")
+    root = Path(r"D:\Experiment Records\V3")
+    entry = tomllib.loads(codex_configuration(
+        interpreter=interpreter, cwd=cwd, recording_root=root
+    ))["mcp_servers"]["fpg_v3"]
+    assert entry["command"] == interpreter
+    assert entry["cwd"] == str(cwd)
+    assert entry["args"][-1] == str(root)
 
 
 def test_recorded_evidence_is_not_the_compact_ai_projection():

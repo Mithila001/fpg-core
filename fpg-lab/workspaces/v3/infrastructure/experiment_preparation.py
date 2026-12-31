@@ -12,7 +12,7 @@ from typing import Any
 
 from infrastructure.ai_communication import TaskContext, create_task_context
 from infrastructure.evaluation import (
-    load_policy_file,
+    load_policy_toml,
     parse_requirements_json,
     parse_requirements_toml,
 )
@@ -38,7 +38,7 @@ def _trusted_context(requirements_path: Path, policy_path: Path) -> tuple[TaskCo
     else:
         raise ValueError("requirements file must use .json or .toml")
     policy_text = policy_path.read_text(encoding="utf-8")
-    policy = load_policy_file(policy_path)
+    policy = load_policy_toml(policy_text)
     context = create_task_context(requirements, policy)
     provenance = {
         "requirements_source": str(requirements_path.resolve()),
@@ -123,7 +123,7 @@ def prepare_experiment(config: ExperimentConfig) -> dict[str, Any]:
 def load_prepared_experiment(experiment_id: str, recording_root: Path | None = None) -> PreparedExperiment:
     """Load and revalidate a prepared record and its immutable input snapshots."""
     # Reuse ExperimentConfig's experiment ID validation without trusting record values.
-    root = Path(recording_root or ExperimentConfig.__dataclass_fields__["recording_root"].default).expanduser().resolve()
+    root = Path(recording_root if recording_root is not None else ExperimentConfig.__dataclass_fields__["recording_root"].default).expanduser().resolve()
     config = ExperimentConfig(experiment_id, Path(""), Path(""), recording_root=root)
     directory = root / experiment_id
     record_path = directory / "experiment.json"
@@ -151,11 +151,16 @@ def load_prepared_experiment(experiment_id: str, recording_root: Path | None = N
     snapshot = record.get("trusted_task_snapshot")
     if not isinstance(snapshot, dict):
         raise ValueError("prepared trusted task snapshot is missing")
+    expected_snapshot = {
+        "requirements": _json_value(context.requirements), "policy": _json_value(context.policy),
+        "context_id": context.id, "evaluator_version": context.evaluator_version,
+        "schema_version": context.schema_version,
+    }
     if (hashlib.sha256(requirements_text.encode("utf-8")).hexdigest() != trusted.get("requirements_sha256")
             or hashlib.sha256(policy_text.encode("utf-8")).hexdigest() != trusted.get("policy_sha256")
             or context.id != record.get("task_context_id")
             or context.id != trusted.get("context_id")
-            or context.id != snapshot.get("context_id")):
+            or snapshot != expected_snapshot):
         raise ValueError("prepared trusted input integrity or context identity check failed")
     config = ExperimentConfig(
         experiment_id, requirements_path, policy_path, execution["target_quality_score"],

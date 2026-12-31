@@ -8,10 +8,10 @@ uses the canonical V3 evaluator.
 ## Stable MCP configuration
 
 Install the optional MCP extra into the existing Lab Python environment when
-needed (this change does not install dependencies):
+needed (this change does not install dependencies). Run from `fpg-lab`:
 
 ```powershell
-python -m pip install -e "fpg-lab[mcp]"
+python -m pip install -e ".[mcp]"
 ```
 
 The normal command is:
@@ -21,8 +21,9 @@ python -m infrastructure.mcp_server
 ```
 
 Run it with the V3 workspace as the current directory. The optional
-`--recording-root PATH` selects a different storage root. The default is
-`fpg-lab/data/v3/mcp-experiments`. Startup does not create records, load task
+`--recording-root PATH` selects a different storage root. FPG Lab also supports
+`FPG_V3_MCP_RECORDING_ROOT`; MCP setup copies that resolved location into the
+generated host entry. The default is `fpg-lab/data/v3/mcp-experiments`. Startup does not create records, load task
 files, reserve an ID, or start an execution timer. Discovery works when the
 recording root is empty.
 
@@ -35,8 +36,34 @@ args = ["-m", "infrastructure.mcp_server"]
 cwd = "F:\\OnGoinProject\\House Plane Generator Projects\\fpg-core\\fpg-lab\\workspaces\\v3"
 ```
 
-Use `/mcp` to inspect connection and tool discovery. The server uses stdio;
-logs go to stderr.
+### One-time setup
+
+1. Open FPG Lab.
+2. Open **MCP setup** and copy the stable entry.
+3. Add it to the external MCP host configuration.
+4. Restart the host once.
+5. In Codex, use `/mcp` to verify the connection and discovered tools.
+6. Keep the entry for future experiments. The Lab cannot detect host
+   connectivity; it does not show a connection indicator. The server uses
+   stdio and sends logs to stderr.
+
+## Lab workflow
+
+### Each experiment
+
+1. Choose a requirements preset or custom requirements path, evaluation policy,
+   quality target and execution budgets in Experiment Manager.
+2. Prepare the experiment. Lab validates trusted inputs and persists an
+   immutable prepared record without starting a timer, MCP process, AI or
+   evaluation.
+3. Copy the experiment ID or short generation prompt from the success dialog.
+4. Ask the external AI to generate a floor plan for that prepared ID.
+5. Open the experiment monitor in Lab and observe its state and evaluations.
+
+The external AI starts the run through MCP. The monitor detects the persisted
+`prepared -> active` transition automatically. Execution time and budgets begin
+at activation, not during preparation. The monitor initially shows trusted
+configuration, full budgets, zero elapsed time and no candidate geometry.
 
 ## Preparing an experiment
 
@@ -55,13 +82,12 @@ config = ExperimentConfig(
     target_quality_score=90,
     max_duration_seconds=1200,
     max_evaluations=30,
-    recording_root=Path("data/v3/mcp-experiments"),
 )
 record = prepare_experiment(config)
 ```
 
 `prepare_experiment(config)` validates both documents and their compatibility,
-records source provenance and SHA-256 fingerprints, then stores byte-for-byte
+records source provenance and SHA-256 fingerprints, then stores normalized
 trusted snapshots with the prepared record. Original source files can change
 or disappear without changing the prepared task. Existing IDs are never
 overwritten. `load_prepared_experiment(experiment_id, recording_root=None)`
@@ -143,15 +169,17 @@ interrupted | failed`. Evaluation history, candidate deduplication, best valid
 score, target achievement and detailed evidence retain their existing
 semantics. Older records remain readable by `ExperimentHistory`.
 
-## Transitional compatibility and Lab integration
+## Transitional compatibility
 
 The old CLI arguments `--experiment-id`, `--requirements`, `--policy`,
 `--target-quality-score`, `--max-duration-seconds` and `--max-evaluations`
-remain as a transitional fixed-session mode for existing manager-generated
-configurations. They are not needed in normal stable mode. In this mode the
-server still uses the new tools and they require an explicit experiment ID;
-older agents that call tools without IDs need to be updated.
+remain as a transitional fixed-session mode for existing configurations.
+Replace an older experiment-specific host entry once with the stable entry
+copied from **MCP setup**. The server still uses ID-based tools; older agents
+that call tools without IDs need to be updated.
 
-Experiment Manager UI integration is pending the next implementation phase.
-This backend API is ready for that work; the current manager's generated
-configuration and UI flow have not been migrated in this phase.
+MCP instructions describe the operational contract for starting, retrieving
+trusted task information, submitting candidates, observing feedback and
+budgets, and completing a run. They do not guarantee that every AI model will
+follow every instruction. The AI independently chooses its design and search
+strategy; the evaluator independently validates and scores candidates.

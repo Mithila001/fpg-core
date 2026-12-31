@@ -4,17 +4,17 @@ from __future__ import annotations
 
 import json
 import math
-import os
 import time
 from pathlib import Path
 
+from infrastructure.evaluation.aggregation import RULE_DOMAIN
+from infrastructure.experiment_history import ExperimentHistory, quality_progression
+from infrastructure.experiment_runtime import recording_root as shared_recording_root
+from infrastructure.visualization import FloorPlanCanvas
 from nicegui import ui
 
 from fpg_lab.ui.components import action_button, shell
-from infrastructure.experiment_history import DEFAULT_RECORDING_ROOT, ExperimentHistory, quality_progression
-from infrastructure.visualization import FloorPlanCanvas
 
-from infrastructure.evaluation.aggregation import RULE_DOMAIN
 from .workspace_style import duration_text, readable, score_text, status_class, workspace_style
 
 MANAGER_ROUTE = "/experiments/t04a"
@@ -22,8 +22,7 @@ DOMAINS = ("room_shape", "room_sizing", "footprint", "utilization", "exposure_pl
 
 
 def recording_root() -> Path:
-    configured = os.environ.get("FPG_V3_MCP_RECORDING_ROOT")
-    return Path(configured).expanduser() if configured else DEFAULT_RECORDING_ROOT
+    return shared_recording_root()
 
 
 # Retain the former helper for any local callers.
@@ -240,6 +239,9 @@ async def monitor_view(experiment_id: str) -> None:
                 action_button(icon="arrow_back", role="subtle", on_click=lambda: ui.navigate.to(MANAGER_ROUTE)).props("dense").tooltip("Experiment manager")
                 ui.label(experiment_id).classes("font-semibold max-w-48 truncate").tooltip(experiment_id)
                 status = ui.label("Waiting for record").classes("t04-status")
+                action_button("Copy prompt", role="subtle", on_click=lambda: ui.clipboard.write(
+                    f"Generate a floor plan for FPG experiment {experiment_id}."
+                )).props("dense")
             with ui.row().classes("items-center gap-1 no-wrap"):
                 previous = action_button(icon="chevron_left", role="subtle").props("dense").tooltip("Previous candidate")
                 position = ui.label("— / —").classes("text-sm tabular-nums px-1")
@@ -249,7 +251,7 @@ async def monitor_view(experiment_id: str) -> None:
                 follow = ui.switch("Follow latest", value=True).props("dense").classes("text-xs")
             with ui.row().classes("items-center gap-1"):
                 with action_button(icon="more_horiz", role="subtle").props("dense").tooltip("Experiment information"):
-                    with ui.menu() as menu:
+                    with ui.menu():
                         ui.menu_item("Experiment configuration", on_click=lambda: open_configuration())
                         ui.menu_item("Activity log", on_click=lambda: open_activity())
         with ui.element("div").classes("t04-grid"):
@@ -469,8 +471,9 @@ async def monitor_view(experiment_id: str) -> None:
             metrics[name][0].set_text(value)
             metrics[name][1].set_text(sub)
         reason = record.get("termination_reason")
-        overview_note.set_text(("Target achieved" if record.get("target_achieved") else "Target not achieved") +
-                               (f" · {readable(reason)}" if reason else ""))
+        overview_note.set_text(("Experiment has not started." if run_status == "prepared" else
+                                ("Target achieved" if record.get("target_achieved") else "Target not achieved")) +
+                               (f" · {readable(reason)}" if reason and run_status != "prepared" else ""))
         req = history.requirements(experiment_id, record=record)
         notes = list(record.get("reader_limitations") or [])
         if not req and not notes:
@@ -479,11 +482,12 @@ async def monitor_view(experiment_id: str) -> None:
             notes.append("Active is the recorded status; the external process is not confirmed. Elapsed time is estimated.")
         limitations.set_text("\n".join(notes))
         candidate = history.candidate(experiment_id, item, record=record) if item else None
-        message = "Geometry unavailable for this submission" if item and not candidate else "Waiting for a candidate"
+        message = ("Waiting for external AI to start this experiment." if run_status == "prepared" else
+                   "Geometry unavailable for this submission" if item and not candidate else "Waiting for a candidate")
         geometry_key = (candidate, req, message)
         if geometry_key != current["shown"]:
             keep = current["shown"] is not None and current["shown"][0] is not None and candidate is not None
-            canvas.show(candidate, req if candidate else None, message, preserve_camera=keep)
+            canvas.show(candidate, req, message, preserve_camera=keep)
             current["shown"] = geometry_key
         evidence = history.evidence(experiment_id, item) or {} if item else {}
         current["evidence"] = evidence
