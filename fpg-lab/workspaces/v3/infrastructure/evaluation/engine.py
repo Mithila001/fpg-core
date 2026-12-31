@@ -4,10 +4,12 @@ from __future__ import annotations
 
 from collections import deque
 from dataclasses import dataclass, replace
+from math import isfinite
 
 from shapely.geometry import LineString, Point, Polygon, box
 from shapely.ops import unary_union
 
+from .aggregation import QUALITY_IDS, aggregate_quality
 from .contracts import validate_candidate
 from .domain import (
     Candidate,
@@ -23,6 +25,8 @@ from .domain import (
     freeze,
 )
 from .policy import validate_requirements
+
+EVALUATOR_VERSION = "2.0"
 
 MANDATORY = (
     "CT-01", "IN-01", "IN-02", "IN-03", "GE-01", "GE-02", "GE-03", "GE-04", "GE-05",
@@ -50,6 +54,15 @@ class RuleDefinition:
 
 RULE_REGISTRY = {rule_id: RuleDefinition(rule_id, OWNER[rule_id]) for rule_id in MANDATORY}
 assert tuple(RULE_REGISTRY) == MANDATORY
+
+QUALITY_OWNER = {
+    **dict.fromkeys(("SH-01", "SH-02", "SH-03", "SH-04", "SI-01", "SI-02", "SI-03"), "shape_sizing"),
+    **dict.fromkeys(("FP-03", "FP-04", "FP-05", "UT-02", "UT-03"), "footprint_utilization"),
+    **dict.fromkeys(("EX-03", "PL-01", "PL-02", "PL-03", "OP-08", "OP-09", "OP-10", "OP-11", "OP-12"), "exposure_openings"),
+    **dict.fromkeys(("CI-06", "CI-07", "CI-08", "RE-01", "RE-02", "RE-03"), "circulation_relationships"),
+}
+QUALITY_REGISTRY = {rule_id: RuleDefinition(rule_id, QUALITY_OWNER[rule_id], mandatory=False) for rule_id in QUALITY_IDS}
+assert set(QUALITY_OWNER) == set(QUALITY_IDS) == set(QUALITY_REGISTRY)
 
 
 def _shape(polygon):
@@ -118,48 +131,9 @@ def _linear_length(geometry):
 
 
 def _recess_result(footprint, policy):
-    if footprint.is_empty or footprint.geom_type != "Polygon":
-        return _rr("FP-02", status="undetermined", reason="recess analysis requires one valid polygon footprint")
-    envelope = box(*footprint.bounds)
-    remainder = envelope.difference(footprint)
-    components = list(remainder.geoms) if remainder.geom_type == "MultiPolygon" else ([] if remainder.is_empty else [remainder])
-    if not components:
-        return _rr("FP-02", status="not_applicable", measurements={"pockets": ()})
-    minimum = policy.data["rules"]["inward_recess"]["min_width"]
-    max_ratio = policy.data["rules"]["inward_recess"]["max_depth_to_width"]
-    failures = []
-    measured = []
-    for index, pocket in enumerate(components):
-        if pocket.geom_type != "Polygon" or not pocket.is_valid:
-            return _rr("FP-02", status="undetermined", reason="pocket decomposition produced unsupported geometry")
-        shared = pocket.boundary.intersection(envelope.boundary)
-        spans = list(shared.geoms) if shared.geom_type == "MultiLineString" else ([shared] if shared.geom_type == "LineString" else [])
-        x0, y0, x1, y1 = envelope.bounds
-        sides = set()
-        for span in spans:
-            sx0, sy0, sx1, sy1 = span.bounds
-            if abs(sy0 - y0) < 1e-8 and abs(sy1 - y0) < 1e-8:
-                sides.add("south")
-            if abs(sy0 - y1) < 1e-8 and abs(sy1 - y1) < 1e-8:
-                sides.add("north")
-            if abs(sx0 - x0) < 1e-8 and abs(sx1 - x0) < 1e-8:
-                sides.add("west")
-            if abs(sx0 - x1) < 1e-8 and abs(sx1 - x1) < 1e-8:
-                sides.add("east")
-        # A corner subtraction is an ordinary exterior offset; a pocket has one
-        # straight mouth and is measurable with this exact rectangular model.
-        if len(sides) >= 2:
-            continue
-        if len(sides) != 1 or len(spans) != 1 or not pocket.equals(box(*pocket.bounds)):
-            return _rr("FP-02", status="undetermined", reason="recess mouth or section is not a single rectangular pocket")
-        mouth = spans[0].length
-        depth = pocket.area / mouth if mouth else float("inf")
-        measured.append({"index": index, "mouth_width": mouth, "depth": depth})
-        if mouth + 1e-8 < minimum:
-            failures.append(_finding("FP-02", "RECESS_MOUTH_TOO_NARROW", "Inward recess mouth is narrower than policy permits.", (), mouth, minimum, "project units", {"pocket": index}))
-        elif depth / mouth > max_ratio + 1e-8:
-            failures.append(_finding("FP-02", "RECESS_TOO_DEEP", "Inward recess depth exceeds its permitted mouth-width ratio.", (), depth / mouth, max_ratio, "ratio", {"pocket": index, "depth": depth, "mouth_width": mouth}))
-    return _rr("FP-02", failures, status="not_applicable" if not measured else None, measurements={"pockets": tuple(measured)})
+    from .spatial_analysis.recesses import analyze_recesses
+
+    return analyze_recesses(footprint, policy)
 
 
 def _evaluate_inventory(candidate: Candidate, req: Requirements):
@@ -480,15 +454,17 @@ def _opening_checks(candidate, req, policy, valid):
     return results, matched
 
 
-def _routing_checks(candidate, req, policy, valid, matched):
+def _routing_checks(candidate, req, policy, valid, matched, *, with_facts=False):
     """Portal routing uses actual validated openings and square-body eroded room regions."""
+    half_width = float(policy.data["rules"]["circulation"]["pedestrian_footprint_width"]) / 2
     safe = {}
     for room_id, shape in valid.items():
-        eroded = shape.buffer(-3, join_style="mitre")
+        eroded = shape.buffer(-half_width, join_style="mitre")
         parts = list(eroded.geoms) if eroded.geom_type == "MultiPolygon" else ([eroded] if not eroded.is_empty else [])
         safe[room_id] = [part for part in parts if part.area > 1e-8]
     nodes = {(room_id, index) for room_id, parts in safe.items() for index, _ in enumerate(parts)}
     graph = {node: set() for node in nodes}
+    navigable_openings = set()
     for opening in candidate.openings:
         if opening.id not in matched or opening.kind.value == "window" or opening.role.value == "vehicle_access":
             continue
@@ -505,13 +481,14 @@ def _routing_checks(candidate, req, policy, valid, matched):
         for ia, pa in enumerate(safe.get(a, [])):
             for ib, pb in enumerate(safe.get(b, [])):
                 if abs(x0 - x1) < 1e-8:
-                    points = [(midpoint[0] - 3, midpoint[1]), (midpoint[0] + 3, midpoint[1])]
+                    points = [(midpoint[0] - half_width, midpoint[1]), (midpoint[0] + half_width, midpoint[1])]
                 else:
-                    points = [(midpoint[0], midpoint[1] - 3), (midpoint[0], midpoint[1] + 3)]
+                    points = [(midpoint[0], midpoint[1] - half_width), (midpoint[0], midpoint[1] + half_width)]
                 if ((pa.buffer(1e-8).covers(Point(points[0])) and pb.buffer(1e-8).covers(Point(points[1])))
                         or (pa.buffer(1e-8).covers(Point(points[1])) and pb.buffer(1e-8).covers(Point(points[0])))):
                     graph[(a, ia)].add((b, ib))
                     graph[(b, ib)].add((a, ia))
+                    navigable_openings.add(opening.id)
     main = next((opening for opening in candidate.openings if opening.role.value == "main_entrance" and opening.id in matched and opening.rooms), None)
     starts = set()
     if main and main.rooms:
@@ -519,9 +496,9 @@ def _routing_checks(candidate, req, policy, valid, matched):
         p, q = main.segment
         midpoint = ((float(p.x) + float(q.x)) / 2, (float(p.y) + float(q.y)) / 2)
         if abs(float(p.x) - float(q.x)) < 1e-8:
-            centers = [Point(midpoint[0] - 3, midpoint[1]), Point(midpoint[0] + 3, midpoint[1])]
+            centers = [Point(midpoint[0] - half_width, midpoint[1]), Point(midpoint[0] + half_width, midpoint[1])]
         else:
-            centers = [Point(midpoint[0], midpoint[1] - 3), Point(midpoint[0], midpoint[1] + 3)]
+            centers = [Point(midpoint[0], midpoint[1] - half_width), Point(midpoint[0], midpoint[1] + half_width)]
         for index, part in enumerate(safe.get(owner, [])):
             if any(part.buffer(1e-8).covers(center) for center in centers):
                 starts.add((owner, index))
@@ -638,7 +615,63 @@ def _routing_checks(candidate, req, policy, valid, matched):
                 failures.append(_finding("CI-05", "HALLWAY_CLEARANCE_TOO_NARROW", "Hallway does not provide the required continuous clear width.", (room.id,), None, minimum, "project units"))
     else:
         results.append(_rr("CI-05", failures))
+    if with_facts:
+        return results, {"safe_regions": safe, "portal_graph": graph, "entrance_nodes": frozenset(starts),
+                         "navigable_openings": frozenset(navigable_openings)}
     return results
+
+
+def _service_route_facts(candidate, matched, navigation, policy):
+    """Use the mandatory clearance graph for optional service-entry route evidence."""
+    safe = navigation["safe_regions"]
+    graph = navigation["portal_graph"]
+    by_id = {room.id: room for room in candidate.rooms}
+    targets = {
+        (room.id, index)
+        for room in candidate.rooms if room.type == RoomType.KITCHEN
+        for index in range(len(safe.get(room.id, ())))
+    }
+    width = float(policy.data["rules"]["circulation"]["pedestrian_footprint_width"])
+    output = {}
+    for opening in candidate.openings:
+        if opening.id not in matched or opening.role.value != "secondary_entrance" or len(opening.rooms) != 1:
+            continue
+        owner = opening.rooms[0]
+        if owner not in by_id:
+            output[opening.id] = {"reachable": False, "distance_proxy": None, "assurance": "unavailable"}
+            continue
+        p, q = opening.segment
+        x0, y0, x1, y1 = float(p.x), float(p.y), float(q.x), float(q.y)
+        midpoint = ((x0 + x1) / 2, (y0 + y1) / 2)
+        if abs(x0 - x1) < 1e-8:
+            centers = [Point(midpoint[0] - width / 2, midpoint[1]), Point(midpoint[0] + width / 2, midpoint[1])]
+        else:
+            centers = [Point(midpoint[0], midpoint[1] - width / 2), Point(midpoint[0], midpoint[1] + width / 2)]
+        starts = {(owner, index) for index, region in enumerate(safe.get(owner, ())) if any(region.buffer(1e-8).covers(point) for point in centers)}
+        reachable, depth = set(starts), {node: 0 for node in starts}
+        queue = deque(starts)
+        while queue:
+            node = queue.popleft()
+            for nxt in graph.get(node, ()):
+                if nxt not in reachable:
+                    reachable.add(nxt)
+                    depth[nxt] = depth[node] + 1
+                    queue.append(nxt)
+        destinations = sorted(targets & reachable)
+        if not destinations:
+            output[opening.id] = {"reachable": False, "distance_proxy": None, "assurance": "unavailable"}
+            continue
+        target = min(destinations, key=lambda node: (depth[node], node))
+        # The graph proves clearance-aware reachability. This stable anchor-length proxy
+        # is not an exact shortest route and is labeled approximate in the report.
+        target_point = safe[target[0]][target[1]].representative_point()
+        entry_point = Point(midpoint)
+        output[opening.id] = {
+            "reachable": True,
+            "distance_proxy": entry_point.distance(target_point) + depth[target] * width,
+            "assurance": "approximate",
+        }
+    return output
 
 
 def evaluate(candidate: Candidate, requirements: Requirements, *, policy: Policy, options: ExecutionOptions | None = None) -> EvaluationResult:
@@ -662,7 +695,7 @@ def evaluate(candidate: Candidate, requirements: Requirements, *, policy: Policy
     geometry, valid, buildable, _ = _evaluate_geometry(candidate, requirements, shapes, policy)
     dimensions = _mandatory_room_sizes(candidate, requirements, policy, valid)
     openings, matched = _opening_checks(candidate, requirements, policy, valid)
-    circulation = _routing_checks(candidate, requirements, policy, valid, matched)
+    circulation, navigation_facts = _routing_checks(candidate, requirements, policy, valid, matched, with_facts=True)
     results = inventory + geometry + dimensions + openings + circulation
     by_id = {item.rule_id: item for item in results}
     by_id["CT-01"] = _rr("CT-01")
@@ -735,15 +768,78 @@ def evaluate(candidate: Candidate, requirements: Requirements, *, policy: Policy
     measurements = {
         "room_areas": {key: shape.area for key, shape in sorted(valid.items())},
         "occupied_area": footprint.area if not footprint.is_empty else 0,
+        "footprint_perimeter": footprint.length if not footprint.is_empty else 0,
+        "living_area": sum(valid[room.id].area for room in candidate.rooms if room.id in valid and room.type == RoomType.LIVING_ROOM),
+        "hallway_area": sum(valid[room.id].area for room in candidate.rooms if room.id in valid and room.type == RoomType.HALLWAY),
         "buildable_area": buildable.area,
         "utilization": footprint.intersection(buildable).area / buildable.area if buildable.area else None,
-        "quality_score": None,
     }
+    from .evaluators import (
+        circulation_relationships,
+        exposure_openings,
+        footprint_utilization,
+        shape_sizing,
+    )
+
+    quality_policy = policy.data["scoring"]["rules"]
+    evaluator_results = []
+    evaluator_groups = (
+        (shape_sizing.evaluate, ("SH-01", "SH-02", "SH-03", "SH-04", "SI-01", "SI-02", "SI-03"), (candidate, requirements, policy)),
+        (footprint_utilization.evaluate, ("FP-03", "FP-04", "FP-05", "UT-02", "UT-03"), (candidate, requirements, policy)),
+        (exposure_openings.evaluate, ("EX-03", "PL-01", "PL-02", "PL-03", "OP-08", "OP-09", "OP-10", "OP-11", "OP-12"), (candidate, requirements, policy), {"matched_ids": matched}),
+        (circulation_relationships.evaluate, ("CI-06", "CI-07", "CI-08", "RE-01", "RE-02", "RE-03"), (candidate, requirements, policy), {"matched": matched, "navigation": navigation_facts}),
+    )
+    for group in evaluator_groups:
+        evaluator, owned_ids, arguments = group[:3]
+        kwargs = group[3] if len(group) == 4 else {}
+        active_ids = [rule_id for rule_id in owned_ids if quality_policy[rule_id]["enabled"]]
+        if not active_ids:
+            evaluator_results.extend(RuleResult(rule_id, "disabled", reason="disabled by trusted policy", applicability="disabled") for rule_id in owned_ids)
+            continue
+        if evaluator is exposure_openings.evaluate:
+            kwargs["service_route_facts"] = _service_route_facts(candidate, matched, navigation_facts, policy)
+        try:
+            evaluator_results.extend(evaluator(*arguments, **kwargs))
+        except Exception as exc:
+            evaluator_results.extend(RuleResult(rule_id, "error", reason=f"quality evaluator error: {exc}", applicability="unknown") for rule_id in owned_ids)
+    by_quality = {}
+    duplicates = set()
+    for item in evaluator_results:
+        if item.rule_id in by_quality:
+            duplicates.add(item.rule_id)
+        by_quality[item.rule_id] = item
+    quality_rules = []
+    for rule_id in QUALITY_IDS:
+        result = by_quality.get(rule_id)
+        if result is None or rule_id in duplicates:
+            result = RuleResult(rule_id, "error", reason="quality rule registry is missing or duplicates this rule", applicability="unknown")
+        settings = quality_policy[rule_id]
+        if not settings["enabled"]:
+            result = RuleResult(rule_id, "disabled", result.findings, result.measurements,
+                                "disabled by trusted policy", "disabled", None)
+        elif result.status == "measured" and (
+            result.raw_score is None or not isinstance(result.raw_score, (int, float))
+            or not isfinite(result.raw_score) or not 0 <= result.raw_score <= 100
+        ):
+            result = RuleResult(rule_id, "error", result.findings, result.measurements,
+                                "quality evaluator returned a non-finite or out-of-range score", result.applicability, None)
+        quality_rules.append(result)
+    quality_rules = tuple(quality_rules)
+    quality = aggregate_quality(quality_rules, policy, validity)
+    measurements["quality_score"] = quality["quality_score"]
+    measurements["quality_contributions"] = quality["contributions"]
+    measurements["quality_rule_measurements"] = freeze({item.rule_id: item.measurements for item in quality_rules})
     return EvaluationResult(
         validity,
         ordered,
         findings,
         freeze(measurements),
         policy.fingerprint,
-        Provenance("1.0", fingerprint(candidate), fingerprint(requirements), policy.fingerprint),
+        Provenance(EVALUATOR_VERSION, fingerprint(candidate), fingerprint(requirements), policy.fingerprint),
+        quality["quality_status"],
+        quality["quality_score"],
+        quality_rules,
+        quality["domain_scores"],
+        quality["domain_weights"],
+        quality["coverage"],
     )

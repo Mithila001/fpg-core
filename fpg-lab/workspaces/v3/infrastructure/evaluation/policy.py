@@ -190,6 +190,78 @@ def _validate(data: dict) -> str:
                     raise ContractError(f"policy scoring.rules.{rule_id}.{key} must contain strings")
             else:
                 _positive_number(value, f"scoring.rules.{rule_id}.{key}", zero=True)
+    rules = scoring["rules"]
+    ordered = {
+        "SH-01": ("preferred_aspect", "zero_aspect"),
+        "SH-02": ("preferred_depth_width", "zero_depth_width"),
+        "SH-03": ("preferred_short_perimeter_share", "zero_short_perimeter_share"),
+        "SI-03.bedroom": ("preferred_spread", "zero_spread"),
+        "SI-03.bathroom": ("preferred_spread", "zero_spread"),
+        "SI-03.attached_bathroom": ("preferred_spread", "zero_spread"),
+        "FP-03": ("preferred_excess_turns", "zero_excess_turns"),
+        "FP-04": ("preferred_perimeter_ratio", "zero_perimeter_ratio"),
+        "FP-05": ("preferred_pocket_share", "zero_pocket_share"),
+        "UT-02": ("preferred_hallway_living_ratio", "zero_hallway_living_ratio"),
+        "EX-03": ("zero_rear_length", "preferred_rear_length"),
+        "PL-02": ("zero_rear_share", "preferred_rear_share"),
+        "OP-10": ("preferred_redundant_share", "zero_redundant_share"),
+        "OP-11": ("zero_passage_width", "preferred_passage_width"),
+        "CI-07": ("preferred_unserved_share", "zero_unserved_share"),
+        "RE-01": ("preferred_distance", "zero_distance"),
+    }
+    for key, (lower, upper) in ordered.items():
+        section, _, nested = key.partition(".")
+        threshold_data = rules[section][nested] if nested else rules[section]
+        if threshold_data[upper] <= threshold_data[lower]:
+            raise ContractError(f"policy scoring.rules.{key} thresholds must satisfy {upper} > {lower}")
+    if rules["SH-04"]["zero_usable_share"] >= rules["SH-04"]["preferred_usable_share"]:
+        raise ContractError("policy scoring.rules.SH-04 must satisfy zero_usable_share < preferred_usable_share")
+    if not rules["SI-01"]["lower_zero_factor"] < 1 < rules["SI-01"]["upper_zero_factor"]:
+        raise ContractError("policy scoring.rules.SI-01 factors must bracket 1")
+    ut = rules["UT-03"]
+    if not ut["zero_below_share"] < ut["preferred_min_share"] <= ut["preferred_max_share"] < ut["zero_above_share"]:
+        raise ContractError("policy scoring.rules.UT-03 shares must be ordered around its preferred band")
+    op09 = rules["OP-09"]
+    if abs(op09["clearance_weight"] + op09["remaining_wall_weight"] - 1) > 1e-9 or op09["zero_remaining_wall_share"] >= op09["preferred_remaining_wall_share"]:
+        raise ContractError("policy scoring.rules.OP-09 weights must sum to 1 and wall-share thresholds must increase")
+    ci06 = rules["CI-06"]
+    if abs(ci06["distance_weight"] + ci06["detour_weight"] - 1) > 1e-9 or ci06["zero_detour"] <= ci06["preferred_detour"]:
+        raise ContractError("policy scoring.rules.CI-06 weights must sum to 1 and detour thresholds must increase")
+    for name, route in ci06["routes"].items():
+        if route["zero_length"] <= route["preferred_length"]:
+            raise ContractError(f"policy scoring.rules.CI-06.routes.{name} length thresholds must increase")
+    op12 = rules["OP-12"]
+    if op12["zero_main_setback"] <= op12["preferred_main_setback"]:
+        raise ContractError("policy scoring.rules.OP-12 main setback thresholds must increase")
+    if not 0 <= op12["service_orientation_weight"] <= 1 or op12["main_weight"] + op12["service_weight"] <= 0:
+        raise ContractError("policy scoring.rules.OP-12 service orientation weight must be within [0,1] and entry weights must not both be zero")
+    if rules["FP-05"]["preferred_recess_ratio"] >= data["rules"]["inward_recess"]["max_depth_to_width"] or rules["FP-05"]["zero_pocket_share"] <= rules["FP-05"]["preferred_pocket_share"]:
+        raise ContractError("policy scoring.rules.FP-05 preference thresholds must be below their zero-score thresholds")
+    if rules["SI-02"]["full_penalty_ratio_delta"] <= 0:
+        raise ContractError("policy scoring.rules.SI-02 full_penalty_ratio_delta must be positive")
+    for name, relation in rules["SI-02"]["relations"].items():
+        if "min_ratio" not in relation and "max_ratio" not in relation:
+            raise ContractError(f"policy scoring.rules.SI-02.relations.{name} needs a min_ratio or max_ratio")
+        if "min_ratio" in relation and "max_ratio" in relation and relation["min_ratio"] > relation["max_ratio"]:
+            raise ContractError(f"policy scoring.rules.SI-02.relations.{name} minimum ratio exceeds maximum")
+    for name in ("bedroom", "bathroom", "attached_bathroom"):
+        spread = rules["SI-03"][name]
+        if spread["zero_spread"] <= spread["preferred_spread"]:
+            raise ContractError(f"policy scoring.rules.SI-03.{name} zero_spread must exceed preferred_spread")
+    if rules["OP-12"]["zero_service_route"] <= rules["OP-12"]["preferred_service_route"]:
+        raise ContractError("policy scoring.rules.OP-12 service route thresholds must increase")
+    for name in ("living_room", "veranda", "garage"):
+        item = rules["PL-01"][name]
+        if item["zero_setback"] <= item["preferred_setback"]:
+            raise ContractError(f"policy scoring.rules.PL-01.{name} setback thresholds must increase")
+    for name in ("communal", "bedrooms"):
+        item = rules["RE-02"][name]
+        if item["zero_distance"] <= item["preferred_distance"]:
+            raise ContractError(f"policy scoring.rules.RE-02.{name} distance thresholds must increase")
+    for name in ("veranda_living", "garage_living", "garage_kitchen", "garage_veranda"):
+        item = rules["RE-03"][name]
+        if item["zero_distance"] <= item["preferred_distance"]:
+            raise ContractError(f"policy scoring.rules.RE-03.{name} distance thresholds must increase")
     canonical = json.dumps(data, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 

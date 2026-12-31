@@ -59,8 +59,48 @@ also undetermined rather than treated as passing.
 
 `FP-02` measures single rectangular recess pockets against policy. Corner
 offsets are not treated as recesses. Unsupported pocket decompositions return
-`undetermined`; that uncertainty prevents an overall `valid` result. Quality
-settings and weights are loaded and validated but no quality score is issued.
+`undetermined`; that uncertainty prevents an overall `valid` result.
+
+Phase 2 evaluates 27 architectural quality rules in eight domains. Quality
+rules return raw scores on a 0–100 scale and their own measurements; the
+central aggregator normalizes policy weights. Mandatory validity remains
+independent. The official quality score is present only for a valid candidate
+when all applicable, enabled, positively weighted rules have measurements.
+Blocked measurements remain in weighted coverage and make the official score
+unavailable. Disabled and zero-weight settings do not change validity.
+
+`--compact` and the default detailed output are projections of the same
+immutable evaluation result. Compact output includes validity, score status,
+coverage, domain scores, fingerprints, mandatory violations and blocked
+reasons, and actionable quality findings. Detailed output adds each quality
+rule, raw measurements, findings, route evidence and configured/effective
+weights. The public `project(result, detail)` function is available to Lab
+consumers; it does not re-evaluate or change the result.
+
+The geometric preferences are provisional. The current implementation reports
+these evidence limits instead of guessing:
+
+- SH-02 blocks concave-room branch quality until useful wings can be separated
+  from inefficient appendages. A broad L shape is not scored as inherently bad.
+- SH-04 blocks a room subject when its policy lacks a usable-core dimension;
+  the veranda policy specifies depth but no breadth.
+- FP-05 reuses FP-02's complete single-rectangular-pocket analysis. Unsupported
+  pocket decomposition blocks the quality result.
+- CI-06 and CI-08 use the validated, clearance-aware Phase 1 portal graph for
+  permitted connectivity. Their path lengths are explicitly labeled approximate
+  anchor proxies, not shortest-path proofs. CI-07 classifies simple rectangular,
+  single-component hallway rooms by the number of connected functional room
+  destinations (or an entrance plus a destination); other hallway geometry is
+  blocked until branch geometry can be classified.
+- OP-10 blocks duplicate openings on the same unordered room pair because the
+  current input cannot establish whether they serve different functions or
+  useful alternate routes. OP-12 labels a service-entry route length as
+  approximate when the portal graph establishes reachability.
+
+These scores need empirical review with varied conventional and unconventional
+layouts before the provisional thresholds should be treated as calibrated
+architectural guidance. None of the geometric opening or circulation measures
+simulates daylight, ventilation, furniture, construction or code compliance.
 
 The policy file is an independent V3 copy of the planning draft. Changes to it
 do not load or migrate V1/V2 configuration. The `requirements.default.toml` and

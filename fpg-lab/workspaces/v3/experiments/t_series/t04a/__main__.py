@@ -15,13 +15,21 @@ from infrastructure.evaluation import (
     validate_requirements,
 )
 from infrastructure.evaluation.contracts import ContractError, ResourceLimitError
-from infrastructure.evaluation.domain import ExecutionOptions, thaw
+from infrastructure.evaluation.domain import ExecutionOptions
+from infrastructure.evaluation.reporting import project
 
 ROOT = Path(__file__).resolve().parent
 
 
 def _error(kind: str, exc: Exception) -> int:
-    print(json.dumps({"validity": "input_error", "error": {"kind": kind, "message": str(exc)}}, ensure_ascii=False))
+    print(json.dumps({
+        "schema_version": 1,
+        "input_status": "accepted" if kind == "evaluation_error" else "rejected",
+        "execution_status": "failed" if kind == "evaluation_error" else "not_started",
+        "validity": "execution_error" if kind == "evaluation_error" else "input_error",
+        "quality": {"status": "not_available", "score": None, "coverage": None, "domains": {}},
+        "error": {"kind": kind, "message": str(exc)},
+    }, ensure_ascii=False))
     return {"candidate_input": 2, "trusted_requirements": 3, "trusted_policy": 4, "resource_limit": 5, "evaluation_error": 6}[kind]
 
 
@@ -54,30 +62,7 @@ def main(argv=None) -> int:
                           options=ExecutionOptions("compact" if args.compact else "detailed"))
     except Exception as exc:
         return _error("evaluation_error", exc)
-    document = {
-        "schema_version": 1,
-        "validity": result.validity,
-        "policy_fingerprint": result.policy_fingerprint,
-        "provenance": {
-            "evaluator_version": result.provenance.evaluator_version,
-            "candidate_fingerprint": result.provenance.candidate_fingerprint,
-            "requirements_fingerprint": result.provenance.requirements_fingerprint,
-            "policy_fingerprint": result.provenance.policy_fingerprint,
-        },
-        "quality_score": None,
-        "rules": [
-            {"id": rule.rule_id, "status": rule.status, "reason": rule.reason,
-             **({"measurements": thaw(rule.measurements)} if not args.compact else {})}
-            for rule in result.rules
-        ],
-        "findings": [
-            {"rule_id": item.rule_id, "code": item.code, "subjects": item.subjects,
-             "message": item.message,
-             **({"actual": thaw(item.actual), "expected": thaw(item.expected), "units": item.units, "evidence": thaw(item.evidence)} if not args.compact else {})}
-            for item in result.findings
-        ],
-        "measurements": {} if args.compact else thaw(result.measurements),
-    }
+    document = project(result, "compact" if args.compact else "detailed")
     print(json.dumps(document, indent=2, ensure_ascii=False, allow_nan=False))
     return 0 if result.validity == "valid" else 1
 

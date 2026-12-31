@@ -116,6 +116,8 @@ class RuleResult:
     findings: tuple[Finding, ...] = ()
     measurements: Any = None
     reason: str | None = None
+    applicability: str = "applicable"
+    raw_score: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -126,6 +128,13 @@ class EvaluationResult:
     measurements: Any
     policy_fingerprint: str
     provenance: Provenance
+    quality_status: str = "not_evaluated"
+    quality_score: float | None = None
+    quality_rules: tuple[RuleResult, ...] = ()
+    domain_scores: Any = None
+    domain_weights: Any = None
+    coverage: Any = None
+    execution_status: str = "completed"
 
 
 @dataclass(frozen=True, slots=True)
