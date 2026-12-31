@@ -1,9 +1,12 @@
-﻿"""stdio MCP adapter for trusted V3 AI communication experiments."""
+"""Stable stdio MCP adapter for prepared trusted V3 AI experiments."""
 
 from __future__ import annotations
 
 import argparse
+import json
 import logging
+import os
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -15,19 +18,30 @@ from infrastructure.evaluation import (
     parse_requirements_json,
     parse_requirements_toml,
 )
+from infrastructure.experiment_preparation import load_prepared_experiment
 from infrastructure.experiment_runtime import ExperimentConfig, ExperimentSession
 
 try:
     from mcp.server.fastmcp import FastMCP
 except ImportError as exc:  # pragma: no cover - depends on optional extra
-    raise ImportError(
-        "The V3 MCP server requires the optional MCP SDK. Install it with "
-        "`python -m pip install 'fpg-lab[mcp]'`."
-    ) from exc
+    raise ImportError("The V3 MCP server requires the optional MCP SDK. Install it with `python -m pip install 'fpg-lab[mcp]'`.") from exc
 
 _LOG = logging.getLogger(__name__)
 _DEFAULTS = Path(__file__).resolve().parents[2] / "experiments" / "t_series" / "t04a"
 _RECORDING_DEFAULT = Path(__file__).resolve().parents[4] / "data" / "v3" / "mcp-experiments"
+_INSTRUCTIONS = """FPG V3 provides independent residential floor plan evaluation for prepared experiments.
+
+When the user requests a floor plan for an experiment ID, call start_experiment with that ID to initialize execution and retrieve the trusted task definition.
+
+Use the trusted requirements, architectural constraints, quality objectives and accepted candidate format provided by the system.
+
+Independently construct complete floor plan candidates and submit them for evaluation. Use evaluation feedback and optional architectural assistance when useful.
+
+Candidate design, exploration and improvement strategies remain your responsibility.
+
+Include the correct experiment ID in task-bound tool calls. Trusted requirements, policy and execution budgets cannot be modified by the participant.
+
+Observe the remaining execution budgets. When design work is finished, explicitly call complete_experiment."""
 
 
 def _load_trusted_context(requirements_path: Path, policy_path: Path) -> tuple[TaskContext, dict[str, Any]]:
@@ -40,207 +54,305 @@ def _load_trusted_context(requirements_path: Path, policy_path: Path) -> tuple[T
         raise ValueError("requirements file must use .json or .toml")
     policy = load_policy_file(policy_path)
     context = create_task_context(requirements, policy)
-    provenance = {
+    return context, {
         "requirements_source": str(requirements_path.resolve()),
         "requirements_format": requirements_path.suffix.lower().lstrip("."),
-        "policy_source": str(policy_path.resolve()),
-        "policy_profile_id": policy.profile_id,
-        "policy_fingerprint": policy.fingerprint,
-        "context_id": context.id,
-        "evaluator_version": context.evaluator_version,
-        "schema_version": context.schema_version,
+        "policy_source": str(policy_path.resolve()), "policy_profile_id": policy.profile_id,
+        "policy_fingerprint": policy.fingerprint, "context_id": context.id,
+        "evaluator_version": context.evaluator_version, "schema_version": context.schema_version,
     }
-    return context, provenance
+
+
+def _lifecycle_error(operation: str, code: str, message: str) -> dict[str, Any]:
+    return {"capability": operation, "task_context_id": None, "status": "invalid_input",
+            "error": {"code": code, "message": message, "fields": ["experiment_id"]}}
+
+
+class _Sessions:
+    """Own at most one session and its filesystem claim in this MCP process."""
+
+    def __init__(self, recording_root: Path, legacy: ExperimentSession | None = None):
+        self.root = Path(recording_root).expanduser().resolve()
+        self.lock = threading.RLock()
+        self.session = legacy
+        self.claim: Path | None = None
+
+    def start(self, experiment_id: str) -> dict[str, Any]:
+        with self.lock:
+            try:
+                # Config validation is the shared ID validation boundary.
+                ExperimentConfig(experiment_id, Path(""), Path(""), recording_root=self.root)
+            except (TypeError, ValueError) as exc:
+                return _lifecycle_error("start_experiment", "invalid_experiment_id", str(exc))
+            if self.session is not None:
+                if self.session.config.experiment_id == experiment_id:
+                    current_status = self.session.status()["status"]
+                    if current_status == "active":
+                        return self._start_response(self.session)
+                    code = {
+                        "completed": "experiment_already_completed",
+                        "budget_exhausted": "experiment_budget_exhausted",
+                        "interrupted": "experiment_interrupted",
+                        "failed": "experiment_failed",
+                    }.get(current_status, "experiment_not_startable")
+                    return _lifecycle_error("start_experiment", code,
+                                            f"Experiment is {current_status} and cannot be restarted.")
+                if self.session.status()["status"] == "active":
+                    return _lifecycle_error("start_experiment", "another_experiment_active",
+                                            f"Experiment {self.session.config.experiment_id} is still active.")
+                self._release_claim()
+                self.session = None
+            existing_claim = self.root / experiment_id / ".execution.lock"
+            if existing_claim.exists():
+                return _lifecycle_error("start_experiment", "experiment_owned",
+                                        "Another process owns this experiment.")
+            try:
+                prepared = load_prepared_experiment(experiment_id, self.root)
+            except FileNotFoundError:
+                return _lifecycle_error("start_experiment", "unknown_experiment", f"Prepared experiment {experiment_id} was not found.")
+            except (OSError, ValueError, KeyError, TypeError) as exc:
+                try:
+                    persisted_status = json.loads((self.root / experiment_id / "experiment.json").read_text(encoding="utf-8")).get("status")
+                except (OSError, ValueError, AttributeError):
+                    persisted_status = None
+                code = {
+                    "completed": "experiment_already_completed",
+                    "budget_exhausted": "experiment_budget_exhausted",
+                    "interrupted": "experiment_interrupted",
+                    "failed": "experiment_failed",
+                    "active": "experiment_owned",
+                }.get(persisted_status, "corrupted_prepared_experiment")
+                return _lifecycle_error("start_experiment", code, str(exc))
+            claim = self.root / experiment_id / ".execution.lock"
+            try:
+                descriptor = os.open(claim, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+                with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
+                    stream.write(str(os.getpid()))
+                    stream.flush()
+                    os.fsync(stream.fileno())
+            except FileExistsError:
+                return _lifecycle_error("start_experiment", "experiment_owned", "Another process owns this experiment.")
+            try:
+                # Reload after the claim; never trust the pre-claim state check.
+                prepared = load_prepared_experiment(experiment_id, self.root)
+                if prepared.config.max_duration_seconds <= 0 or prepared.config.max_evaluations <= 0:
+                    raise ValueError("experiment budget is exhausted")
+                session = ExperimentSession.activate_prepared(
+                    prepared.context, prepared.config, prepared.provenance, prepared.record, claim,
+                    evidence_provider=lambda evaluation_id: detailed_evaluation_record(prepared.context, evaluation_id),
+                )
+            except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError) as exc:
+                claim.unlink(missing_ok=True)
+                status = getattr(locals().get("prepared"), "record", {}).get("status")
+                code = {"completed": "experiment_already_completed", "budget_exhausted": "experiment_budget_exhausted",
+                        "interrupted": "experiment_interrupted", "failed": "experiment_failed"}.get(
+                            status, "corrupted_prepared_experiment")
+                return _lifecycle_error("start_experiment", code, str(exc))
+            except Exception:
+                claim.unlink(missing_ok=True)
+                raise
+            self.session, self.claim = session, claim
+            return self._start_response(session)
+
+    @staticmethod
+    def _start_response(session: ExperimentSession) -> dict[str, Any]:
+        response = session.call("get_task_context", ai.get_task_context).to_dict()
+        format_response = session.call("get_candidate_format", ai.get_candidate_format)
+        task_data = response.get("data") or {}
+        task_data["candidate_format"] = format_response.data
+        response["data"] = task_data
+        response["execution_status"] = session.status()
+        return response
+
+    def resolve(self, experiment_id: str, operation: str) -> ExperimentSession | dict[str, Any]:
+        try:
+            ExperimentConfig(experiment_id, Path(""), Path(""), recording_root=self.root)
+        except (TypeError, ValueError) as exc:
+            return _lifecycle_error(operation, "invalid_experiment_id", str(exc))
+        with self.lock:
+            session = self.session
+            if session is None:
+                return _lifecycle_error(operation, "experiment_not_started", "Call start_experiment for this ID first.")
+            if session.config.experiment_id != experiment_id:
+                return _lifecycle_error(operation, "wrong_experiment_id", "This MCP process owns a different experiment.")
+            return session
+
+    def invoke(self, experiment_id: str, name: str, operation, *args, **kwargs) -> dict[str, Any]:
+        with self.lock:
+            session = self.resolve(experiment_id, name)
+            if isinstance(session, dict):
+                return session
+            return session.call(name, operation, *args, **kwargs).to_dict()
+
+    def status(self, experiment_id: str) -> dict[str, Any]:
+        with self.lock:
+            session = self.resolve(experiment_id, "get_experiment_status")
+            if isinstance(session, dict):
+                return session
+            return ai.Response("get_experiment_status", session.context.id, ai.OperationStatus.OK,
+                               data=session.status()).to_dict()
+
+    def complete(self, experiment_id: str, note: str | None) -> dict[str, Any]:
+        with self.lock:
+            session = self.resolve(experiment_id, "complete_experiment")
+            if isinstance(session, dict):
+                return session
+            session.complete(note)
+            response = ai.Response("complete_experiment", session.context.id, ai.OperationStatus.OK,
+                                   data=session.status()).to_dict()
+            self._release_claim()
+        return response
+
+    def _release_claim(self) -> None:
+        if self.claim is not None:
+            self.claim.unlink(missing_ok=True)
+            self.claim = None
+
+    def close(self, failure: str | None = None) -> None:
+        with self.lock:
+            if self.session is not None:
+                if failure:
+                    self.session.fail(failure)
+                elif self.session.status()["status"] == "active":
+                    self.session.interrupt()
+            self._release_claim()
 
 
 def create_mcp_server(
-    *,
-    experiment_id: str,
-    requirements_path: Path,
-    policy_path: Path,
-    target_quality_score: float = 90,
-    max_duration_seconds: int = 1200,
-    max_evaluations: int = 30,
-    recording_root: Path | None = None,
-) -> tuple[FastMCP, ExperimentSession]:
-    """Build the configured MCP server and its one immutable experiment session."""
-    requirements_path = Path(requirements_path)
-    policy_path = Path(policy_path)
-    context, provenance = _load_trusted_context(requirements_path, policy_path)
-    config = ExperimentConfig(
-        experiment_id=experiment_id,
-        requirements_path=requirements_path,
-        policy_path=policy_path,
-        target_quality_score=target_quality_score,
-        max_duration_seconds=max_duration_seconds,
-        max_evaluations=max_evaluations,
-        recording_root=recording_root or _RECORDING_DEFAULT,
-    )
-    session = ExperimentSession(
-        context, config, provenance,
-        evidence_provider=lambda evaluation_id: detailed_evaluation_record(context, evaluation_id),
-    )
-    server = FastMCP(f"FPG V3 experiment {experiment_id}")
+    *, recording_root: Path | None = None, experiment_id: str | None = None,
+    requirements_path: Path | None = None, policy_path: Path | None = None,
+    target_quality_score: float = 90, max_duration_seconds: int = 1200, max_evaluations: int = 30,
+) -> tuple[FastMCP, _Sessions]:
+    """Build a stable server; optional complete legacy args bind the transitional fixed session."""
+    root = Path(recording_root or _RECORDING_DEFAULT)
+    legacy = None
+    if experiment_id is not None:
+        if requirements_path is None or policy_path is None:
+            raise ValueError("legacy mode requires experiment_id, requirements_path, and policy_path")
+        context, provenance = _load_trusted_context(Path(requirements_path), Path(policy_path))
+        config = ExperimentConfig(experiment_id, Path(requirements_path), Path(policy_path), target_quality_score,
+                                  max_duration_seconds, max_evaluations, root)
+        legacy = ExperimentSession(context, config, provenance,
+                                   evidence_provider=lambda ev_id: detailed_evaluation_record(context, ev_id))
+    sessions = _Sessions(root, legacy)
+    server = FastMCP("FPG V3", instructions=_INSTRUCTIONS)
 
-    def invoke(name: str, operation, *args, **kwargs) -> dict[str, Any]:
-        response = session.call(name, operation, *args, **kwargs)
-        return response.to_dict()
+    @server.tool(description="Start a persisted prepared experiment by ID. Loads trusted task and fixed budgets; call before any other task-bound tool.")
+    def start_experiment(experiment_id: str) -> dict[str, Any]:
+        return sessions.start(experiment_id)
 
-    @server.tool(description="Retrieve the active trusted task, mandatory requirements, quality objectives, and candidate format.")
-    def get_task_context() -> dict[str, Any]:
-        return invoke("get_task_context", ai.get_task_context)
+    @server.tool(description="Get the trusted task definition and candidate format for the active experiment ID. Requires start_experiment first.")
+    def get_task_context(experiment_id: str) -> dict[str, Any]:
+        return sessions.invoke(experiment_id, "get_task_context", ai.get_task_context)
 
-    @server.tool(description="Retrieve registered mandatory rules or quality rules using optional rule, topic, room, and classification selectors.")
-    def get_architectural_rules(
-        rule_ids: list[str] | None = None,
-        topics: list[str] | None = None,
-        room_ids: list[str] | None = None,
-        room_types: list[str] | None = None,
-        classification: str | None = None,
-    ) -> dict[str, Any]:
-        return invoke("get_architectural_rules", ai.get_architectural_rules,
-                      rule_ids=rule_ids or (), topics=topics or (), room_ids=room_ids or (),
-                      room_types=room_types or (), classification=classification)
+    @server.tool(description="Retrieve registered mandatory or quality rules using optional selectors. Requires the matching active experiment ID.")
+    def get_architectural_rules(experiment_id: str, rule_ids: list[str] | None = None, topics: list[str] | None = None,
+                                room_ids: list[str] | None = None, room_types: list[str] | None = None,
+                                classification: str | None = None) -> dict[str, Any]:
+        return sessions.invoke(experiment_id, "get_architectural_rules", ai.get_architectural_rules,
+                               rule_ids=rule_ids or (), topics=topics or (), room_ids=room_ids or (),
+                               room_types=room_types or (), classification=classification)
 
-    @server.tool(description="Retrieve applicable enabled quality preferences, filtered by topic or room.")
-    def get_quality_preferences(
-        topics: list[str] | None = None,
-        room_ids: list[str] | None = None,
-        room_types: list[str] | None = None,
-    ) -> dict[str, Any]:
-        return invoke("get_quality_preferences", ai.get_quality_preferences,
-                      topics=topics or (), room_ids=room_ids or (), room_types=room_types or ())
+    @server.tool(description="Retrieve applicable quality preferences filtered by topic or room; requires the matching active experiment ID.")
+    def get_quality_preferences(experiment_id: str, topics: list[str] | None = None, room_ids: list[str] | None = None,
+                                room_types: list[str] | None = None) -> dict[str, Any]:
+        return sessions.invoke(experiment_id, "get_quality_preferences", ai.get_quality_preferences,
+                               topics=topics or (), room_ids=room_ids or (), room_types=room_types or ())
 
-    @server.tool(description="Retrieve the accepted complete candidate JSON structure, conventions, limits, and examples.")
-    def get_candidate_format(detail: str = "compact") -> dict[str, Any]:
-        return invoke("get_candidate_format", ai.get_candidate_format, detail=detail)
+    @server.tool(description="Retrieve the accepted complete candidate JSON schema and limits; requires the matching active experiment ID.")
+    def get_candidate_format(experiment_id: str, detail: str = "compact") -> dict[str, Any]:
+        return sessions.invoke(experiment_id, "get_candidate_format", ai.get_candidate_format, detail=detail)
 
-    @server.tool(description="Compare trusted room area demand with buildable capacity; this necessary condition does not prove geometric feasibility.")
-    def get_area_budget(targets: list[float] | None = None) -> dict[str, Any]:
-        return invoke("get_area_budget", ai.get_area_budget, targets=targets or ())
+    @server.tool(description="Compare trusted room area demand with capacity; necessary condition only. Requires the matching active experiment ID.")
+    def get_area_budget(experiment_id: str, targets: list[float] | None = None) -> dict[str, Any]:
+        return sessions.invoke(experiment_id, "get_area_budget", ai.get_area_budget, targets=targets or ())
 
-    @server.tool(description="Find isolated rectangular dimension examples for a required room under trusted size constraints.")
-    def get_room_dimensions(
-        room_id: str,
-        fixed_width: float | None = None,
-        fixed_length: float | None = None,
-        target_area: float | None = None,
-        max_extent: dict[str, float] | list[float] | None = None,
-        detail: str = "compact",
-    ) -> dict[str, Any]:
-        return invoke("get_room_dimensions", ai.get_room_dimensions, room_id,
-                      fixed_width=fixed_width, fixed_length=fixed_length,
-                      target_area=target_area, max_extent=max_extent, detail=detail)
+    @server.tool(description="Find isolated rectangular dimension examples for a required room. Requires the matching active experiment ID.")
+    def get_room_dimensions(experiment_id: str, room_id: str, fixed_width: float | None = None, fixed_length: float | None = None,
+                            target_area: float | None = None, max_extent: dict[str, float] | list[float] | None = None,
+                            detail: str = "compact") -> dict[str, Any]:
+        return sessions.invoke(experiment_id, "get_room_dimensions", ai.get_room_dimensions, room_id, fixed_width=fixed_width,
+                               fixed_length=fixed_length, target_area=target_area, max_extent=max_extent, detail=detail)
 
-    @server.tool(description="Retrieve trusted opening kinds, roles, dimensions, ownership, and compatibility requirements.")
-    def get_opening_requirements(
-        roles: list[str] | None = None,
-        kinds: list[str] | None = None,
-        room_types: list[str] | None = None,
-        detail: str = "compact",
-    ) -> dict[str, Any]:
-        return invoke("get_opening_requirements", ai.get_opening_requirements,
-                      roles=roles or (), kinds=kinds or (), room_types=room_types or (), detail=detail)
+    @server.tool(description="Retrieve trusted opening kinds, roles, dimensions and compatibility. Requires the matching active experiment ID.")
+    def get_opening_requirements(experiment_id: str, roles: list[str] | None = None, kinds: list[str] | None = None,
+                                 room_types: list[str] | None = None, detail: str = "compact") -> dict[str, Any]:
+        return sessions.invoke(experiment_id, "get_opening_requirements", ai.get_opening_requirements,
+                               roles=roles or (), kinds=kinds or (), room_types=room_types or (), detail=detail)
 
-    @server.tool(description="Measure supplied room geometry and relationships in an incomplete candidate; results do not establish whole-plan validity.")
-    def analyze_partial_candidate(
-        candidate_document: str,
-        room_ids: list[str] | None = None,
-        room_pairs: list[list[str]] | None = None,
-        topics: list[str] | None = None,
-        include_remaining_space: bool = False,
-    ) -> dict[str, Any]:
-        return invoke("analyze_partial_candidate", ai.analyze_partial_candidate, candidate_document,
-                      room_ids=room_ids, room_pairs=room_pairs, topics=topics,
-                      include_remaining_space=include_remaining_space)
+    @server.tool(description="Measure geometry in an incomplete candidate; does not establish whole-plan validity. Requires the matching active experiment ID.")
+    def analyze_partial_candidate(experiment_id: str, candidate_document: str, room_ids: list[str] | None = None,
+                                  room_pairs: list[list[str]] | None = None, topics: list[str] | None = None,
+                                  include_remaining_space: bool = False) -> dict[str, Any]:
+        return sessions.invoke(experiment_id, "analyze_partial_candidate", ai.analyze_partial_candidate, candidate_document,
+                               room_ids=room_ids, room_pairs=room_pairs, topics=topics,
+                               include_remaining_space=include_remaining_space)
 
-    @server.tool(description="Find bounded wall intervals that can accommodate a requested opening, with local assurance and limitations.")
-    def get_opening_opportunities(
-        candidate_document: str,
-        role: str,
-        kind: str | None = None,
-        room_ids: list[str] | None = None,
-        room_pairs: list[list[str]] | None = None,
-        width: float | None = None,
-        max_segments: int = 128,
-    ) -> dict[str, Any]:
-        return invoke("get_opening_opportunities", ai.get_opening_opportunities, candidate_document,
-                      role=role, kind=kind, room_ids=room_ids or (), room_pairs=room_pairs or (),
-                      width=width, max_segments=max_segments)
+    @server.tool(description="Find bounded wall intervals for a requested opening with local limitations. Requires the matching active experiment ID.")
+    def get_opening_opportunities(experiment_id: str, candidate_document: str, role: str, kind: str | None = None,
+                                  room_ids: list[str] | None = None, room_pairs: list[list[str]] | None = None,
+                                  width: float | None = None, max_segments: int = 128) -> dict[str, Any]:
+        return sessions.invoke(experiment_id, "get_opening_opportunities", ai.get_opening_opportunities, candidate_document,
+                               role=role, kind=kind, room_ids=room_ids or (), room_pairs=room_pairs or (),
+                               width=width, max_segments=max_segments)
 
-    @server.tool(description="Analyze submitted adjacency, openings, reachability, and hallway clearance without making unsupported completeness claims.")
-    def get_connectivity(candidate_document: str) -> dict[str, Any]:
-        return invoke("get_connectivity", ai.get_connectivity, candidate_document)
+    @server.tool(description="Analyze adjacency, openings and clearance without unsupported completeness claims. Requires the matching active experiment ID.")
+    def get_connectivity(experiment_id: str, candidate_document: str) -> dict[str, Any]:
+        return sessions.invoke(experiment_id, "get_connectivity", ai.get_connectivity, candidate_document)
 
-    @server.tool(description="Submit one complete candidate to the canonical V3 evaluator under the host-selected trusted context. Each submission consumes one evaluation budget unit.")
-    def evaluate_candidate(candidate_document: str) -> dict[str, Any]:
-        return invoke("evaluate_candidate", ai.evaluate_candidate, candidate_document)
+    @server.tool(description="Submit one complete candidate document to the canonical evaluator. Each submission consumes one evaluation. Requires the matching active experiment ID.")
+    def evaluate_candidate(experiment_id: str, candidate_document: str) -> dict[str, Any]:
+        return sessions.invoke(experiment_id, "evaluate_candidate", ai.evaluate_candidate, candidate_document)
 
-    @server.tool(description="Retrieve selected evidence from a retained evaluation snapshot without re-evaluating its candidate; remains available after design budgets expire.")
-    def get_evaluation_details(
-        evaluation_id: str,
-        rule_ids: list[str] | None = None,
-        finding_refs: list[str] | None = None,
-        room_ids: list[str] | None = None,
-        opening_ids: list[str] | None = None,
-        domains: list[str] | None = None,
-        classification: str | None = None,
-    ) -> dict[str, Any]:
-        return invoke("get_evaluation_details", ai.get_evaluation_details, evaluation_id,
-                      rule_ids=rule_ids or (), finding_refs=finding_refs or (),
-                      room_ids=room_ids or (), opening_ids=opening_ids or (),
-                      domains=domains or (), classification=classification)
+    @server.tool(description="Retrieve selected evidence without re-evaluation, including after budget expiry. Requires the matching active experiment ID.")
+    def get_evaluation_details(experiment_id: str, evaluation_id: str, rule_ids: list[str] | None = None,
+                               finding_refs: list[str] | None = None, room_ids: list[str] | None = None,
+                               opening_ids: list[str] | None = None, domains: list[str] | None = None,
+                               classification: str | None = None) -> dict[str, Any]:
+        return sessions.invoke(experiment_id, "get_evaluation_details", ai.get_evaluation_details, evaluation_id,
+                               rule_ids=rule_ids or (), finding_refs=finding_refs or (), room_ids=room_ids or (),
+                               opening_ids=opening_ids or (), domains=domains or (), classification=classification)
 
-    @server.tool(description="Return experiment status, elapsed time, remaining budgets, best valid score, and target achievement.")
-    def get_experiment_status() -> dict[str, Any]:
-        return ai.Response("get_experiment_status", context.id, ai.OperationStatus.OK,
-                           data=session.status()).to_dict()
+    @server.tool(description="Return elapsed time, remaining budgets, best valid score and target status. Requires the matching initialized experiment ID.")
+    def get_experiment_status(experiment_id: str) -> dict[str, Any]:
+        return sessions.status(experiment_id)
 
-    @server.tool(description="Report that design work is complete. The server retains and reports its best valid evaluated candidate automatically.")
-    def complete_experiment(note: str | None = None) -> dict[str, Any]:
-        session.complete(note)
-        return ai.Response("complete_experiment", context.id, ai.OperationStatus.OK,
-                           data=session.status()).to_dict()
+    @server.tool(description="Acknowledge that design work is complete; retains the best evaluated candidate. Requires the matching initialized experiment ID.")
+    def complete_experiment(experiment_id: str, note: str | None = None) -> dict[str, Any]:
+        return sessions.complete(experiment_id, note)
 
-    return server, session
+    return server, sessions
 
 
 def _parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="Run the trusted V3 floor-plan MCP server over local stdio.")
-    parser.add_argument("--experiment-id", required=True, help="unique experiment identity")
-    parser.add_argument("--requirements", type=Path, default=_DEFAULTS / "requirements.default.toml",
-                        help="trusted requirements document (.toml or .json)")
-    parser.add_argument("--policy", type=Path, default=_DEFAULTS / "configuration.default.toml",
-                        help="trusted V3 policy profile (.toml)")
+    parser = argparse.ArgumentParser(description="Run the stable FPG V3 MCP stdio server.")
+    parser.add_argument("--recording-root", type=Path, default=_RECORDING_DEFAULT)
+    # Transitional options for existing manager-generated configurations.
+    parser.add_argument("--experiment-id")
+    parser.add_argument("--requirements", type=Path)
+    parser.add_argument("--policy", type=Path)
     parser.add_argument("--target-quality-score", type=float, default=90)
     parser.add_argument("--max-duration-seconds", type=int, default=1200)
     parser.add_argument("--max-evaluations", type=int, default=30)
-    parser.add_argument("--recording-root", type=Path, default=_RECORDING_DEFAULT)
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     logging.basicConfig(stream=__import__("sys").stderr, level=logging.INFO)
-    server, session = create_mcp_server(
-        experiment_id=args.experiment_id,
-        requirements_path=args.requirements,
-        policy_path=args.policy,
-        target_quality_score=args.target_quality_score,
-        max_duration_seconds=args.max_duration_seconds,
-        max_evaluations=args.max_evaluations,
-        recording_root=args.recording_root,
-    )
+    server, sessions = create_mcp_server(recording_root=args.recording_root, experiment_id=args.experiment_id,
+        requirements_path=args.requirements, policy_path=args.policy, target_quality_score=args.target_quality_score,
+        max_duration_seconds=args.max_duration_seconds, max_evaluations=args.max_evaluations)
     try:
         server.run(transport="stdio")
     except KeyboardInterrupt:
-        session.interrupt()
+        pass
     except Exception as exc:
-        session.fail(str(exc))
+        sessions.close(str(exc))
         _LOG.exception("V3 MCP server failed")
         return 1
     finally:
-        session.close()
+        sessions.close()
     return 0
 
 

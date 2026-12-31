@@ -28,7 +28,7 @@ from types import MappingProxyType
 from typing import Any
 
 from .ai_communication.contracts import OperationStatus, Response
-from .evaluation.contracts import ContractError, ResourceLimitError, parse_candidate_json
+from .evaluation.contracts import ResourceLimitError, parse_candidate_json
 from .evaluation.domain import Candidate, canonical_candidate, fingerprint
 
 _DEFAULT_RECORDING_ROOT = Path(__file__).resolve().parents[3] / "data" / "v3" / "mcp-experiments"
@@ -141,6 +141,38 @@ class ExperimentSession:
             self._directory.mkdir(parents=True, exist_ok=False)
             self._persist()
             self._event("experiment_initialized", "ok")
+
+    @classmethod
+    def activate_prepared(
+        cls, context: Any, config: ExperimentConfig, provenance: dict[str, Any],
+        record: dict[str, Any], claim_path: Path,
+        evidence_provider: Callable[[str], dict[str, Any] | None] | None = None,
+    ) -> ExperimentSession:
+        """Activate a validated prepared record while its exclusive claim is held."""
+        if not claim_path.is_file():
+            raise RuntimeError("exclusive execution ownership is required")
+        if (record.get("experiment_id") != config.experiment_id or record.get("status") != "prepared"
+                or record.get("task_context_id") != context.id):
+            raise ValueError("prepared record does not match the validated task context")
+        self = cls.__new__(cls)
+        self.context = context
+        self.config = config
+        self._lock = threading.RLock()
+        self._started = time.monotonic()
+        self._finished_elapsed = None
+        self._evidence_provider = evidence_provider
+        self._evaluations = len(record.get("evaluations", []))
+        self._target_achieved = bool(record.get("target_achieved", False))
+        self._state = "active"
+        self._exhaustion_reason = None
+        self._root = Path(config.recording_root).expanduser().resolve()
+        self._directory = self._root / config.experiment_id
+        self._record_path = self._directory / "experiment.json"
+        self._activity_path = self._directory / "activity.jsonl"
+        self._record = dict(record)
+        self._record["execution_started_at"] = _utc_now()
+        self._event("experiment_activated", "ok")
+        return self
 
     def _elapsed(self) -> float:
         return self._finished_elapsed if self._finished_elapsed is not None else max(0.0, time.monotonic() - self._started)
