@@ -5,10 +5,10 @@ from __future__ import annotations
 from ..evaluation.contracts import MAX_DOCUMENT_BYTES, MAX_OPENINGS, MAX_ROOMS, MAX_VERTICES
 from ..evaluation.domain import OpeningKind, OpeningRole, RoomType
 from .context import TaskContext
-from .contracts import CommunicationError, OperationStatus, Response
+from .contracts import CandidateFormatData, CommunicationError, OperationStatus, Response
 
 
-def get_candidate_format(context: TaskContext, *, detail: str = "compact") -> Response[dict]:
+def get_candidate_format(context: TaskContext, *, detail: str = "compact") -> Response[CandidateFormatData]:
     """Describe the accepted candidate structure without validating a plan."""
     if not isinstance(detail, str) or detail not in {"compact", "detailed"}:
         return Response(
@@ -23,7 +23,7 @@ def get_candidate_format(context: TaskContext, *, detail: str = "compact") -> Re
             "coordinates": {
                 "origin": "project-defined",
                 "x": "increases rightward",
-                "y": "increases from front toward back",
+                "y": "fixed project vertical axis",
                 "front_orientation": context.requirements.front,
                 "polygon_order": "vertices are closed implicitly; clockwise or counterclockwise input is accepted",
             },

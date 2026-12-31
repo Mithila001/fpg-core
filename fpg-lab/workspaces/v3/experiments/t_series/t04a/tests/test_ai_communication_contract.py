@@ -81,5 +81,30 @@ def test_public_catalogue_matches_implemented_capabilities():
     }
     assert {item.id for item in ai_communication.get_capabilities()} == expected
     assert set(ai_communication.capabilities_json()[0]) >= {"id", "description", "purpose", "inputs", "output"}
+    metadata = ai_communication.capabilities_json()
+    assert all(item["input_fields"] and item["output_fields"] for item in metadata)
+    assert all("accepted_types" in field and "required" in field
+               for item in metadata for field in item["input_fields"])
+    assert all(set(item["output_fields"]) == set(item["output_schema"]["properties"])
+               for item in metadata)
     assert all(callable(getattr(ai_communication, name)) for name in expected)
     json.dumps(ai_communication.capabilities_json(), allow_nan=False)
+
+
+def test_public_guard_normalizes_input_errors_and_checks_serialization():
+    context = create_task_context(*_trusted_inputs())
+    invalid = ai_communication.get_candidate_format(context, unexpected=True)
+    assert invalid.status is OperationStatus.INVALID_INPUT
+    assert invalid.error.code == "invalid_input"
+    guarded = ai_communication._guard(
+        "test", lambda ctx: Response("test", ctx.id, OperationStatus.OK, {"bad": object()})
+    )
+    failed = guarded(context)
+    assert failed.status is OperationStatus.INTERNAL_ERROR
+    assert failed.error.code == "internal_error"
+    assert "object" not in failed.error.message
+    def raises_type_error(ctx):
+        raise TypeError("bug")
+
+    internal_type_error = ai_communication._guard("test", raises_type_error)(context)
+    assert internal_type_error.status is OperationStatus.INTERNAL_ERROR

@@ -2,7 +2,30 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+
+
+@dataclass(frozen=True, slots=True)
+class InputField:
+    name: str
+    accepted_types: tuple[str, ...]
+    required: bool = False
+    default: object = None
+    selectors: tuple[str, ...] = ()
+    maximum_items: int | None = None
+
+    def to_dict(self) -> dict[str, object]:
+        result: dict[str, object] = {
+            "name": self.name, "accepted_types": list(self.accepted_types),
+            "required": self.required,
+        }
+        if not self.required:
+            result["default"] = self.default
+        if self.selectors:
+            result["selectors"] = list(self.selectors)
+        if self.maximum_items is not None:
+            result["maximum_items"] = self.maximum_items
+        return result
 
 
 @dataclass(frozen=True, slots=True)
@@ -14,6 +37,9 @@ class Capability:
     output: str
     filters: tuple[str, ...] = ()
     limitations: tuple[str, ...] = ()
+    input_fields: tuple[InputField, ...] = ()
+    output_fields: tuple[str, ...] = ()
+    resource_limits: tuple[str, ...] = ()
 
     def to_dict(self) -> dict[str, object]:
         result: dict[str, object] = {
@@ -22,6 +48,14 @@ class Capability:
             "purpose": self.purpose,
             "inputs": list(self.inputs),
             "output": self.output,
+            "input_fields": [InputField("context", ("TaskContext",), required=True).to_dict(),
+                             *[field.to_dict() for field in self.input_fields]],
+            "output_fields": list(self.output_fields),
+            "output_schema": {"type": "object", "properties": {
+                name: {"type": value_type}
+                for name, value_type in _OUTPUT_TYPES[self.id].items()
+            }},
+            "resource_limits": list(self.resource_limits),
         }
         if self.filters:
             result["filters"] = list(self.filters)
@@ -136,6 +170,39 @@ CAPABILITIES = (
     ),
 )
 
+_SHAPES = {
+    "get_task_context": ((), ("site", "required_rooms", "auxiliary_rooms", "mandatory_requirements", "not_applicable_mandatory_rule_ids", "required_openings", "quality_preferences", "disabled_quality_preferences", "capability_catalogue", "candidate_format", "distinction"), ()),
+    "get_architectural_rules": ((InputField("rule_ids", ("array<string>",), default=(), selectors=("rule_id",), maximum_items=256), InputField("topics", ("array<string>",), default=(), maximum_items=256), InputField("room_ids", ("array<string>",), default=(), selectors=("room_id",), maximum_items=256), InputField("room_types", ("array<string>",), default=(), maximum_items=256), InputField("classification", ("string", "null"), default=None)), ("rules",), ("selector_values:256",)),
+    "get_quality_preferences": ((InputField("topics", ("array<string>",), default=(), maximum_items=256), InputField("room_ids", ("array<string>",), default=(), maximum_items=256), InputField("room_types", ("array<string>",), default=(), maximum_items=256)), ("rules",), ("selector_values:256",)),
+    "get_candidate_format": ((InputField("detail", ("string",), default="compact"),), ("schema_version", "units", "coordinates", "limits", "candidate", "room", "opening", "examples", "validation", "parser_contract"), ()),
+    "get_area_budget": ((InputField("targets", ("array<number>",), default=(), maximum_items=8),), ("units", "scope", "buildable_area", "configured_max_occupied_area", "effective_max_occupied_area", "aggregate_minimum_room_area", "aggregate_maximum_room_area", "by_room_type", "minimum_demand_share_of_available_capacity", "remaining_capacity_after_minimum_demand", "necessary_area_condition", "geometric_feasibility", "assumptions", "intermediate_area_targets"), ("targets:8",)),
+    "get_room_dimensions": ((InputField("room_id", ("string",), required=True, selectors=("room_id",)), InputField("fixed_width", ("number", "null"), default=None), InputField("fixed_length", ("number", "null"), default=None), InputField("target_area", ("number", "null"), default=None), InputField("max_extent", ("object", "array<number,2>", "null"), default=None), InputField("detail", ("string",), default="compact")), ("room_id", "room_type", "size_category", "units", "trusted_area_range", "applicable_dimension_requirements", "valid_rectangular_combinations", "target_area_semantics", "general_requirements", "limitations", "target_area_differences", "optional_quality_preference", "search_result"), ("examples:8",)),
+    "get_opening_requirements": ((InputField("roles", ("array<string>",), default=(), maximum_items=256), InputField("kinds", ("array<string>",), default=(), maximum_items=256), InputField("room_types", ("array<string>",), default=(), maximum_items=256), InputField("detail", ("string",), default="compact")), ("requirements",), ("selector_values:256",)),
+    "analyze_partial_candidate": ((InputField("candidate_document", ("string", "Candidate"), required=True), InputField("room_ids", ("array<string>", "null"), default=None, selectors=("submitted_room_id",), maximum_items=128), InputField("room_pairs", ("array<array<string,2>>", "null"), default=None, selectors=("submitted_room_pair",), maximum_items=256), InputField("topics", ("array<string>", "null"), default=None, maximum_items=4), InputField("include_remaining_space", ("boolean",), default=False)), ("candidate_fingerprint", "submitted_room_ids", "selected_room_ids", "measurements", "relationships", "limitations"), ("room_ids:128", "room_pairs:256", "pair_checks:16384", "remaining_components:256")),
+    "get_opening_opportunities": ((InputField("candidate_document", ("string",), required=True), InputField("role", ("string",), required=True), InputField("kind", ("string", "null"), default=None), InputField("room_ids", ("array<string>",), default=(), maximum_items=256), InputField("room_pairs", ("array<array<string,2>>",), default=(), maximum_items=256), InputField("width", ("number", "null"), default=None), InputField("max_segments", ("integer",), default=128)), ("opportunities", "excluded_pairs", "truncated", "assurance"), ("max_segments:256",)),
+    "get_connectivity": ((InputField("candidate_document", ("string",), required=True),), ("adjacency", "opening_connections", "privacy_rule_status", "privacy_findings", "opening_rule_findings", "reachable_from_main_entrance", "unreachable_established", "no_route_in_submitted_openings", "undetermined_destinations", "destination_status", "missing_required_room_ids", "functional_accessibility", "route_evidence", "hallways", "assurance"), ()),
+    "evaluate_candidate": ((InputField("candidate_document", ("string",), required=True),), ("evaluation_id", "input_status", "execution_status", "validity", "quality", "provenance", "mandatory", "quality_deficiencies", "quality_deficiencies_omitted", "details_reference", "limitations"), ()),
+    "get_evaluation_details": ((InputField("evaluation_id", ("string",), required=True), InputField("rule_ids", ("array<string>",), default=(), maximum_items=256), InputField("finding_refs", ("array<string>",), default=(), maximum_items=256), InputField("room_ids", ("array<string>",), default=(), maximum_items=256), InputField("opening_ids", ("array<string>",), default=(), maximum_items=256), InputField("domains", ("array<string>",), default=(), maximum_items=256), InputField("classification", ("string", "null"), default=None)), ("evaluation_id", "reference_status", "evidence_available", "rules", "provenance"), ("selector_values:256",)),
+}
+_OUTPUT_TYPES = {
+    "get_task_context": {"site": "object", "required_rooms": "array", "auxiliary_rooms": "object", "mandatory_requirements": "array", "not_applicable_mandatory_rule_ids": "array", "required_openings": "array", "quality_preferences": "array", "disabled_quality_preferences": "array", "capability_catalogue": "string", "candidate_format": "string", "distinction": "string"},
+    "get_architectural_rules": {"rules": "array"},
+    "get_quality_preferences": {"rules": "array"},
+    "get_candidate_format": {"schema_version": "integer", "units": "object", "coordinates": "object", "limits": "object", "candidate": "object", "room": "object", "opening": "object", "examples": "object", "validation": "object", "parser_contract": "object"},
+    "get_area_budget": {"units": "object", "scope": "string", "buildable_area": "number", "configured_max_occupied_area": "number", "effective_max_occupied_area": "number", "aggregate_minimum_room_area": "number", "aggregate_maximum_room_area": "number", "by_room_type": "array", "minimum_demand_share_of_available_capacity": "number", "remaining_capacity_after_minimum_demand": "number", "necessary_area_condition": "string", "geometric_feasibility": "string", "assumptions": "array", "intermediate_area_targets": "array"},
+    "get_room_dimensions": {"room_id": "string", "room_type": "string", "size_category": "string", "units": "object", "trusted_area_range": "object", "applicable_dimension_requirements": "object", "valid_rectangular_combinations": "array", "target_area_semantics": "string", "general_requirements": "string", "limitations": "array", "target_area_differences": "array", "optional_quality_preference": "object", "search_result": "string"},
+    "get_opening_requirements": {"requirements": "array"},
+    "analyze_partial_candidate": {"candidate_fingerprint": "string", "submitted_room_ids": "array", "selected_room_ids": "array", "measurements": "array", "relationships": "object", "limitations": "array"},
+    "get_opening_opportunities": {"opportunities": "array", "excluded_pairs": "array", "truncated": "boolean", "assurance": "string"},
+    "get_connectivity": {"adjacency": "array", "opening_connections": "array", "privacy_rule_status": "string", "privacy_findings": "array", "opening_rule_findings": "array", "reachable_from_main_entrance": "array", "unreachable_established": "array", "no_route_in_submitted_openings": "array", "undetermined_destinations": "array", "destination_status": "object", "missing_required_room_ids": "array", "functional_accessibility": "array", "route_evidence": "array", "hallways": "object", "assurance": "string"},
+    "evaluate_candidate": {"evaluation_id": "string", "input_status": "string", "execution_status": "string", "validity": "string", "quality": "object", "provenance": "object", "mandatory": "object", "quality_deficiencies": "array", "quality_deficiencies_omitted": "integer", "details_reference": "object", "limitations": "array"},
+    "get_evaluation_details": {"evaluation_id": "string", "reference_status": "string", "evidence_available": "boolean", "rules": "array", "provenance": "object"},
+}
+CAPABILITIES = tuple(
+    replace(capability, input_fields=_SHAPES[capability.id][0],
+            output_fields=_SHAPES[capability.id][1], resource_limits=_SHAPES[capability.id][2])
+    for capability in CAPABILITIES
+)
 _BY_ID = {capability.id: capability for capability in CAPABILITIES}
 
 

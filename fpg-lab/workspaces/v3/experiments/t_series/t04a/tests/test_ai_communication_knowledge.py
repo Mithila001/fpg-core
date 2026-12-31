@@ -18,9 +18,9 @@ from infrastructure.evaluation.domain import RoomRequirement, RoomType
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def _context():
+def _context(requirements_file="requirements.average.toml"):
     policy = load_policy_file(ROOT / "configuration.default.toml")
-    requirements = parse_requirements_toml((ROOT / "requirements.average.toml").read_text(encoding="utf-8"))
+    requirements = parse_requirements_toml((ROOT / requirements_file).read_text(encoding="utf-8"))
     return create_task_context(requirements, policy)
 
 
@@ -35,7 +35,10 @@ def test_essential_context_and_rule_capabilities_are_json_safe_and_registry_comp
     assert task.data["auxiliary_rooms"]["hallway_required_inventory"] is False
     assert {item["id"] for item in rules} == set(MANDATORY) | set(QUALITY_IDS)
     assert {item["id"] for item in preferences} == {
-        item for item in QUALITY_IDS if context.policy.data["scoring"]["rules"][item]["enabled"]
+        item["id"] for item in rules
+        if item["classification"] == "quality"
+        and item["policy_status"] == "enabled"
+        and item["applicability"] == "applicable"
     }
     assert not any(item["id"] == "UT-01" for item in task.data["mandatory_requirements"])
     assert get_architectural_rules(context, rule_ids=("UT-01",)).data["rules"][0]["applicability"] == "not_applicable"
@@ -124,3 +127,55 @@ def test_ensuite_policy_runtime_mismatch_is_reported():
     rule = get_architectural_rules(context, rule_ids=("IN-03",)).data["rules"][0]
     assert rule["policy_settings"]["max_ensuites_per_bedroom"] == 2
     assert "currently hard-caps" in rule["limitations"][0]
+
+
+def test_task_context_is_task_specific_and_keeps_conditional_hallway_guidance():
+    context = _context()
+    data = get_task_context(context).data
+    ids = {item["id"] for item in data["mandatory_requirements"]}
+
+    assert "CI-05" in ids
+    assert next(item for item in data["mandatory_requirements"] if item["id"] == "CI-05")["applicability"] == "conditional"
+    assert "UT-01" not in ids
+    assert "UT-01" in data["not_applicable_mandatory_rule_ids"]
+    assert data["site"]["coordinate_axes"] == "x increases rightward and y is the fixed project vertical axis"
+    assert data["site"]["front_orientation"] == context.requirements.front
+    assert data["capability_catalogue"] == "get_capabilities()"
+    assert data["candidate_format"] == "get_candidate_format"
+    assert not any("topics" in item or "applicable_room_types" in item for item in data["mandatory_requirements"])
+
+
+def test_full_and_average_requirement_contexts_keep_conditional_rules_consistent():
+    for requirements_file in ("requirements.default.toml", "requirements.average.toml"):
+        data = get_task_context(_context(requirements_file)).data
+        hallway = next(item for item in data["mandatory_requirements"] if item["id"] == "CI-05")
+        assert hallway["applicability"] == "conditional"
+        assert "CI-05" not in data["not_applicable_mandatory_rule_ids"]
+
+
+def test_rule_filters_keep_explicit_non_garage_required_openings_and_scope_dimensions():
+    context = _context()
+    required = replace(context.requirements, required_openings=(("connection", "kitchen_1"),))
+    context = create_task_context(required, context.policy)
+
+    selected = get_architectural_rules(context, rule_ids=("OP-07",), room_types=("kitchen",))
+    assert [item["id"] for item in selected.data["rules"]] == ["OP-07"]
+    assert get_task_context(context).data["required_openings"] == [
+        {"role": "connection", "room_id": "kitchen_1", "source": "trusted_task"}
+    ]
+    dimensions = get_architectural_rules(context, rule_ids=("DM-02",), room_ids=("bedroom_1",)).data["rules"][0]
+    assert set(dimensions["policy_settings"]["minimum_usable_width_by_room_type"]) == {"bedroom"}
+    assert get_architectural_rules(context, room_ids=("bedroom_1",), room_types=("garage",)).status.value == "unavailable"
+
+
+def test_opening_knowledge_limits_main_entrance_and_vehicle_owners():
+    context = _context()
+    main = get_opening_requirements(context, roles=("main_entrance",), kinds=("door",)).data["requirements"]
+    vehicle = get_opening_requirements(context, roles=("vehicle_access",), kinds=("door",)).data["requirements"]
+
+    assert main and {item["room_type"] for item in main} <= {"living_room", "veranda", "kitchen", "dining_room"}
+    assert {item["room_type"] for item in vehicle} == {"garage"}
+    rules = {item["id"]: item["description"] for item in get_architectural_rules(context).data["rules"]}
+    assert "within numeric uncertainty leave the result undetermined" in rules["GE-03"]
+    assert "square usable-region witness" in rules["DM-04"]
+    assert "unused terminal branches" in rules["CI-07"]

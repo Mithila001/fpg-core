@@ -26,18 +26,32 @@ def test_evaluation_snapshot_and_focused_evidence_are_bound_to_context(monkeypat
     assert data["validity"] == "valid"
     assert data["quality"]["score"] is not None
     assert data["evaluation_id"].startswith("ev_")
+    assert "measurements" not in data["mandatory"]["violations"][0] if data["mandatory"]["violations"] else True
+    assert all("measurements" not in item and "findings" not in item for item in data["quality_deficiencies"])
     serialized = response.to_dict()
     assert serialized["data"]["provenance"]["candidate_fingerprint"]
+    assert evaluate_candidate(context, document).data["evaluation_id"] == data["evaluation_id"]
 
     def no_re_evaluation(*args, **kwargs):
         raise AssertionError("evidence retrieval must use the stored result")
 
     monkeypatch.setattr(module, "evaluate", no_re_evaluation)
-    details = get_evaluation_details(context, data["evaluation_id"], rule_ids=("GE-01",))
+    details = get_evaluation_details(context, data["evaluation_id"], rule_ids=["GE-01"])
     assert details.status.value == "ok"
     assert [rule["rule_id"] for rule in details.data["rules"]] == ["GE-01"]
     quality = get_evaluation_details(context, data["evaluation_id"], rule_ids=("SH-01",), classification="quality")
     assert "effective_weight" in quality.data["rules"][0]
+
+
+def test_focused_finding_retrieval_does_not_include_unrelated_measurements():
+    context = _context()
+    document = (ROOT / "fixtures/invalid_outside_boundary.candidate.json").read_text(encoding="utf-8")
+    data = evaluate_candidate(context, document).data
+    finding = data["mandatory"]["violations"][0]["findings"][0]
+    details = get_evaluation_details(context, data["evaluation_id"], finding_refs=[finding["finding_ref"]])
+    assert details.data["evidence_available"]
+    assert all(rule["measurements"] is None for rule in details.data["rules"])
+    assert details.data["reference_status"] == "evidence_available"
 
     other_context = replace(context, id="different-context")
     mismatch = get_evaluation_details(other_context, data["evaluation_id"])

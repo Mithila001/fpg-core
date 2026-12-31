@@ -1,8 +1,7 @@
 import json
 from pathlib import Path
 
-from infrastructure.ai_communication import create_task_context
-from infrastructure.ai_communication.partial_analysis import analyze_partial_candidate
+from infrastructure.ai_communication import analyze_partial_candidate, create_task_context
 from infrastructure.evaluation import load_policy_file, parse_requirements_toml
 
 
@@ -71,7 +70,7 @@ def test_partial_candidate_reports_l_shape_overlap_and_outside_boundary():
         "openings": [],
     }
     result = analyze_partial_candidate(_context(), json.dumps(candidate))
-    assert result.status.value == "ok"
+    assert result.status.value == "partial"
     assert result.data["rooms"][0]["area"] == 300
     assert not result.data["rooms"][2]["contained_in_buildable_boundary"]
     assert any(item["area"] > 0 for item in result.data["overlaps"])
@@ -84,3 +83,76 @@ def test_partial_candidate_topics_omit_unrequested_geometry():
     assert "exterior_exposure" in result.data
     assert "rooms" not in result.data
     assert "adjacent_pairs" not in result.data
+
+
+def test_partial_room_measurements_use_parent_usable_width_policy():
+    candidate = {"schema_version": 1, "rooms": [{"id": "bedroom_1", "type": "bedroom",
+                 "polygon": [[0, 0], [40, 0], [40, 35], [0, 35]]}], "openings": []}
+    result = analyze_partial_candidate(_context(), json.dumps(candidate))
+    dimensions = result.data["rooms"][0]["requested_dimensions"]
+    assert dimensions["minimum_usable_width"]["required"] == 25
+    assert dimensions["minimum_usable_width"]["satisfaction"] == "satisfied"
+    assert dimensions["minimum_usable_width"]["witness"] is not None
+
+
+def test_focused_room_query_checks_overlaps_with_unselected_submitted_rooms():
+    candidate = {"schema_version": 1, "rooms": [
+        {"id": "living_room_1", "type": "living_room", "polygon": [[0, 0], [30, 0], [30, 30], [0, 30]]},
+        {"id": "bedroom_1", "type": "bedroom", "polygon": [[20, 10], [40, 10], [40, 25], [20, 25]]},
+    ], "openings": []}
+    result = analyze_partial_candidate(_context(), json.dumps(candidate), room_ids=["living_room_1"])
+    assert result.status.value == "partial"
+    assert result.data["inventory"]["submitted_room_ids"] == ["living_room_1", "bedroom_1"]
+    assert result.data["inventory"]["selected_room_ids"] == ["living_room_1"]
+    assert result.data["overlaps"] == [{"room_ids": ["bedroom_1", "living_room_1"], "area": 150.0}]
+
+
+def test_partial_analysis_keeps_unaffected_room_when_geometry_is_unsupported():
+    candidate = {"schema_version": 1, "rooms": [
+        {"id": "living_room_1", "type": "living_room", "polygon": [[0, 0], [20, 0], [10, 15], [0, 20]]},
+        {"id": "bedroom_1", "type": "bedroom", "polygon": [[40, 0], [70, 0], [70, 30], [40, 30]]},
+    ], "openings": []}
+    result = analyze_partial_candidate(_context(), json.dumps(candidate))
+    assert result.status.value == "partial"
+    assert result.data["rooms"][0]["measurement_status"] == "unavailable"
+    assert result.data["rooms"][1]["area"] == 900
+    assert result.data["rooms"][1]["measurement_assurance"] == "verified_geometry"
+
+
+def test_partial_analysis_reports_geometric_distance_and_candidate_fingerprint():
+    candidate = {"schema_version": 1, "rooms": [
+        {"id": "living_room_1", "type": "living_room", "polygon": [[0, 0], [20, 0], [20, 20], [0, 20]]},
+        {"id": "kitchen_1", "type": "kitchen", "polygon": [[30, 0], [50, 0], [50, 20], [30, 20]]},
+    ], "openings": []}
+    result = analyze_partial_candidate(_context(), json.dumps(candidate))
+    relation = result.data["room_relationships"][0]
+    assert relation["geometric_distance"] == 10
+    assert relation["distance_kind"].startswith("straight-line")
+    assert result.data["candidate_fingerprint"]
+
+
+def test_partial_analysis_returns_garage_and_veranda_usable_region_witnesses():
+    candidate = {"schema_version": 1, "rooms": [
+        {"id": "garage_1", "type": "garage", "polygon": [[0, 0], [60, 0], [60, 50], [0, 50]]},
+        {"id": "veranda_1", "type": "veranda", "polygon": [[70, 0], [100, 0], [100, 20], [70, 20]]},
+    ], "openings": []}
+    result = analyze_partial_candidate(_context(), json.dumps(candidate))
+    rooms = {room["room_id"]: room["requested_dimensions"] for room in result.data["rooms"]}
+    assert rooms["garage_1"]["vehicle_region"]["satisfaction"] == "satisfied"
+    assert rooms["garage_1"]["vehicle_region"]["witness"] is not None
+    assert rooms["veranda_1"]["usable_region"]["satisfaction"] == "satisfied"
+
+
+def test_partial_analysis_reuses_validated_hallway_clearance_semantics():
+    candidate = {"schema_version": 1, "rooms": [
+        {"id": "hallway_1", "type": "hallway", "polygon": [[0, 0], [100, 0], [100, 20], [0, 20]]},
+    ], "openings": [
+        {"id": "hall_in", "kind": "door", "role": "secondary_entrance",
+         "segment": [[20, 0], [30, 0]], "rooms": ["hallway_1"]},
+        {"id": "hall_out", "kind": "door", "role": "secondary_entrance",
+         "segment": [[60, 20], [70, 20]], "rooms": ["hallway_1"]},
+    ]}
+    result = analyze_partial_candidate(_context(), json.dumps(candidate))
+    clearance = result.data["rooms"][0]["requested_dimensions"]["hallway_clearance"]
+    assert clearance["status"] in {"pass", "undetermined", "fail"}
+    assert clearance["opening_ids"] == ["hall_in", "hall_out"]

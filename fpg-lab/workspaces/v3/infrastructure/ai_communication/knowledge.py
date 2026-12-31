@@ -10,7 +10,10 @@ from ..evaluation.aggregation import QUALITY_IDS
 from ..evaluation.domain import OpeningKind, OpeningRole, RoomType
 from ..evaluation.engine import MANDATORY, QUALITY_REGISTRY, RULE_REGISTRY
 from .context import TaskContext
-from .contracts import CommunicationError, OperationStatus, Response
+from .contracts import (
+    CommunicationError, OpeningRequirementsData, OperationStatus, Response,
+    RuleListData, TaskContextData,
+)
 
 
 # Descriptions explain rule intent; numeric limits are resolved from trusted Policy.
@@ -21,13 +24,13 @@ _RULES: dict[str, tuple[str, str, tuple[str, ...], tuple[str, ...]]] = {
     "IN-03": ("Room associations", "Attached bathrooms must retain their required bedroom ownership.", ("inventory", "privacy"), ("attached_bathroom", "bedroom")),
     "GE-01": ("Room geometry", "Each room must be one simple, positive-area, hole-free rectilinear polygon.", ("geometry",), ()),
     "GE-02": ("Buildable containment", "Room polygons and opening segments must remain within the trusted buildable polygon.", ("geometry", "site"), ()),
-    "GE-03": ("Room overlap", "Room interiors must not overlap beyond configured area uncertainty.", ("geometry",), ()),
+    "GE-03": ("Room overlap", "Room interiors must not overlap; overlaps within numeric uncertainty leave the result undetermined.", ("geometry",), ()),
     "GE-04": ("Occupied connectivity", "Occupied rooms must form one component connected by positive-length shared boundaries.", ("geometry",), ()),
     "GE-05": ("Wall ownership", "Shared wall ownership must not be ambiguous due to overlapping room interiors.", ("geometry",), ()),
     "DM-01": ("Room area", "Required rooms must satisfy their resolved trusted area bounds.", ("dimensions",), ()),
     "DM-02": ("Usable width", "Applicable room types must contain a square primary usable region meeting the configured minimum width.", ("dimensions",), ("bedroom", "bathroom", "attached_bathroom", "living_room", "kitchen", "dining_room")),
     "DM-03": ("Usable length", "Room types with a length requirement must provide configured usable length.", ("dimensions",), ("garage",)),
-    "DM-04": ("Veranda and hallway clearance", "Verandas must contain a connected usable region meeting configured depth and breadth; auxiliary hallways must meet configured clear width.", ("dimensions", "circulation"), ("veranda", "hallway")),
+    "DM-04": ("Veranda and hallway clearance", "Verandas must contain a square usable-region witness meeting configured depth; auxiliary hallways must meet configured clear width.", ("dimensions", "circulation"), ("veranda", "hallway")),
     "FP-01": ("Enclosed voids", "The union of occupied rooms must not contain an enclosed unallocated void.", ("footprint",), ()),
     "FP-02": ("Inward recess", "Footprint recesses must satisfy configured width, depth, and nesting limits.", ("footprint",), ()),
     "UT-01": ("Occupied area cap", "Occupied area must not exceed an explicitly configured maximum.", ("footprint", "area"), ()),
@@ -41,8 +44,8 @@ _RULES: dict[str, tuple[str, str, tuple[str, ...], tuple[str, ...]]] = {
     "OP-06": ("Main entrance", "Exactly one main entrance must serve an allowed public or semi-outdoor room.", ("openings", "entrance"), ("living_room", "veranda", "kitchen", "dining_room")),
     "OP-07": ("Required openings", "Trusted required openings and garage vehicle access must be present.", ("openings",), ("garage",)),
     "CI-01": ("Circulation connectivity", "Required rooms other than garages and verandas must be reachable from the main entrance through clearance-aware pedestrian portals and admit a walkable region.", ("circulation",), ()),
-    "CI-02": ("Circulation privacy", "Routes must not pass through prohibited private intermediate rooms.", ("circulation", "privacy"), ("bedroom", "bathroom", "attached_bathroom")),
-    "CI-03": ("Functional accessibility", "Required functional routes must be available under evaluator room and opening rules.", ("circulation", "accessibility"), ()),
+    "CI-02": ("Circulation privacy", "The main entrance must reach living rooms, kitchens, dining rooms, and common bathrooms without prohibited private intermediate rooms.", ("circulation", "privacy"), ("living_room", "kitchen", "dining_room", "bathroom", "bedroom", "attached_bathroom")),
+    "CI-03": ("Functional accessibility", "Each bedroom must reach an eligible common bathroom; living rooms, kitchens, and dining rooms must reach a common bathroom without crossing private rooms. Attached-bathroom routes follow the evaluator's trusted association rules.", ("circulation", "accessibility"), ("bedroom", "attached_bathroom", "bathroom", "living_room", "kitchen", "dining_room")),
     "CI-04": ("Kitchen and dining access", "Kitchen and dining rooms must have a clearance-aware portal route that avoids private intermediate rooms.", ("circulation", "accessibility"), ("kitchen", "dining_room")),
     "CI-05": ("Hallway clearance", "Auxiliary hallway clearance must satisfy the trusted configured minimum.", ("circulation", "dimensions"), ("hallway",)),
     "SH-01": ("Room aspect", "Prefer configured room aspect proportions.", ("shape",), ()),
@@ -67,7 +70,7 @@ _RULES: dict[str, tuple[str, str, tuple[str, ...], tuple[str, ...]]] = {
     "OP-11": ("Passage width", "Prefer configured communal passage widths.", ("openings", "circulation"), ("living_room", "kitchen", "dining_room")),
     "OP-12": ("Entrance approach", "Prefer convenient main entrance approach and configured service access.", ("openings", "entrance"), ()),
     "CI-06": ("Route convenience", "Prefer short routes and limited detours for configured room relationships.", ("circulation", "relationships"), ()),
-    "CI-07": ("Room service coverage", "Prefer fewer required rooms with poor functional route coverage.", ("circulation",), ()),
+    "CI-07": ("Unused hallway branches", "Prefer hallway layouts with fewer unused terminal branches and less unserved hallway area.", ("circulation",), ("hallway",)),
     "CI-08": ("Intermediate room quality", "Prefer routes through lower-penalty intermediate room types.", ("circulation", "privacy"), ()),
     "RE-01": ("Kitchen and dining proximity", "Prefer configured proximity between kitchen and dining rooms.", ("relationships",), ("kitchen", "dining_room")),
     "RE-02": ("Bedroom and communal separation", "Prefer configured separation between bedroom and communal regions.", ("relationships",), ("bedroom",)),
@@ -76,7 +79,7 @@ _RULES: dict[str, tuple[str, str, tuple[str, ...], tuple[str, ...]]] = {
 assert set(_RULES) == set(MANDATORY) | set(QUALITY_IDS)
 
 
-def get_task_context(context: TaskContext) -> Response[dict]:
+def get_task_context(context: TaskContext) -> Response[TaskContextData]:
     """Return essential resolved site, room, mandatory, and quality guidance."""
     req, policy = context.requirements, context.policy
     polygon = [(point.x, point.y) for point in req.buildable.vertices]
@@ -103,7 +106,8 @@ def get_task_context(context: TaskContext) -> Response[dict]:
     site = {
         "buildable_polygon": polygon,
         "front": req.front,
-        "coordinate_convention": "x increases rightward; y increases from front toward back",
+        "coordinate_axes": "x increases rightward and y is the fixed project vertical axis",
+        "front_orientation": req.front,
         "length_unit": "project units",
         "area_unit": "square project units",
         "project_units_per_meter": policy.data["project_units_per_meter"],
@@ -121,6 +125,14 @@ def get_task_context(context: TaskContext) -> Response[dict]:
             "hallway_clear_width": policy.data["rules"]["circulation"]["hallway_clear_width"],
         },
         "mandatory_requirements": _compact_rule_summary(context, True),
+        "not_applicable_mandatory_rule_ids": [
+            rule_id for rule_id in MANDATORY
+            if _task_applicability(context, rule_id, _RULES[rule_id][3]) == "not_applicable"
+        ],
+        "required_openings": [
+            {"role": role, "room_id": room_id, "source": "trusted_task"}
+            for role, room_id in req.required_openings
+        ],
         "resolved_mandatory_constraints": {
             "inward_recess": dict(policy.data["rules"]["inward_recess"]),
             "exterior_exposure": dict(policy.data["rules"]["exterior_exposure"]),
@@ -132,6 +144,9 @@ def get_task_context(context: TaskContext) -> Response[dict]:
             "opening_requirements_capability": "get_opening_requirements",
         },
         "quality_preferences": _compact_rule_summary(context, False),
+        "disabled_quality_preferences": _disabled_quality_ids(context),
+        "capability_catalogue": "get_capabilities()",
+        "candidate_format": "get_candidate_format",
         "distinction": "Mandatory requirements determine architectural validity; quality preferences describe scored objectives; supporting measurements do not establish validity.",
     }
     return Response("get_task_context", context.id, OperationStatus.OK, data)
@@ -140,7 +155,7 @@ def get_task_context(context: TaskContext) -> Response[dict]:
 def get_architectural_rules(
     context: TaskContext, *, rule_ids: Iterable[str] = (), topics: Iterable[str] = (),
     room_ids: Iterable[str] = (), room_types: Iterable[str] = (), classification: str | None = None,
-) -> Response[dict]:
+) -> Response[RuleListData]:
     """Return registered rules selected by stable ID or architectural topic."""
     selectors = []
     for field, values in (("rule_ids", rule_ids), ("topics", topics), ("room_ids", room_ids), ("room_types", room_types)):
@@ -164,7 +179,14 @@ def get_architectural_rules(
     allowed_topics = {topic for _, _, rule_topics, _ in _RULES.values() for topic in rule_topics}
     if selected_topics - allowed_topics:
         return _invalid("get_architectural_rules", context, "topics", "one or more architectural topics are unsupported")
-    requested_types = types | {room.type.value for room in context.requirements.rooms if room.id in selected_rooms}
+    selected_room_types = {
+        room.type.value for room in context.requirements.rooms
+        if (not selected_rooms or room.id in selected_rooms)
+        and (not types or room.type.value in types)
+    }
+    if selected_rooms and types and not selected_room_types:
+        return Response("get_architectural_rules", context.id, OperationStatus.UNAVAILABLE,
+                        {"rules": []}, limitations=("The selected room IDs and room types do not identify a common room.",))
     rules = []
     pairs = [(item, True) for item in MANDATORY] + [(item, False) for item in QUALITY_IDS]
     for rule_id, mandatory in pairs:
@@ -176,12 +198,13 @@ def get_architectural_rules(
             continue
         if selected_topics and not selected_topics.intersection(rule_topics):
             continue
-        if requested_types and applicable_types and not requested_types.intersection(applicable_types):
+        if (selected_rooms or types) and applicable_types and not selected_room_types.intersection(applicable_types):
+            if not (rule_id == "OP-07" and _required_opening_applies(context, selected_rooms, types)):
+                continue
+        if selected_rooms and types and not selected_room_types and applicable_types:
             continue
         enabled = mandatory or context.policy.data["scoring"]["rules"][rule_id]["enabled"]
-        applicability = "disabled" if not enabled else "applicable"
-        if rule_id == "UT-01" and context.requirements.max_occupied_area is None:
-            applicability = "not_applicable"
+        applicability = "disabled" if not enabled else _task_applicability(context, rule_id, applicable_types)
         entry = {"id": rule_id, "classification": rule_class, "title": title,
                  "description": description, "topics": list(rule_topics),
                  "applicable_room_types": list(applicable_types),
@@ -207,7 +230,7 @@ def get_architectural_rules(
 def get_quality_preferences(
     context: TaskContext, *, topics: Iterable[str] = (), room_ids: Iterable[str] = (),
     room_types: Iterable[str] = (),
-) -> Response[dict]:
+) -> Response[RuleListData]:
     """Return enabled quality rules using the same applicability filters as rule retrieval."""
     response = get_architectural_rules(context, topics=topics, room_ids=room_ids,
                                        room_types=room_types, classification="quality")
@@ -225,7 +248,7 @@ def get_quality_preferences(
 def get_opening_requirements(
     context: TaskContext, *, roles: Iterable[str] = (), kinds: Iterable[str] = (),
     room_types: Iterable[str] = (), detail: str = "compact",
-) -> Response[dict]:
+) -> Response[OpeningRequirementsData]:
     """Resolve applicable opening constraints from the trusted current policy."""
     selectors = []
     for field, values in (("roles", roles), ("kinds", kinds), ("room_types", room_types)):
@@ -333,8 +356,10 @@ def _role_kind_supported(role: str, kind: str, room_type: str, policy: dict) -> 
         return kind == "window"
     if role == "secondary_entrance":
         return kind == "door"
-    if role in {"main_entrance", "vehicle_access"}:
-        return kind in {"door", "passage"}
+    if role == "main_entrance":
+        return kind in {"door", "passage"} and room_type in {"living_room", "veranda", "kitchen", "dining_room"}
+    if role == "vehicle_access":
+        return kind in {"door", "passage"} and room_type == "garage"
     return False
 
 
@@ -356,12 +381,13 @@ def _resolved_rule_settings(
             for room in selected
         ]}
     if rule_id == "DM-02":
+        selected_types = room_types or {room.type.value for room in selected}
         return {"minimum_usable_width_by_room_type": {
             kind.value: policy["room_sizes"][kind.value]["min_usable_width"]
             for kind in RoomType
             if kind.value in policy["room_sizes"]
             and "min_usable_width" in policy["room_sizes"][kind.value]
-            and (not room_types or kind.value in room_types)
+            and (not selected_types or kind.value in selected_types)
         }}
     if rule_id == "DM-03":
         return {"garage_dimensions": {key: policy["room_sizes"]["garage"][key]
@@ -456,14 +482,66 @@ def _compact_rule_summary(context: TaskContext, mandatory: bool) -> list[dict]:
     ids = MANDATORY if mandatory else QUALITY_IDS
     result = []
     for rule_id in ids:
-        title, description, topics, room_types = _RULES[rule_id]
+        title, description, _, room_types = _RULES[rule_id]
+        applicability = _task_applicability(context, rule_id, room_types)
         if not mandatory and not context.policy.data["scoring"]["rules"][rule_id]["enabled"]:
             continue
-        if rule_id == "UT-01" and context.requirements.max_occupied_area is None:
+        if applicability == "not_applicable":
             continue
         result.append({"id": rule_id, "title": title, "description": description,
-                       "topics": list(topics), "applicable_room_types": list(room_types)})
+                       "applicability": applicability})
     return result
+
+
+def _disabled_quality_ids(context: TaskContext) -> list[str]:
+    rooms = {room.type.value for room in context.requirements.rooms}
+    return [rule_id for rule_id in QUALITY_IDS
+            if not context.policy.data["scoring"]["rules"][rule_id]["enabled"]
+            and (not _RULES[rule_id][3] or rooms.intersection(_RULES[rule_id][3]))]
+
+
+def _task_applicability(context: TaskContext, rule_id: str, room_types: tuple[str, ...]) -> str:
+    rooms = {room.type.value for room in context.requirements.rooms}
+    if rule_id == "UT-01":
+        return "applicable" if context.requirements.max_occupied_area is not None else "not_applicable"
+    if rule_id == "DM-02":
+        return "applicable" if rooms.intersection(room_types) else "not_applicable"
+    if rule_id == "DM-03":
+        return "applicable" if "garage" in rooms else "not_applicable"
+    if rule_id == "DM-04":
+        return "applicable" if "veranda" in rooms else "conditional"
+    if rule_id == "EX-01":
+        return "applicable" if rooms.intersection(room_types) else "not_applicable"
+    if rule_id == "EX-02":
+        return "applicable" if rooms.intersection(room_types) else "not_applicable"
+    if rule_id == "OP-05":
+        return "applicable" if rooms.intersection(room_types) else "not_applicable"
+    if rule_id == "OP-07":
+        return "applicable" if context.requirements.required_openings or "garage" in rooms else "conditional"
+    if rule_id == "CI-01":
+        return "applicable" if rooms - {"garage", "veranda"} else "not_applicable"
+    if rule_id == "CI-02":
+        return "applicable" if rooms.intersection(room_types) else "not_applicable"
+    if rule_id == "CI-03":
+        return "applicable" if rooms.intersection(room_types) else "not_applicable"
+    if rule_id == "CI-04":
+        return "applicable" if rooms.intersection(room_types) else "not_applicable"
+    if rule_id == "CI-05":
+        return "conditional"
+    if room_types and not rooms.intersection(room_types):
+        return "not_applicable"
+    return "applicable"
+
+
+def _required_opening_applies(context: TaskContext, room_ids: set[str], room_types: set[str]) -> bool:
+    rooms = {room.id: room.type.value for room in context.requirements.rooms}
+    for _role, room_id in context.requirements.required_openings:
+        if room_ids and room_id not in room_ids:
+            continue
+        if room_types and rooms.get(room_id) not in room_types:
+            continue
+        return True
+    return False
 
 
 def _invalid(capability: str, context: TaskContext, field: str, message: str) -> Response[dict]:

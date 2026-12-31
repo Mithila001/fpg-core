@@ -6,12 +6,140 @@ from dataclasses import dataclass
 from enum import StrEnum
 from math import isfinite
 from types import MappingProxyType
-from typing import Any, Generic, TypeVar
+from typing import Any, Generic, TypeVar, TypedDict
 from decimal import Decimal
 
 
 SCHEMA_VERSION = 1
 T = TypeVar("T")
+
+
+class TaskContextData(TypedDict, total=False):
+    site: dict[str, Any]
+    required_rooms: list[dict[str, Any]]
+    auxiliary_rooms: dict[str, Any]
+    mandatory_requirements: list[dict[str, Any]]
+    not_applicable_mandatory_rule_ids: list[str]
+    required_openings: list[dict[str, Any]]
+    resolved_mandatory_constraints: dict[str, Any]
+    quality_preferences: list[dict[str, Any]]
+    disabled_quality_preferences: list[str]
+    capability_catalogue: str
+    candidate_format: str
+    distinction: str
+
+
+class RuleListData(TypedDict):
+    rules: list[dict[str, Any]]
+
+
+class CandidateFormatData(TypedDict, total=False):
+    schema_version: int
+    units: dict[str, Any]
+    coordinates: dict[str, Any]
+    candidate: dict[str, Any]
+    room: dict[str, Any]
+    opening: dict[str, Any]
+    fields: dict[str, Any]
+    limits: dict[str, Any]
+    conventions: list[str]
+    examples: dict[str, Any]
+    validation: dict[str, Any]
+    parser_contract: dict[str, Any]
+
+
+class AreaBudgetData(TypedDict, total=False):
+    units: dict[str, str]
+    scope: str
+    buildable_area: Decimal
+    configured_max_occupied_area: Decimal
+    effective_max_occupied_area: Decimal
+    aggregate_minimum_room_area: Decimal
+    aggregate_maximum_room_area: Decimal
+    by_room_type: list[dict[str, Any]]
+    minimum_demand_share_of_available_capacity: Decimal | None
+    remaining_capacity_after_minimum_demand: Decimal
+    necessary_area_condition: str
+    geometric_feasibility: str
+    assumptions: list[str]
+    intermediate_area_targets: list[dict[str, Decimal]]
+
+
+class RoomDimensionsData(TypedDict, total=False):
+    room_id: str
+    room_type: str
+    size_category: str
+    units: dict[str, str]
+    trusted_area_range: dict[str, Decimal]
+    applicable_dimension_requirements: dict[str, Any]
+    valid_rectangular_combinations: list[dict[str, Decimal]]
+    target_area_semantics: str
+    target_area_differences: list[dict[str, Decimal]]
+    optional_quality_preference: dict[str, Any]
+    general_requirements: str
+    limitations: list[str]
+    search_result: str
+
+
+class OpeningRequirementsData(TypedDict):
+    requirements: list[dict[str, Any]]
+
+
+class PartialCandidateData(TypedDict, total=False):
+    candidate_fingerprint: str
+    submitted_room_ids: list[str]
+    selected_room_ids: list[str]
+    measurements: list[dict[str, Any]]
+    relationships: dict[str, Any]
+    limitations: list[str]
+
+
+class OpeningOpportunitiesData(TypedDict, total=False):
+    opportunities: list[dict[str, Any]]
+    excluded_pairs: list[dict[str, Any]]
+    truncated: bool
+    assurance: str
+
+
+class ConnectivityData(TypedDict, total=False):
+    adjacency: list[dict[str, Any]]
+    opening_connections: list[dict[str, Any]]
+    privacy_rule_status: str
+    privacy_findings: list[dict[str, Any]]
+    opening_rule_findings: list[dict[str, Any]]
+    reachable_from_main_entrance: list[str]
+    unreachable_established: list[str]
+    no_route_in_submitted_openings: list[str]
+    undetermined_destinations: list[str]
+    missing_required_room_ids: list[str]
+    destination_status: dict[str, str]
+    functional_accessibility: list[dict[str, Any]]
+    route_evidence: list[dict[str, Any]]
+    hallways: dict[str, Any]
+    assurance: str
+
+
+class EvaluationFeedbackData(TypedDict, total=False):
+    evaluation_id: str
+    input_status: str
+    execution_status: str
+    validity: str
+    quality: dict[str, Any]
+    provenance: dict[str, Any]
+    mandatory: dict[str, Any]
+    quality_deficiencies: list[dict[str, Any]]
+    quality_deficiencies_omitted: int
+    details_reference: dict[str, str]
+    limitations: list[str]
+
+
+class EvaluationDetailsData(TypedDict, total=False):
+    evaluation_id: str
+    reference_status: str
+    evidence_available: bool
+    unknown_selectors: list[str]
+    rules: list[dict[str, Any]]
+    provenance: dict[str, Any]
 
 
 class OperationStatus(StrEnum):

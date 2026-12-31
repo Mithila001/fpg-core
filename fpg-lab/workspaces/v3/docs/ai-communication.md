@@ -79,8 +79,9 @@ operation status describes execution, while `data.validity` is the canonical
 evaluator result.
 
 Public payloads use project units (10 units per metre; areas in square project
-units), coordinates increasing rightward in X and from front toward back in Y,
-and the 0.01 project-unit coordinate grid where coordinates are accepted.
+units). X and Y are fixed coordinate axes. The trusted cardinal front
+orientation identifies the front side without rotating those axes. Accepted
+coordinates use the 0.01 project-unit grid.
 Unavailable measurements are represented as absent or unavailable, never as
 zero. Serialization rejects non-finite numbers and unsupported Python objects.
 Data is returned as deliberately limited dictionaries and lists, not evaluator
@@ -115,14 +116,20 @@ The current capability modules expose these operations:
 | `get_opening_requirements` | Resolved opening requirements and applicable trusted exceptions. |
 | `get_candidate_format(context, *, detail="compact")` | Accepted candidate JSON fields, types, limits and structural examples. Supports `compact` and `detailed`. |
 | `analyze_partial_candidate(context, candidate_document, *, room_ids=None, room_pairs=None, topics=None, include_remaining_space=False)` | Candidate-dependent measurements and relationships without complete-plan evaluation. |
-| `get_opening_opportunities(context, candidate_json, *, role, kind=None, room_ids=(), room_pairs=(), width=None, max_segments=128)` | Bounded wall intervals and checked local opening restrictions. |
-| `get_connectivity(context, candidate_json)` | Adjacency, opening matching, navigable connections, reachability and hallway evidence. |
+| `get_opening_opportunities(context, candidate_document, *, role, kind=None, room_ids=(), room_pairs=(), width=None, max_segments=128)` | Bounded wall intervals and checked local opening restrictions. |
+| `get_connectivity(context, candidate_document)` | Adjacency, opening matching, navigable connections, reachability and hallway evidence. |
 | `evaluate_candidate(context, candidate_document)` | Canonical complete-candidate evaluation and compact AI feedback. |
 | `get_evaluation_details(context, evaluation_id, *, rule_ids=(), finding_refs=(), room_ids=(), opening_ids=(), domains=(), classification=None)` | Focused evidence from a retained result without re-evaluation. |
 
-Only implemented operations belong in an adapter's advertised tool list. The
-catalogue is ordinary package data; it does not imply that the package itself
-speaks MCP.
+Candidate documents use `candidate_document` consistently. Selector inputs accept
+JSON arrays and Python tuples. Unknown keyword arguments and malformed selectors
+return `invalid_input` with the `invalid_input` error code. Unexpected execution
+or serialization failures return `internal_error` and are logged for trusted
+developers; exception details are not exposed to consumers. The catalogue's
+`input_fields`, `output_fields`, and `resource_limits` describe accepted JSON
+types, requiredness, defaults, selectors, and bounded resources. Only implemented
+operations belong in an adapter's advertised tool list; the catalogue does not
+imply that the package itself speaks MCP.
 
 ## Candidate input format
 
@@ -198,14 +205,27 @@ Room results include actual polygon area and perimeter, bounding-box dimensions,
 containment in the trusted buildable boundary, requested area range comparisons,
 and a usable-region witness only where the existing bounded rectangle search
 can establish one. Bounding dimensions are not usable dimensions for irregular
-rooms. `room_ids` filters room measurements. `room_pairs` filters overlap and
-shared-wall relationship checks. `topics` can select `room_measurements`,
+rooms. The response records a stable candidate fingerprint and distinguishes
+the complete submitted room inventory from selected rooms. `room_ids` filters
+reported measurements, while overlap and adjacency checks still include all
+submitted rooms so selected rooms can report conflicts with unselected
+neighbors. `room_pairs` selects relationship checks. The response includes
+geometric distances, relative positions, dimensional deficits, and available
+witnesses; these distances are not walking distances. `topics` can select
+`room_measurements`,
 `relationships`, `exterior_exposure`, and `remaining_space`; when omitted, the
 first three are included. Shared-wall contact is geometric adjacency,
 not an opening or an accessible route. Exterior wall spans are provisional
 because a later room can make a currently exposed segment an interior wall.
 When a trusted exposure minimum applies, the result includes the current
-provisional length and shortage against that threshold.
+provisional length and shortage against that threshold. Supported room shapes
+are rectilinear polygons. Invalid, nonrectilinear, out-of-boundary, overlapping,
+or ownership-ambiguous geometry is identified; affected measurements are marked
+unverified while unaffected rooms remain available in a partial response.
+Ordinary-room usable width, garage vehicle regions in either orientation,
+veranda usable regions, and hallway clearance are reported with bounded-search
+and numerical-uncertainty status. Mandatory dimensional checks are distinguished
+from quality preferences.
 
 Set `include_remaining_space=True` to receive actual unoccupied polygon
 components and their area, perimeter, bounds, and coordinates. Holes are
@@ -224,14 +244,17 @@ end-clearance setting, and assurance. Privacy or attached-bathroom rejections
 appear in `excluded_pairs` with a concise reason. Output is capped by
 `max_segments` (1–256).
 
-The capability removes submitted openings with matching owners from the
-available interval and applies trusted role/kind, privacy and attached-bathroom
-restrictions. `geometric_only` means an interval has not met local width and
+The capability removes geometric conflicts from every submitted opening,
+regardless of owner declarations, and applies trusted role/kind, privacy and
+attached-bathroom restrictions. Requested widths and suggested endpoints use
+the 0.01 project-unit grid. Without a requested width, a geometric capacity
+range is returned when resolvable. `geometric_only` means an interval has not met local width and
 end-clearance checks; `locally_suitable` means those checked local conditions
 fit. Neither label means the opening has been fully evaluated. Window spacing
-is explicitly unestablished, and the existing OP-03 evaluator uses half the
+is explicitly unestablished without sufficient evidence, and the existing OP-03 evaluator uses half the
 remaining length of an individual matching segment rather than asymmetric end
-distances or merged collinear runs. A locally suitable interval does not prove
+distances or merged collinear runs. Output states whether `max_segments`
+truncated additional opportunities. A locally suitable interval does not prove
 privacy-compliant routing, hallway clearance, or overall validity. Exterior
 intervals are provisional.
 
@@ -240,12 +263,17 @@ wall matching, and clearance-validated navigation separate. Its opening status
 is `unmatched`, `matched_not_navigable`, or `validated_navigable`. Only the
 last status is exposed as a pedestrian connection. Reachability uses the
 existing clearance-aware V3 routing graph; it does not introduce another
-pathfinder. When submitted inventory is incomplete or no usable entrance is
-established, unvisited rooms are undetermined rather than permanently
-unreachable, and required destination IDs absent from the candidate are also
-listed as undetermined. Hallway states retain the evaluator's `pass`, `fail`, and
-`undetermined` distinctions. Opening results include the checked OP-01 through
-OP-05 findings, including privacy restrictions; openings with those local
+pathfinder. Results distinguish routes established in the submitted arrangement,
+rooms with no route through currently submitted openings, and destinations
+undetermined because inventory or computational evidence is incomplete. The
+candidate format has no completion marker, so room inventory completeness alone
+does not establish permanent unreachability. Unrestricted geometric pedestrian
+reachability is distinct from functional privacy-aware accessibility findings;
+the latter and route evidence reuse evaluator circulation calculations.
+Hallway states retain the evaluator's `pass`, `fail`, and `undetermined`
+distinctions, and clearance assurance is qualified when evidence is incomplete.
+Opening results include the checked OP-01 through OP-06 findings, including
+privacy restrictions; openings with those local
 violations are removed from the communication projection's verified route
 graph. Existing route limitations remain in force.
 
@@ -264,15 +292,20 @@ When the official score is unavailable, exposed quality deficiencies carry
 `diagnostic_only: true` and the quality projection repeats that status.
 Quality rules that are blocked, undetermined, or errored appear under
 `quality.unavailable_rules` with their status and reason.
-Only measured rules are considered. A rule is included when its raw score is
-below 70 or its effective weighted quality loss is at least 0.01. The stable
-sort order is descending weighted loss, descending score deficit, domain, then
-rule ID; this threshold identifies feedback and does not alter evaluator scores.
+Only measured rules with positive effective scoring weight and fractional
+weighted loss of at least 0.01 appear in the default list, capped at eight.
+`effective_weight` is the normalized scoring weight, `fractional_weighted_loss`
+is `weight * (100 - raw_score) / 100`, and `quality_points_lost` is that loss
+scaled to the 0-100 score. The stable sort order is descending fractional loss,
+descending score deficit, domain, then rule ID. Remaining scoring deficiencies
+and optional diagnostics can be requested from `get_evaluation_details`.
 
 Every accepted result is retained as an immutable snapshot in a process-local
 least-recently-used store of 128 entries. Evidence retrieval refreshes the
-snapshot's retention position. The evaluation ID is stable for the
-same context and canonical candidate provenance. Retrieval returns
+snapshot's retention position. The evaluation ID is stable for the same context
+and canonical candidate provenance when the canonical result is identical. A
+different result under the same provenance receives a distinct execution suffix,
+so an earlier snapshot is never silently replaced. Retrieval returns
 `reference_status` values `unknown_evaluation`, `evaluation_expired`, or
 `context_mismatch` when evidence cannot be used. The store is not persistent; a
 process restart releases all results. There is no per-result release operation;
@@ -285,8 +318,14 @@ IDs, finding references, room IDs, opening IDs, domains, or `mandatory` /
 weight and contribution when the evaluator produced them. Finding references have the stable form
 `rule_id/code/comma-separated-subject-ids/index` and are returned alongside
 findings in the evaluation projection. If a filter matches no evidence,
-`evidence_available` is false with a limitation. This call never re-evaluates
-the design or synthesizes evidence that was not produced originally.
+`reference_status` distinguishes `unknown_selector`, `no_matching_evidence`,
+`evidence_not_generated`, `unavailable_due_to_computational_limit`, and
+`evidence_available`. Unknown rule, finding, room, opening, and domain selectors
+are listed under `unknown_selectors`. Room and opening
+filters inspect nested route records, relationship samples and geometric
+witnesses while retaining only matching structured records. A finding-only
+query omits unrelated rule measurements. This call never re-evaluates the
+design or synthesizes evidence that was not produced originally.
 
 ## Direct Python workflow
 

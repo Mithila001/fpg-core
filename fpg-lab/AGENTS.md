@@ -15,3 +15,7 @@ and the [development guide](docs/DEVELOPMENT.md). Use the
 - Follow [UI standards](docs/UI_STANDARDS.md). Use the workspace-compatible
   floor-plan canvas for plan geometry and keep experiment UI optional.
 - Use focused checks and an isolated data root for generated test results.
+
+## CodeGraph
+
+Prefer CodeGraph MCP for structural exploration, dependency tracing, and impact analysis. Verify details through targeted file reads. The index covers `fpg-lab/`, not the parent Core. Avoid unnecessary reindexing.
