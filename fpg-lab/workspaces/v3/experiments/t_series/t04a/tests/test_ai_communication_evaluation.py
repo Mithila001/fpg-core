@@ -75,3 +75,34 @@ def test_invalid_candidate_preserves_canonical_failures_and_score_availability()
     assert response.data["quality"]["diagnostic_only"] is True
     assert any(item["rule_id"] == "GE-02" for item in response.data["mandatory"]["violations"])
 
+
+def test_colliding_results_are_retained_and_focused_evidence_is_safe(monkeypatch):
+    import infrastructure.ai_communication.evaluation as module
+    from infrastructure.ai_communication import get_evaluation_details as public_details
+
+    context = _context()
+    document = (ROOT / "fixtures/invalid_outside_boundary.candidate.json").read_text(encoding="utf-8")
+    first = evaluate_candidate(context, document)
+    original = module.evaluate
+    monkeypatch.setattr(module, "evaluate", lambda *args, **kwargs: replace(original(*args, **kwargs), validity="undetermined"))
+    second = evaluate_candidate(context, document)
+    assert first.data["evaluation_id"] != second.data["evaluation_id"]
+    assert module._SNAPSHOTS[first.data["evaluation_id"]].result.validity == first.data["validity"]
+    assert module._SNAPSHOTS[second.data["evaluation_id"]].result.validity == "undetermined"
+    full = public_details(context, first.data["evaluation_id"])
+    finding = next(f for rule in full.data["rules"] for f in rule["findings"] if f["subjects"])
+    room = next(room.id for room in module._SNAPSHOTS[first.data["evaluation_id"]].candidate.rooms if room.id in finding["subjects"])
+    focused = public_details(context, first.data["evaluation_id"], finding_refs=[finding["finding_ref"]], room_ids=[room])
+    assert focused.status.value == "ok"
+    assert all(rule["measurements"] is None and all(f["finding_ref"] == finding["finding_ref"] for f in rule["findings"]) for rule in focused.data["rules"])
+    for candidate_room in module._SNAPSHOTS[first.data["evaluation_id"]].candidate.rooms:
+        assert public_details(context, first.data["evaluation_id"], room_ids=[candidate_room.id]).status.value == "ok"
+    valid_document = (ROOT / "fixtures/valid_no_hallway.candidate.json").read_text(encoding="utf-8")
+    valid_id = evaluate_candidate(context, valid_document).data["evaluation_id"]
+    full_shape = public_details(context, valid_id, rule_ids=["SH-01"]).data["rules"][0]["measurements"]["rooms"]
+    selected = full_shape[0]["room_id"]
+    shape = public_details(context, valid_id, rule_ids=["SH-01"], room_ids=[selected])
+    assert shape.data["rules"][0]["measurements"]["rooms"] == [full_shape[0]]
+    assert module._filter_evidence({"rooms": [{"room_id": "a", "score": 1}, {"room_id": "b", "score": 2}]}, {"a"}) == {"rooms": [{"room_id": "a", "score": 1}]}
+    assert module._filter_evidence({"routes": [{"source": "a", "target": "b", "opening_ids": ["door"]}]}, {"a"}) is not None
+

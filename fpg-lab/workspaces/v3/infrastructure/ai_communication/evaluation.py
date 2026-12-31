@@ -196,8 +196,7 @@ def evaluate_candidate(context: TaskContext, candidate_document: str) -> Respons
             snapshot = EvaluationSnapshot(eval_id, context.id, result, candidate)
         elif existing is not None:
             snapshot = existing
-        else:
-            _SNAPSHOTS[eval_id] = snapshot
+        _SNAPSHOTS[eval_id] = snapshot
         _SNAPSHOTS.move_to_end(eval_id)
         _EXPIRED.discard(eval_id)
         while len(_SNAPSHOTS) > _MAX_SNAPSHOTS:
@@ -272,15 +271,16 @@ def get_evaluation_details(
                  (not finding_refs or item["finding_ref"] in finding_refs) and
                  (not room_ids or any(subject in room_ids for subject in item["subjects"])) and
                  (not opening_ids or any(subject in opening_ids for subject in item["subjects"]))]
+        if finding_refs and not found:
+            continue
         measurements = rule["measurements"]
-        if room_ids or opening_ids:
+        if finding_refs:
+            matched.append({**rule, "measurements": None, "findings": found})
+        elif room_ids or opening_ids:
             wanted = set(room_ids) | set(opening_ids)
             selected_measurements = _filter_evidence(measurements, wanted)
             if selected_measurements is not None or found:
                 matched.append({**rule, "measurements": selected_measurements, "findings": found})
-        elif finding_refs:
-            if found:
-                matched.append({**rule, "measurements": None, "findings": found})
         else:
             matched.append(rule)
     evidence_available = any(rule["measurements"] is not None or rule["findings"] or rule["reason"] for rule in matched)
@@ -331,10 +331,13 @@ def _filter_evidence(value: Any, wanted: set[str]) -> Any:
             filtered = _filter_evidence(item, wanted)
             if filtered is not None:
                 nested[key] = filtered
-        if any(value.get(key) in wanted for key in ("room_id", "opening_id", "source_id", "destination_id")):
+        if any(isinstance(value.get(key), str) and value[key] in wanted for key in
+               ("room_id", "opening_id", "source_id", "destination_id", "source", "target",
+                "garage_id", "best_related_room_id", "hallway_id")):
             return _value(value)
-        if any(isinstance(value.get(key), (list, tuple, set)) and wanted.intersection(value[key])
-               for key in ("room_ids", "opening_ids", "subjects", "rooms", "pair")):
+        if any(isinstance(value.get(key), (list, tuple, set))
+               and any(isinstance(item, str) and item in wanted for item in value[key])
+               for key in ("room_ids", "opening_ids", "subjects", "rooms", "pair", "traversed_rooms")):
             return _value(value)
         return {**direct, **nested} or None
     if isinstance(value, (list, tuple)):

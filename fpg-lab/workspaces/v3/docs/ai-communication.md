@@ -238,6 +238,12 @@ relationships and selectors are bounded to 256 values.
 `get_opening_opportunities` requires a trusted `role`; `kind` defaults to
 window for `daylight` and door otherwise. Exterior roles use `room_ids` (all
 submitted rooms when omitted); `connection` uses `room_pairs`. An optional
+policy-enabled living-room/veranda daylight interface also uses `room_pairs`;
+ordinary exterior daylight queries remain available via `room_ids`. Existing
+main entrances prevent further main-entrance opportunities. Unsupported or
+overlapping room geometry prevents wall analysis, and shared spans with a
+third boundary owner are excluded.
+An optional
 `width` asks for a feasible center interval for that width. Results identify
 wall segments, geometric capacity, trusted minimum and maximum width,
 end-clearance setting, and assurance. Privacy or attached-bathroom rejections

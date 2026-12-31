@@ -102,7 +102,10 @@ def _valid_shapes(candidate):
     valid = {}
     invalid = []
     for room_id, shape in shapes.items():
-        if shape.is_valid and shape.area > 0:
+        coords = list(shape.exterior.coords)
+        if (shape.is_valid and shape.area > 0 and not shape.interiors
+                and all(abs(a[0] - b[0]) <= 1e-9 or abs(a[1] - b[1]) <= 1e-9
+                        for a, b in zip(coords, coords[1:]))):
             valid[room_id] = shape
         else:
             invalid.append(room_id)
@@ -159,7 +162,7 @@ def get_opening_opportunities(
         return Response(capability, context.id, OperationStatus.PARTIAL,
                         data={"opportunities": [], "assurance": "unavailable", "invalid_room_ids": invalid},
                         limitations=("Invalid room geometry prevents reliable wall analysis.",))
-    daylight_interface = (role_value == OpeningRole.DAYLIGHT and kind_value == OpeningKind.WINDOW
+    daylight_interface = (bool(room_pairs) and role_value == OpeningRole.DAYLIGHT and kind_value == OpeningKind.WINDOW
                           and context.policy.data["openings"]["daylight"].get("allow_living_veranda_interface", False))
     exterior = role_value != OpeningRole.CONNECTION and not daylight_interface
     if exterior and (room_pairs or role_value not in {OpeningRole.DAYLIGHT, OpeningRole.MAIN_ENTRANCE,
@@ -182,6 +185,11 @@ def get_opening_opportunities(
     if any(owner not in by_id for pair in pairs for owner in pair):
         return Response(capability, context.id, OperationStatus.INVALID_INPUT,
                         error=CommunicationError("invalid_input", "A selected room ID is absent from the submitted candidate.", ("room_ids", "room_pairs")))
+    if any(shapes[left].intersection(shapes[right]).area > 0
+           for index, left in enumerate(shapes) for right in tuple(shapes)[index + 1:]):
+        return Response(capability, context.id, OperationStatus.PARTIAL,
+                        data={"opportunities": [], "assurance": "unavailable"},
+                        limitations=("Overlapping room geometry makes wall ownership ambiguous.",))
     if role_value == OpeningRole.CONNECTION and kind_value == OpeningKind.WINDOW:
         return Response(capability, context.id, OperationStatus.INVALID_INPUT,
                         error=CommunicationError("invalid_input", "A window cannot be requested as a room connection.", ("kind",)))
@@ -208,6 +216,12 @@ def get_opening_opportunities(
     limitations = ["Intervals are provisional because added rooms may convert exterior walls into shared walls."] if exterior else []
     trusted_room_requirements = {item.id: item for item in context.requirements.rooms}
     for owners in pairs:
+        if role_value == OpeningRole.MAIN_ENTRANCE and any(item.role == OpeningRole.MAIN_ENTRANCE for item in candidate.openings):
+            excluded.append({"rooms": list(owners), "reason": "a main entrance already exists"})
+            continue
+        if daylight_interface and {by_id[item].type.value for item in owners} != {"living_room", "veranda"}:
+            excluded.append({"rooms": list(owners), "reason": "daylight interface requires a living room and veranda"})
+            continue
         if len(owners) == 2:
             ensuite = next((by_id[item] for item in owners if by_id[item].type.value == "attached_bathroom"), None)
             if ensuite is not None:
@@ -227,6 +241,9 @@ def get_opening_opportunities(
         else:
             owner = owners[0]
             wall = _external_spans(owner, shapes)
+        if len(owners) == 2:
+            wall = wall.difference(unary_union([shape.boundary for room_id, shape in shapes.items()
+                                                if room_id not in owners]))
         existing = []
         for item in candidate.openings:
             line = _line(item.segment)

@@ -1,10 +1,12 @@
 import json
+from dataclasses import replace
 from pathlib import Path
 
 from infrastructure.ai_communication.assistance import get_connectivity, get_opening_opportunities
 from infrastructure.ai_communication.context import create_task_context
 from infrastructure.evaluation.contracts import parse_requirements_toml
 from infrastructure.evaluation.policy import load_policy_file
+from infrastructure.evaluation.domain import freeze, thaw
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -145,3 +147,27 @@ def test_opening_opportunities_accept_json_lists_and_reject_off_grid_width():
 def test_connectivity_uses_candidate_document_parameter_name():
     result = get_connectivity(_context(), candidate_document=_candidate())
     assert result.status.value in {"ok", "partial"}
+
+
+def test_daylight_selectors_and_opening_restrictions():
+    context = _context()
+    policy = thaw(context.policy.data)
+    policy["openings"]["daylight"]["allow_living_veranda_interface"] = True
+    context = replace(context, policy=replace(context.policy, data=freeze(policy)))
+    document = json.loads(_candidate())
+    document["rooms"][1]["type"] = "veranda"
+    exterior = get_opening_opportunities(context, json.dumps(document), role="daylight", room_ids=["living"])
+    interior = get_opening_opportunities(context, json.dumps(document), role="daylight", room_pairs=[["living", "hall"]])
+    assert exterior.data["opportunities"] and all(len(item["rooms"]) == 1 for item in exterior.data["opportunities"])
+    assert interior.data["opportunities"] and all(len(item["rooms"]) == 2 for item in interior.data["opportunities"])
+    document["rooms"][1]["type"] = "hallway"
+    assert not get_opening_opportunities(context, json.dumps(document), role="daylight", room_pairs=[["living", "hall"]]).data["opportunities"]
+    document["openings"] = [{"id": "main", "kind": "door", "role": "main_entrance", "segment": [[0, 8], [0, 24]], "rooms": ["living"]}]
+    assert not get_opening_opportunities(context, json.dumps(document), role="main_entrance", room_ids=["living"]).data["opportunities"]
+    document["rooms"][1]["polygon"] = [[30, 0], [60, 0], [60, 30], [30, 30]]
+    assert not get_opening_opportunities(context, json.dumps(document), role="daylight", room_ids=["living"]).data["opportunities"]
+    document["rooms"][1]["polygon"] = [[40, 0], [60, 0], [60, 30], [45, 30]]
+    assert not get_opening_opportunities(context, json.dumps(document), role="daylight", room_ids=["living"]).data["opportunities"]
+    document["rooms"][1]["polygon"] = [[40, 0], [60, 0], [60, 30], [40, 30]]
+    document["rooms"].append({"id": "duplicate", "type": "hallway", "polygon": [[40, 0], [60, 0], [60, 30], [40, 30]]})
+    assert not get_opening_opportunities(context, json.dumps(document), role="connection", room_pairs=[["living", "hall"]]).data["opportunities"]
