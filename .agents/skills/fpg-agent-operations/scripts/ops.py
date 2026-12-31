@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 
 ROOT = Path(__file__).resolve().parents[4]
 
@@ -56,7 +57,16 @@ def main():
         return 0
     if args.action == "test":
         command = ["-m", "fpg_lab", "workspace", args.scope, "test"] if args.scope in ("v1", "v2", "v3") else ["-m", "pytest"]
-        return run([python, *command, *args.arguments], cwd)
+        options = list(args.arguments)
+        if not any(x in ("cacheprovider", "no:cacheprovider", "-pcacheprovider", "-pno:cacheprovider") for x in options):
+            options.extend(["-p", "no:cacheprovider"])
+        if any(x == "--basetemp" or x.startswith("--basetemp=") for x in options):
+            return run([python, *command, *options], cwd)
+        temp_root = cwd / ".test-tmp"
+        temp_root.mkdir(exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix="ops-", dir=temp_root) as directory:
+            basetemp = (Path(directory) / "pytest").relative_to(cwd)
+            return run([python, *command, *options, "--basetemp", basetemp], cwd)
     if args.action == "verify":
         if args.scope == "core":
             parser.error("Use core docs or core test; verify is a Lab action.")
