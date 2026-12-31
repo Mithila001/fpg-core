@@ -18,13 +18,13 @@ from .__main__ import ROOT
 
 
 async def monitor_view() -> None:
-    await ui.context.client.connected()
-    ui.dark_mode().enable()
     shell("T-04-A · AI Experiments", back_link="/experiments/t04a")
+    ui.dark_mode().enable()
+    overview = ui.label("Loading AI experiment history…").classes("text-sm")
+    await ui.context.client.connected()
     root = PathFromEnv()
     history = ExperimentHistory(root)
     selector = ui.select([], value=None, label="Experiment").classes("w-full")
-    overview = ui.label().classes("text-sm")
     row = ui.row().classes("w-full items-start gap-3 flex-wrap")
     selected = {"sequence": None, "follow": True, "signature": None, "shown": None, "chart": None}
 
