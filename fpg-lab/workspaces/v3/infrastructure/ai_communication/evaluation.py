@@ -207,6 +207,20 @@ def evaluate_candidate(context: TaskContext, candidate_document: str) -> Respons
     return Response(capability, context.id, OperationStatus.OK, _project(result, eval_id))
 
 
+def detailed_evaluation_record(context: TaskContext, evaluation_id: str) -> dict[str, Any] | None:
+    """Return the original immutable evaluator result for trusted local persistence."""
+    with _LOCK:
+        snapshot = _SNAPSHOTS.get(evaluation_id)
+    if snapshot is None or snapshot.context_id != context.id:
+        return None
+    return {
+        "evaluation_id": snapshot.evaluation_id,
+        "context_id": snapshot.context_id,
+        "candidate_fingerprint": snapshot.result.provenance.candidate_fingerprint,
+        "result": _value(snapshot.result),
+    }
+
+
 def get_evaluation_details(
     context: TaskContext,
     evaluation_id: str,

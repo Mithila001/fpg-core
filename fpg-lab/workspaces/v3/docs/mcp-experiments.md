@@ -22,8 +22,10 @@ this repository change.
 
 ## Launch and host configuration
 
-Run from `fpg-lab/workspaces/v3` so Python can import the workspace's
-`infrastructure` package:
+The MCP host normally launches this stdio command from its server configuration.
+Do not start a separate server process for Codex to connect to. For one-off
+command-line validation, run from `fpg-lab/workspaces/v3` so Python can import
+the workspace's `infrastructure` package:
 
 ```powershell
 python -m infrastructure.mcp_server --experiment-id living-plan-2026-01
@@ -99,6 +101,30 @@ For protocol discovery, install the optional extra first, configure the stdio
 entry, restart Codex, then confirm `/mcp` lists the server and the tools above.
 This repository has not verified a user's external Codex configuration.
 
+MCP exposes these capabilities to the connected agent; it is not an operating
+system permission boundary. A coding agent may still use filesystem access that
+was independently granted by its host.
+
+## Open the Lab experiment monitor
+
+In a second PowerShell window, start the existing Lab UI from the repository's
+`fpg-lab` directory:
+
+```powershell
+cd 'F:\OnGoinProject\House Plane Generator Projects\fpg-core\fpg-lab'
+.\.venv\Scripts\python.exe -m fpg_lab
+```
+
+Open the printed Lab URL, open the V3 T-04-A experiment, then choose **AI
+Experiments**. The direct route is
+`http://127.0.0.1:8080/experiments/t04a/ai-experiments` with the default Lab
+port. The monitor reads the same `--recording-root` used by the MCP server.
+For a custom root, set `FPG_V3_MCP_RECORDING_ROOT` for the Lab process to that
+same directory. It polls persistent records once per second while an experiment
+is active. A hard server termination can leave status as active; the monitor
+reports the last recorded state and does not infer interruption from elapsed
+time or a quiet activity log.
+
 ## Reusable design-agent initialization prompt
 
 > Design a residential floor plan that satisfies the active trusted task and
@@ -115,6 +141,36 @@ This repository has not verified a user's external Codex configuration.
 > inspect or modify evaluator code, trusted requirements, policy files or
 > experiment records, and do not manage snapshots or logs yourself.
 
+## User acceptance sequence
+
+1. In the Codex MCP entry, choose a new `--experiment-id` and the trusted
+   `--requirements` and `--policy` paths. Keep those values fixed for this run.
+2. Install the optional MCP extra into the existing Lab environment using the
+   command above, then restart Codex so its configured stdio host launches the
+   server.
+3. Start Lab with `python -m fpg_lab` from `fpg-lab/`, open T-04-A, and choose
+   **AI Experiments**. Select the new ID; it appears when the MCP host creates
+   its record.
+4. Start the external design-agent session in Codex and provide it the reusable
+   initialization prompt above. The MCP host starts the server as needed; do
+   not launch a second server by hand.
+5. Observe submissions, pending/completed outcomes, official quality progress,
+   and best-candidate changes in the Lab monitor. The monitor reads disk records
+   and does not issue MCP calls or reevaluate plans.
+6. After the agent finishes, inspect
+   `fpg-lab/data/v3/mcp-experiments/<experiment-id>/experiment.json`. The
+   `best_candidate.candidate_fingerprint` selects the geometry from
+   `candidate_geometry`; `best_candidate` is empty when no scored valid result
+   exists. Use the Lab history to inspect every evaluation and its evidence.
+
+For a PowerShell view of the best reference and saved geometry:
+
+```powershell
+$record = Get-Content 'data/v3/mcp-experiments/<experiment-id>/experiment.json' -Raw | ConvertFrom-Json
+$record.best_candidate
+$record.candidate_geometry.($record.best_candidate.candidate_fingerprint)
+```
+
 ## Experiment records
 
 The default output is
@@ -123,22 +179,38 @@ generated `data/` tree. Each experiment has:
 
 - `experiment.json`: atomically replaced current record, including schema
   version, experiment ID, creation time, trusted configuration provenance,
-  execution configuration, current status, elapsed time, ordered evaluations,
+  an immutable resolved requirements and policy snapshot for trusted local
+  inspection, execution configuration, current status, elapsed time, ordered evaluations,
   candidate geometry, best-candidate reference, target-achieved flag,
-  valid-candidate count and valid-score availability count.
-- `activity.jsonl`: append-only structured activity events with UTC timestamp,
+  valid-candidate count and valid-score availability count. Activity is kept
+  only in JSONL and is not duplicated in the rewritten current record.
+- `activity.jsonl`: structured activity events with UTC timestamp,
   elapsed time, event name, operation status, and available capability/duration
-  details. Ordinary assistance request and response bodies are not logged.
+  details. It is compacted to recent events after exceeding 1 MB, retaining at
+  most 1,000 lines. Ordinary assistance request and response bodies are not logged.
+- `evaluation_evidence/<evaluation-id>.json`: the original detailed result
+  produced by the evaluator, atomically written and referenced by its evaluation
+  entry. It is separate from compact AI feedback and is never reconstructed by
+  reevaluating a candidate.
 
 Each admitted `evaluate_candidate` submission gets an evaluation sequence, even
 when malformed. Parseable geometry is stored by candidate fingerprint in
 `candidate_geometry`; repeated identical geometry points to the same geometry
-entry while each evaluation remains a separate ordered record. Entries retain
-the submission time, elapsed time, outcome, evaluator response, evaluation ID,
+entry while each evaluation remains a separate ordered record. Canonical
+candidate fingerprints use the evaluator's room/opening ordering; a submitted
+document fingerprint is separately recorded when it differs. Entries retain
+submission and completion timestamps, elapsed time, outcome, evaluator response, evaluation ID,
 validity, official score availability and evaluation provenance. Malformed
 submissions retain an error entry without fabricated geometry. Assistance and
 evaluation-detail calls do not add candidate history. Writes happen during the
 run, so earlier records remain available after interruption or process failure.
+
+The Lab uses a read-only JSON/JSONL reader that does not import the MCP SDK. It
+shows experiment selection, evaluation replay, the trusted boundary and front
+orientation from that run's saved requirements, recorded feedback and detailed
+evidence, official score progression and recent activity. Older Phase 1 records
+remain readable; when a trusted requirements snapshot is missing, the monitor
+labels that limitation instead of loading current requirements.
 
 The `best_candidate` field references the highest official score among valid
 candidates with available scores. Equal scores keep the earlier evaluation
@@ -146,11 +218,19 @@ sequence. Invalid and undetermined candidates cannot become best. Valid
 candidates without a score are counted separately; no score is invented. A
 zero valid-candidate count means no valid candidate was achieved; a positive
 count with no best score reports valid candidates whose official scores were
-unavailable. The record's `status` can be `active`, `completed`, `budget_exhausted`, `interrupted`
-or `failed`. A graceful shutdown records interruption; a hard process termination
-can leave the last persisted status as `active`, but does not remove prior
-candidate records. Phase 2 can read these JSON files without importing the MCP
-SDK.
+unavailable. The record's `status` can be `active`, `completed`, `budget_exhausted`,
+`interrupted` or `failed`. Budget exhaustion is terminal and retains its reason
+even when the agent later acknowledges completion. The final elapsed duration is
+frozen. A time budget blocks admission of subsequent operations; it does not
+cancel an evaluation already running or stop the external agent. A graceful
+shutdown records interruption; a hard process termination can leave the last
+persisted status as `active`, but does not remove prior candidate records.
+
+The architectural AI capabilities return the shared communication response
+contract. Experiment-management capabilities use the same schema version,
+capability identity, trusted context identity, operation status and structured
+data envelope; their compact `data` contains lifecycle status rather than an
+architectural evaluation result. The Lab reader remains independent of MCP.
 
 ## Troubleshooting
 

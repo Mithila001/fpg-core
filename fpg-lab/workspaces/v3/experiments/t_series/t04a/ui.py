@@ -132,6 +132,7 @@ async def input_view() -> None:
     state = _state()
     with ui.row().classes("w-full items-center justify-between mb-2"):
         ui.label("Floor Plan Input").classes("text-2xl font-semibold")
+        ui.link("AI Experiments", "/experiments/t04a/ai-experiments").classes("text-sm")
         action_button("Evaluation Results →", role="subtle", on_click=lambda: open_results()).props("dense")
     with ui.element("div").classes("t04a-grid"):
         with ui.column().classes("t04a-canvas-panel"):

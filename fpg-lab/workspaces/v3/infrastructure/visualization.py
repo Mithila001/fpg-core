@@ -101,11 +101,12 @@ class FloorPlanCanvas:
         self._data = geometry_payload(None, None)
         self.show(None, None)
 
-    def show(self, candidate: Candidate | None, requirements: Requirements | None, message="Load a floor plan") -> None:
+    def show(self, candidate: Candidate | None, requirements: Requirements | None, message="Load a floor plan",
+             *, preserve_camera: bool = False) -> None:
         self._data = geometry_payload(candidate, requirements, message)
         ui.run_javascript(
             f"window.fpgV3Canvas.receive(getHtmlElement({self.canvas.id}),"
-            f"getHtmlElement({self.hud.id}),{json.dumps(self._data, allow_nan=False)})"
+            f"getHtmlElement({self.hud.id}),{json.dumps(self._data, allow_nan=False)},{str(preserve_camera).lower()})"
         )
 
     def camera(self, action: str) -> None:
@@ -220,7 +221,7 @@ _SCRIPT = r"""
     return s;
   }
   window.fpgV3Canvas={
-    receive(canvas,hud,data){if(!canvas||!hud)return;const s=canvas._fpgV3||mount(canvas,hud);s.data=data;s.hover=null;fit(s);},
+    receive(canvas,hud,data,keepCamera=false){if(!canvas||!hud)return;const s=canvas._fpgV3||mount(canvas,hud);s.data=data;s.hover=null;if(keepCamera)draw(s);else fit(s);},
     camera(canvas,action){const s=canvas?._fpgV3;if(!s)return;if(action==="fit")fit(s);else zoom(s,s.w/2,s.h/2,action==="in"?1.3:1/1.3);}
   };
 })();

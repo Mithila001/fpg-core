@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 
 import pytest
 from infrastructure.ai_communication.contracts import OperationStatus, Response
@@ -144,3 +145,114 @@ def test_graceful_interruption_and_failure_are_not_marked_completed(tmp_path):
     failed_record = json.loads((tmp_path / "records/failed-run/experiment.json").read_text())
     assert failed_record["status"] == "failed"
     assert failed_record["failure_detail"] == "test failure"
+
+
+def test_trusted_context_snapshot_and_status_are_persisted(tmp_path):
+    session(tmp_path)
+    record = json.loads((tmp_path / "records/runtime-test/experiment.json").read_text())
+    assert record["trusted_task_snapshot"]["context_id"] == CONTEXT.id
+    assert record["status_summary"]["status"] == "active"
+    assert "activity" not in record
+
+
+def test_budget_exhaustion_cannot_be_overwritten_and_duration_is_frozen(tmp_path):
+    run = session(tmp_path, max_evaluations=1)
+    run.call("evaluate_candidate", result, CANDIDATE)
+    run.complete("agent acknowledged")
+    before = run.status()["elapsed_seconds"]
+    import time
+    time.sleep(0.01)
+    after = run.status()["elapsed_seconds"]
+    record = json.loads((tmp_path / "records/runtime-test/experiment.json").read_text())
+    assert record["status"] == "budget_exhausted"
+    assert record["termination_reason"] == "evaluation_budget_exhausted"
+    assert record["agent_acknowledged_at"]
+    assert after == before
+
+
+def test_completion_after_time_limit_keeps_time_budget_termination(tmp_path):
+    import time
+
+    run = session(tmp_path, duration=0.001)
+    time.sleep(0.01)
+    run.complete("agent done")
+    record = json.loads((tmp_path / "records/runtime-test/experiment.json").read_text())
+    assert record["status"] == "budget_exhausted"
+    assert record["termination_reason"] == "time_budget_exhausted"
+    assert record["agent_acknowledged_at"]
+
+
+def test_activity_log_is_compacted_without_copying_history_into_record(tmp_path, monkeypatch):
+    import infrastructure.experiment_runtime as runtime
+
+    monkeypatch.setattr(runtime, "_MAX_ACTIVITY_BYTES", 1)
+    monkeypatch.setattr(runtime, "_MAX_ACTIVITY_EVENTS", 2)
+    run = session(tmp_path)
+    for _ in range(2):
+        run.call("get_task_context", lambda context: Response("get_task_context", context.id, OperationStatus.OK, data={}))
+    path = tmp_path / "records/runtime-test/activity.jsonl"
+    assert len(path.read_text().splitlines()) <= 2
+    record = json.loads((tmp_path / "records/runtime-test/experiment.json").read_text())
+    assert "activity" not in record
+
+
+def test_detailed_evidence_is_written_after_successful_evaluation(tmp_path):
+    run = ExperimentSession(
+        CONTEXT,
+        ExperimentConfig("runtime-test", tmp_path / "requirements.toml", tmp_path / "policy.toml",
+                         recording_root=tmp_path / "records"),
+        {"requirements_source": "preset"},
+        evidence_provider=lambda evaluation_id: {"evaluation_id": evaluation_id, "raw": {"checks": [1]}},
+    )
+    run.call("evaluate_candidate", result, CANDIDATE)
+    record = json.loads((tmp_path / "records/runtime-test/experiment.json").read_text())
+    item = record["evaluations"][0]
+    evidence = json.loads((tmp_path / "records/runtime-test" / item["detailed_evidence_ref"]).read_text())
+    assert evidence["raw"]["checks"] == [1]
+    assert item["candidate_fingerprint"] == "official-fingerprint"
+    assert item["submitted_document_fingerprint"]
+
+
+def test_real_evaluator_result_is_persisted_without_a_second_evaluation(tmp_path, monkeypatch):
+    import infrastructure.ai_communication.evaluation as ai_evaluation
+    from infrastructure.ai_communication.context import create_task_context
+    from infrastructure.evaluation import load_policy_file, parse_requirements_json
+    from infrastructure.experiment_history import ExperimentHistory
+
+    root = Path(__file__).resolve().parents[1]
+    context = create_task_context(
+        parse_requirements_json((root / "fixtures/valid_no_hallway.requirements.json").read_text(encoding="utf-8")),
+        load_policy_file(root / "configuration.default.toml"),
+    )
+    submitted = json.loads((root / "fixtures/valid_no_hallway.candidate.json").read_text(encoding="utf-8"))
+    submitted["rooms"].reverse()
+    document = json.dumps(submitted)
+    real_evaluate = ai_evaluation.evaluate
+    calls = []
+
+    def counted(*args, **kwargs):
+        calls.append(1)
+        return real_evaluate(*args, **kwargs)
+
+    monkeypatch.setattr(ai_evaluation, "evaluate", counted)
+    run = ExperimentSession(
+        context,
+        ExperimentConfig("real-eval", tmp_path / "requirements.toml", tmp_path / "policy.toml",
+                         recording_root=tmp_path / "records"),
+        {"requirements_source": "fixture"},
+        evidence_provider=lambda evaluation_id: ai_evaluation.detailed_evaluation_record(context, evaluation_id),
+    )
+    response = run.call("evaluate_candidate", ai_evaluation.evaluate_candidate, document)
+    record = json.loads((tmp_path / "records/real-eval/experiment.json").read_text())
+    item = record["evaluations"][0]
+    evidence = json.loads((tmp_path / "records/real-eval" / item["detailed_evidence_ref"]).read_text())
+    assert calls == [1]
+    assert evidence["evaluation_id"] == response.data["evaluation_id"]
+    assert evidence["result"]["rules"]
+    assert item["candidate_fingerprint"] == response.data["provenance"]["candidate_fingerprint"]
+    assert item["candidate_fingerprint"] == evidence["candidate_fingerprint"]
+    assert item["submitted_candidate_fingerprint"] != item["candidate_fingerprint"]
+    history = ExperimentHistory(tmp_path / "records")
+    assert history.requirements("real-eval") is not None
+    assert history.candidate("real-eval", item) is not None
+    assert history.evidence("real-eval", item)["evaluation_id"] == response.data["evaluation_id"]

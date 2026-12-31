@@ -19,6 +19,7 @@ from .domain import (
     Requirements,
     RoomType,
     RuleResult,
+    canonical_candidate,
     fingerprint,
     freeze,
 )
@@ -97,10 +98,7 @@ def evaluate(candidate: Candidate, requirements: Requirements, *, policy: Policy
         raise ValueError("execution detail_level must be 'detailed' or 'compact'")
     validate_candidate(candidate)
     validate_requirements(requirements, policy)
-    candidate = Candidate(
-        tuple(sorted(candidate.rooms, key=lambda room: room.id)),
-        tuple(sorted(candidate.openings, key=lambda opening: opening.id)),
-    )
+    candidate = canonical_candidate(candidate)
     requirements = replace(
         requirements,
         rooms=tuple(sorted(requirements.rooms, key=lambda room: room.id)),

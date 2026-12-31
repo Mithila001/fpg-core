@@ -13,3 +13,8 @@ def register_pages():
     async def results_page():
         from .ui import results_view
         await results_view()
+
+    @ui.page("/experiments/t04a/ai-experiments")
+    async def ai_experiments_page():
+        from .monitor import monitor_view
+        await monitor_view()

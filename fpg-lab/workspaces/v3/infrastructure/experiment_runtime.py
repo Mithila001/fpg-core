@@ -12,6 +12,7 @@ rewrite strategy. Activity is also appended as JSONL for easy streaming.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import os
@@ -27,10 +28,12 @@ from types import MappingProxyType
 from typing import Any
 
 from .ai_communication.contracts import OperationStatus, Response
-from .evaluation.contracts import ContractError, parse_candidate_json
-from .evaluation.domain import Candidate, fingerprint
+from .evaluation.contracts import ContractError, ResourceLimitError, parse_candidate_json
+from .evaluation.domain import Candidate, canonical_candidate, fingerprint
 
 _DEFAULT_RECORDING_ROOT = Path(__file__).resolve().parents[3] / "data" / "v3" / "mcp-experiments"
+_MAX_ACTIVITY_BYTES = 1_000_000
+_MAX_ACTIVITY_EVENTS = 1_000
 
 
 def _json_value(value: Any) -> Any:
@@ -88,11 +91,14 @@ class ExperimentSession:
 
     _READ_ONLY_AFTER_BUDGET = frozenset({"get_evaluation_details"})
 
-    def __init__(self, context: Any, config: ExperimentConfig, provenance: dict[str, Any]):
+    def __init__(self, context: Any, config: ExperimentConfig, provenance: dict[str, Any],
+                 evidence_provider: Callable[[str], dict[str, Any] | None] | None = None):
         self.context = context
         self.config = config
         self._lock = threading.RLock()
         self._started = time.monotonic()
+        self._finished_elapsed: float | None = None
+        self._evidence_provider = evidence_provider
         self._evaluations = 0
         self._target_achieved = False
         self._state = "active"
@@ -107,6 +113,13 @@ class ExperimentSession:
             "created_at": _utc_now(),
             "task_context_id": context.id,
             "trusted_configuration": _json_value(provenance),
+            "trusted_task_snapshot": {
+                "requirements": _json_value(context.requirements) if hasattr(context, "requirements") else None,
+                "policy": _json_value(context.policy) if hasattr(context, "policy") else None,
+                "context_id": context.id,
+                "evaluator_version": getattr(context, "evaluator_version", None),
+                "schema_version": getattr(context, "schema_version", None),
+            },
             "execution_configuration": {
                 "target_validity": "valid",
                 "target_quality_score": config.target_quality_score,
@@ -122,6 +135,7 @@ class ExperimentSession:
             "best_candidate": None,
             "valid_candidate_count": 0,
             "valid_candidates_without_score": 0,
+            "termination_reason": None,
         }
         with self._lock:
             self._directory.mkdir(parents=True, exist_ok=False)
@@ -129,11 +143,12 @@ class ExperimentSession:
             self._event("experiment_initialized", "ok")
 
     def _elapsed(self) -> float:
-        return max(0.0, time.monotonic() - self._started)
+        return self._finished_elapsed if self._finished_elapsed is not None else max(0.0, time.monotonic() - self._started)
 
     def _persist(self) -> None:
         self._record["status"] = self._state
         self._record["elapsed_seconds"] = round(self._elapsed(), 3)
+        self._record["status_summary"] = self._status_data()
         temporary = self._record_path.with_suffix(".json.tmp")
         with temporary.open("w", encoding="utf-8", newline="\n") as stream:
             json.dump(self._record, stream, ensure_ascii=False, indent=2, allow_nan=False)
@@ -154,11 +169,18 @@ class ExperimentSession:
             item["duration_seconds"] = round(duration_seconds, 3)
         if detail:
             item["detail"] = detail[:500]
-        self._record.setdefault("activity", []).append(item)
         with self._activity_path.open("a", encoding="utf-8", newline="\n") as stream:
             stream.write(json.dumps(item, ensure_ascii=False, allow_nan=False) + "\n")
             stream.flush()
             os.fsync(stream.fileno())
+        if self._activity_path.stat().st_size > _MAX_ACTIVITY_BYTES:
+            lines = self._activity_path.read_text(encoding="utf-8").splitlines()[-_MAX_ACTIVITY_EVENTS:]
+            temporary_activity = self._activity_path.with_suffix(".jsonl.tmp")
+            with temporary_activity.open("w", encoding="utf-8", newline="\n") as stream:
+                stream.write("\n".join(lines) + "\n")
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(temporary_activity, self._activity_path)
         self._persist()
 
     def _exhaust_if_needed(self) -> str | None:
@@ -167,10 +189,16 @@ class ExperimentSession:
         if self._elapsed() >= self.config.max_duration_seconds:
             self._state = "budget_exhausted"
             self._exhaustion_reason = "time_budget_exhausted"
+            self._record["termination_reason"] = self._exhaustion_reason
+            self._record["finished_at"] = _utc_now()
+            self._finished_elapsed = self._elapsed()
             self._event("execution_budget_exhausted", "time_budget_exhausted")
         elif self._evaluations >= self.config.max_evaluations:
             self._state = "budget_exhausted"
             self._exhaustion_reason = "evaluation_budget_exhausted"
+            self._record["termination_reason"] = self._exhaustion_reason
+            self._record["finished_at"] = _utc_now()
+            self._finished_elapsed = self._elapsed()
             self._event("execution_budget_exhausted", "evaluation_budget_exhausted")
         return self._exhaustion_reason
 
@@ -188,6 +216,9 @@ class ExperimentSession:
             if self._state == "active" and is_evaluation and self._evaluations >= self.config.max_evaluations:
                 self._state = "budget_exhausted"
                 self._exhaustion_reason = "evaluation_budget_exhausted"
+                self._record["termination_reason"] = self._exhaustion_reason
+                self._record["finished_at"] = _utc_now()
+                self._finished_elapsed = self._elapsed()
                 self._event("execution_budget_exhausted", "evaluation_budget_exhausted")
                 reason = self._exhaustion_reason
             if self._state != "active" and capability not in self._READ_ONLY_AFTER_BUDGET:
@@ -198,6 +229,7 @@ class ExperimentSession:
             candidate: Candidate | None = None
             candidate_text: str | None = None
             parse_error: str | None = None
+            submission_issue: str | None = None
             evaluation_record: dict[str, Any] | None = None
             if is_evaluation:
                 self._evaluations += 1
@@ -206,7 +238,8 @@ class ExperimentSession:
                     candidate = parse_candidate_json(candidate_text)
                 except (ContractError, TypeError) as exc:
                     parse_error = str(exc)
-                evaluation_record = self._start_evaluation_record(candidate, parse_error)
+                    submission_issue = "resource_limited" if isinstance(exc, ResourceLimitError) else "malformed"
+                evaluation_record = self._start_evaluation_record(candidate, parse_error, candidate_text)
                 self._event("candidate_evaluation_started", "started", capability=capability)
             else:
                 self._event("capability_invoked", "started", capability=capability)
@@ -229,11 +262,45 @@ class ExperimentSession:
             duration = time.monotonic() - started
             if is_evaluation:
                 assert evaluation_record is not None
+                data = response.data if isinstance(response.data, dict) else {}
+                canonical_fingerprint = (data.get("provenance") or {}).get("candidate_fingerprint")
+                if candidate is not None and isinstance(canonical_fingerprint, str):
+                    submitted_fingerprint = evaluation_record.get("candidate_fingerprint")
+                    self._record["candidate_geometry"].pop(submitted_fingerprint, None)
+                    geometry = _json_value(canonical_candidate(candidate))
+                    self._record["candidate_geometry"].setdefault(canonical_fingerprint, geometry)
+                    evaluation_record["submitted_candidate_fingerprint"] = submitted_fingerprint
+                    evaluation_record["candidate_fingerprint"] = canonical_fingerprint
+                    evaluation_record["candidate_geometry_ref"] = canonical_fingerprint
                 self._record_malformed_or_rejected(
-                    evaluation_record, response, "completed" if candidate else "malformed",
+                    evaluation_record, response,
+                    (submission_issue if submission_issue else
+                     "resource_limited" if response.status is OperationStatus.RESOURCE_LIMIT else
+                     "rejected" if response.status is OperationStatus.INVALID_INPUT
+                     else "failed" if response.status is OperationStatus.INTERNAL_ERROR
+                     else "completed" if candidate else "malformed"),
                     parse_error, duration,
                 )
                 self._update_best(response, len(self._record["evaluations"]))
+                evaluation_id = (data.get("evaluation_id") if isinstance(data, dict) else None)
+                if evaluation_id and self._evidence_provider is not None:
+                    try:
+                        evidence = self._evidence_provider(evaluation_id)
+                        if evidence is not None:
+                            evidence_path = self._directory / "evaluation_evidence" / f"{evaluation_id}.json"
+                            evidence_path.parent.mkdir(parents=True, exist_ok=True)
+                            temporary = evidence_path.with_suffix(".json.tmp")
+                            with temporary.open("w", encoding="utf-8", newline="\n") as stream:
+                                json.dump(_json_value(evidence), stream, ensure_ascii=False, indent=2, allow_nan=False)
+                                stream.write("\n")
+                                stream.flush()
+                                os.fsync(stream.fileno())
+                            os.replace(temporary, evidence_path)
+                            evaluation_record["detailed_evidence_ref"] = str(evidence_path.relative_to(self._directory))
+                        else:
+                            evaluation_record["detailed_evidence_unavailable"] = True
+                    except (OSError, TypeError, ValueError):
+                        evaluation_record["detailed_evidence_unavailable"] = True
                 event = ("candidate_evaluation_failed"
                          if response.status in {OperationStatus.INVALID_INPUT, OperationStatus.RESOURCE_LIMIT,
                                                 OperationStatus.INTERNAL_ERROR}
@@ -247,7 +314,7 @@ class ExperimentSession:
             return response
 
     def _start_evaluation_record(self, candidate: Candidate | None,
-                                 parse_error: str | None) -> dict[str, Any]:
+                                 parse_error: str | None, candidate_text: str | None) -> dict[str, Any]:
         item: dict[str, Any] = {
             "evaluation_sequence": self._evaluations,
             "submitted_at": _utc_now(),
@@ -261,6 +328,11 @@ class ExperimentSession:
             item["candidate_geometry_ref"] = candidate_fingerprint
         if parse_error:
             item["parse_error"] = parse_error
+        if isinstance(candidate_text, str):
+            item["submitted_document_fingerprint"] = hashlib.sha256(candidate_text.encode("utf-8")).hexdigest()
+        item["candidate_fingerprint"] = fingerprint(candidate) if candidate is not None else None
+        if candidate is not None:
+            item["candidate_geometry_ref"] = item["candidate_fingerprint"]
         self._record["evaluations"].append(item)
         self._persist()
         return item
@@ -269,6 +341,7 @@ class ExperimentSession:
                                       outcome: str, detail: str | None = None,
                                       duration: float | None = None) -> None:
         item["outcome"] = outcome
+        item["completed_at"] = _utc_now()
         item["elapsed_seconds"] = round(self._elapsed(), 3)
         if duration is not None:
             item["duration_seconds"] = round(duration, 3)
@@ -285,8 +358,6 @@ class ExperimentSession:
             item["error"] = detail or "Evaluation operation failed."
         if "candidate_fingerprint" not in item and detail:
             item["parse_error"] = detail
-        self._persist()
-
     def _update_best(self, response: Response[Any], sequence: int) -> None:
         data = response.data or {}
         if not isinstance(data, dict):
@@ -313,26 +384,28 @@ class ExperimentSession:
         else:
             self._record["valid_candidates_without_score"] += 1
 
+    def _status_data(self) -> dict[str, Any]:
+        elapsed = self._elapsed()
+        best = self._record["best_candidate"]
+        return {
+            "experiment_id": self.config.experiment_id,
+            "status": self._state,
+            "elapsed_seconds": round(elapsed, 3),
+            "remaining_time_seconds": round(max(0.0, self.config.max_duration_seconds - elapsed), 3),
+            "evaluation_count": self._evaluations,
+            "remaining_evaluations": max(0, self.config.max_evaluations - self._evaluations),
+            "best_valid_score": best["quality_score"] if best else None,
+            "valid_candidate_count": self._record["valid_candidate_count"],
+            "valid_candidates_without_score": self._record["valid_candidates_without_score"],
+            "target_quality_score": self.config.target_quality_score,
+            "target_achieved": self._target_achieved,
+            "budget_reason": self._exhaustion_reason,
+        }
+
     def status(self) -> dict[str, Any]:
         with self._lock:
             self._exhaust_if_needed()
-            elapsed = self._elapsed()
-            best = self._record["best_candidate"]
-            status = {
-                "experiment_id": self.config.experiment_id,
-                "status": self._state,
-                "elapsed_seconds": round(elapsed, 3),
-                "remaining_time_seconds": round(max(0.0, self.config.max_duration_seconds - elapsed), 3),
-                "evaluation_count": self._evaluations,
-                "remaining_evaluations": max(0, self.config.max_evaluations - self._evaluations),
-                "best_valid_score": best["quality_score"] if best else None,
-                "valid_candidate_count": self._record["valid_candidate_count"],
-                "valid_candidates_without_score": self._record["valid_candidates_without_score"],
-                "target_quality_score": self.config.target_quality_score,
-                "target_achieved": self._target_achieved,
-                "budget_reason": self._exhaustion_reason,
-            }
-            self._record["status_summary"] = status
+            status = self._status_data()
             self._persist()
             return status
 
@@ -347,10 +420,16 @@ class ExperimentSession:
 
     def _terminal(self, state: str, event: str, detail: str | None = None) -> None:
         with self._lock:
-            if self._state in {"completed", "interrupted", "failed"}:
+            self._exhaust_if_needed()
+            if self._state in {"completed", "interrupted", "failed", "budget_exhausted"}:
+                if state == "completed":
+                    self._record["agent_acknowledged_at"] = _utc_now()
+                    self._event("agent_completion_acknowledged", "ok", detail=detail)
                 return
             self._state = state
             self._record["finished_at"] = _utc_now()
+            self._record["termination_reason"] = state
+            self._finished_elapsed = max(0.0, time.monotonic() - self._started)
             if detail:
                 self._record["completion_note" if state == "completed" else "failure_detail"] = detail[:1000]
             for item in self._record["evaluations"]:
@@ -361,7 +440,7 @@ class ExperimentSession:
             self._event(event, "ok", detail=detail)
 
     def close(self) -> None:
-        if self._state not in {"completed", "interrupted", "failed"}:
+        if self._state not in {"completed", "interrupted", "failed", "budget_exhausted"}:
             self.interrupt()
 
     def __enter__(self) -> ExperimentSession:

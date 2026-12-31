@@ -9,6 +9,7 @@ from typing import Any
 
 from infrastructure import ai_communication as ai
 from infrastructure.ai_communication import TaskContext, create_task_context
+from infrastructure.ai_communication.evaluation import detailed_evaluation_record
 from infrastructure.evaluation import (
     load_policy_file,
     parse_requirements_json,
@@ -75,7 +76,10 @@ def create_mcp_server(
         max_evaluations=max_evaluations,
         recording_root=recording_root or _RECORDING_DEFAULT,
     )
-    session = ExperimentSession(context, config, provenance)
+    session = ExperimentSession(
+        context, config, provenance,
+        evidence_provider=lambda evaluation_id: detailed_evaluation_record(context, evaluation_id),
+    )
     server = FastMCP(f"FPG V3 experiment {experiment_id}")
 
     def invoke(name: str, operation, *args, **kwargs) -> dict[str, Any]:
@@ -189,12 +193,14 @@ def create_mcp_server(
 
     @server.tool(description="Return experiment status, elapsed time, remaining budgets, best valid score, and target achievement.")
     def get_experiment_status() -> dict[str, Any]:
-        return session.status()
+        return ai.Response("get_experiment_status", context.id, ai.OperationStatus.OK,
+                           data=session.status()).to_dict()
 
     @server.tool(description="Report that design work is complete. The server retains and reports its best valid evaluated candidate automatically.")
     def complete_experiment(note: str | None = None) -> dict[str, Any]:
         session.complete(note)
-        return session.status()
+        return ai.Response("complete_experiment", context.id, ai.OperationStatus.OK,
+                           data=session.status()).to_dict()
 
     return server, session
 

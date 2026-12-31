@@ -90,6 +90,14 @@ class Candidate:
     openings: tuple[Opening, ...]
 
 
+def canonical_candidate(candidate: Candidate) -> Candidate:
+    """Normalize collection ordering used for evaluator provenance identity."""
+    return Candidate(
+        tuple(sorted(candidate.rooms, key=lambda room: room.id)),
+        tuple(sorted(candidate.openings, key=lambda opening: opening.id)),
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class Policy:
     data: Any
