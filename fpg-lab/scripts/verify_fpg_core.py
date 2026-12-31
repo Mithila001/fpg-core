@@ -40,15 +40,31 @@ def main() -> None:
     workspaces = {workspace.id: workspace for workspace in discover()}
     workspace_id = os.environ.get("FPG_LAB_WORKSPACE")
     if workspace_id is None:
+        failures = []
         for workspace in workspaces.values():
-            args = sys.argv[1:] if workspace.core_check else []
+            if not workspace.requires_core:
+                command, *args = "verify", *sys.argv[1:]
+            else:
+                command, *args = workspace.core_check or "core-path", *(sys.argv[1:] if workspace.core_check else [])
             result = subprocess.run(
-                worker_command(workspace, workspace.core_check or "core-path", *args),
+                worker_command(workspace, command, *args),
                 cwd=SOURCE_ROOT,
             )
             if result.returncode:
-                raise SystemExit(f"Workspace {workspace.id} verification failed (code {result.returncode})")
+                failures.append(f"{workspace.id} (code {result.returncode})")
+        if failures:
+            raise SystemExit("Workspace verification failed: " + ", ".join(failures))
         return
+
+    workspace = workspaces.get(workspace_id)
+    if workspace is None:
+        raise SystemExit(f"Unknown workspace {workspace_id!r}")
+    if not workspace.requires_core:
+        result = subprocess.run(
+            worker_command(workspace, "verify", *sys.argv[1:]),
+            cwd=SOURCE_ROOT,
+        )
+        raise SystemExit(result.returncode)
 
     from infrastructure.core_integration.config_codec import (
         FLOW_REQUIRED_SECTIONS,

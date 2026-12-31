@@ -1,0 +1,608 @@
+# V3 / T-04-A policy design draft — NOT a runtime configuration.
+# All length values in project units; 10 units = 1 m; areas in units squared.
+# Source and semantics: 04-configuration-architecture-and-policy.md.
+# No producer-controlled settings. No generation or placement instructions.
+schema_version = 1
+profile_id = "residential-default"
+project_units_per_meter = 10
+
+# Provisional derived-geometry uncertainty bands, never snapping/violation exemptions.
+[numeric]
+coordinate_step = 0.01
+distance_uncertainty = 0.000001
+area_uncertainty = 0.000001
+
+# Exact requested IDs; auxiliary hallway count unconstrained architecturally.
+[inventory]
+auxiliary_room_types = ["hallway"]
+max_ensuites_per_bedroom = 1
+
+[inventory.room_counts.bedroom]
+min = 1
+max = 5
+
+[inventory.room_counts.bathroom]
+min = 1
+max = 3
+
+[inventory.room_counts.attached_bathroom]
+min = 0
+max = 5
+
+[inventory.room_counts.living_room]
+min = 1
+max = 1
+
+[inventory.room_counts.kitchen]
+min = 1
+max = 1
+
+[inventory.room_counts.dining_room]
+min = 0
+max = 1
+
+[inventory.room_counts.veranda]
+min = 0
+max = 1
+
+[inventory.room_counts.garage]
+min = 0
+max = 1
+
+[room_sizes.bedroom]
+min_usable_width = 25
+
+[room_sizes.bedroom.small]
+min_area = 850
+max_area = 1100
+
+[room_sizes.bedroom.medium]
+min_area = 1100
+max_area = 1500
+
+[room_sizes.bedroom.large]
+min_area = 1500
+max_area = 2000
+
+[room_sizes.living_room]
+min_usable_width = 25
+
+[room_sizes.living_room.small]
+min_area = 950
+max_area = 1400
+
+[room_sizes.living_room.medium]
+min_area = 1400
+max_area = 2200
+
+[room_sizes.living_room.large]
+min_area = 2200
+max_area = 3200
+
+[room_sizes.dining_room]
+min_usable_width = 25
+
+[room_sizes.dining_room.small]
+min_area = 850
+max_area = 1100
+
+[room_sizes.dining_room.medium]
+min_area = 1100
+max_area = 1500
+
+[room_sizes.dining_room.large]
+min_area = 1500
+max_area = 2000
+
+[room_sizes.kitchen]
+min_usable_width = 18
+
+[room_sizes.kitchen.small]
+min_area = 550
+max_area = 800
+
+[room_sizes.kitchen.medium]
+min_area = 800
+max_area = 1200
+
+[room_sizes.kitchen.large]
+min_area = 1200
+max_area = 1800
+
+[room_sizes.bathroom]
+min_usable_width = 15
+
+[room_sizes.bathroom.small]
+min_area = 225
+max_area = 350
+
+[room_sizes.bathroom.medium]
+min_area = 350
+max_area = 550
+
+[room_sizes.bathroom.large]
+min_area = 550
+max_area = 800
+
+[room_sizes.attached_bathroom]
+min_usable_width = 15
+
+[room_sizes.attached_bathroom.small]
+min_area = 225
+max_area = 300
+
+[room_sizes.attached_bathroom.medium]
+min_area = 300
+max_area = 450
+
+[room_sizes.attached_bathroom.large]
+min_area = 450
+max_area = 650
+
+[room_sizes.garage]
+min_usable_width = 24
+min_usable_length = 48
+
+[room_sizes.garage.small]
+min_area = 1152
+max_area = 1600
+
+[room_sizes.garage.medium]
+min_area = 1600
+max_area = 2000
+
+[room_sizes.garage.large]
+min_area = 2000
+max_area = 2600
+
+[room_sizes.veranda]
+min_usable_depth = 15
+
+[room_sizes.veranda.small]
+min_area = 300
+max_area = 500
+
+[room_sizes.veranda.medium]
+min_area = 500
+max_area = 900
+
+[room_sizes.veranda.large]
+min_area = 900
+max_area = 1400
+
+# Enclosed unallocated voids are disallowed in v1; no land fill target.
+
+[rules.inward_recess]
+min_width = 10
+max_depth_to_width = 1
+max_nesting = 1
+
+[rules.exterior_exposure]
+bedroom_min_length = 20
+kitchen_min_length = 20
+bathroom_min_length = 10
+attached_bathroom_min_length = 10
+front_prohibited_types = ["bathroom","attached_bathroom"]
+
+# Square walking footprint; hallway clearance separate; owner/endpoint exceptions in code.
+[rules.circulation]
+pedestrian_footprint_width = 6
+hallway_clear_width = 10
+private_intermediate_types = ["bedroom","bathroom","attached_bathroom"]
+
+[openings.interior_door]
+min_width = 8
+min_end_clearance = 1
+
+[openings.main_entrance]
+min_width = 12
+min_end_clearance = 1
+
+[openings.secondary_entrance]
+min_width = 8
+min_end_clearance = 1
+
+[openings.passage]
+min_width = 9
+max_width = 25
+min_end_clearance = 0
+
+# Provisional new vehicle aperture, derived from garage width, no turning model.
+[openings.vehicle_access]
+min_width = 24
+min_end_clearance = 0
+
+[openings.window]
+min_width = 8
+min_end_clearance = 1
+
+# Per-type override inherits ordinary min_end_clearance.
+[openings.window.bathroom]
+min_width = 5
+
+[openings.window.attached_bathroom]
+min_width = 5
+
+# Nonoverlap always mandatory; grouped exemption only window-window spacing.
+[openings.spacing]
+window_spacing_min = 5
+allow_grouped_window_spacing_exception = true
+
+# Mandatory semantic compatibility; not arbitrary pair whitelist.
+[openings.privacy]
+closable_interface_types = ["bedroom","bathroom","attached_bathroom"]
+
+[openings.daylight]
+allow_living_veranda_interface = true
+
+[scoring.weights]
+room_shape = 12
+room_sizing = 13
+footprint = 16
+utilization = 9
+exposure_placement = 12
+openings = 12
+circulation = 18
+relationships = 8
+
+[scoring.rules."SH-01"]
+enabled = true
+weight = 30
+preferred_aspect = 2
+zero_aspect = 4
+room_types = ["bedroom","living_room","dining_room","kitchen","bathroom","attached_bathroom"]
+
+# Branch enumeration semantics pending.
+[scoring.rules."SH-02"]
+enabled = true
+weight = 30
+preferred_depth_width = 1
+zero_depth_width = 3
+worst_branch_weight = 0.5
+room_types = ["bedroom", "living_room", "dining_room", "kitchen", "bathroom", "attached_bathroom"]
+
+[scoring.rules."SH-03"]
+enabled = true
+weight = 15
+short_wall_length = 10
+preferred_short_perimeter_share = 0.05
+zero_short_perimeter_share = 0.25
+room_types = ["bedroom", "living_room", "dining_room", "kitchen", "bathroom", "attached_bathroom"]
+
+# Usable coverage enumeration semantics pending.
+[scoring.rules."SH-04"]
+enabled = true
+weight = 25
+zero_usable_share = 0.55
+preferred_usable_share = 0.9
+room_types = ["bedroom", "living_room", "dining_room", "kitchen", "bathroom", "attached_bathroom", "garage", "veranda"]
+
+# No default area preference bands; opt in per room size or trusted request. N/A otherwise.
+[scoring.rules."SI-01"]
+enabled = true
+weight = 40
+lower_zero_factor = 0.75
+upper_zero_factor = 1.25
+
+[scoring.rules."SI-02"]
+enabled = true
+weight = 35
+full_penalty_ratio_delta = 0.5
+
+[scoring.rules."SI-02".relations.bathroom_bedroom]
+compared_type = "bathroom"
+reference_type = "bedroom"
+min_ratio = 0.25
+max_ratio = 0.5
+weight = 1
+
+[scoring.rules."SI-02".relations.bedroom_kitchen]
+compared_type = "bedroom"
+reference_type = "kitchen"
+min_ratio = 1
+max_ratio = 2
+weight = 1
+
+[scoring.rules."SI-02".relations.dining_kitchen]
+compared_type = "dining_room"
+reference_type = "kitchen"
+min_ratio = 0.5
+max_ratio = 1.5
+weight = 1
+
+[scoring.rules."SI-02".relations.bedroom_living]
+compared_type = "bedroom"
+reference_type = "living_room"
+min_ratio = 0.4
+max_ratio = 0.8
+weight = 1
+
+[scoring.rules."SI-02".relations.dining_bedroom]
+compared_type = "dining_room"
+reference_type = "bedroom"
+max_ratio = 1
+weight = 1
+
+[scoring.rules."SI-02".relations.veranda_living]
+compared_type = "veranda"
+reference_type = "living_room"
+max_ratio = 1
+weight = 1
+
+[scoring.rules."SI-02".relations.ensuite_common]
+compared_type = "attached_bathroom"
+reference_type = "bathroom"
+min_ratio = 0.8
+max_ratio = 1.5
+weight = 1
+
+[scoring.rules."SI-02".relations.kitchen_living]
+compared_type = "kitchen"
+reference_type = "living_room"
+max_ratio = 1
+weight = 1
+
+[scoring.rules."SI-02".relations.dining_living]
+compared_type = "dining_room"
+reference_type = "living_room"
+max_ratio = 1
+weight = 1
+
+[scoring.rules."SI-03"]
+enabled = true
+weight = 25
+
+[scoring.rules."SI-03".bedroom]
+preferred_spread = 0.5
+zero_spread = 1
+
+[scoring.rules."SI-03".bathroom]
+preferred_spread = 0.6
+zero_spread = 1.1
+
+[scoring.rules."SI-03".attached_bathroom]
+preferred_spread = 0.6
+zero_spread = 1.1
+
+# Base turns fixed by geometry, short step diagnostics only.
+[scoring.rules."FP-03"]
+enabled = true
+weight = 35
+reference_span = 100
+preferred_excess_turns = 4
+zero_excess_turns = 18
+short_step_length = 10
+significant_step = 1
+
+[scoring.rules."FP-04"]
+enabled = true
+weight = 35
+preferred_perimeter_ratio = 1.2
+zero_perimeter_ratio = 1.8
+
+# Full recess severity at mandatory max ratio; reference hard limit, no duplicated value.
+[scoring.rules."FP-05"]
+enabled = true
+weight = 30
+preferred_recess_ratio = 0.75
+preferred_pocket_share = 0.02
+zero_pocket_share = 0.1
+
+[scoring.rules."UT-02"]
+enabled = true
+weight = 55
+preferred_hallway_living_ratio = 0.5
+zero_hallway_living_ratio = 1
+
+[scoring.rules."UT-03"]
+enabled = true
+weight = 45
+preferred_min_share = 0.12
+preferred_max_share = 0.35
+zero_below_share = 0.04
+zero_above_share = 0.65
+
+[scoring.rules."EX-03"]
+enabled = true
+weight = 25
+preferred_rear_length = 10
+zero_rear_length = 0
+eligible_types = ["kitchen","hallway"]
+
+[scoring.rules."PL-01"]
+enabled = true
+weight = 30
+
+[scoring.rules."PL-01".living_room]
+preferred_setback = 10
+zero_setback = 30
+
+[scoring.rules."PL-01".veranda]
+preferred_setback = 30
+zero_setback = 60
+
+[scoring.rules."PL-01".garage]
+preferred_setback = 30
+zero_setback = 60
+
+# Rear half is defined relative to actual occupied extent.
+[scoring.rules."PL-02"]
+enabled = true
+weight = 20
+zero_rear_share = 0.25
+preferred_rear_share = 0.75
+
+[scoring.rules."PL-03"]
+enabled = true
+weight = 25
+preferred_bathroom_setback = 20
+preferred_dining_exposure = 20
+bathroom_weight = 1
+dining_weight = 1
+
+[scoring.rules."OP-08"]
+enabled = true
+weight = 35
+hallway_min_exterior_exposure = 50
+
+[scoring.rules."OP-08".preferred_total_window_width]
+bedroom = 16
+living_room = 16
+kitchen = 16
+dining_room = 16
+hallway = 16
+bathroom = 5
+attached_bathroom = 5
+
+[scoring.rules."OP-09"]
+enabled = true
+weight = 20
+clearance_weight = 0.7
+remaining_wall_weight = 0.3
+zero_remaining_wall_share = 0.1
+preferred_remaining_wall_share = 0.4
+
+# If preferred equals mandatory minimum, omit clearance preference component.
+[scoring.rules."OP-09".preferred_end_clearance]
+interior_door = 5
+bathroom_door = 1
+main_entrance = 6
+secondary_entrance = 4
+passage = 1
+window = 5
+bathroom_window = 2
+
+# Redundancy proof/proxy definition pending; no hard count caps.
+[scoring.rules."OP-10"]
+enabled = true
+weight = 15
+preferred_redundant_share = 0
+zero_redundant_share = 0.5
+
+[scoring.rules."OP-11"]
+enabled = true
+weight = 15
+zero_passage_width = 8
+preferred_passage_width = 15
+
+[scoring.rules."OP-12"]
+enabled = true
+weight = 15
+preferred_main_setback = 0
+zero_main_setback = 30
+non_approach_cap = 50
+preferred_service_route = 50
+zero_service_route = 100
+service_orientation_weight = 0.5
+main_weight = 1
+service_weight = 1
+
+[scoring.rules."CI-06"]
+enabled = true
+weight = 50
+distance_weight = 0.8
+detour_weight = 0.2
+preferred_detour = 1.3
+zero_detour = 2.5
+
+[scoring.rules."CI-06".routes.living_to_bedroom]
+preferred_length = 80
+zero_length = 160
+weight = 1
+
+[scoring.rules."CI-06".routes.bedroom_pair]
+preferred_length = 80
+zero_length = 160
+weight = 1
+
+[scoring.rules."CI-06".routes.bedroom_to_kitchen]
+preferred_length = 100
+zero_length = 200
+weight = 1
+
+[scoring.rules."CI-06".routes.non_ensuite_bedroom_to_common_bath]
+preferred_length = 50
+zero_length = 100
+weight = 1
+
+[scoring.rules."CI-06".routes.kitchen_to_dining]
+preferred_length = 50
+zero_length = 100
+weight = 1
+
+[scoring.rules."CI-06".routes.living_to_dining]
+preferred_length = 50
+zero_length = 100
+weight = 1
+
+[scoring.rules."CI-06".routes.veranda_to_living]
+preferred_length = 60
+zero_length = 150
+weight = 1
+
+[scoring.rules."CI-06".routes.veranda_to_kitchen]
+preferred_length = 100
+zero_length = 200
+weight = 1
+
+[scoring.rules."CI-06".routes.living_to_common_bath]
+preferred_length = 50
+zero_length = 100
+weight = 1
+
+# Requires complete branch classification.
+[scoring.rules."CI-07"]
+enabled = true
+weight = 20
+preferred_unserved_share = 0.05
+zero_unserved_share = 0.35
+
+[scoring.rules."CI-08"]
+enabled = true
+weight = 30
+
+[scoring.rules."CI-08".intermediate_room_penalties]
+hallway = 0
+dining_room = 15
+living_room = 30
+other_permitted = 35
+veranda = 100
+authorized_approach_interface = 0
+
+[scoring.rules."RE-01"]
+enabled = true
+weight = 25
+preferred_distance = 10
+zero_distance = 75
+
+[scoring.rules."RE-02"]
+enabled = true
+weight = 35
+
+[scoring.rules."RE-02".communal]
+preferred_distance = 75
+zero_distance = 150
+
+[scoring.rules."RE-02".bedrooms]
+preferred_distance = 65
+zero_distance = 130
+
+[scoring.rules."RE-03"]
+enabled = true
+weight = 40
+
+[scoring.rules."RE-03".veranda_living]
+preferred_distance = 0
+zero_distance = 30
+
+[scoring.rules."RE-03".garage_living]
+preferred_distance = 5
+zero_distance = 40
+
+[scoring.rules."RE-03".garage_kitchen]
+preferred_distance = 15
+zero_distance = 60
+
+[scoring.rules."RE-03".garage_veranda]
+preferred_distance = 5
+zero_distance = 35

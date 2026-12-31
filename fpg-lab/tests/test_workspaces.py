@@ -21,6 +21,42 @@ def test_catalogue_reads_manifests_without_loading_implementations():
     assert {"ma1", "ma2", "t01a", "t02a", "t03a"} <= catalogue["v1"]
     assert "p03a" in catalogue["v2"]
     assert not {"fpg_core", "infrastructure", "experiments"} & sys.modules.keys()
+    assert not next(item for item in discover() if item.id == "v3").requires_core
+
+
+def test_workspace_requires_core_manifest_flag_is_a_boolean(tmp_path):
+    workspace = tmp_path / "sample"
+    workspace.mkdir()
+    (workspace / "workspace.toml").write_text('id = "sample"\nrequires_core = "false"\n', encoding="utf-8")
+    try:
+        list(discover(tmp_path))
+    except ValueError as exc:
+        assert "requires_core must be a boolean" in str(exc)
+    else:
+        raise AssertionError("non-boolean requires_core was accepted")
+
+
+def test_v3_activation_and_lab_verification_do_not_import_core(tmp_path):
+    env = {**os.environ, "FPG_LAB_HOME": str(tmp_path)}
+    script = """
+import sys
+from fpg_lab.workspace_manager.discovery import discover
+from fpg_lab.workspace_manager.worker import activate
+workspace = next(item for item in discover() if item.id == 'v3')
+assert workspace.requires_core is False
+activate(workspace)
+assert 'fpg_core' not in sys.modules
+from infrastructure.evaluation.verify import verify
+verify()
+assert 'fpg_core' not in sys.modules
+"""
+    subprocess.run([sys.executable, "-E", "-c", script], cwd=SOURCE_ROOT, env=env, check=True)
+    result = subprocess.run(
+        [sys.executable, "-m", "fpg_lab", "workspace", "v3", "core-path"],
+        cwd=SOURCE_ROOT, env=env, capture_output=True, text=True,
+    )
+    assert result.returncode != 0
+    assert "does not use FPG Core" in result.stderr
 
 
 def test_active_work_prevents_shutdown():

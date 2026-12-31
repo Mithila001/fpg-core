@@ -26,6 +26,7 @@ class Workspace:
     experiments: tuple[Experiment, ...]
     legacy_layout: bool
     core_check: str | None
+    requires_core: bool
 
 
 def _read(path):
@@ -41,6 +42,9 @@ def discover(root=SOURCE_ROOT / "workspaces"):
             code = workspace["id"]
             if code != path.name or not re.fullmatch(r"[a-z][a-z0-9_]*", code):
                 raise ValueError("workspace id must match its directory")
+            requires_core = workspace.get("requires_core", True)
+            if type(requires_core) is not bool:
+                raise ValueError("requires_core must be a boolean")
             experiments = []
             seen = set()
             for entry in sorted(path.glob("experiments/*/*/experiment.toml")):
@@ -59,7 +63,7 @@ def discover(root=SOURCE_ROOT / "workspaces"):
                 ))
             yield Workspace(
                 code, path, tuple(experiments), workspace.get("legacy_layout", False),
-                workspace.get("core_check"),
+                workspace.get("core_check"), requires_core,
             )
         except (KeyError, OSError, TypeError, ValueError) as exc:
             raise ValueError(f"Invalid workspace manifest {manifest}: {exc}") from exc

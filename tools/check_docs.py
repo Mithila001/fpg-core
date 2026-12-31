@@ -81,7 +81,7 @@ def check() -> list[str]:
             or relative.parts[:2] == (".agents", "skills")
             or (
                 relative.parts[:2] == ("fpg-lab", "workspaces")
-                and "docs" in relative.parts[4:]
+                and "docs" in relative.parts[3:]
             )
         )
         if path.name not in {"README.md", "AGENTS.md"} and not allowed:

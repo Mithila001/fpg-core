@@ -8,13 +8,16 @@ child process startup and shutdown. `ui` owns the dashboard and optional
 general page components. Labs run from a checkout. Setuptools installs only
 `src/fpg_lab`; each workspace explicitly provides its own source tree.
 
-Each workspace contains `workspace.toml`, a README, `core/fpg_core`,
-`infrastructure`, and `experiments/<series>/<id>`. The launcher starts a fresh
-interpreter using Lab's `sys.executable`, prepends the selected sources, and
-checks the resolved Core source before importing experiments. The snapshot retains
-the `fpg_core` namespace. Imports flow from experiments to their own infrastructure,
-their Core's public API, and generic Lab services. V1's T03A uses V1's MA2
-pipeline for comparison. An experiment can share helpers within its series.
+Each workspace contains `workspace.toml`, a README, `infrastructure`, and
+`experiments/<series>/<id>`. Core-backed workspaces also contain
+`core/fpg_core`; independent workspaces set `requires_core = false`. The
+launcher starts a fresh interpreter using Lab's `sys.executable` and prepends
+only the selected workspace sources. For Core-backed workspaces it also inserts
+and validates that workspace's Core before importing experiments. Independent
+workspaces never resolve or import `fpg_core`. Imports flow from experiments to
+their own infrastructure, optional workspace Core public APIs, and generic Lab
+services. V1's T03A uses V1's MA2 pipeline for comparison. An experiment can
+share helpers within its series.
 
 The dashboard and worker bind to local addresses. A dashboard opens one worker
 on a loopback port, checks readiness, and navigates to the experiment's route.
@@ -31,21 +34,26 @@ Use an existing workspace when your experiment uses its Core and configuration
 contracts. Use a new workspace to change a Core contract, isolate a branch of
 Core development or vary an integration that must evolve with that snapshot.
 
-1. Add a lowercase directory under `workspaces`. Copy `src/fpg_core` from the
-   official revision, or another workspace's `core/fpg_core`, into its
-   `core/fpg_core`. Use a source copy, including package resources.
-2. Add `workspace.toml` with `id` matching the directory and a `[core]` table with
-   `revision`, `version`, and `modifications`. Preserve origin provenance when
-   branching from an existing workspace and record the parent and any new
-   changes in the README. The `legacy_layout` flag belongs to V1's migration.
+1. Add a lowercase directory under `workspaces` and a `workspace.toml` whose
+   `id` matches the directory. Omit `requires_core` or set it to `true` for a
+   Core-backed workspace. Set `requires_core = false` only for code that has no
+   runtime or import dependency on FPG Core.
+2. For a Core-backed workspace, copy `src/fpg_core` from the official revision
+   or another workspace's `core/fpg_core` into its own `core/fpg_core`, including
+   package resources, and record `[core]` revision, version and modifications.
+   Independent workspaces do not create a Core path or `[core]` table. Record
+   provenance and workspace purpose in the README. The `legacy_layout` flag
+   belongs to V1's migration.
 3. Copy only the infrastructure the workspace needs. Put domain validation,
    configuration codecs, Core payload rendering and feature integrations here.
    Check that the shared virtual environment's dependencies are compatible.
-4. Run `python -m fpg_lab workspace <id> core-path`; expect a path inside that
-   workspace's `core/fpg_core`. Run `python -m scripts.verify_fpg_core` for the
-   registered Core checks. A workspace can set `core_check` in its manifest to
-   the dotted module that verifies its own contracts. Without it the verifier
-   checks only the workspace's Core source path.
+4. For Core-backed workspaces, run `python -m fpg_lab workspace <id> core-path`
+   and expect a path inside that workspace's `core/fpg_core`. For independent
+   workspaces, `core-path` reports that Core is not used; the Lab-wide verifier
+   runs the workspace's `infrastructure.evaluation.verify` check instead. Run
+   `python -m scripts.verify_fpg_core` for all registered workspace checks. A
+   Core-backed workspace can set `core_check` to the dotted module that verifies
+   its own contracts. Without it the verifier checks its workspace Core path.
 
 ## Add or maintain an experiment
 

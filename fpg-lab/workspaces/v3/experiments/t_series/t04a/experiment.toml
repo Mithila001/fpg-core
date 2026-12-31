@@ -1,0 +1,4 @@
+id = "t04a"
+title = "T-04-A Independent Floor Plan Evaluation"
+description = "Evaluate a submitted floor plan against trusted requirements and policy."
+ui = false

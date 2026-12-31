@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "units": "project",
+  "size": "medium",
+  "buildable": {
+    "front": "south",
+    "rectangle": {"origin": [0, 0], "width": 200, "length": 150}
+  },
+  "rooms": [
+    {"id": "living", "type": "living_room", "name": "Living room"},
+    {"id": "kitchen", "type": "kitchen", "name": "Kitchen"},
+    {"id": "bedroom", "type": "bedroom", "name": "Bedroom"},
+    {"id": "bathroom", "type": "bathroom", "name": "Bathroom", "size": "large"},
+    {"id": "veranda", "type": "veranda", "name": "Veranda", "size": "large"},
+    {"id": "dining", "type": "dining_room", "name": "Dining room"}
+  ]
+}

@@ -1,0 +1,262 @@
+"""Strict TOML policy loading and deterministic immutable snapshots."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+import tomllib
+from pathlib import Path
+from typing import Any
+
+from shapely.geometry import Polygon as ShapelyPolygon
+
+from .contracts import MAX_DOCUMENT_BYTES, ContractError, _id, _number
+from .domain import Policy, Polygon2, Requirements, RoomType, freeze
+
+ROOMS = ("bedroom", "bathroom", "attached_bathroom", "living_room", "kitchen", "dining_room", "garage", "veranda")
+SIZES = ("small", "medium", "large")
+QUALITY_IDS = frozenset({
+    "SH-01", "SH-02", "SH-03", "SH-04", "SI-01", "SI-02", "SI-03",
+    "FP-03", "FP-04", "FP-05", "UT-02", "UT-03", "EX-03", "PL-01",
+    "PL-02", "PL-03", "OP-08", "OP-09", "OP-10", "OP-11", "OP-12",
+    "CI-06", "CI-07", "CI-08", "RE-01", "RE-02", "RE-03",
+})
+QUALITY_FIELDS = {
+    "SH-01": {"enabled", "weight", "preferred_aspect", "zero_aspect", "room_types"},
+    "SH-02": {"enabled", "weight", "preferred_depth_width", "zero_depth_width", "worst_branch_weight", "room_types"},
+    "SH-03": {"enabled", "weight", "short_wall_length", "preferred_short_perimeter_share", "zero_short_perimeter_share", "room_types"},
+    "SH-04": {"enabled", "weight", "zero_usable_share", "preferred_usable_share", "room_types"},
+    "SI-01": {"enabled", "weight", "lower_zero_factor", "upper_zero_factor"},
+    "SI-02": {"enabled", "weight", "full_penalty_ratio_delta", "relations"},
+    "SI-03": {"enabled", "weight", "bedroom", "bathroom", "attached_bathroom"},
+    "FP-03": {"enabled", "weight", "reference_span", "preferred_excess_turns", "zero_excess_turns", "short_step_length", "significant_step"},
+    "FP-04": {"enabled", "weight", "preferred_perimeter_ratio", "zero_perimeter_ratio"},
+    "FP-05": {"enabled", "weight", "preferred_recess_ratio", "preferred_pocket_share", "zero_pocket_share"},
+    "UT-02": {"enabled", "weight", "preferred_hallway_living_ratio", "zero_hallway_living_ratio"},
+    "UT-03": {"enabled", "weight", "preferred_min_share", "preferred_max_share", "zero_below_share", "zero_above_share"},
+    "EX-03": {"enabled", "weight", "preferred_rear_length", "zero_rear_length", "eligible_types"},
+    "PL-01": {"enabled", "weight", "living_room", "veranda", "garage"},
+    "PL-02": {"enabled", "weight", "zero_rear_share", "preferred_rear_share"},
+    "PL-03": {"enabled", "weight", "preferred_bathroom_setback", "preferred_dining_exposure", "bathroom_weight", "dining_weight"},
+    "OP-08": {"enabled", "weight", "hallway_min_exterior_exposure", "preferred_total_window_width"},
+    "OP-09": {"enabled", "weight", "clearance_weight", "remaining_wall_weight", "zero_remaining_wall_share", "preferred_remaining_wall_share", "preferred_end_clearance"},
+    "OP-10": {"enabled", "weight", "preferred_redundant_share", "zero_redundant_share"},
+    "OP-11": {"enabled", "weight", "zero_passage_width", "preferred_passage_width"},
+    "OP-12": {"enabled", "weight", "preferred_main_setback", "zero_main_setback", "non_approach_cap", "preferred_service_route", "zero_service_route", "service_orientation_weight", "main_weight", "service_weight"},
+    "CI-06": {"enabled", "weight", "distance_weight", "detour_weight", "preferred_detour", "zero_detour", "routes"},
+    "CI-07": {"enabled", "weight", "preferred_unserved_share", "zero_unserved_share"},
+    "CI-08": {"enabled", "weight", "intermediate_room_penalties"},
+    "RE-01": {"enabled", "weight", "preferred_distance", "zero_distance"},
+    "RE-02": {"enabled", "weight", "communal", "bedrooms"},
+    "RE-03": {"enabled", "weight", "veranda_living", "garage_living", "garage_kitchen", "garage_veranda"},
+}
+
+
+def _keys(obj: Any, expected: set[str], path: str, *, required: set[str] | None = None) -> dict:
+    if not isinstance(obj, dict):
+        raise ContractError(f"policy {path} must be a TOML table")
+    extra = set(obj) - expected
+    missing = (required or set()) - set(obj)
+    if extra or missing:
+        details = []
+        if extra:
+            details.append("unsupported " + ", ".join(sorted(extra)))
+        if missing:
+            details.append("missing " + ", ".join(sorted(missing)))
+        raise ContractError(f"policy {path}: {'; '.join(details)}")
+    return obj
+
+
+def _positive_number(value: Any, path: str, *, zero: bool = False) -> None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        raise ContractError(f"policy {path} must be a finite number")
+    if value < 0 or (value == 0 and not zero):
+        raise ContractError(f"policy {path} must be {'nonnegative' if zero else 'positive'}")
+
+
+def _validate(data: dict) -> str:
+    _keys(data, {"schema_version", "profile_id", "project_units_per_meter", "numeric", "inventory", "room_sizes", "rules", "openings", "scoring"}, "root", required={"schema_version", "profile_id", "project_units_per_meter", "numeric", "inventory", "room_sizes", "rules", "openings", "scoring"})
+    if type(data["schema_version"]) is not int or data["schema_version"] != 1:
+        raise ContractError("policy schema_version must be integer 1")
+    if not isinstance(data["profile_id"], str) or not data["profile_id"]:
+        raise ContractError("policy profile_id must be a nonempty string")
+    if type(data["project_units_per_meter"]) is not int or data["project_units_per_meter"] != 10:
+        raise ContractError("policy project_units_per_meter must be 10")
+    numeric = _keys(data["numeric"], {"coordinate_step", "distance_uncertainty", "area_uncertainty"}, "numeric", required={"coordinate_step", "distance_uncertainty", "area_uncertainty"})
+    for key, value in numeric.items():
+        _positive_number(value, f"numeric.{key}")
+    if numeric["coordinate_step"] != 0.01:
+        raise ContractError("policy numeric.coordinate_step must be 0.01 project units")
+    inventory = _keys(data["inventory"], {"auxiliary_room_types", "max_ensuites_per_bedroom", "room_counts"}, "inventory", required={"auxiliary_room_types", "max_ensuites_per_bedroom", "room_counts"})
+    if inventory["auxiliary_room_types"] != ["hallway"]:
+        raise ContractError("policy auxiliary_room_types currently supports only ['hallway']")
+    if type(inventory["max_ensuites_per_bedroom"]) is not int or inventory["max_ensuites_per_bedroom"] < 0:
+        raise ContractError("policy max_ensuites_per_bedroom must be a nonnegative integer")
+    counts = _keys(inventory["room_counts"], set(ROOMS) | {"hallway"}, "inventory.room_counts", required=set(ROOMS))
+    for room_type, bounds in counts.items():
+        bounds = _keys(bounds, {"min", "max"}, f"inventory.room_counts.{room_type}", required={"min", "max"})
+        if any(type(bounds[key]) is not int or bounds[key] < 0 for key in bounds) or bounds["min"] > bounds["max"]:
+            raise ContractError(f"policy inventory.room_counts.{room_type} has invalid range")
+    room_sizes = _keys(data["room_sizes"], set(ROOMS) | {"hallway"}, "room_sizes", required=set(ROOMS))
+    for room_type, config in room_sizes.items():
+        allowed = {"min_clear_width"} if room_type == "hallway" else {"small", "medium", "large", "min_usable_width"}
+        if room_type == "garage":
+            allowed.add("min_usable_length")
+        if room_type == "veranda":
+            allowed.add("min_usable_depth")
+        config = _keys(config, allowed, f"room_sizes.{room_type}")
+        if room_type != "hallway":
+            for category in SIZES:
+                item = _keys(config.get(category), {"min_area", "max_area"}, f"room_sizes.{room_type}.{category}", required={"min_area", "max_area"})
+                for key, value in item.items():
+                    _positive_number(value, f"room_sizes.{room_type}.{category}.{key}")
+                if item["min_area"] > item["max_area"]:
+                    raise ContractError(f"policy room_sizes.{room_type}.{category} minimum exceeds maximum")
+        for key, value in config.items():
+            if key not in SIZES:
+                _positive_number(value, f"room_sizes.{room_type}.{key}")
+    _keys(data["rules"], {"inward_recess", "exterior_exposure", "circulation"}, "rules", required={"inward_recess", "exterior_exposure", "circulation"})
+    rules = data["rules"]
+    _keys(rules["inward_recess"], {"min_width", "max_depth_to_width", "max_nesting"}, "rules.inward_recess", required={"min_width", "max_depth_to_width", "max_nesting"})
+    _keys(rules["exterior_exposure"], {"bedroom_min_length", "kitchen_min_length", "bathroom_min_length", "attached_bathroom_min_length", "front_prohibited_types"}, "rules.exterior_exposure", required={"bedroom_min_length", "kitchen_min_length", "bathroom_min_length", "attached_bathroom_min_length", "front_prohibited_types"})
+    _keys(rules["circulation"], {"pedestrian_footprint_width", "hallway_clear_width", "private_intermediate_types"}, "rules.circulation", required={"pedestrian_footprint_width", "hallway_clear_width", "private_intermediate_types"})
+    for section, values in rules.items():
+        for key, value in values.items():
+            if isinstance(value, list):
+                if not all(isinstance(item, str) for item in value):
+                    raise ContractError(f"policy rules.{section}.{key} must contain strings")
+            elif section == "inward_recess" and key == "max_nesting":
+                if type(value) is not int or value < 0:
+                    raise ContractError("policy rules.inward_recess.max_nesting must be a nonnegative integer")
+            else:
+                _positive_number(value, f"rules.{section}.{key}", zero=True)
+    openings = _keys(data["openings"], {"interior_door", "main_entrance", "secondary_entrance", "passage", "vehicle_access", "window", "spacing", "privacy", "daylight"}, "openings", required={"interior_door", "main_entrance", "secondary_entrance", "passage", "vehicle_access", "window", "spacing", "privacy", "daylight"})
+    for kind in ("interior_door", "main_entrance", "secondary_entrance", "passage", "vehicle_access"):
+        table = _keys(openings[kind], {"min_width", "max_width", "min_end_clearance"}, f"openings.{kind}", required={"min_width", "min_end_clearance"})
+        for key, value in table.items():
+            _positive_number(value, f"openings.{kind}.{key}", zero=key == "min_end_clearance")
+        if table.get("max_width", table["min_width"]) < table["min_width"]:
+            raise ContractError(f"policy openings.{kind} maximum width is below its minimum")
+    window = _keys(openings["window"], {"min_width", "min_end_clearance", "bathroom", "attached_bathroom"}, "openings.window", required={"min_width", "min_end_clearance"})
+    for key in ("min_width", "min_end_clearance"):
+        _positive_number(window[key], f"openings.window.{key}", zero=key == "min_end_clearance")
+    for room_type in {"bathroom", "attached_bathroom"} & set(window):
+        override = _keys(window[room_type], {"min_width", "min_end_clearance"}, f"openings.window.{room_type}")
+        for key, value in override.items():
+            _positive_number(value, f"openings.window.{room_type}.{key}", zero=key == "min_end_clearance")
+    spacing = _keys(openings["spacing"], {"window_spacing_min", "allow_grouped_window_spacing_exception"}, "openings.spacing", required={"window_spacing_min", "allow_grouped_window_spacing_exception"})
+    _positive_number(spacing["window_spacing_min"], "openings.spacing.window_spacing_min", zero=True)
+    if type(spacing["allow_grouped_window_spacing_exception"]) is not bool:
+        raise ContractError("policy openings.spacing.allow_grouped_window_spacing_exception must be boolean")
+    _keys(openings["privacy"], {"closable_interface_types"}, "openings.privacy", required={"closable_interface_types"})
+    if not isinstance(openings["privacy"]["closable_interface_types"], list) or not all(isinstance(item, str) for item in openings["privacy"]["closable_interface_types"]):
+        raise ContractError("policy openings.privacy.closable_interface_types must be a string array")
+    _keys(openings["daylight"], {"allow_living_veranda_interface"}, "openings.daylight", required={"allow_living_veranda_interface"})
+    if type(openings["daylight"]["allow_living_veranda_interface"]) is not bool:
+        raise ContractError("policy openings.daylight.allow_living_veranda_interface must be boolean")
+    scoring = _keys(data["scoring"], {"weights", "rules"}, "scoring", required={"weights", "rules"})
+    weights = _keys(scoring["weights"], {"room_shape", "room_sizing", "footprint", "utilization", "exposure_placement", "openings", "circulation", "relationships"}, "scoring.weights", required={"room_shape", "room_sizing", "footprint", "utilization", "exposure_placement", "openings", "circulation", "relationships"})
+    for key, value in weights.items():
+        _positive_number(value, f"scoring.weights.{key}", zero=True)
+    if not isinstance(scoring["rules"], dict) or set(scoring["rules"]) != QUALITY_IDS:
+        raise ContractError("policy scoring.rules must define exactly the supported quality rule IDs")
+    for rule_id, values in scoring["rules"].items():
+        values = _keys(values, QUALITY_FIELDS[rule_id], f"scoring.rules.{rule_id}", required=QUALITY_FIELDS[rule_id])
+        if type(values["enabled"]) is not bool:
+            raise ContractError(f"policy scoring.rules.{rule_id}.enabled must be boolean")
+        _positive_number(values["weight"], f"scoring.rules.{rule_id}.weight", zero=True)
+        for key, value in values.items():
+            if key in {"enabled", "weight"}:
+                continue
+            if isinstance(value, dict):
+                nested_names = set(ROOMS) | {"hallway", "interior_door", "bathroom_door", "main_entrance", "secondary_entrance", "passage", "window", "bathroom_window", "living_room", "veranda", "garage", "communal", "bedrooms", "bathroom_bedroom", "bedroom_kitchen", "dining_kitchen", "bedroom_living", "dining_bedroom", "veranda_living", "ensuite_common", "kitchen_living", "dining_living", "living_to_bedroom", "bedroom_pair", "bedroom_to_kitchen", "non_ensuite_bedroom_to_common_bath", "kitchen_to_dining", "living_to_dining", "veranda_to_living", "veranda_to_kitchen", "living_to_common_bath", "authorized_approach_interface", "other_permitted", "preferred_spread", "zero_spread", "preferred_setback", "zero_setback", "preferred_distance", "zero_distance", "preferred_length", "zero_length", "preferred_unserved_share", "zero_unserved_share"}
+                if set(value) - nested_names:
+                    raise ContractError(f"policy scoring.rules.{rule_id}.{key} has unsupported identifiers")
+                for name, item in value.items():
+                    if isinstance(item, dict):
+                        if set(item) - {"compared_type", "reference_type", "min_ratio", "max_ratio", "weight", "preferred_distance", "zero_distance", "preferred_setback", "zero_setback", "preferred_length", "zero_length", "preferred_unserved_share", "zero_unserved_share", "preferred_spread", "zero_spread"}:
+                            raise ContractError(f"policy scoring.rules.{rule_id}.{key}.{name} has unsupported fields")
+                        for item_key, item_value in item.items():
+                            if item_key in {"compared_type", "reference_type"}:
+                                if not isinstance(item_value, str):
+                                    raise ContractError(f"policy scoring.rules.{rule_id}.{key}.{name}.{item_key} must be a string")
+                            else:
+                                _positive_number(item_value, f"scoring.rules.{rule_id}.{key}.{name}.{item_key}", zero=True)
+                    else:
+                        _positive_number(item, f"scoring.rules.{rule_id}.{key}.{name}", zero=True)
+            elif isinstance(value, list):
+                if not all(isinstance(item, str) for item in value):
+                    raise ContractError(f"policy scoring.rules.{rule_id}.{key} must contain strings")
+            else:
+                _positive_number(value, f"scoring.rules.{rule_id}.{key}", zero=True)
+    canonical = json.dumps(data, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def load_policy_toml(text: str) -> Policy:
+    if not isinstance(text, str) or len(text.encode("utf-8")) > MAX_DOCUMENT_BYTES:
+        raise ContractError(f"policy exceeds {MAX_DOCUMENT_BYTES} UTF-8 bytes")
+    try:
+        data = tomllib.loads(text)
+    except tomllib.TOMLDecodeError as exc:
+        raise ContractError(f"invalid policy TOML: {exc}") from exc
+    fingerprint = _validate(data)
+    return Policy(freeze(data), fingerprint, data["profile_id"])
+
+
+def load_policy_file(path: str | Path) -> Policy:
+    try:
+        return load_policy_toml(Path(path).read_text(encoding="utf-8"))
+    except (OSError, UnicodeError) as exc:
+        raise ContractError(f"cannot read policy file {path}: {exc}") from exc
+
+
+def validate_requirements(requirements: Requirements, policy: Policy) -> None:
+    """Reject trusted room requests that contradict the selected residential profile."""
+    if not isinstance(requirements, Requirements):
+        raise ContractError("requirements must be a decoded Requirements value")
+    if not isinstance(policy, Policy):
+        raise ContractError("policy must be a resolved immutable Policy value")
+    if not isinstance(requirements.buildable, Polygon2):
+        raise ContractError("requirements.buildable must be a Polygon2")
+    for index, point in enumerate(requirements.buildable.vertices):
+        _number(point.x, f"requirements.buildable[{index}].x")
+        _number(point.y, f"requirements.buildable[{index}].y")
+    buildable = ShapelyPolygon([(float(point.x), float(point.y)) for point in requirements.buildable.vertices])
+    if not buildable.is_valid or buildable.area <= 0:
+        raise ContractError("requirements.buildable polygon must be simple and have positive area")
+    if requirements.front not in {"north", "south", "east", "west"}:
+        raise ContractError("requirements.front must be north, south, east, or west")
+    if requirements.size not in SIZES:
+        raise ContractError("requirements.size must be small, medium, or large")
+    if not requirements.rooms or len(requirements.rooms) > 256:
+        raise ContractError("requirements.rooms must be a nonempty bounded tuple")
+    if len({room.id for room in requirements.rooms}) != len(requirements.rooms):
+        raise ContractError("requirement room IDs must be unique")
+    room_types = {room.id: room.type for room in requirements.rooms}
+    for room in requirements.rooms:
+        _id(room.id, "requirements room id")
+        if not isinstance(room.type, RoomType):
+            raise ContractError(f"requirements room {room.id!r} has an unsupported room type")
+        if room.size not in SIZES:
+            raise ContractError(f"requirements room {room.id!r} has an unsupported size category")
+        if room.attached_to is not None:
+            _id(room.attached_to, f"requirements room {room.id}.attached_to")
+            if room.type != RoomType.ATTACHED_BATHROOM or room_types.get(room.attached_to) != RoomType.BEDROOM:
+                raise ContractError(f"requirements room {room.id!r} has invalid attached-bathroom ownership")
+    if requirements.max_occupied_area is not None and (not requirements.max_occupied_area.is_finite() or requirements.max_occupied_area <= 0):
+        raise ContractError("requirements.max_occupied_area must be finite and positive")
+    counts = {room_type: sum(room.type.value == room_type for room in requirements.rooms) for room_type in ROOMS}
+    bounds = policy.data["inventory"]["room_counts"]
+    for room_type, count in counts.items():
+        rule = bounds[room_type]
+        if not rule["min"] <= count <= rule["max"]:
+            raise ContractError(f"trusted requirements request {count} {room_type} rooms; policy allows {rule['min']} through {rule['max']}")
+    bedrooms = counts["bedroom"]
+    ensuites = counts["attached_bathroom"]
+    if ensuites > bedrooms * policy.data["inventory"]["max_ensuites_per_bedroom"]:
+        raise ContractError("trusted requirements request more attached bathrooms than bedrooms can own")
+    for room in requirements.rooms:
+        if room.type.value not in policy.data["room_sizes"] or room.size not in policy.data["room_sizes"][room.type.value]:
+            raise ContractError(f"trusted requirements select unsupported size {room.size!r} for {room.type.value}")

@@ -56,11 +56,15 @@ python -m scripts.verify_fpg_core
 python -m pytest
 python -m fpg_lab workspace v1 test
 python -m fpg_lab workspace v2 test
+python -m fpg_lab workspace v3 verify
+python -m fpg_lab workspace v3 test workspaces/v3/experiments/t_series/t04a/tests
 python -m ruff check --select F821,F822,F823 src/fpg_lab scripts tests workspaces --exclude core --exclude docs
 ```
 
-The verifier checks both workspace Core paths, public imports and relevant
-configuration mappings without executing an experiment. Use focused tests
+The verifier checks each Core-backed workspace's own Core path, public imports
+and relevant configuration mappings without executing an experiment. A
+Core-independent workspace runs its own independent verifier through the fresh
+workspace process. Use focused tests
 for behavior changes and the relevant [Lab guide](../../fpg-lab/docs/EXPERIMENTS.md)
 when a manual run is in scope. Keep manual outputs under Lab's data directory
 or in an explicit temporary location.

@@ -1,0 +1,61 @@
+schema_version = 1
+units = "project"
+size = "medium"
+
+[buildable]
+front = "south"
+
+[buildable.rectangle]
+origin = [0, 0]
+width = 220
+length = 165
+
+[[rooms]]
+id = "bedroom_1"
+type = "bedroom"
+name = "Bedroom 1"
+
+[[rooms]]
+id = "bedroom_2"
+type = "bedroom"
+name = "Bedroom 2"
+
+[[rooms]]
+id = "bedroom_3"
+type = "bedroom"
+name = "Bedroom 3"
+
+[[rooms]]
+id = "bathroom_1"
+type = "bathroom"
+name = "Bathroom"
+
+[[rooms]]
+id = "attached_bathroom_1"
+type = "attached_bathroom"
+name = "Attached Bathroom 1"
+
+[[rooms]]
+id = "living_room_1"
+type = "living_room"
+name = "Living Room"
+
+[[rooms]]
+id = "kitchen_1"
+type = "kitchen"
+name = "Kitchen"
+
+[[rooms]]
+id = "dining_room_1"
+type = "dining_room"
+name = "Dining Room"
+
+[[rooms]]
+id = "veranda_1"
+type = "veranda"
+name = "Veranda"
+
+[[rooms]]
+id = "garage_1"
+type = "garage"
+name = "Garage"

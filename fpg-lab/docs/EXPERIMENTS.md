@@ -13,3 +13,4 @@ Visualization experiments follow the [V-series guide](experiments/v.md).
 | V1 | T-03-A | [Evaluation and comparison of spatial hints](../workspaces/v1/experiments/t_series/t03a/README.md) |
 | V2 | P-03-A | [Independent MA2 baseline](../workspaces/v2/experiments/p_series/p03a/README.md) |
 | V2 | V-01-A | [3D floor-plan visualization playground](../workspaces/v2/experiments/v_series/v01a/README.md) |
+| V3 | T-04-A | [Independent floor-plan evaluator](../workspaces/v3/experiments/t_series/t04a/README.md) |
