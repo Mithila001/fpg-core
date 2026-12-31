@@ -25,6 +25,16 @@ Example: trace callers of monitor_view in workspaces/v3/experiments/t_series/t04
 
 ## Execute and verify
 
+Prefer the bundled runner for routine checks. From the repository root, use any available Python 3 interpreter to launch it; it selects the project interpreter itself.
+
+```bash
+python .agents/skills/fpg-agent-operations/scripts/ops.py v3 preflight --require mcp
+python .agents/skills/fpg-agent-operations/scripts/ops.py v3 test workspaces/v3/experiments/t_series/t04a/tests
+python .agents/skills/fpg-agent-operations/scripts/ops.py core docs
+```
+
+Omit `--require mcp` unless real MCP integration is in scope. Scopes: `core`, `lab`, `v1`, `v2`, `v3`. Actions: `preflight`, `test`, `verify` (Lab only), `docs` (root checks), `lint`, `git-status`. Pass pytest options after `--` for test actions. Use targeted native commands for checks not covered by the runner. Do not install dependencies or change Git configuration automatically.
+
 - Resolve the repository root once. Use explicit working directories and the owning virtual environment's Python executable (Windows: .venv/Scripts/python.exe; POSIX: .venv/bin/python). Do not rely on bare python, pytest or RTK wrappers to select an interpreter.
 - For workspace tests, prefer the documented Lab CLI runner from fpg-lab with its interpreter: python -m fpg_lab workspace v3 test workspaces/v3/experiments/t_series/t04a/tests (substitute the actual workspace and test target). Consult docs/development/verification.md for supported checks.
 - Check interpreter and required dependencies before running tests. If a dependency is absent, report it; do not silently install packages or claim a real integration check passed using a test double.
