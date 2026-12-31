@@ -4,15 +4,19 @@ The AI Communication Layer is a transport-independent interface for providing
 trusted task facts and bounded architectural computations to external AI
 consumers. It lives in `infrastructure/ai_communication` and depends on the V3
 evaluation infrastructure. Evaluation does not depend on this package. The
-layer does not generate designs, evaluate submitted candidates, or implement a
-network transport. An eventual MCP adapter should call this public capability
-interface rather than individual evaluators.
+layer does not generate or revise designs and does not implement a network
+transport. It accepts partial candidates for bounded geometric assistance and
+complete candidates for evaluation. An eventual MCP adapter should call this
+public capability interface rather than evaluator internals.
 
 This is a logical interface boundary, not a security boundary. The in-process
 Python package does not isolate callers or defend against hostile code running
 in the same process. The trusted host is responsible for constructing the
 context and controlling which callers receive it. Sandboxing and physical
-security isolation are outside this phase.
+security isolation are outside this phase. Future AI consumers should use only
+the published capabilities and communication contracts. This interface does
+not prevent a harness with independent terminal or filesystem permissions from
+accessing the repository; enforced isolation remains future work.
 
 ## Trusted task context
 
@@ -69,10 +73,10 @@ execution, not the floor plan's architectural validity.
 | `internal_error` | Capability execution failed unexpectedly; internal exceptions and paths are not public data. |
 
 Evaluator statuses retain their own meanings: `valid`, `invalid`,
-`undetermined`, `not_applicable`, `blocked`, and `disabled`. In particular, a
-successful operation can report an architecturally invalid candidate in a
-future candidate evaluation capability. This phase does not provide that
-capability.
+`undetermined`, `not_applicable`, `blocked`, and `disabled`. A successful
+`evaluate_candidate` operation can report an architecturally invalid candidate;
+operation status describes execution, while `data.validity` is the canonical
+evaluator result.
 
 Public payloads use project units (10 units per metre; areas in square project
 units), coordinates increasing rightward in X and from front toward back in Y,
@@ -83,13 +87,12 @@ Data is returned as deliberately limited dictionaries and lists, not evaluator
 domain objects, Shapely geometries or mapping proxies. IDs preserve existing
 room and rule terminology.
 
-Candidate input has no caller-supplied candidate ID. For evaluation/result
-association, the existing `Provenance` identifies the candidate with
-`candidate_fingerprint` and records `evaluator_version`,
+Candidate input has no caller-supplied candidate ID. `Provenance` identifies the
+candidate with `candidate_fingerprint` and records `evaluator_version`,
 `requirements_fingerprint`, and `policy_fingerprint`. The communication context
-adds `context_id` for the exact trusted task snapshot. V3 has no persistent
-evaluation ID or evaluation history; consumers should associate a result by
-these provenance values and must not infer a durable evaluation ID.
+adds `context_id` for the exact trusted task snapshot. `evaluate_candidate`
+creates an `evaluation_id` from the context and canonical provenance; the ID
+refers to that result snapshot, not a mutable “latest design.”
 
 Capability payloads are compact by default. Callers should request detailed
 information only for a focused query. Task context and result IDs allow callers
@@ -111,6 +114,11 @@ The current capability modules expose these operations:
 | `get_room_dimensions` | Bounded rectangular dimension assistance for a required room. |
 | `get_opening_requirements` | Resolved opening requirements and applicable trusted exceptions. |
 | `get_candidate_format(context, *, detail="compact")` | Accepted candidate JSON fields, types, limits and structural examples. Supports `compact` and `detailed`. |
+| `analyze_partial_candidate(context, candidate_document, *, room_ids=None, room_pairs=None, topics=None, include_remaining_space=False)` | Candidate-dependent measurements and relationships without complete-plan evaluation. |
+| `get_opening_opportunities(context, candidate_json, *, role, kind=None, room_ids=(), room_pairs=(), width=None, max_segments=128)` | Bounded wall intervals and checked local opening restrictions. |
+| `get_connectivity(context, candidate_json)` | Adjacency, opening matching, navigable connections, reachability and hallway evidence. |
+| `evaluate_candidate(context, candidate_document)` | Canonical complete-candidate evaluation and compact AI feedback. |
+| `get_evaluation_details(context, evaluation_id, *, rule_ids=(), finding_refs=(), room_ids=(), opening_ids=(), domains=(), classification=None)` | Focused evidence from a retained result without re-evaluation. |
 
 Only implemented operations belong in an adapter's advertised tool list. The
 catalogue is ordinary package data; it does not imply that the package itself
@@ -175,6 +183,173 @@ greater than one: trusted requirement validation permits that setting, while
 `IN-03` still rejects a second attached bathroom for one bedroom. The knowledge
 capability reports this mismatch for affected contexts. No evaluation semantics
 are changed by the communication layer.
+
+## Partial candidate geometry
+
+`analyze_partial_candidate` accepts the normal candidate JSON document or a
+typed `Candidate`. Structural parsing and `validate_candidate` still apply,
+including unique IDs and supported coordinate limits. Inventory equality,
+required openings, and the complete evaluator are not applied. Invalid room
+polygons are reported as geometry errors; they are not repaired. The response
+sets `complete_plan_validity` to `not_evaluated` and reports required rooms that
+are still absent.
+
+Room results include actual polygon area and perimeter, bounding-box dimensions,
+containment in the trusted buildable boundary, requested area range comparisons,
+and a usable-region witness only where the existing bounded rectangle search
+can establish one. Bounding dimensions are not usable dimensions for irregular
+rooms. `room_ids` filters room measurements. `room_pairs` filters overlap and
+shared-wall relationship checks. `topics` can select `room_measurements`,
+`relationships`, `exterior_exposure`, and `remaining_space`; when omitted, the
+first three are included. Shared-wall contact is geometric adjacency,
+not an opening or an accessible route. Exterior wall spans are provisional
+because a later room can make a currently exposed segment an interior wall.
+When a trusted exposure minimum applies, the result includes the current
+provisional length and shortage against that threshold.
+
+Set `include_remaining_space=True` to receive actual unoccupied polygon
+components and their area, perimeter, bounds, and coordinates. Holes are
+included. The component bound is 256. Remaining area and bounding rectangles do
+not establish that another room can fit. Pair analysis is bounded to 16,384
+relationships and selectors are bounded to 256 values.
+
+## Opening opportunities and connectivity
+
+`get_opening_opportunities` requires a trusted `role`; `kind` defaults to
+window for `daylight` and door otherwise. Exterior roles use `room_ids` (all
+submitted rooms when omitted); `connection` uses `room_pairs`. An optional
+`width` asks for a feasible center interval for that width. Results identify
+wall segments, geometric capacity, trusted minimum and maximum width,
+end-clearance setting, and assurance. Privacy or attached-bathroom rejections
+appear in `excluded_pairs` with a concise reason. Output is capped by
+`max_segments` (1–256).
+
+The capability removes submitted openings with matching owners from the
+available interval and applies trusted role/kind, privacy and attached-bathroom
+restrictions. `geometric_only` means an interval has not met local width and
+end-clearance checks; `locally_suitable` means those checked local conditions
+fit. Neither label means the opening has been fully evaluated. Window spacing
+is explicitly unestablished, and the existing OP-03 evaluator uses half the
+remaining length of an individual matching segment rather than asymmetric end
+distances or merged collinear runs. A locally suitable interval does not prove
+privacy-compliant routing, hallway clearance, or overall validity. Exterior
+intervals are provisional.
+
+`get_connectivity` keeps geometric adjacency, submitted opening declarations,
+wall matching, and clearance-validated navigation separate. Its opening status
+is `unmatched`, `matched_not_navigable`, or `validated_navigable`. Only the
+last status is exposed as a pedestrian connection. Reachability uses the
+existing clearance-aware V3 routing graph; it does not introduce another
+pathfinder. When submitted inventory is incomplete or no usable entrance is
+established, unvisited rooms are undetermined rather than permanently
+unreachable, and required destination IDs absent from the candidate are also
+listed as undetermined. Hallway states retain the evaluator's `pass`, `fail`, and
+`undetermined` distinctions. Opening results include the checked OP-01 through
+OP-05 findings, including privacy restrictions; openings with those local
+violations are removed from the communication projection's verified route
+graph. Existing route limitations remain in force.
+
+## Complete evaluation and retained evidence
+
+`evaluate_candidate` accepts a candidate JSON string and invokes the canonical
+parser and evaluator under the supplied `TaskContext`. It returns the exact
+canonical validity, quality score/status/coverage, provenance, every
+consequential mandatory failure and blocked/undetermined rule, plus a
+deterministically ordered set of quality deficiencies. The quality projection
+includes measured low-scoring rules even when they have no `Finding`; it does
+not invent causes or recommend a specific geometry edit. Invalid candidates
+have no official quality score when the evaluator reports that it is
+unavailable. Diagnostic rule values remain separate from an official score.
+When the official score is unavailable, exposed quality deficiencies carry
+`diagnostic_only: true` and the quality projection repeats that status.
+Quality rules that are blocked, undetermined, or errored appear under
+`quality.unavailable_rules` with their status and reason.
+Only measured rules are considered. A rule is included when its raw score is
+below 70 or its effective weighted quality loss is at least 0.01. The stable
+sort order is descending weighted loss, descending score deficit, domain, then
+rule ID; this threshold identifies feedback and does not alter evaluator scores.
+
+Every accepted result is retained as an immutable snapshot in a process-local
+least-recently-used store of 128 entries. Evidence retrieval refreshes the
+snapshot's retention position. The evaluation ID is stable for the
+same context and canonical candidate provenance. Retrieval returns
+`reference_status` values `unknown_evaluation`, `evaluation_expired`, or
+`context_mismatch` when evidence cannot be used. The store is not persistent; a
+process restart releases all results. There is no per-result release operation;
+retention eviction or process shutdown makes a previously stored reference
+unavailable.
+
+`get_evaluation_details` projects only the stored result. Filters select rule
+IDs, finding references, room IDs, opening IDs, domains, or `mandatory` /
+`quality` classification. Quality rule details include raw score, effective
+weight and contribution when the evaluator produced them. Finding references have the stable form
+`rule_id/code/comma-separated-subject-ids/index` and are returned alongside
+findings in the evaluation projection. If a filter matches no evidence,
+`evidence_available` is false with a limitation. This call never re-evaluates
+the design or synthesizes evidence that was not produced originally.
+
+## Direct Python workflow
+
+This example uses the checked-in V3 average task and candidate fixtures. It
+shows dimension guidance, partial analysis, opening opportunity selection,
+complete evaluation, focused retrieval, and a separate candidate submission.
+The second candidate is an L-shaped revision fixture; it receives its own
+evaluation ID and provenance.
+
+```python
+from pathlib import Path
+
+from infrastructure.ai_communication import (
+    analyze_partial_candidate,
+    create_task_context,
+    evaluate_candidate,
+    get_evaluation_details,
+    get_opening_opportunities,
+    get_room_dimensions,
+    get_task_context,
+)
+from infrastructure.evaluation import load_policy_file, parse_requirements_json
+
+root = Path("fpg-lab/workspaces/v3/experiments/t_series/t04a")
+requirements = parse_requirements_json(
+    (root / "fixtures/valid_no_hallway.requirements.json").read_text(encoding="utf-8")
+)
+policy = load_policy_file(root / "configuration.default.toml")
+context = create_task_context(requirements, policy)
+task_information = get_task_context(context)
+
+room_guidance = get_room_dimensions(context, "bedroom")
+partial_document = (
+    '{"schema_version":1,"rooms":[{"id":"living","type":"living_room",'
+    '"polygon":[[0,0],[40,0],[40,40],[0,40]]}],"openings":[]}'
+)
+partial = analyze_partial_candidate(context, partial_document, include_remaining_space=True)
+opportunities = get_opening_opportunities(
+    context,
+    '{"schema_version":1,"rooms":[{"id":"living","type":"living_room",'
+    '"polygon":[[0,0],[40,0],[40,40],[0,40]]},'
+    '{"id":"kitchen","type":"kitchen",'
+    '"polygon":[[40,0],[60,0],[60,40],[40,40]]}],"openings":[]}',
+    role="connection",
+    room_pairs=(("living", "kitchen"),),
+    width=10,
+)
+
+candidate = (root / "fixtures/valid_no_hallway.candidate.json").read_text(encoding="utf-8")
+result = evaluate_candidate(context, candidate)
+feedback = result.data
+details = get_evaluation_details(
+    context, feedback["evaluation_id"], rule_ids=("EX-01",), room_ids=("bedroom",)
+)
+
+revised = (root / "fixtures/valid_l_shape.candidate.json").read_text(encoding="utf-8")
+revised_result = evaluate_candidate(context, revised)
+assert revised_result.data["evaluation_id"] != feedback["evaluation_id"]
+```
+
+Callers should inspect each response's `status` and `error` before using its
+`data`. The second candidate is a separate submission, not an automatic repair
+generated by the communication layer.
 
 ## Extension rules
 

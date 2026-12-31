@@ -76,6 +76,8 @@ def test_public_catalogue_matches_implemented_capabilities():
         "get_task_context", "get_architectural_rules", "get_quality_preferences",
         "get_candidate_format", "get_area_budget", "get_room_dimensions",
         "get_opening_requirements",
+        "analyze_partial_candidate", "get_opening_opportunities", "get_connectivity",
+        "evaluate_candidate", "get_evaluation_details",
     }
     assert {item.id for item in ai_communication.get_capabilities()} == expected
     assert set(ai_communication.capabilities_json()[0]) >= {"id", "description", "purpose", "inputs", "output"}

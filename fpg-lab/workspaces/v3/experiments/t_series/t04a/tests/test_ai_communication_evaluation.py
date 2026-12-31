@@ -1,0 +1,63 @@
+from dataclasses import replace
+from pathlib import Path
+
+from infrastructure.ai_communication.context import create_task_context
+from infrastructure.ai_communication.evaluation import evaluate_candidate, get_evaluation_details
+from infrastructure.evaluation import load_policy_file, parse_requirements_json
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def _context():
+    policy = load_policy_file(ROOT / "configuration.default.toml")
+    requirements = parse_requirements_json((ROOT / "fixtures/valid_no_hallway.requirements.json").read_text(encoding="utf-8"))
+    return create_task_context(requirements, policy)
+
+
+def test_evaluation_snapshot_and_focused_evidence_are_bound_to_context(monkeypatch):
+    import infrastructure.ai_communication.evaluation as module
+
+    context = _context()
+    document = (ROOT / "fixtures/valid_no_hallway.candidate.json").read_text(encoding="utf-8")
+    response = evaluate_candidate(context, document)
+    assert response.status.value == "ok"
+    data = response.data
+    assert data["input_status"] == "accepted"
+    assert data["validity"] == "valid"
+    assert data["quality"]["score"] is not None
+    assert data["evaluation_id"].startswith("ev_")
+    serialized = response.to_dict()
+    assert serialized["data"]["provenance"]["candidate_fingerprint"]
+
+    def no_re_evaluation(*args, **kwargs):
+        raise AssertionError("evidence retrieval must use the stored result")
+
+    monkeypatch.setattr(module, "evaluate", no_re_evaluation)
+    details = get_evaluation_details(context, data["evaluation_id"], rule_ids=("GE-01",))
+    assert details.status.value == "ok"
+    assert [rule["rule_id"] for rule in details.data["rules"]] == ["GE-01"]
+    quality = get_evaluation_details(context, data["evaluation_id"], rule_ids=("SH-01",), classification="quality")
+    assert "effective_weight" in quality.data["rules"][0]
+
+    other_context = replace(context, id="different-context")
+    mismatch = get_evaluation_details(other_context, data["evaluation_id"])
+    assert mismatch.status.value == "unavailable"
+    assert mismatch.data["reference_status"] == "context_mismatch"
+
+
+def test_malformed_candidate_returns_structured_input_error():
+    response = evaluate_candidate(_context(), '{"schema_version":1,"rooms":[],"openings":[],"score":3}')
+    assert response.status.value == "invalid_input"
+    assert response.error.code == "invalid_candidate"
+
+
+def test_invalid_candidate_preserves_canonical_failures_and_score_availability():
+    context = _context()
+    document = (ROOT / "fixtures/invalid_outside_boundary.candidate.json").read_text(encoding="utf-8")
+    response = evaluate_candidate(context, document)
+    assert response.status.value == "ok"
+    assert response.data["validity"] == "invalid"
+    assert response.data["quality"]["score_availability"] == "unavailable"
+    assert response.data["quality"]["diagnostic_only"] is True
+    assert any(item["rule_id"] == "GE-02" for item in response.data["mandatory"]["violations"])
+
