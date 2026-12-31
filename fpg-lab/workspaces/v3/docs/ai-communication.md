@@ -411,3 +411,7 @@ static prose. Add metadata for new evaluator rules or clearly record why a rule
 is not exposed. Add a focused runnable check for nontrivial behavior and update
 this document when a public contract changes. Increment the communication
 schema version only for a deliberate incompatible serialized contract change.
+
+The optional stdio adapter and experiment persistence layer are described in
+[V3 MCP design experiments](mcp-experiments.md); they expose this public
+catalogue without changing its transport-independent contracts.

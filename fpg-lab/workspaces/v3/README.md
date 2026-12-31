@@ -18,3 +18,5 @@ the back in Y. This is a geometric evaluator, not building-code certification.
 
 The transport-independent AI communication contract and capabilities are
 documented in [AI Communication Layer](docs/ai-communication.md).
+The optional local MCP server and persistent design experiment records are
+documented in [V3 MCP design experiments](docs/mcp-experiments.md).

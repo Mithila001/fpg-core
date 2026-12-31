@@ -1,4 +1,4 @@
-# V3 / T-04-A policy design draft — NOT a runtime configuration.
+# V3 / T-04-A trusted default policy profile, derived from the planning draft.
 # All length values in project units; 10 units = 1 m; areas in units squared.
 # Source and semantics: 04-configuration-architecture-and-policy.md.
 # No producer-controlled settings. No generation or placement instructions.
