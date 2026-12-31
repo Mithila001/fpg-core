@@ -1,0 +1,83 @@
+import json
+from dataclasses import FrozenInstanceError, replace
+from pathlib import Path
+
+import pytest
+
+import infrastructure.ai_communication as ai_communication
+from infrastructure.ai_communication import (
+    CommunicationError,
+    OperationStatus,
+    Response,
+    create_task_context,
+)
+from infrastructure.evaluation import load_policy_file, load_policy_toml, parse_requirements_toml
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def _trusted_inputs():
+    policy = load_policy_file(ROOT / "configuration.default.toml")
+    requirements = parse_requirements_toml(
+        (ROOT / "requirements.average.toml").read_text(encoding="utf-8")
+    )
+    return requirements, policy
+
+
+def test_context_fingerprint_is_stable_and_tracks_trusted_inputs():
+    requirements, policy = _trusted_inputs()
+    original = create_task_context(requirements, policy)
+    assert original.id == create_task_context(requirements, policy).id
+    assert original.id == create_task_context(replace(requirements, rooms=tuple(reversed(requirements.rooms))), policy).id
+    assert original.id != create_task_context(replace(requirements, front="north"), policy).id
+    changed_policy = load_policy_toml(
+        (ROOT / "configuration.default.toml")
+        .read_text(encoding="utf-8")
+        .replace("area_uncertainty = 0.000001", "area_uncertainty = 0.000002")
+    )
+    assert original.id != create_task_context(requirements, changed_policy).id
+    with pytest.raises(FrozenInstanceError):
+        original.id = "replacement"
+    with pytest.raises(TypeError):
+        policy.data["inventory"]["max_ensuites_per_bedroom"] = 2
+
+
+def test_response_envelope_is_json_safe_and_omits_empty_optional_fields():
+    requirements, policy = _trusted_inputs()
+    context = create_task_context(requirements, policy)
+    response = Response(
+        "get_task_context",
+        context.id,
+        OperationStatus.OK,
+        {"area": 36300.0, "room_ids": ("bedroom_1", "bedroom_2")},
+    )
+    document = response.to_dict()
+    assert set(document) == {"schema_version", "capability", "context_id", "status", "data"}
+    assert json.loads(json.dumps(document, allow_nan=False))["data"]["area"] == 36300.0
+
+
+def test_response_serialization_rejects_nonfinite_or_internal_values():
+    requirements, policy = _trusted_inputs()
+    context = create_task_context(requirements, policy)
+    with pytest.raises(ValueError, match="non-finite"):
+        Response("x", context.id, OperationStatus.OK, {"area": float("nan")}).to_dict()
+    with pytest.raises(TypeError, match="unsupported public response value"):
+        Response("x", context.id, OperationStatus.OK, {"internal": object()}).to_dict()
+    error = Response(
+        "x", context.id, OperationStatus.INTERNAL_ERROR,
+        error=CommunicationError("internal_error", "operation failed"),
+    ).to_dict()
+    assert error["error"] == {"code": "internal_error", "message": "operation failed"}
+
+
+def test_public_catalogue_matches_implemented_capabilities():
+    expected = {
+        "get_task_context", "get_architectural_rules", "get_quality_preferences",
+        "get_candidate_format", "get_area_budget", "get_room_dimensions",
+        "get_opening_requirements",
+    }
+    assert {item.id for item in ai_communication.get_capabilities()} == expected
+    assert set(ai_communication.capabilities_json()[0]) >= {"id", "description", "purpose", "inputs", "output"}
+    assert all(callable(getattr(ai_communication, name)) for name in expected)
+    json.dumps(ai_communication.capabilities_json(), allow_nan=False)

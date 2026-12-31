@@ -15,3 +15,6 @@ and policy as the headless command.
 Lengths use project units (10 units = 1 metre) and areas use square project
 units (100 = 1 square metre). Coordinates increase rightward in X and toward
 the back in Y. This is a geometric evaluator, not building-code certification.
+
+The transport-independent AI communication contract and capabilities are
+documented in [AI Communication Layer](docs/ai-communication.md).
