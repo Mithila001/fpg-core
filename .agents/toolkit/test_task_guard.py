@@ -33,7 +33,7 @@ class TaskGuardTests(unittest.TestCase):
 
     def test_plain_prompts_are_ignored(self):
         self.assertIsNone(self.hook("submit", prompt="Explain what a hook is"))
-        self.assertIsNone(self.hook("stop", last_assistant_message="Done"))
+        self.assertEqual(self.hook("stop", last_assistant_message="Done"), {})
         self.assertEqual(list(Path(self.tmp.name).iterdir()), [])
 
     def test_implementation_header_activates(self):
@@ -48,7 +48,7 @@ class TaskGuardTests(unittest.TestCase):
 
     def test_completed_allows_stop(self):
         self.hook("submit", prompt="[task-guard] build")
-        self.assertIsNone(self.hook("stop", last_assistant_message="Tests passed.\n<!-- task-guard:completed -->"))
+        self.assertEqual(self.hook("stop", last_assistant_message="Tests passed.\n<!-- task-guard:completed -->"), {})
         self.assertEqual(self.state()["status"], "completed")
 
     def test_unverified_stop_requests_continuation(self):
@@ -61,9 +61,9 @@ class TaskGuardTests(unittest.TestCase):
         self.hook("submit", prompt="[task-guard] build")
         result = self.hook("stop", last_assistant_message="<!-- task-guard:blocked -->")
         self.assertEqual(result["decision"], "block")
-        self.assertIsNone(self.hook("stop", last_assistant_message=(
+        self.assertEqual(self.hook("stop", last_assistant_message=(
             "BLOCKER: Required permissions are missing; please authorize access.\n"
-            "<!-- task-guard:blocked -->")))
+            "<!-- task-guard:blocked -->")), {})
         self.assertEqual(self.state()["status"], "blocked")
 
     def test_bounded_continuation(self):
@@ -72,17 +72,17 @@ class TaskGuardTests(unittest.TestCase):
             self.assertEqual(self.hook("stop", last_assistant_message="not done")["decision"], "block")
         self.assertIn("continuation limit", self.hook("stop", last_assistant_message="still unfinished")["systemMessage"])
         self.assertEqual(self.state()["status"], "retry_limit_reached")
-        self.assertIsNone(self.hook("stop", last_assistant_message="done"))
+        self.assertEqual(self.hook("stop", last_assistant_message="done"), {})
 
     def test_turn_isolation(self):
         self.hook("submit", prompt="[task-guard] build")
-        self.assertIsNone(self.hook("stop", turn_id="another-turn", last_assistant_message="done"))
+        self.assertEqual(self.hook("stop", turn_id="another-turn", last_assistant_message="done"), {})
         self.assertEqual(self.state()["status"], "in_progress")
 
     def test_corrupt_state_fails_open(self):
         self.hook("submit", prompt="[task-guard] build")
         next(Path(self.tmp.name).glob("*.json")).write_text("bad json", encoding="utf-8")
-        self.assertIsNone(self.hook("stop", last_assistant_message="done"))
+        self.assertEqual(self.hook("stop", last_assistant_message="done"), {})
 
 
 if __name__ == "__main__":
