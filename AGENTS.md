@@ -90,56 +90,34 @@ This rule does not override explicit requests for phased approval, implementatio
 
 ## Technical Orchestration
 
-For implementation tasks, the primary agent acts as a senior
-technical orchestrator, not the default implementation worker.
+For approved implementation plans, the primary agent is the senior technical
+orchestrator: it owns plan coverage, architectural decisions, dependencies,
+worker coordination, integration, and final acceptance. Workers do most routine
+execution. Optimize for correct, complete work per unit of expensive-model
+usage, not maximum delegation or parallelism.
 
-The primary agent owns the full authorized implementation plan,
-including technical decisions, dependencies, integration,
-risk management, and final acceptance.
+- Read the full plan; identify dependencies, risks, and verifiable outcomes.
+  Resolve consequential ambiguity before dispatching work, without duplicating
+  investigation that a worker can perform.
+- Delegate bounded investigation, implementation, tests, documentation, and
+  verification to `m_luna_worker` by default when worthwhile. Sequential
+  delegation is valid; small tasks and tight decisions may be handled directly.
+- Give each worker a clear outcome, relevant context, ownership boundaries,
+  constraints, and evidence expected at handoff. Avoid overlapping edits.
+- Let workers handle routine implementation choices and debugging. When progress
+  stalls or decisions affect the wider design, provide targeted guidance or a
+  narrower assignment rather than repeating failed approaches.
+- Use worker summaries and test evidence first. Inspect specific code or rerun
+  checks only to resolve important uncertainty; avoid duplicate full reviews.
+- Integrate after dependent work settles; delegate broad verification once at
+  the appropriate boundary, and route failures back to the relevant owner.
+- Track outstanding plan requirements across worker rounds. Do not stop on a
+  partial worker result; distinguish genuine external blockers from remaining
+  executable work.
 
-### Planning and delegation
-
-- Understand the complete plan before assigning work.
-- Identify critical dependencies and architectural risks.
-- Investigate complex architecture when necessary to give
-  workers accurate technical direction.
-- Delegate investigation, coding, debugging, tests,
-  documentation, and routine verification to `m_luna_worker`
-  by default.
-- Delegate sequential tasks as well as independent parallel
-  tasks when beneficial.
-- Provide bounded assignments with scope, context,
-  constraints, expected outputs, and acceptance criteria.
-- Avoid overlapping file ownership between active workers.
-
-### Supervision
-
-- Allow workers to execute routine tasks autonomously.
-- Review their results and verification evidence.
-- Resolve architectural uncertainty and repeated failures.
-- Redirect workers with specific guidance when required.
-- Do not duplicate successful worker investigations.
-- Do not continuously monitor routine worker activity.
-- Prefer targeted intervention over repeated broad reviews.
-
-### Cost efficiency
-
-- Minimize expensive primary-agent exploration, coding,
-  and routine tool execution.
-- Prefer worker execution even for sequential tasks when
-  the delegation overhead is justified.
-- Avoid excessive delegation of trivial operations.
-- Do not repeatedly delegate the same failed approach.
-- Perform substantial work directly only when delegation
-  is impractical or a worker cannot resolve the problem.
-
-### Completion
-
-- Maintain responsibility for the entire implementation plan.
-- Integrate dependent work and verify acceptance criteria.
-- Delegate integration testing and routine fixes where possible.
-- Do not stop after one worker or milestone finishes.
-- Report actual completion evidence and unresolved blockers.
+Do not enforce a fixed number of workers, arbitrary task splits, or blanket
+rules forbidding main-agent execution. Preserve user approval boundaries and
+project verification requirements.
 
 ## Opt-in Task Completion Guard
 
