@@ -62,7 +62,8 @@ class TaskGuardTests(unittest.TestCase):
         result = self.hook("stop", last_assistant_message="<!-- task-guard:blocked -->")
         self.assertEqual(result["decision"], "block")
         self.assertEqual(self.hook("stop", last_assistant_message=(
-            "BLOCKER: Required permissions are missing; please authorize access.\n"
+            "BLOCKER: Cannot access the protected deployment credentials.\n"
+            "HUMAN_ACTION: Grant the required repository secret permissions.\n"
             "<!-- task-guard:blocked -->")), {})
         self.assertEqual(self.state()["status"], "blocked")
 
@@ -74,9 +75,43 @@ class TaskGuardTests(unittest.TestCase):
         self.assertEqual(self.state()["status"], "retry_limit_reached")
         self.assertEqual(self.hook("stop", last_assistant_message="done"), {})
 
-    def test_turn_isolation(self):
+    def test_continuation_survives_new_turn_and_submit_hook(self):
         self.hook("submit", prompt="[task-guard] build")
-        self.assertEqual(self.hook("stop", turn_id="another-turn", last_assistant_message="done"), {})
+        first = self.hook("stop", last_assistant_message="Partial work.")
+        self.assertEqual(first["decision"], "block")
+        self.assertEqual(self.hook("submit", turn_id="turn-2", prompt=first["reason"]), None)
+        second = self.hook("stop", turn_id="turn-2", last_assistant_message="Still partial.")
+        self.assertEqual(second["decision"], "block")
+        self.assertEqual(self.state()["continuation_count"], 2)
+
+    def test_unfinished_verification_is_not_an_external_blocker(self):
+        self.hook("submit", prompt="[task-guard] build")
+        response = (
+            "Phase D is not yet complete.\n"
+            "BLOCKER: The full requested verification remains unfinished.\n"
+            "HUMAN_ACTION: Further execution is needed before completion.\n"
+            "<!-- task-guard:blocked -->"
+        )
+        self.assertEqual(self.hook("stop", last_assistant_message=response)["decision"], "block")
+        self.assertEqual(self.state()["status"], "in_progress")
+
+    def test_blocked_without_human_action_is_rejected(self):
+        self.hook("submit", prompt="[task-guard] build")
+        response = (
+            "BLOCKER: Cannot access protected deployment credentials.\n"
+            "<!-- task-guard:blocked -->"
+        )
+        self.assertEqual(self.hook("stop", last_assistant_message=response)["decision"], "block")
+
+    def test_unrelated_prompt_clears_active_session(self):
+        self.hook("submit", prompt="[task-guard] build")
+        self.assertIsNone(self.hook("submit", turn_id="turn-2", prompt="Explain architecture"))
+        self.assertEqual(self.hook("stop", turn_id="turn-2", last_assistant_message="done"), {})
+        self.assertEqual(list(Path(self.tmp.name).glob("*.json")), [])
+
+    def test_other_sessions_are_isolated(self):
+        self.hook("submit", prompt="[task-guard] build")
+        self.assertEqual(self.hook("stop", session_id="another-session", last_assistant_message="done"), {})
         self.assertEqual(self.state()["status"], "in_progress")
 
     def test_corrupt_state_fails_open(self):
