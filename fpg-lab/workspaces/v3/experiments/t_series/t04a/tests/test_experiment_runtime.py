@@ -3,6 +3,8 @@ from pathlib import Path
 
 import pytest
 from infrastructure.ai_communication.contracts import OperationStatus, Response
+from infrastructure.evaluation.contracts import parse_candidate_json
+from infrastructure.evaluation.domain import fingerprint
 from infrastructure.experiment_runtime import ExperimentConfig, ExperimentSession
 
 CONTEXT = type("Context", (), {"id": "test-context"})()
@@ -64,6 +66,48 @@ def test_assistance_calls_do_not_create_candidate_history(tmp_path):
     record = json.loads((tmp_path / "records/runtime-test/experiment.json").read_text())
     assert record["evaluations"] == []
     assert run.status()["evaluation_count"] == 0
+
+
+def test_candidate_reference_reuses_geometry_without_changing_evaluation_accounting(tmp_path):
+    run = session(tmp_path, max_evaluations=2)
+
+    def inspect(context, candidate_document):
+        return Response("get_connectivity", context.id, OperationStatus.OK,
+                        data={"candidate_fingerprint": fingerprint(parse_candidate_json(candidate_document))})
+
+    direct = run.call("get_connectivity", inspect, candidate_document=CANDIDATE)
+    reference = direct.data["candidate_reference"]
+    reused = run.call("get_connectivity", inspect, candidate_reference=reference)
+    assert reused.data["candidate_fingerprint"] == direct.data["candidate_fingerprint"]
+    assert run.status()["evaluation_count"] == 0
+
+    modified = CANDIDATE.replace("[40, 40]", "[41, 40]")
+    changed = run.call("get_connectivity", inspect, candidate_document=modified)
+    assert changed.data["candidate_reference"] != reference
+    assert run.call("get_connectivity", inspect, candidate_reference=reference).data["candidate_fingerprint"] == direct.data["candidate_fingerprint"]
+
+    evaluated = run.call("evaluate_candidate", lambda context, candidate_document:
+                         result(context, candidate_document), candidate_reference=reference)
+    assert evaluated.status is OperationStatus.OK
+    assert evaluated.data["candidate_reference"] == reference
+    assert run.status()["evaluation_count"] == 1
+    run.call("evaluate_candidate", lambda context, candidate_document:
+             result(context, candidate_document), candidate_reference=changed.data["candidate_reference"])
+    assert run.status()["evaluation_count"] == 2
+    blocked = run.call("evaluate_candidate", lambda context, candidate_document:
+                       result(context, candidate_document), candidate_reference=reference)
+    assert blocked.status is OperationStatus.UNAVAILABLE
+
+
+def test_candidate_references_reject_conflicts_unknown_and_cross_experiment(tmp_path):
+    run = session(tmp_path)
+    call = lambda **kwargs: run.call("get_connectivity", lambda context, **values:
+        Response("get_connectivity", context.id, OperationStatus.OK, data={}), **kwargs)
+    assert call(candidate_reference="cand_other_abc").error.code == "invalid_candidate_reference"
+    assert call(candidate_reference="cand_runtime-test_abc").error.code == "invalid_candidate_reference"
+    assert call(candidate_reference=f"cand_runtime-test_{'a' * 64}").error.code == "unknown_candidate_reference"
+    assert call(candidate_document=CANDIDATE,
+                candidate_reference=f"cand_runtime-test_{'a' * 64}").error.code == "ambiguous_candidate"
 
 
 def test_duration_budget_blocks_assistance_but_keeps_status_readable(tmp_path):

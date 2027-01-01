@@ -155,6 +155,23 @@ def test_budget_exhaustion_releases_claim_and_keeps_terminal_outcome(tmp_path, m
     sessions.close()
 
 
+def test_candidate_reference_is_accepted_by_mcp_and_still_consumes_evaluation(tmp_path, mcp_server):
+    root = tmp_path / "records"
+    prepare(root, "candidate-reference")
+    server, sessions = mcp_server.create_mcp_server(recording_root=root)
+    tools = server.tools
+    tools["start_experiment"]("candidate-reference")
+    candidate = (Path(__file__).resolve().parents[1] / "fixtures/valid_no_hallway.candidate.json").read_text(encoding="utf-8")
+
+    direct = tools["evaluate_candidate"]("candidate-reference", candidate)
+    reference = direct["data"]["candidate_reference"]
+    reused = tools["evaluate_candidate"]("candidate-reference", None, reference)
+
+    assert reused["data"]["candidate_fingerprint"] == direct["data"]["candidate_fingerprint"]
+    assert tools["get_experiment_status"]("candidate-reference")["data"]["evaluation_count"] == 2
+    sessions.close()
+
+
 def test_failed_claim_write_is_structured_and_removes_own_marker(tmp_path, monkeypatch, mcp_server):
     root = tmp_path / "records"
     prepare(root, "claim-failure")

@@ -87,6 +87,14 @@ def test_public_catalogue_matches_implemented_capabilities():
                for item in metadata for field in item["input_fields"])
     assert all(set(item["output_fields"]) == set(item["output_schema"]["properties"])
                for item in metadata)
+    by_id = {item["id"]: item for item in metadata}
+    assert "Start candidate design" in by_id["get_task_context"]["purpose"]
+    assert "resolved settings" in by_id["get_architectural_rules"]["description"]
+    assert "does not change mandatory acceptance" in by_id["get_quality_preferences"]["purpose"]
+    assert "detail: compact or detailed" in by_id["get_candidate_format"]["filters"]
+    assert "necessary condition only" in by_id["get_area_budget"]["purpose"]
+    assert "required room ID" in by_id["get_room_dimensions"]["description"]
+    assert "role and kind compatibility" in by_id["get_opening_requirements"]["description"]
     assert all(callable(getattr(ai_communication, name)) for name in expected)
     json.dumps(ai_communication.capabilities_json(), allow_nan=False)
 

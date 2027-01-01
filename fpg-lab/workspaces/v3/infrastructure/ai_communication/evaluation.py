@@ -99,17 +99,41 @@ def _finding_summary(rule_id: str, index: int, finding: Finding) -> dict[str, An
     }
 
 
+def _stage_summary(stage: Any) -> dict[str, Any] | None:
+    if stage is None:
+        return None
+    return {
+        "status": stage.status,
+        "score": stage.score,
+        "coverage": _value(stage.coverage),
+        "reason": stage.reason,
+    }
+
+
 def _project(result: EvaluationResult, evaluation_id: str) -> EvaluationFeedbackData:
     failed = []
-    blocked = []
+    blocked_counts: dict[tuple[str, str], int] = {}
     for rule in result.rules:
         if rule.status != "fail" and rule.status not in {"blocked", "undetermined", "error"}:
             continue
-        target = failed if rule.status == "fail" else blocked
+        if rule.status != "fail":
+            key = (rule.stage, rule.status)
+            blocked_counts[key] = blocked_counts.get(key, 0) + 1
+            continue
         findings = [_finding_summary(rule.rule_id, i, item) for i, item in enumerate(rule.findings)]
-        target.append({"rule_id": rule.rule_id, "status": rule.status,
-                       "applicability": rule.applicability, "reason": rule.reason,
-                       "findings": findings[:12], "omitted_findings": max(0, len(findings) - 12)})
+        item = {"rule_id": rule.rule_id, "stage": rule.stage, "status": rule.status}
+        item.update({"applicability": rule.applicability, "reason": rule.reason,
+                     "findings": findings})
+        failed.append(item)
+    stage_order = {"foundational": 0, "critical": 1}
+    failed.sort(key=lambda item: (stage_order.get(item["stage"], 2), item["rule_id"]))
+    blocked = [
+        {"stage": stage, "status": status, "count": count}
+        for (stage, status), count in sorted(
+            blocked_counts.items(),
+            key=lambda item: (stage_order.get(item[0][0], 2), item[0][1]),
+        )
+    ]
     contributions = _value(result.measurements.get("quality_contributions", {}))
     domains = {rule_id: domain for rule_id, domain in RULE_DOMAIN.items()}
     deficiencies = []
@@ -136,6 +160,19 @@ def _project(result: EvaluationResult, evaluation_id: str) -> EvaluationFeedback
         -(100 - item["raw_score"]), item["domain"] or "", item["rule_id"],
     ))
     significant_deficiencies = deficiencies[:8]
+    domain_weights = _value(result.domain_weights or {})
+    category_summary = {
+        domain: {
+            "score": score,
+            "weight": domain_weights.get(domain, 0.0),
+            "status": "measured" if score is not None else "unavailable",
+        }
+        for domain, score in sorted(_value(result.domain_scores or {}).items())
+    }
+    unavailable_counts: dict[str, int] = {}
+    for rule in result.quality_rules:
+        if rule.status in {"blocked", "undetermined", "error"}:
+            unavailable_counts[rule.status] = unavailable_counts.get(rule.status, 0) + 1
     return cast(EvaluationFeedbackData, {
         "evaluation_id": evaluation_id,
         "input_status": "accepted",
@@ -143,9 +180,9 @@ def _project(result: EvaluationResult, evaluation_id: str) -> EvaluationFeedback
         "validity": result.validity,
         "acceptance_status": result.acceptance_status,
         "evaluation": {
-            "foundational": _value(result.foundational),
-            "critical": _value(result.critical),
-            "functional": _value(result.functional),
+            "foundational": _stage_summary(result.foundational),
+            "critical": _stage_summary(result.critical),
+            "functional": _stage_summary(result.functional),
             "critical_satisfaction": result.critical_satisfaction,
             "critical_score_ceiling": result.critical_score_ceiling,
             "raw_functional_score": result.raw_functional_score,
@@ -161,10 +198,8 @@ def _project(result: EvaluationResult, evaluation_id: str) -> EvaluationFeedback
             "diagnostic_only": result.quality_score is None,
             "diagnostics_basis": "official_evaluation" if result.quality_score is not None else "diagnostic_only",
             "coverage": _value(result.coverage),
-            "unavailable_rules": [
-                {"rule_id": rule.rule_id, "status": rule.status, "reason": rule.reason}
-                for rule in result.quality_rules if rule.status in {"blocked", "undetermined", "error"}
-            ],
+            "categories": category_summary,
+            "unavailable_rule_counts": unavailable_counts,
         },
         "provenance": _value(result.provenance),
         "evaluator_version": result.provenance.evaluator_version,

@@ -25,6 +25,9 @@ def test_candidate_format_response_is_json_safe_and_rejects_bad_detail():
     assert response.to_dict()["capability"] == "get_candidate_format"
     assert response.to_dict()["schema_version"] == 1
     assert "parser_contract" not in response.data
+    assert set(response.data["examples"]) == {"candidate_skeleton"}
+    assert set(response.data["validation"]) == {"parser", "evaluation"}
+    assert len(get_candidate_format(context, detail="detailed").data["examples"]) == 6
     assert "parser_contract" in get_candidate_format(context, detail="detailed").data
     invalid = get_candidate_format(context, detail="verbose")
     assert invalid.status is OperationStatus.INVALID_INPUT

@@ -120,10 +120,10 @@ get_candidate_format(experiment_id: str, detail="compact")
 get_area_budget(experiment_id: str, targets=None)
 get_room_dimensions(experiment_id: str, room_id: str, fixed_width=None, fixed_length=None, target_area=None, max_extent=None, detail="compact")
 get_opening_requirements(experiment_id: str, roles=None, kinds=None, room_types=None, detail="compact")
-analyze_partial_candidate(experiment_id: str, candidate_document: str, room_ids=None, room_pairs=None, topics=None, include_remaining_space=False)
-get_opening_opportunities(experiment_id: str, candidate_document: str, role: str, kind=None, room_ids=None, room_pairs=None, width=None, max_segments=128)
-get_connectivity(experiment_id: str, candidate_document: str)
-evaluate_candidate(experiment_id: str, candidate_document: str)
+analyze_partial_candidate(experiment_id: str, candidate_document=None, candidate_reference=None, room_ids=None, room_pairs=None, topics=None, include_remaining_space=False)
+get_opening_opportunities(experiment_id: str, candidate_document=None, candidate_reference=None, *, role: str, kind=None, room_ids=None, room_pairs=None, width=None, max_segments=128)
+get_connectivity(experiment_id: str, candidate_document=None, candidate_reference=None)
+evaluate_candidate(experiment_id: str, candidate_document=None, candidate_reference=None)
 get_evaluation_details(experiment_id: str, evaluation_id: str, rule_ids=None, finding_refs=None, room_ids=None, opening_ids=None, domains=None, classification=None)
 get_experiment_status(experiment_id: str)
 complete_experiment(experiment_id: str, note=None)
@@ -133,8 +133,15 @@ terminate_experiment(experiment_id: str, reason: str)
 The ID is checked on each call. An uninitialized, unknown, or wrong ID returns
 a structured lifecycle error; it does not initialize a task or consume an
 evaluation. Candidate document schema and underlying architectural operation
-arguments remain unchanged. Malformed candidate submissions still consume an
-evaluation as before.
+arguments remain unchanged. A successful direct candidate submission returns an
+experiment-scoped immutable `candidate_reference`; use it for later candidate
+tools while geometry is unchanged. Any changed geometry requires a new direct
+submission and produces its own reference. Unknown, malformed, cross-experiment,
+or conflicting document/reference inputs are rejected. References reuse retained
+deduplicated geometry, not an editable design. Every `evaluate_candidate` call
+still consumes one evaluation, whether it uses a document or reference, and
+evaluation results are never reused. Malformed candidate submissions still
+consume an evaluation as before.
 
 An appropriate user request is simply:
 

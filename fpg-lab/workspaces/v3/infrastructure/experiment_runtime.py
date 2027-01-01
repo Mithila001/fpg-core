@@ -27,7 +27,7 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Any
 
-from .ai_communication.contracts import OperationStatus, Response
+from .ai_communication.contracts import CommunicationError, OperationStatus, Response
 from .evaluation.contracts import ResourceLimitError, parse_candidate_json
 from .evaluation.domain import Candidate, canonical_candidate, fingerprint
 
@@ -58,6 +58,36 @@ def _json_value(value: Any) -> Any:
     if value is None or isinstance(value, (str, int, float, bool)):
         return value
     raise TypeError(f"unsupported record value: {type(value).__name__}")
+
+
+def _candidate_document(geometry: dict[str, Any]) -> str:
+    """Project retained canonical geometry back to the public candidate schema."""
+    rooms = []
+    for room in geometry["rooms"]:
+        polygon = room["polygon"]
+        vertices = polygon["vertices"] if isinstance(polygon, dict) else polygon.vertices
+        projected = {
+            "id": room["id"], "type": str(room["type"]),
+            "polygon": [[float(point["x"] if isinstance(point, dict) else point.x),
+                         float(point["y"] if isinstance(point, dict) else point.y)]
+                        for point in vertices],
+        }
+        for field in ("attached_to", "name"):
+            if room.get(field) is not None:
+                projected[field] = room[field]
+        rooms.append(projected)
+    openings = []
+    for opening in geometry["openings"]:
+        segment = opening["segment"]
+        openings.append({
+            "id": opening["id"], "kind": str(opening["kind"]), "role": str(opening["role"]),
+            "segment": [[float(point["x"] if isinstance(point, dict) else point.x),
+                         float(point["y"] if isinstance(point, dict) else point.y)]
+                        for point in segment],
+            "rooms": list(opening["rooms"]),
+        })
+    return json.dumps({"schema_version": 1, "rooms": rooms, "openings": openings},
+                      separators=(",", ":"), allow_nan=False)
 
 
 def _utc_now() -> str:
@@ -253,6 +283,51 @@ class ExperimentSession:
         with self._lock:
             started = time.monotonic()
             is_evaluation = capability == "evaluate_candidate"
+            candidate_capabilities = {
+                "evaluate_candidate", "analyze_partial_candidate",
+                "get_opening_opportunities", "get_connectivity",
+            }
+            candidate_reference = kwargs.pop("candidate_reference", None)
+            candidate_document = kwargs.get("candidate_document", args[0] if args else None)
+            if capability in candidate_capabilities:
+                if candidate_reference is not None and candidate_document is not None:
+                    return Response(capability, self.context.id, OperationStatus.INVALID_INPUT,
+                                    error=CommunicationError(
+                                        "ambiguous_candidate", "Supply candidate_document or candidate_reference, not both.",
+                                        ("candidate_document", "candidate_reference")))
+                if candidate_reference is not None:
+                    prefix = f"cand_{self.config.experiment_id}_"
+                    if not isinstance(candidate_reference, str) or not candidate_reference.startswith(prefix):
+                        return Response(capability, self.context.id, OperationStatus.INVALID_INPUT,
+                                        error=CommunicationError(
+                                            "invalid_candidate_reference", "Candidate reference is malformed or belongs to another experiment.",
+                                            ("candidate_reference",)))
+                    fingerprint_value = candidate_reference[len(prefix):]
+                    if len(fingerprint_value) != 64 or any(
+                        char not in "0123456789abcdef" for char in fingerprint_value
+                    ):
+                        return Response(capability, self.context.id, OperationStatus.INVALID_INPUT,
+                                        error=CommunicationError(
+                                            "invalid_candidate_reference", "Candidate reference fingerprint is malformed.",
+                                            ("candidate_reference",)))
+                    geometry = self._record["candidate_geometry"].get(fingerprint_value)
+                    if geometry is None:
+                        return Response(capability, self.context.id, OperationStatus.INVALID_INPUT,
+                                        error=CommunicationError(
+                                            "unknown_candidate_reference", "Candidate reference is not retained by this experiment.",
+                                            ("candidate_reference",)))
+                    candidate_document = _candidate_document(geometry)
+                    if "candidate_document" in kwargs:
+                        kwargs["candidate_document"] = candidate_document
+                    elif args:
+                        args = (candidate_document, *args[1:])
+                    else:
+                        kwargs["candidate_document"] = candidate_document
+                elif candidate_document is None:
+                    return Response(capability, self.context.id, OperationStatus.INVALID_INPUT,
+                                    error=CommunicationError(
+                                        "missing_candidate", "Supply candidate_document or candidate_reference.",
+                                        ("candidate_document", "candidate_reference")))
             reason = self._exhaust_if_needed()
             if self._state == "active" and is_evaluation and self._evaluations >= self.config.max_evaluations:
                 self._state = "budget_exhausted"
@@ -272,6 +347,17 @@ class ExperimentSession:
             parse_error: str | None = None
             submission_issue: str | None = None
             evaluation_record: dict[str, Any] | None = None
+            retained_fingerprint: str | None = None
+            if capability in candidate_capabilities and candidate_reference is None:
+                try:
+                    candidate = parse_candidate_json(candidate_document)
+                except Exception:
+                    candidate = None
+                if candidate is not None:
+                    candidate = canonical_candidate(candidate)
+                    retained_fingerprint = fingerprint(candidate)
+                    self._record["candidate_geometry"].setdefault(retained_fingerprint, _json_value(candidate))
+                    self._persist()
             if is_evaluation:
                 self._evaluations += 1
                 candidate_text = kwargs.get("candidate_document", args[0] if args else None)
@@ -302,6 +388,16 @@ class ExperimentSession:
                 raise
 
             duration = time.monotonic() - started
+            if capability in candidate_capabilities:
+                if retained_fingerprint is None and candidate_reference is not None:
+                    retained_fingerprint = candidate_reference[len(f"cand_{self.config.experiment_id}_"):]
+                if retained_fingerprint is not None:
+                    reference_data = response.data if isinstance(response.data, dict) else {}
+                    reference_data["candidate_fingerprint"] = retained_fingerprint
+                    reference_data["candidate_reference"] = f"cand_{self.config.experiment_id}_{retained_fingerprint}"
+                    response = Response(response.capability, response.context_id, response.status,
+                                        data=reference_data, limitations=response.limitations,
+                                        error=response.error, schema_version=response.schema_version)
             if is_evaluation:
                 assert evaluation_record is not None
                 data = response.data if isinstance(response.data, dict) else {}

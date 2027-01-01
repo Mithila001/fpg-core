@@ -28,6 +28,8 @@ def test_evaluation_snapshot_and_focused_evidence_are_bound_to_context(monkeypat
     assert data["evaluation"]["foundational"]["status"] == "pass"
     assert data["evaluation"]["critical"]["status"] == "pass"
     assert data["evaluation"]["functional"]["status"] in {"measured", "not_scored"}
+    assert all("results" not in data["evaluation"][stage]
+               for stage in ("foundational", "critical", "functional"))
     assert data["evaluation"]["final_score_availability"] == (
         "available" if data["evaluation"]["final_score"] is not None else "unavailable"
     )
@@ -36,6 +38,8 @@ def test_evaluation_snapshot_and_focused_evidence_are_bound_to_context(monkeypat
     assert data["evaluation"]["final_score_semantics"] == "combined_final_score"
     assert data["evaluator_version"] == data["provenance"]["evaluator_version"]
     assert data["quality"]["score"] is not None
+    assert data["quality"]["categories"]
+    assert isinstance(data["quality"]["unavailable_rule_counts"], dict)
     assert data["evaluation_id"].startswith("ev_")
     assert "measurements" not in data["mandatory"]["violations"][0] if data["mandatory"]["violations"] else True
     assert all("measurements" not in item and "findings" not in item for item in data["quality_deficiencies"])
@@ -96,6 +100,8 @@ def test_invalid_candidate_preserves_canonical_failures_and_score_availability()
     assert response.data["quality"]["score_availability"] == "unavailable"
     assert response.data["quality"]["diagnostic_only"] is True
     assert any(item["rule_id"] == "GE-02" for item in response.data["mandatory"]["violations"])
+    assert all(item["stage"] == "critical" for item in response.data["mandatory"]["violations"])
+    assert all("findings" not in item for item in response.data["mandatory"]["blocked_or_undetermined"])
 
 
 def test_foundational_failure_skips_later_stages_and_keeps_scores_unavailable():
@@ -122,6 +128,9 @@ def test_foundational_failure_skips_later_stages_and_keeps_scores_unavailable():
     assert data["evaluation"]["final_score_availability"] == "unavailable"
     assert data["quality"]["score"] is None
     assert data["quality"]["score_availability"] == "unavailable"
+    assert data["quality"]["unavailable_rule_counts"] == {}
+    blocked = data["mandatory"]["blocked_or_undetermined"]
+    assert all(set(item) == {"stage", "status", "count"} and item["count"] > 0 for item in blocked)
 
 
 def test_colliding_results_are_retained_and_focused_evidence_is_safe(monkeypatch):

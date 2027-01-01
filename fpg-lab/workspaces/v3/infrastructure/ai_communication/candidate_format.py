@@ -95,11 +95,15 @@ def get_candidate_format(context: TaskContext, *, detail: str = "compact") -> Re
             "validation": {
                 "parser": "parse_candidate_json accepts only the structure and values described above",
                 "evaluation": "successful parsing does not establish architectural validity; submit the parsed candidate to the evaluator with trusted requirements and policy",
-                "candidate_identity": "there is no caller-supplied candidate ID field; use provenance.candidate_fingerprint for result association",
-                "evaluation_identity": "V3 has no persistent evaluation ID; provenance also records evaluator_version, requirements_fingerprint and policy_fingerprint, while the response context_id identifies the trusted task snapshot",
             },
     }
+    if detail == "compact":
+        data["examples"] = {"candidate_skeleton": {
+            "schema_version": 1, "rooms": [], "openings": [],
+        }}
     if detail == "detailed":
+        data["validation"]["candidate_identity"] = "there is no caller-supplied candidate ID field; use provenance.candidate_fingerprint for result association"
+        data["validation"]["evaluation_identity"] = "V3 has no persistent evaluation ID; provenance also records evaluator_version, requirements_fingerprint and policy_fingerprint, while the response context_id identifies the trusted task snapshot"
         data["parser_contract"] = {
             "unknown_fields": "rejected at every object level",
             "duplicate_json_object_keys": "rejected",

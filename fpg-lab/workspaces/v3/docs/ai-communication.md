@@ -95,6 +95,15 @@ adds `context_id` for the exact trusted task snapshot. `evaluate_candidate`
 creates an `evaluation_id` from the context and canonical provenance; the ID
 refers to that result snapshot, not a mutable “latest design.”
 
+The MCP experiment runtime also returns an experiment-scoped
+`candidate_reference` after retaining successfully parsed geometry in its
+existing deduplicated candidate store. MCP candidate tools accept either a new
+`candidate_document` or a retained reference. A changed design requires a new
+document submission and gets a different reference. These references do not
+exist in the transport-independent Python capability functions and do not
+identify an evaluation result. Reference-based evaluation follows normal
+evaluation budget accounting.
+
 Capability payloads are compact by default. Callers should request detailed
 information only for a focused query. Task context and result IDs allow callers
 to refer back to established information rather than repeat unchanged facts.
@@ -102,23 +111,33 @@ Rule metadata separates trusted `policy_status` (`enabled` or `disabled`) from
 task `applicability` (`applicable`, `not_applicable`, or `disabled`). These
 fields describe rule guidance; they are not candidate evaluation results.
 
+`get_task_context` is the starting brief and already includes the resolved site,
+required inventory and dimensional limits, applicable foundational and critical
+requirements, explicitly required openings, and a concise summary of enabled
+quality objectives. It intentionally does not expand every rule's full settings
+or every possible architectural preference. Use `get_architectural_rules` for
+specific mandatory or quality rule details, `get_opening_requirements` for
+opening policy, `get_room_dimensions` for bounded room-size examples, and
+`get_area_budget` for aggregate area capacity. These capabilities use the same
+trusted context and do not replace or weaken its requirements.
+
 ## Capability catalogue
 
 The current capability modules expose these operations:
 
 | Capability | Use |
 | --- | --- |
-| `get_task_context` | Essential site, required room inventory, mandatory requirements and quality objective summary. |
-| `get_architectural_rules` | Focused mandatory or quality rule guidance filtered by rule or architectural selector. |
-| `get_quality_preferences` | Resolved quality preferences applicable to selected rooms or topics. |
-| `get_area_budget` | Requested-room area demand against actual buildable and occupied-area capacity. |
-| `get_room_dimensions` | Bounded rectangular dimension assistance for a required room. |
-| `get_opening_requirements` | Resolved opening requirements and applicable trusted exceptions. |
+| `get_task_context` | Compact resolved task brief: site and orientation, required rooms with size limits, applicable mandatory guidance, required openings, and enabled quality objectives. Begin design from this response. |
+| `get_architectural_rules` | Focused rule definitions, applicability, evaluation stage, and resolved settings. Filter by rule IDs, topics, room IDs/types, or classification when a specific threshold is needed. |
+| `get_quality_preferences` | Enabled quality preferences and resolved values for selected rooms or topics. These guide functional quality; they do not alter mandatory acceptance. |
+| `get_area_budget` | Required-room area demand against buildable and occupied-area capacity. Use as a necessary area check, not proof of geometric feasibility. |
+| `get_room_dimensions` | Bounded rectangular examples for a required `room_id`; optional fixed dimensions, target area, extent, and compact/detailed output. Examples address that room in isolation. |
+| `get_opening_requirements` | Resolved opening dimensions, role/kind compatibility, ownership and privacy constraints. Filter by roles, kinds, room types, or detail level. |
 | `get_candidate_format(context, *, detail="compact")` | Accepted candidate JSON fields, types, limits and structural examples. Supports `compact` and `detailed`. |
-| `analyze_partial_candidate(context, candidate_document, *, room_ids=None, room_pairs=None, topics=None, include_remaining_space=False)` | Candidate-dependent measurements and relationships without complete-plan evaluation. |
-| `get_opening_opportunities(context, candidate_document, *, role, kind=None, room_ids=(), room_pairs=(), width=None, max_segments=128)` | Bounded wall intervals and checked local opening restrictions. |
-| `get_connectivity(context, candidate_document)` | Adjacency, opening matching, navigable connections, reachability and hallway evidence. |
-| `evaluate_candidate(context, candidate_document)` | Canonical complete-candidate evaluation and compact AI feedback. |
+| `analyze_partial_candidate(context, candidate_document, *, room_ids=None, room_pairs=None, topics=None, include_remaining_space=False)` | Candidate-dependent measurements and relationships without complete-plan evaluation. MCP runtime also accepts retained candidate references. |
+| `get_opening_opportunities(context, candidate_document, *, role, kind=None, room_ids=(), room_pairs=(), width=None, max_segments=128)` | Bounded wall intervals and checked local opening restrictions. MCP runtime also accepts retained candidate references. |
+| `get_connectivity(context, candidate_document)` | Adjacency, opening matching, navigable connections, reachability and hallway evidence. MCP runtime also accepts retained candidate references. |
+| `evaluate_candidate(context, candidate_document)` | Canonical complete-candidate evaluation and compact AI feedback. MCP runtime also accepts retained candidate references and accounts for every evaluation call. |
 | `get_evaluation_details(context, evaluation_id, *, rule_ids=(), finding_refs=(), room_ids=(), opening_ids=(), domains=(), classification=None)` | Focused evidence from a retained result without re-evaluation. |
 
 Candidate documents use `candidate_document` consistently. Selector inputs accept
@@ -154,7 +173,9 @@ lies on the relevant wall and whether its kind, role, size, spacing and owners
 meet trusted requirements. Attached bathroom ownership is expressed by the
 room's `attached_to` field.
 
-The operation returns separate fragments for a rectangle, an L-shaped room, an
+Compact detail returns a minimal candidate skeleton so initialization can
+provide the required top-level shape without a collection of fragments.
+Detailed output adds separate examples for a rectangle, an L-shaped room, an
 interior connection, an exterior window, a main entrance, and an attached
 bathroom relationship. These fragments illustrate JSON structure only. They
 are not complete candidates and do not establish geometric or architectural
@@ -286,11 +307,20 @@ graph. Existing route limitations remain in force.
 ## Complete evaluation and retained evidence
 
 `evaluate_candidate` accepts a candidate JSON string and invokes the canonical
-parser and evaluator under the supplied `TaskContext`. It returns the exact
-foundational, critical, and functional stage results, canonical validity and
-`acceptance_status`, provenance, every consequential mandatory failure and
-blocked/undetermined rule, plus a deterministically ordered set of quality
-deficiencies. `quality.score` and `evaluation.raw_functional_score` are the raw
+parser and evaluator under the supplied `TaskContext`. It returns compact
+foundational, critical, and functional stage summaries, canonical validity and
+`acceptance_status`, provenance, every failed mandatory rule with its findings,
+counts for blocked or undetermined quality rules, and a deterministically
+ordered set of quality deficiencies. Every failed foundational and critical
+rule and all of its findings are returned; these acceptance-blocking findings
+are not truncated. Only quality deficiencies are bounded in the default
+response. `quality_deficiencies_omitted` gives the number of additional
+significant quality deductions available through detailed evidence retrieval.
+`mandatory.blocked_or_undetermined` groups evaluated rules by stage and status
+with counts instead of repeating rule-level diagnostics; skipped stages are
+already stated in the stage summaries. Retrieve individual evidence by rule ID
+or evaluation domain when needed.
+`quality.score` and `evaluation.raw_functional_score` are the raw
 functional quality score. `evaluation.final_score` is the combined score that
 accounts for critical satisfaction and raw functional quality; its explicit
 `final_score_semantics` value is `combined_final_score`. The `score_semantics`
@@ -303,12 +333,21 @@ have no official quality score when the evaluator reports that it is
 unavailable. Diagnostic rule values remain separate from an official score.
 Skipped or blocked stages and unavailable scores remain explicit; unavailable
 scores are `null` and their availability fields say `unavailable`, never zero.
+Stage summaries omit their repeated rule lists; failed foundational and critical
+rules remain under `mandatory.violations`, ordered by stage and rule ID. The
+`quality.categories` map summarizes measured category scores and weights, while
+`quality.unavailable_rule_counts` gives compact counts by status. Detailed rule
+reasons, measurements, and evidence remain available from
+`get_evaluation_details`.
 When the official score is unavailable, exposed quality deficiencies carry
 `diagnostic_only: true` and the quality projection repeats that status.
-Quality rules that are blocked, undetermined, or errored appear under
-`quality.unavailable_rules` with their status and reason.
+Quality rules that are blocked, undetermined, or errored are counted by status
+in the default response; their detailed status and reason are available through
+`get_evaluation_details`.
 Only measured rules with positive effective scoring weight and fractional
-weighted loss of at least 0.01 appear in the default list, capped at eight.
+weighted loss of at least 0.01 appear in `quality_deficiencies`, capped at eight;
+`quality_deficiencies_omitted` identifies how many qualifying deductions were
+left out of that list.
 `effective_weight` is the normalized scoring weight, `fractional_weighted_loss`
 is `weight * (100 - raw_score) / 100`, and `quality_points_lost` is that loss
 scaled to the 0-100 score. The stable sort order is descending fractional loss,
@@ -404,6 +443,22 @@ assert revised_result.data["evaluation_id"] != feedback["evaluation_id"]
 Callers should inspect each response's `status` and `error` before using its
 `data`. The second candidate is a separate submission, not an automatic repair
 generated by the communication layer.
+
+## Phase 3 payload sample
+
+Compact JSON byte counts from the `requirements.average.toml` task and
+`valid_no_hallway.candidate.json` fixture, comparing the V3 repository baseline
+with this communication projection:
+
+| Payload | Baseline | Phase 3 | Reduction |
+| --- | ---: | ---: | ---: |
+| Initialization task context plus compact candidate format | 17,446 B | 16,434 B | 5.8% |
+| Default evaluation response | 19,278 B | 2,960 B | 84.6% |
+| Repeated candidate input (document vs. experiment reference) | 1,545 B | 90 B | 94.2% |
+
+These are deterministic serialized payload sizes, not model token counts. The
+evaluation comparison uses the same canonical fixture and evaluator result;
+candidate references still perform an evaluation and consume its normal budget.
 
 ## Extension rules
 

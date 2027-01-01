@@ -87,6 +87,7 @@ class OpeningRequirementsData(TypedDict):
 
 class PartialCandidateData(TypedDict, total=False):
     candidate_fingerprint: str
+    candidate_reference: str
     submitted_room_ids: list[str]
     selected_room_ids: list[str]
     measurements: list[dict[str, Any]]
@@ -95,6 +96,8 @@ class PartialCandidateData(TypedDict, total=False):
 
 
 class OpeningOpportunitiesData(TypedDict, total=False):
+    candidate_fingerprint: str
+    candidate_reference: str
     opportunities: list[dict[str, Any]]
     excluded_pairs: list[dict[str, Any]]
     truncated: bool
@@ -102,6 +105,8 @@ class OpeningOpportunitiesData(TypedDict, total=False):
 
 
 class ConnectivityData(TypedDict, total=False):
+    candidate_fingerprint: str
+    candidate_reference: str
     adjacency: list[dict[str, Any]]
     opening_connections: list[dict[str, Any]]
     privacy_rule_status: str
@@ -147,11 +152,14 @@ class FunctionalQualityData(TypedDict, total=False):
     diagnostic_only: bool
     diagnostics_basis: str
     coverage: Any
-    unavailable_rules: list[dict[str, Any]]
+    categories: dict[str, dict[str, Any]]
+    unavailable_rule_counts: dict[str, int]
 
 
 class EvaluationFeedbackData(TypedDict, total=False):
     evaluation_id: str
+    candidate_fingerprint: str
+    candidate_reference: str
     input_status: str
     execution_status: str
     validity: str
