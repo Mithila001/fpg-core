@@ -6,6 +6,7 @@ from shapely.affinity import translate
 from shapely.geometry import LineString, Point
 from ..domain import RoomType
 from ..spatial_analysis.geometry import _grid_rectangle
+from ..spatial_analysis.navigation import portal_route
 from .common import _finding, _rr
 
 
@@ -223,15 +224,10 @@ def _routing_checks(candidate, req, policy, valid, matched, hallways, *, with_fa
 
 
 def _service_route_facts(candidate, matched, navigation, policy):
-    """Use the mandatory clearance graph for optional service-entry route evidence."""
+    """Measure service-entry routes from the actual portal into kitchen regions."""
     safe = navigation["safe_regions"]
-    graph = navigation["portal_graph"]
     by_id = {room.id: room for room in candidate.rooms}
-    targets = {
-        (room.id, index)
-        for room in candidate.rooms if room.type == RoomType.KITCHEN
-        for index in range(len(safe.get(room.id, ())))
-    }
+    kitchens = [room for room in candidate.rooms if room.type == RoomType.KITCHEN]
     width = float(policy.data["rules"]["circulation"]["pedestrian_footprint_width"])
     output = {}
     for opening in candidate.openings:
@@ -244,8 +240,7 @@ def _service_route_facts(candidate, matched, navigation, policy):
         p, q = opening.segment
         x0, y0, x1, y1 = float(p.x), float(p.y), float(q.x), float(q.y)
         line = LineString([(x0, y0), (x1, y1)])
-        starts = set()
-        crossing = None
+        starts = []
         if line.length >= width:
             first, last = line.interpolate(width / 2), line.interpolate(line.length - width / 2)
             feasible = first if first.equals(last) else LineString([first, last])
@@ -254,30 +249,32 @@ def _service_route_facts(candidate, matched, navigation, policy):
                 for sign in (-1, 1):
                     intersection = feasible.intersection(translate(region.buffer(1e-8), xoff=sign*dx, yoff=sign*dy))
                     if not intersection.is_empty:
-                        starts.add((owner, index))
-                        crossing = intersection.representative_point()
+                        starts.append((owner, index, intersection.representative_point()))
                         break
-        reachable, depth = set(starts), {node: 0 for node in starts}
-        queue = deque(starts)
-        while queue:
-            node = queue.popleft()
-            for nxt in graph.get(node, ()):
-                if nxt not in reachable:
-                    reachable.add(nxt)
-                    depth[nxt] = depth[node] + 1
-                    queue.append(nxt)
-        destinations = sorted(targets & reachable)
-        if not destinations:
-            output[opening.id] = {"reachable": False, "distance_proxy": None, "assurance": "unavailable"}
+        target_ids = {kitchen.id for kitchen in kitchens if safe.get(kitchen.id)}
+        routes = [portal_route(owner, kitchen_id, navigation, starts=starts) for kitchen_id in target_ids]
+        measured = [route for route in routes if route is not None]
+        if not measured:
+            graph = navigation["portal_graph"]
+            reached = {(room_id, index) for room_id, index, _ in starts}
+            todo = list(reached)
+            while todo:
+                node = todo.pop()
+                for nxt in graph.get(node, ()):
+                    if nxt not in reached:
+                        reached.add(nxt)
+                        todo.append(nxt)
+            established = any(room_id in target_ids for room_id, _ in reached)
+            output[opening.id] = {"reachable": established, "distance_proxy": None,
+                                  "assurance": "inconclusive" if established else "unreachable"}
             continue
-        target = min(destinations, key=lambda node: (depth[node], node))
-        # The graph proves clearance-aware reachability. This stable anchor-length proxy
-        # is not an exact shortest route and is labeled approximate in the report.
-        target_point = safe[target[0]][target[1]].representative_point()
-        entry_point = crossing
+        best = min(measured, key=lambda route: route[0])
         output[opening.id] = {
             "reachable": True,
-            "distance_proxy": entry_point.distance(target_point) + depth[target] * width,
-            "assurance": "approximate",
+            "distance_proxy": best[0],
+            "assurance": "shortest_path_in_modeled_clearance_graph",
+            "traversed_rooms": best[1],
+            "opening_ids": best[2],
+            "route_geometry": best[4],
         }
     return output

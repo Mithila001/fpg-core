@@ -91,6 +91,50 @@ mandatory outcomes are never counted as pass. Circulation requirements that
 depend on the main entrance are blocked if its designation is absent or
 ambiguous; the evaluator does not select one arbitrarily.
 
+## Shared completed-plan analysis
+
+Shared analysis measures the validated completed candidate; it does not alter
+candidate geometry or assign architectural scoring weights. Room geometry
+records area, perimeter, bounds and normalized wall runs. Qualifying contained
+rectangles are enumerated lazily and reused by DM-02 through DM-04 and SH-01,
+SH-02 and SH-04 when dimensions match. The bounded enumeration budget is
+150,000 candidate rectangles across requested orientations. Exceeding the
+budget produces blocked/inconclusive results, never zero usable area. Usable
+coverage is the union of qualifying rectangles; residual geometry remains
+available to distinguish narrow appendages from broader secondary regions.
+Configured garage width/length and veranda breadth/depth remain independent;
+each check permits the configured rectangle to rotate where policy allows.
+
+Footprint measurements derive from the occupied union of validated rooms and
+keep room boundaries, shared boundaries and occupied boundaries distinct.
+Exposure measurements use each room's actual exterior boundary, directional
+wall spans, footprint-relative setbacks, rear-area share and the trusted
+buildable-boundary front reference. Exposure does not establish daylight or
+ventilation performance.
+
+Opening analysis records interval length and orientation, owner-specific wall
+runs, actual endpoint clearances, remaining wall segments, overlap and window
+spacing. A room connection is a pedestrian portal only when the opening passes
+validation and the modeled pedestrian footprint can traverse it.
+
+Circulation uses clearance-eroded walkable regions joined by validated
+traversable portals. Room identity remains separate from those regions. Route
+origins and destinations are representative points in their selected clearance
+regions (secondary service entries use the entry portal as their origin); intermediate
+travel uses a visibility-graph shortest path within each region and searches
+portal alternatives without routing through intermediate room representatives. Up to three distinct portal routes are reported. The
+assurance label `shortest_path_in_modeled_clearance_graph` applies only to this
+modeled graph. In-region visibility searches are bounded to 128 polygon
+vertices and do not measure regions with holes; if connectivity is proven but
+distance cannot be measured, the result is inconclusive. Route evidence
+includes traversed room and opening IDs plus a point witness through the
+selected portals.
+
+Inward recess analysis uses the recovered section sweep, including branches
+and perpendicular arms. FP-02 applies configured mouth, section depth-ratio
+and nesting limits; FP-05 consumes the same measurements. Complex unsupported
+geometry is not repaired during analysis.
+
 ## Scoring
 
 Foundational validation has no numerical architectural score. Critical
@@ -145,8 +189,9 @@ guarantees represented.
 
 ## Current consolidation boundary
 
-Phase A establishes the stages and shared category vocabulary while retaining
-most existing identifiers and evaluator groupings. The full configurable
-applicability model, route-rule composition, final identifier migration,
-functional evaluator consolidation and inward-recess parity work remain for
-Phase C. The score ceiling and stage gates are active runtime behavior now.
+Phase A established the stages and shared category vocabulary. Phase B shares
+room, footprint, exposure, opening and clearance-aware navigation measurements
+across the existing evaluators while retaining their identifiers and policy
+thresholds. Broad rule consolidation, configurable route-rule composition,
+final identifier migration and new architectural thresholds remain Phase C
+work. The score ceiling and stage gates remain active runtime behavior.

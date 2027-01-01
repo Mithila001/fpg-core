@@ -105,7 +105,7 @@ def test_disabled_quality_rule_is_reported_without_a_measurement():
     assert not result.measurements
 
 
-def test_op12_service_entry_requires_and_preserves_approximate_route_facts():
+def test_op12_service_entry_requires_and_preserves_clearance_route_facts():
     candidate, requirements, policy = _inputs()
     service = Opening(
         "service", OpeningKind.DOOR, OpeningRole.SECONDARY_ENTRANCE,
@@ -116,7 +116,7 @@ def test_op12_service_entry_requires_and_preserves_approximate_route_facts():
     assert blocked.status == "blocked"
     result = {item.rule_id: item for item in evaluate(
         candidate, requirements, policy,
-        service_route_facts={"service": {"reachable": True, "distance_proxy": 40, "assurance": "approximate"}},
+        service_route_facts={"service": {"reachable": True, "distance_proxy": 40, "assurance": "shortest_path_in_modeled_clearance_graph", "traversed_rooms": ("kitchen",), "opening_ids": ()}},
     )}["OP-12"]
     assert result.status == "measured"
-    assert result.measurements["service_entries"][0]["route_assurance"] == "approximate"
+    assert result.measurements["service_entries"][0]["route_assurance"] == "shortest_path_in_modeled_clearance_graph"

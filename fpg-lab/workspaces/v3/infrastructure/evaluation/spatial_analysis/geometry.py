@@ -30,6 +30,19 @@ def _grid_rectangle(region, width, height=None, *, work_limit=150_000):
     return (witness.bounds if witness is not None else None), True
 
 
+def qualifying_rectangle(region, width, height, *, allow_rotation=False):
+    """Find one qualifying contained rectangle, reporting bounded-search uncertainty."""
+    orientations = ((width, height), (height, width)) if allow_rotation and width != height else ((width, height),)
+    witnesses = []
+    for x_size, y_size in orientations:
+        witness, complete = _grid_rectangle(region, x_size, y_size)
+        if not complete:
+            return None, False
+        if witness is not None:
+            witnesses.append(witness)
+    return (witnesses[0] if witnesses else None), True
+
+
 def _room_shapes(candidate):
     return {room.id: _shape(room.polygon) for room in candidate.rooms}
 

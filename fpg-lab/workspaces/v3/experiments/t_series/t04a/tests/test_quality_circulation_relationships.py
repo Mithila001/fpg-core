@@ -64,7 +64,7 @@ def test_ci06_and_ci08_use_configured_routine_portal_routes():
     results = {item.rule_id: item for item in evaluate(candidate, requirements, policy, matched=matched, navigation=navigation)}
     assert results["CI-06"].status == "measured", (results["CI-06"].reason, results["CI-06"].measurements)
     assert results["CI-06"].measurements["routes"]
-    assert all(route["assurance"] == "approximate" for route in results["CI-06"].measurements["routes"])
+    assert all(route["assurance"] == "shortest_path_in_modeled_clearance_graph" for route in results["CI-06"].measurements["routes"])
     assert results["CI-08"].status == "measured"
     assert {route["family"] for route in results["CI-08"].measurements["routes"]}
     assert all("intermediate_penalty" in route for route in results["CI-08"].measurements["routes"])

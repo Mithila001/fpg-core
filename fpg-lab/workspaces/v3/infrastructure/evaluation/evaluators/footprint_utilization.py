@@ -44,7 +44,7 @@ def _line_turn_count(ring):
     return count
 
 
-def _footprint_results(candidate: Candidate, policy: Policy, *, footprint=None, recess=None):
+def _footprint_results(candidate: Candidate, policy: Policy, *, footprint=None, footprint_analysis=None, recess=None):
     ids = ("FP-03", "FP-04", "FP-05")
     rules = {rule_id: _setting(policy, rule_id) for rule_id in ids}
     if not candidate.rooms:
@@ -67,9 +67,9 @@ def _footprint_results(candidate: Candidate, policy: Policy, *, footprint=None, 
     elif occupied.geom_type not in {"Polygon", "MultiPolygon"} or any(part.interiors for part in getattr(occupied, "geoms", (occupied,))):
         fp03 = _result("FP-03", status="blocked", reason="footprint perimeter complexity needs simple occupied boundaries")
     else:
-        perimeter = occupied.length
+        perimeter = footprint_analysis.perimeter if footprint_analysis else occupied.length
         parts = list(occupied.geoms) if occupied.geom_type == "MultiPolygon" else [occupied]
-        turns = sum(_line_turn_count(part.exterior) for part in parts)
+        turns = footprint_analysis.turn_count if footprint_analysis else sum(_line_turn_count(part.exterior) for part in parts)
         preferred_excess = float(settings["preferred_excess_turns"])
         zero_excess = float(settings["zero_excess_turns"])
         # The base is four turns per supported main component. Normalize by
@@ -79,19 +79,20 @@ def _footprint_results(candidate: Candidate, policy: Policy, *, footprint=None, 
         score = decreasing(normalized_excess, preferred_excess, zero_excess)
         short = float(settings["short_step_length"])
         significant = float(settings["significant_step"])
-        short_steps = sum(
-            1 for part in parts for left, right in zip(list(part.exterior.coords), list(part.exterior.coords)[1:], strict=False)
-            if 1e-8 < abs(left[0] - right[0]) + abs(left[1] - right[1]) <= short
-            and min(abs(left[0] - right[0]), abs(left[1] - right[1])) <= significant
-        )
-        fp03 = _result("FP-03", score, {"perimeter": perimeter, "turn_count": turns, "excess_turns": excess, "normalized_excess_turns": normalized_excess, "normalization_denominator": max(1.0, sqrt(occupied.area) / 100.0), "short_step_count": short_steps},
+        segments = (footprint_analysis.perimeter_segments if footprint_analysis else
+                    tuple((left, right, abs(left[0] - right[0]) + abs(left[1] - right[1]))
+                          for part in parts for left, right in zip(part.exterior.coords, list(part.exterior.coords)[1:])))
+        short_segments = tuple((left, right, length) for left, right, length in segments
+                               if 1e-8 < length <= short and min(abs(left[0] - right[0]), abs(left[1] - right[1])) <= significant)
+        short_steps = len(short_segments)
+        fp03 = _result("FP-03", score, {"perimeter": perimeter, "turn_count": turns, "excess_turns": excess, "normalized_excess_turns": normalized_excess, "normalization_denominator": max(1.0, sqrt(occupied.area) / 100.0), "short_step_count": short_steps, "short_step_segments": short_segments},
                        findings=([_finding("FP-03", "EXCESS_PERIMETER_COMPLEXITY", "Occupied footprint has excess perimeter turns.", (), normalized_excess, {"preferred_max": preferred_excess, "zero_at": zero_excess}, "normalized turns")] if score < 100 else ()))
 
     settings = rules["FP-04"]
     if _disabled("FP-04", settings):
         fp04 = _result("FP-04", status="not_applicable", applicability="disabled", reason="disabled by trusted policy")
     else:
-        area, perimeter = occupied.area, occupied.length
+        area, perimeter = (footprint_analysis.occupied_area, footprint_analysis.perimeter) if footprint_analysis else (occupied.area, occupied.length)
         if area <= 0:
             fp04 = _result("FP-04", status="blocked", reason="positive occupied area is unavailable")
         else:
@@ -200,7 +201,7 @@ def _utilization_results(candidate: Candidate, policy: Policy):
     return ut02, ut03
 
 
-def evaluate(candidate: Candidate, requirements: Requirements, policy: Policy, *, footprint=None, recess=None) -> tuple[RuleResult, ...]:
+def evaluate(candidate: Candidate, requirements: Requirements, policy: Policy, *, footprint=None, footprint_analysis=None, recess=None) -> tuple[RuleResult, ...]:
     """Evaluate FP-03..05 and UT-02..03 without altering candidate geometry."""
     del requirements  # These rules use submitted occupied geometry and trusted policy only.
-    return (*_footprint_results(candidate, policy, footprint=footprint, recess=recess), *_utilization_results(candidate, policy))
+    return (*_footprint_results(candidate, policy, footprint=footprint, footprint_analysis=footprint_analysis, recess=recess), *_utilization_results(candidate, policy))

@@ -2,11 +2,12 @@
 
 from shapely.geometry import LineString
 from ..domain import RoomType
-from ..spatial_analysis.geometry import _external_spans, _segments
+from ..spatial_analysis.geometry import _external_spans
+from ..spatial_analysis.openings import minimum_wall_end_clearance
 from .common import _finding, _rr
 
 
-def _opening_checks(candidate, req, policy, valid, *, stage="all"):
+def _opening_checks(candidate, req, policy, valid, *, stage="all", opening_analysis=None):
     if stage not in {"all", "foundational", "critical"}:
         raise ValueError("opening stage must be all, foundational, or critical")
     results = []
@@ -14,6 +15,7 @@ def _opening_checks(candidate, req, policy, valid, *, stage="all"):
     room_by_id = {room.id: room for room in candidate.rooms}
     private_types = set(policy.data["openings"]["privacy"]["closable_interface_types"])
     matched = {}
+    analyzed_by_id = opening_analysis.by_id() if opening_analysis else {}
     failures = []
     for opening in candidate.openings:
         is_window = opening.kind.value == "window"
@@ -54,6 +56,7 @@ def _opening_checks(candidate, req, policy, valid, *, stage="all"):
                 failures.append(_finding("OP-02", "OPENING_NOT_ON_EXTERIOR_WALL", "One-owner opening is not on an independently derived exterior wall span.", (opening.id, owner)))
     results.append(_rr("OP-02", failures))
     failures = []
+    uncertain_clearance = []
     for opening in ([] if stage == "foundational" else candidate.openings):
         width = LineString([(float(p.x), float(p.y)) for p in opening.segment]).length
         role = opening.role.value
@@ -70,24 +73,34 @@ def _opening_checks(candidate, req, policy, valid, *, stage="all"):
             failures.append(_finding("OP-03", "OPENING_WIDTH_OUT_OF_RANGE", "Opening width is outside trusted policy limits.", (opening.id,), width, {"min": minimum, "max": maximum}, "project units"))
         if opening.id in matched:
             wall = LineString([(float(p.x), float(p.y)) for p in opening.segment])
-            limits = []
-            for owner in opening.rooms:
-                for span in _segments(shapes[owner]):
-                    if span.buffer(1e-8).covers(wall):
-                        limits.append(span.length - width)
-            if limits and min(limits) / 2 + 1e-8 < end:
-                failures.append(_finding("OP-03", "OPENING_END_CLEARANCE_TOO_SMALL", "Opening lacks required wall-end clearance.", (opening.id,), min(limits) / 2, end, "project units"))
+            measured = analyzed_by_id.get(opening.id)
+            if measured:
+                clearance, runs = measured.minimum_end_clearance, measured.wall_runs
+            else:
+                clearance, runs = minimum_wall_end_clearance(
+                    wall,
+                    tuple((owner, shapes[owner]) for owner in opening.rooms),
+                    float(policy.data["numeric"]["distance_uncertainty"]),
+                )
+            if clearance is not None and clearance + float(policy.data["numeric"]["distance_uncertainty"]) < end:
+                failures.append(_finding("OP-03", "OPENING_END_CLEARANCE_TOO_SMALL", "Opening lacks required wall-end clearance.", (opening.id,), clearance, end, "project units", {"owner_wall_runs": runs}))
+            elif clearance is not None and clearance - float(policy.data["numeric"]["distance_uncertainty"]) <= end:
+                uncertain_clearance.append(_finding("OP-03", "OPENING_END_CLEARANCE_WITHIN_NUMERIC_UNCERTAINTY", "Opening wall-end clearance is too close to the configured minimum to establish compliance.", (opening.id,), clearance, end, "project units", {"owner_wall_runs": runs}))
     if stage != "foundational":
-        results.append(_rr("OP-03", failures, status="not_applicable" if not candidate.openings else None))
+        results.append(_rr("OP-03", failures + uncertain_clearance,
+                           status="undetermined" if uncertain_clearance and not failures else "not_applicable" if not candidate.openings else None,
+                           reason="opening wall-end clearance is within numeric uncertainty of policy minimum" if uncertain_clearance and not failures else None))
     failures = []
     spacing_failures = []
     uncertain = []
     spacing_targets = 0
+    analyzed_overlaps = {(left, right) for left, right, _ in opening_analysis.overlaps} if opening_analysis else None
     for i, left in enumerate(candidate.openings):
         a = LineString([(float(p.x), float(p.y)) for p in left.segment])
         for right in candidate.openings[i + 1:]:
             b = LineString([(float(p.x), float(p.y)) for p in right.segment])
-            if a.intersection(b).length > 1e-8 or a.intersects(b) and a.distance(b) <= 1e-8:
+            if ((left.id, right.id) in analyzed_overlaps if analyzed_overlaps is not None
+                else a.intersection(b).length > 1e-8 or a.intersects(b) and a.distance(b) <= 1e-8):
                 failures.append(_finding("OP-04", "OPENINGS_OVERLAP", "Opening intervals overlap or touch at an ambiguous endpoint.", (left.id, right.id)))
             elif stage != "foundational" and left.kind.value == right.kind.value == "window" and set(left.rooms) == set(right.rooms):
                 spacing_targets += 1

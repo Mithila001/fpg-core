@@ -1,11 +1,11 @@
 """Mandatory dimensions evaluation."""
 
 from ..domain import RoomType
-from ..spatial_analysis.geometry import _grid_rectangle
+from ..spatial_analysis.geometry import _grid_rectangle, qualifying_rectangle
 from .common import _finding, _rr
 
 
-def _mandatory_room_sizes(candidate, req, policy, valid, hallways):
+def _mandatory_room_sizes(candidate, req, policy, valid, hallways, room_analysis=None):
     results = []
     required = {item.id: item for item in req.rooms}
     size_policy = policy.data["room_sizes"]
@@ -38,7 +38,8 @@ def _mandatory_room_sizes(candidate, req, policy, valid, hallways):
                 minimum = config.get("min_usable_width")
                 if minimum:
                     applicable_targets += 1
-                    witness, complete = _grid_rectangle(valid[room.id], minimum)
+                    measured = room_analysis[room.id].usable_regions(minimum, minimum) if room_analysis else None
+                    witness, complete = (measured.largest.bounds if measured and measured.largest else None, measured.complete) if measured else _grid_rectangle(valid[room.id], minimum)
                     measurements[room.id] = witness
                     if not complete:
                         blocked.append(room.id)
@@ -47,8 +48,9 @@ def _mandatory_room_sizes(candidate, req, policy, valid, hallways):
             if rule == "DM-03" and room.type == RoomType.GARAGE:
                 applicable_targets += 1
                 width, length = config.get("min_usable_width", 24), config.get("min_usable_length", 48)
-                witness, complete = _grid_rectangle(valid[room.id], width, length)
-                if witness is None and complete:
+                measured = room_analysis[room.id].usable_regions(width, length, allow_rotation=True) if room_analysis else None
+                witness, complete = (measured.largest.bounds if measured and measured.largest else None, measured.complete) if measured else _grid_rectangle(valid[room.id], width, length)
+                if measured is None and witness is None and complete:
                     witness, complete = _grid_rectangle(valid[room.id], length, width)
                 measurements[room.id] = witness
                 if not complete:
@@ -57,13 +59,15 @@ def _mandatory_room_sizes(candidate, req, policy, valid, hallways):
                     rule_failures.append(_finding(rule, "GARAGE_REGION_TOO_SMALL", "Garage lacks a contained vehicle-sized region.", (room.id,), None, {"width": width, "length": length}, "project units"))
             if rule == "DM-04" and room.type == RoomType.VERANDA:
                 applicable_targets += 1
-                depth = config.get("min_usable_depth", 15)
-                witness, complete = _grid_rectangle(valid[room.id], depth)
+                breadth = float(config.get("min_usable_breadth", 15))
+                depth = float(config.get("min_usable_depth", 15))
+                measured = room_analysis[room.id].usable_regions(breadth, depth, allow_rotation=True) if room_analysis else None
+                witness, complete = (measured.largest.bounds if measured and measured.largest else None, measured.complete) if measured else qualifying_rectangle(valid[room.id], breadth, depth, allow_rotation=True)
                 measurements[room.id] = witness
                 if not complete:
                     blocked.append(room.id)
                 elif witness is None:
-                    rule_failures.append(_finding(rule, "VERANDA_REGION_TOO_SMALL", "Veranda lacks a connected usable region with the required depth and width.", (room.id,), None, {"depth": depth, "width": depth}, "project units"))
+                    rule_failures.append(_finding(rule, "VERANDA_REGION_TOO_SMALL", "Veranda lacks a connected usable region with the required breadth and depth.", (room.id,), None, {"breadth": breadth, "depth": depth}, "project units"))
             if rule == "DM-04" and room.type == RoomType.HALLWAY:
                 applicable_targets += 1
                 status, reason, opening_ids = hallways[room.id]

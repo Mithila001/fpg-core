@@ -8,6 +8,7 @@ from shapely.geometry import LineString, Point, Polygon, box
 
 from ..domain import Finding, RoomType, RuleResult, freeze
 from ..scoring import decreasing, weighted_mean
+from ..spatial_analysis.navigation import inside_distance, portal_route, portal_reachable, portal_route_alternatives
 
 
 def _shape(room):
@@ -15,31 +16,8 @@ def _shape(room):
 
 
 def _inside_distance(region, start, end):
-    """Bounded visibility-graph distance within a clearance region."""
-    cover = region.buffer(1e-8)
-    if cover.covers(LineString([start, end])):
-        return start.distance(end)
-    vertices = list(region.exterior.coords)[:-1]
-    if len(vertices) > 128 or region.interiors:
-        return None
-    points = [start, end, *(Point(x, y) for x, y in vertices)]
-    distances = {0: 0.0}
-    queue = [(0.0, 0)]
-    while queue:
-        distance, index = heapq.heappop(queue)
-        if distance != distances.get(index):
-            continue
-        if index == 1:
-            return distance
-        for target, point in enumerate(points):
-            if target == index:
-                continue
-            step = points[index].distance(point)
-            value = distance + step
-            if value < distances.get(target, float("inf")) and cover.covers(LineString([points[index], point])):
-                distances[target] = value
-                heapq.heappush(queue, (value, target))
-    return None
+    """Compatibility name for the shared bounded in-region geodesic."""
+    return inside_distance(region, start, end)
 
 
 def _paths(candidate, matched, navigation):
@@ -146,11 +124,15 @@ def _pairs(candidate, requirements, navigable=frozenset()):
     return route_families
 
 
-def _route_choices(family, pairs, graph, private, penalties=None):
+def _route_choices(family, pairs, graph, private, penalties=None, navigation=None):
+    def route(source, target, forbidden):
+        if navigation:
+            return portal_route(source, target, navigation, forbidden, penalties)
+        return _route(source, target, graph, forbidden, penalties)
     if family != "non_ensuite_bedroom_to_common_bath":
         choices, missing = [], []
         for source, target in pairs:
-            found = _route(source.id, target.id, graph, private - {source.id, target.id}, penalties)
+            found = route(source.id, target.id, private - {source.id, target.id})
             (choices if found is not None else missing).append((source, target, found) if found is not None else (source, target))
         return choices, missing
     grouped = {}
@@ -160,7 +142,7 @@ def _route_choices(family, pairs, graph, private, penalties=None):
     for _source_id, options in sorted(grouped.items()):
         reachable = []
         for source, target in options:
-            found = _route(source.id, target.id, graph, private - {source.id, target.id}, penalties)
+            found = route(source.id, target.id, private - {source.id, target.id})
             if found is not None:
                 reachable.append((found[0], target.id, source, target, found))
         if reachable:
@@ -171,32 +153,43 @@ def _route_choices(family, pairs, graph, private, penalties=None):
     return choices, missing
 
 
-def _ci06(candidate, requirements, policy, navigable, graph, anchors):
+def _ci06(candidate, requirements, policy, navigable, graph, anchors, navigation=None, shapes=None):
     config = policy.data["scoring"]["rules"]["CI-06"]
     if not config["enabled"]:
         return RuleResult("CI-06", "disabled", reason="disabled by trusted policy", applicability="disabled")
     routes, findings, samples = [], [], []
-    private = {room.id for room in candidate.rooms if room.type in {RoomType.BEDROOM, RoomType.BATHROOM, RoomType.ATTACHED_BATHROOM}}
+    private_types = set(policy.data["rules"]["circulation"]["private_intermediate_types"])
+    private = {room.id for room in candidate.rooms if room.type.value in private_types}
     for family, pairs in _pairs(candidate, requirements, navigable):
         cfg = config["routes"][family]
         family_scores = []
-        choices, missing = _route_choices(family, pairs, graph, private)
+        choices, missing = _route_choices(family, pairs, graph, private, navigation=navigation)
         for source, target in missing:
             subjects = (source.id, target.id) if target is not None else (source.id,)
-            findings.append(Finding("CI-06", "ROUTE_UNAVAILABLE", "No route through validated usable openings was established.", subjects, evidence=freeze({"assurance": "unavailable"})))
+            connected = target is not None and navigation and portal_reachable(source.id, target.id, navigation)
+            findings.append(Finding("CI-06", "ROUTE_DISTANCE_INCONCLUSIVE" if connected else "ROUTE_UNAVAILABLE",
+                                    "Clearance-aware connectivity exists, but bounded route-distance analysis was inconclusive." if connected else "No clearance-aware route through validated usable openings was established.",
+                                    subjects, evidence=freeze({"reachability": "proven" if connected else "not_proven", "distance": "inconclusive" if connected else "unavailable"})))
         for source, target, found in choices:
-            distance, traversed, openings, _ = found
-            # The anchor route is clearance-aware but is not a shortest-path proof.
+            distance, traversed, openings, _ = found[:4]
+            route_geometry = found[4] if len(found) > 4 else ()
             direct = anchors[source.id].distance(anchors[target.id])
             detour = distance / max(direct, 1e-9)
             dscore = decreasing(distance, cfg["preferred_length"], cfg["zero_length"])
             tscore = decreasing(detour, config["preferred_detour"], config["zero_detour"])
             score = weighted_mean([(dscore, config["distance_weight"]), (tscore, config["detour_weight"])])
             family_scores.append((score, cfg["weight"]))
+            alternatives = portal_route_alternatives(source.id, target.id, navigation,
+                                                      private - {source.id, target.id}) if navigation else ()
             samples.append({"family": family, "source": source.id, "target": target.id,
-                            "route_distance_proxy": distance, "straight_line_reference": direct,
-                            "detour_ratio_proxy": detour, "assurance": "approximate",
-                            "traversed_rooms": traversed, "opening_ids": openings, "score": score})
+                            "route_distance": distance, "route_distance_proxy": distance, "straight_line_reference": direct,
+                            "detour_ratio_proxy": detour, "assurance": "shortest_path_in_modeled_clearance_graph" if navigation else "approximate",
+                            "traversed_rooms": traversed, "opening_ids": openings,
+                            "route_geometry": route_geometry,
+                            "route_alternatives": tuple({"distance": route[0], "traversed_rooms": route[1],
+                                                          "opening_ids": route[2], "route_geometry": route[4]}
+                                                         for route in alternatives),
+                            "score": score})
         if pairs and len(family_scores) != (len(pairs) if family != "non_ensuite_bedroom_to_common_bath" else len({source.id for source, _ in pairs})):
             continue
         if family_scores:
@@ -206,7 +199,8 @@ def _ci06(candidate, requirements, policy, navigable, graph, anchors):
     if not routes:
         return RuleResult("CI-06", "not_applicable", measurements=freeze({"routes": ()}), applicability="not_applicable")
     score = weighted_mean(routes)
-    return RuleResult("CI-06", "measured", measurements=freeze({"routes": samples, "assurance": "approximate"}), applicability="applicable", raw_score=score)
+    assurance = "shortest_path_in_modeled_clearance_graph" if navigation else "approximate"
+    return RuleResult("CI-06", "measured", measurements=freeze({"routes": samples, "assurance": assurance}), applicability="applicable", raw_score=score)
 
 
 def _relationships(candidate, policy):
@@ -329,7 +323,7 @@ def evaluate(candidate, requirements, policy, *, matched=frozenset(), navigation
         ci06 = RuleResult("CI-06", "disabled", reason="disabled by trusted policy", applicability="disabled")
     else:
         navigable = navigation.get("navigable_openings", frozenset()) if navigation else frozenset()
-        ci06 = _ci06(candidate, requirements, policy, navigable, graph, anchors)
+        ci06 = _ci06(candidate, requirements, policy, navigable, graph, anchors, navigation, shapes)
     # Hallway branch classification is limited to simple corridor shapes.
     hallways = [room for room in candidate.rooms if room.type == RoomType.HALLWAY]
     if not rule_settings["CI-07"]["enabled"]:
@@ -401,22 +395,25 @@ def evaluate(candidate, requirements, policy, *, matched=frozenset(), navigation
                  if opening.role.value == "main_entrance" and opening.id in matched and opening.rooms), None)
     if main and rooms.get(main.rooms[0]) and rooms[main.rooms[0]].type == RoomType.VERANDA:
         type_penalties[main.rooms[0]] = penalty_cfg["authorized_approach_interface"]
-    private = {room.id for room in candidate.rooms if room.type in {RoomType.BEDROOM, RoomType.BATHROOM, RoomType.ATTACHED_BATHROOM}}
+    private_types = set(policy.data["rules"]["circulation"]["private_intermediate_types"])
+    private = {room.id for room in candidate.rooms if room.type.value in private_types}
     navigable = navigation.get("navigable_openings", frozenset()) if navigation else frozenset()
     families = [(name, pairs) for name, pairs in _pairs(candidate, requirements, navigable) if pairs]
     missing_routes = []
     if rule_settings["CI-08"]["enabled"]:
         for family, pairs in families:
             family_rows = []
-            choices, missing = _route_choices(family, pairs, graph, private, type_penalties)
+            choices, missing = _route_choices(family, pairs, graph, private, type_penalties, navigation)
             missing_routes.extend((family, source.id, target.id if target else None) for source, target in missing)
             for source, target, found in choices:
-                distance, path, openings, penalty = found
+                distance, path, openings, penalty = found[:4]
                 penalty = min(100, penalty)
                 family_rows.append({"family": family, "source": source.id, "target": target.id,
                                     "traversed_rooms": path, "opening_ids": openings,
                                     "intermediate_penalty": penalty, "score": 100 - penalty,
-                                    "route_distance_proxy": distance, "assurance": "approximate"})
+                                    "route_distance": distance, "route_distance_proxy": distance,
+                                    "route_geometry": found[4] if len(found) > 4 else (),
+                                    "assurance": "shortest_path_in_modeled_clearance_graph" if navigation else "approximate"})
             traffic.extend(family_rows)
     if not rule_settings["CI-08"]["enabled"]:
         ci08 = RuleResult("CI-08", "disabled", reason="disabled by trusted policy", applicability="disabled")

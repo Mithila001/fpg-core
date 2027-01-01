@@ -5,9 +5,6 @@ from __future__ import annotations
 from dataclasses import replace
 from math import isfinite
 
-from shapely.geometry import Polygon
-from shapely.ops import unary_union
-
 from .aggregation import aggregate_quality
 from .rule_registry import CRITICAL_IDS, FOUNDATIONAL_IDS, MANDATORY, OWNER, QUALITY_IDS, QUALITY_OWNER, RULE_REGISTRY
 from .contracts import validate_candidate
@@ -35,6 +32,10 @@ from .mandatory.circulation import _routing_checks, _service_route_facts
 from .mandatory.footprint import evaluate_footprint
 from .mandatory.exposure import evaluate_exposure
 from .spatial_analysis.geometry import _room_shapes, _recess_result
+from .spatial_analysis.footprint import analyze_footprint
+from .spatial_analysis.rooms import analyze_rooms
+from .spatial_analysis.exposure import analyze_exposure
+from .spatial_analysis.opening_geometry import analyze_openings
 
 EVALUATOR_VERSION = "3.0"
 QUALITY_REGISTRY = {rule_id: RULE_REGISTRY[rule_id] for rule_id in QUALITY_IDS}
@@ -83,15 +84,21 @@ def evaluate(candidate: Candidate, requirements: Requirements, *, policy: Policy
 
     if not foundation_bad:
         from .spatial_analysis.hallways import analyze_hallways
+        room_analysis = analyze_rooms(valid)
         hallways = analyze_hallways(candidate, valid, matched, policy)
-        dimensions = _mandatory_room_sizes(candidate, requirements, policy, valid, hallways)
+        dimensions = _mandatory_room_sizes(candidate, requirements, policy, valid, hallways, room_analysis)
         circulation, navigation_facts = _routing_checks(candidate, requirements, policy, valid, matched, hallways, with_facts=True)
+        opening_analysis = analyze_openings(candidate, valid, matched,
+                                            navigation_facts["navigable_openings"],
+                                            float(policy.data["numeric"]["distance_uncertainty"]))
         critical_geometry, _, _, _ = _evaluate_geometry(candidate, requirements, shapes, policy, stage="critical")
-        critical_openings, matched = _opening_checks(candidate, requirements, policy, valid, stage="critical")
-        footprint = unary_union(list(valid.values())) if valid else Polygon()
+        critical_openings, matched = _opening_checks(candidate, requirements, policy, valid, stage="critical", opening_analysis=opening_analysis)
+        footprint_analysis = analyze_footprint(valid, requirements.front)
+        footprint = footprint_analysis.occupied
+        exposure_analysis = analyze_exposure(valid, footprint, requirements.front, buildable)
         critical_by_id = {**all_by_id, **{item.rule_id: item for item in critical_geometry + dimensions + critical_openings + circulation}}
         critical_by_id.update(evaluate_footprint(requirements, policy, valid, footprint))
-        critical_by_id.update(evaluate_exposure(requirements, policy, valid, footprint))
+        critical_by_id.update(evaluate_exposure(requirements, policy, valid, footprint, exposure_analysis))
         critical_by_id.update({item.rule_id: item for item in _evaluate_ensuite_limit(candidate, policy)})
         critical_results = tuple(tagged(critical_by_id.get(rule_id, RuleResult(rule_id, "error", reason="critical rule missing from registry execution", applicability="unknown"))) for rule_id in CRITICAL_IDS)
         applicable = [item for item in critical_results if item.status != "not_applicable" and item.status != "disabled"]
@@ -119,8 +126,47 @@ def evaluate(candidate: Candidate, requirements: Requirements, *, policy: Policy
         measurements = {
             "quality_score": None,
             "room_areas": {key: shape.area for key, shape in sorted(valid.items())},
+            "room_geometry": {
+                key: {"area": item.area, "perimeter": item.perimeter, "bounds": item.bounds,
+                      "wall_segments": tuple(tuple(tuple(map(float, point)) for point in wall.coords) for wall in item.wall_segments)}
+                for key, item in sorted(room_analysis.items())
+            },
             "occupied_area": footprint.area if not footprint.is_empty else 0,
             "footprint_perimeter": footprint.length if not footprint.is_empty else 0,
+            "footprint_components": len(footprint_analysis.components),
+            "footprint_bounds": footprint_analysis.bounds,
+            "frontmost_extent": footprint_analysis.frontmost,
+            "rearmost_extent": footprint_analysis.rearmost,
+            "footprint_turn_count": footprint_analysis.turn_count,
+            "footprint_compactness": footprint_analysis.compactness,
+            "footprint_perimeter_segments": footprint_analysis.perimeter_segments,
+            "enclosed_void_area": footprint_analysis.enclosed_void_area,
+            "shared_room_boundaries": footprint_analysis.shared_boundaries,
+            "shared_room_boundary_segments": footprint_analysis.shared_boundary_geometry,
+            "footprint_exterior_boundary": tuple(tuple(tuple(map(float, point)) for point in line.coords)
+                                                  for line in ((footprint_analysis.exterior_boundary,)
+                                                               if footprint_analysis.exterior_boundary.geom_type == "LineString"
+                                                               else footprint_analysis.exterior_boundary.geoms)),
+            "enclosed_boundary_rings": tuple(tuple(tuple(map(float, point)) for point in line.coords)
+                                             for line in footprint_analysis.enclosed_boundaries),
+            "room_exposure": {
+                key: {"total_exterior_length": item.total_length, "longest_continuous_span": item.longest_span,
+                      "directional_exposure": item.directional, "directional_longest_span": item.directional_longest,
+                      "front_setback": item.front_setback, "rear_setback": item.rear_setback,
+                      "site_front_setback": item.site_front_setback, "rear_area_fraction": item.rear_area_fraction,
+                      "opening_ids": tuple(opening.id for opening in candidate.openings if key in opening.rooms)}
+                for key, item in sorted(exposure_analysis.items())
+            },
+            "openings": tuple({"opening_id": item.opening_id, "length": item.length,
+                               "orientation": item.orientation, "owners": item.owners,
+                               "wall_association": item.wall_association, "wall_runs": item.wall_runs,
+                               "endpoint_clearances": item.endpoint_clearances,
+                               "minimum_end_clearance": item.minimum_end_clearance,
+                               "remaining_wall_segments": item.remaining_wall_segments,
+                               "remaining_contiguous_length": item.remaining_contiguous_length,
+                               "pedestrian_portal_eligible": item.pedestrian_portal_eligible}
+                              for item in opening_analysis.openings),
+            "opening_overlaps": opening_analysis.overlaps,
             "living_area": sum(valid[room.id].area for room in candidate.rooms if room.id in valid and room.type == RoomType.LIVING_ROOM),
             "hallway_area": sum(valid[room.id].area for room in candidate.rooms if room.id in valid and room.type == RoomType.HALLWAY),
             "buildable_area": buildable.area,
@@ -131,9 +177,9 @@ def evaluate(candidate: Candidate, requirements: Requirements, *, policy: Policy
             quality_policy = policy.data["scoring"]["rules"]
             evaluator_results = []
             groups = (
-                (shape_sizing.evaluate, ("SH-01", "SH-02", "SH-03", "SH-04", "SI-01", "SI-02", "SI-03"), (candidate, requirements, policy), {}),
-                (footprint_utilization.evaluate, ("FP-03", "FP-04", "FP-05", "UT-02", "UT-03"), (candidate, requirements, policy), {"footprint": footprint, "recess": all_by_id.get("FP-02")}),
-                (exposure_openings.evaluate, ("EX-03", "PL-01", "PL-02", "PL-03", "OP-08", "OP-09", "OP-10", "OP-11", "OP-12"), (candidate, requirements, policy), {"matched_ids": matched, "navigation": navigation_facts, "service_route_facts": _service_route_facts(candidate, matched, navigation_facts, policy)}),
+                (shape_sizing.evaluate, ("SH-01", "SH-02", "SH-03", "SH-04", "SI-01", "SI-02", "SI-03"), (candidate, requirements, policy), {"room_analysis": room_analysis}),
+                (footprint_utilization.evaluate, ("FP-03", "FP-04", "FP-05", "UT-02", "UT-03"), (candidate, requirements, policy), {"footprint": footprint, "footprint_analysis": footprint_analysis, "recess": all_by_id.get("FP-02")}),
+                (exposure_openings.evaluate, ("EX-03", "PL-01", "PL-02", "PL-03", "OP-08", "OP-09", "OP-10", "OP-11", "OP-12"), (candidate, requirements, policy), {"matched_ids": matched, "navigation": navigation_facts, "service_route_facts": _service_route_facts(candidate, matched, navigation_facts, policy), "exposure_analysis": exposure_analysis, "opening_analysis": opening_analysis}),
                 (circulation_relationships.evaluate, ("CI-06", "CI-07", "CI-08", "RE-01", "RE-02", "RE-03"), (candidate, requirements, policy), {"matched": matched, "navigation": navigation_facts}),
             )
             for evaluator, ids, args, kwargs in groups:
@@ -180,6 +226,12 @@ def evaluate(candidate: Candidate, requirements: Requirements, *, policy: Policy
             functional_stage = StageResult("skipped", quality_rules, reason)
 
     ordered = tuple(tagged(all_by_id.get(rid, RuleResult(rid, "skipped", reason=critical_reason, applicability="skipped"))) for rid in MANDATORY)
+    if not foundation_bad:
+        measurements["room_usable_regions"] = {
+            room_id: room_geometry.usable_measurements()
+            for room_id, room_geometry in sorted(room_analysis.items())
+            if room_geometry.usable_measurements()
+        }
     findings = tuple(finding for item in ordered for finding in item.findings)
     validity = "invalid" if foundation_status == "fail" else ("undetermined" if foundation_status != "pass" else ("valid" if critical_status == "pass" else "invalid" if critical_status == "fail" else "undetermined"))
     acceptance = "rejected" if validity == "invalid" else "accepted" if validity == "valid" else "undetermined"

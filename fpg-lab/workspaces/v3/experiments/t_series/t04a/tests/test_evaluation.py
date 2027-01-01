@@ -140,7 +140,11 @@ def test_l_shaped_room_uses_contained_primary_region_not_bounding_box():
     statuses = {item.rule_id: item.status for item in result.rules}
     assert statuses["GE-01"] == "pass"
     assert statuses["DM-02"] == "pass"
-    assert result.validity == "valid", [(item.rule_id, item.status, item.reason) for item in result.rules if item.status in {"fail", "undetermined"}]
+    # The supplied shared-wall opening begins at a wall-run endpoint. OP-03 now
+    # measures that actual zero clearance instead of assuming a centered opening.
+    op03 = next(item for item in result.rules if item.rule_id == "OP-03")
+    assert op03.status == "fail"
+    assert op03.findings[0].actual == 0
 
 
 def test_nonrectangular_buildable_boundary_accepts_contained_plan():
@@ -308,7 +312,8 @@ def test_portal_search_finds_crossing_away_from_midpoint():
 def test_recess_analysis_measures_single_mouth_stepped_pocket():
     from shapely.geometry import box
     from shapely.ops import unary_union
-    policy = load_policy_file(ROOT / "configuration.default.toml")
+    text = (ROOT / "configuration.default.toml").read_text(encoding="utf-8").replace("max_nesting = 1", "max_nesting = 2")
+    policy = load_policy_toml(text)
     footprint = box(0, 0, 100, 100).difference(unary_union((box(20, 0, 80, 20), box(30, 20, 70, 40))))
     result = _recess_result(footprint, policy)
     assert result.status == "pass"

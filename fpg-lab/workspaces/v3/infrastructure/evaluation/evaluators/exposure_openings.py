@@ -13,6 +13,7 @@ from shapely.ops import unary_union
 
 from ..domain import Candidate, Finding, Policy, Requirements, Room, RoomType, RuleResult, freeze
 from ..scoring import decreasing, increasing, weighted_mean
+from ..spatial_analysis.openings import wall_run_clearances
 
 _EPS = 1e-7
 _FRONT = {"south": (0, -1), "north": (0, 1), "west": (-1, 0), "east": (1, 0)}
@@ -191,40 +192,19 @@ def _rear_aligned(line, footprint, front):
 
 
 def _opening_clearance(opening, line, shape):
-    """Distance from opening ends to ends of its collinear wall run."""
-    p0, p1 = list(line.coords)
-    horizontal = abs(p0[1] - p1[1]) <= _EPS
-    constant = p0[1] if horizontal else p0[0]
-    intervals = []
-    for edge in _boundary_lines(shape.boundary):
-        coords = list(edge.coords)
-        for a, b in zip(coords, coords[1:], strict=False):
-            if horizontal and abs(a[1] - constant) <= _EPS and abs(b[1] - constant) <= _EPS:
-                intervals.append((min(a[0], b[0]), max(a[0], b[0])))
-            elif not horizontal and abs(a[0] - constant) <= _EPS and abs(b[0] - constant) <= _EPS:
-                intervals.append((min(a[1], b[1]), max(a[1], b[1])))
-    if not intervals:
+    """Compatibility-shaped view of the shared owner wall-run measurement."""
+    runs = wall_run_clearances(line, ((opening.rooms[0], shape),), _EPS)
+    if not runs:
         return None
-    along = (lambda point: point[0]) if horizontal else (lambda point: point[1])
-    left, right = sorted((along(p0), along(p1)))
-    intervals.sort()
-    merged = []
-    for lo, hi in intervals:
-        if merged and lo <= merged[-1][1] + _EPS:
-            merged[-1] = (merged[-1][0], max(merged[-1][1], hi))
-        else:
-            merged.append((lo, hi))
-    run = next(((lo, hi) for lo, hi in merged if lo - _EPS <= left and right <= hi + _EPS), None)
-    if run is None:
-        return None
-    return max(0.0, left - run[0]), max(0.0, run[1] - right), max(0.0, (right - left))
+    run = runs[0]
+    return run["start_clearance"], run["end_clearance"], line.length
 
 
 def _rule_config(policy, rule_id):
     return policy.data["scoring"]["rules"][rule_id]
 
 
-def _placement_rules(candidate, requirements, policy, shapes, footprint):
+def _placement_rules(candidate, requirements, policy, shapes, footprint, exposure_analysis=None):
     front = requirements.front
     results = []
     cfg = _rule_config(policy, "EX-03")
@@ -235,7 +215,8 @@ def _placement_rules(candidate, requirements, policy, shapes, footprint):
         records = []
         scores = []
         for room in eligible:
-            span = _rear_span(room, shapes, footprint, front)
+            span = (dict(exposure_analysis[room.id].directional_longest).get({"south": "north", "north": "south", "east": "west", "west": "east"}[front], 0.0)
+                    if exposure_analysis else _rear_span(room, shapes, footprint, front))
             scores.append(increasing(span, cfg["zero_rear_length"], cfg["preferred_rear_length"]))
             records.append({"room_id": room.id, "rear_exterior_span": span})
         results.append(_result("EX-03", weighted_mean([(s, 1) for s in scores]), {"rooms": records, "unit": "project units"}))
@@ -248,7 +229,7 @@ def _placement_rules(candidate, requirements, policy, shapes, footprint):
         key = room.type.value
         if key not in {"living_room", "veranda", "garage"} or key not in cfg:
             continue
-        setback = _front_distance(shapes[room.id], footprint, front)
+        setback = exposure_analysis[room.id].front_setback if exposure_analysis else _front_distance(shapes[room.id], footprint, front)
         settings = cfg[key]
         scores.append(decreasing(setback, settings["preferred_setback"], settings["zero_setback"]))
         records.append({"room_id": room.id, "type": key, "front_setback": setback})
@@ -261,7 +242,7 @@ def _placement_rules(candidate, requirements, policy, shapes, footprint):
     elif kitchens:
         records, scores = [], []
         for room in kitchens:
-            share = _rear_fraction(shapes[room.id], footprint, front)
+            share = exposure_analysis[room.id].rear_area_fraction if exposure_analysis else _rear_fraction(shapes[room.id], footprint, front)
             scores.append(increasing(share, cfg["zero_rear_share"], cfg["preferred_rear_share"]))
             records.append({"room_id": room.id, "rear_area_share": share})
         results.append(_result("PL-02", weighted_mean([(s, 1) for s in scores]), {"rooms": records}))
@@ -272,12 +253,12 @@ def _placement_rules(candidate, requirements, policy, shapes, footprint):
     records, scores = [], []
     for room in (candidate.rooms if cfg["enabled"] else ()):
         if room.type in {RoomType.BATHROOM, RoomType.ATTACHED_BATHROOM}:
-            setback = _front_distance(shapes[room.id], footprint, front)
+            setback = exposure_analysis[room.id].front_setback if exposure_analysis else _front_distance(shapes[room.id], footprint, front)
             score = increasing(setback, 0.0, cfg["preferred_bathroom_setback"])
             scores.append((score, cfg["bathroom_weight"]))
             records.append({"room_id": room.id, "front_setback": setback, "family": "bathroom"})
         elif room.type == RoomType.DINING_ROOM:
-            span = _longest_exterior_span(room, shapes, footprint)
+            span = exposure_analysis[room.id].longest_span if exposure_analysis else _longest_exterior_span(room, shapes, footprint)
             score = increasing(span, 0.0, cfg["preferred_dining_exposure"])
             scores.append((score, cfg["dining_weight"]))
             records.append({"room_id": room.id, "exterior_span": span, "family": "dining"})
@@ -285,10 +266,11 @@ def _placement_rules(candidate, requirements, policy, shapes, footprint):
     return results
 
 
-def _opening_rules(candidate, policy, shapes, footprint, front, matched_ids=None, service_route_facts=None, navigation=None):
+def _opening_rules(candidate, policy, shapes, footprint, front, matched_ids=None, service_route_facts=None, navigation=None, opening_analysis=None, exposure_analysis=None):
     if all(not _rule_config(policy, rule_id)["enabled"] for rule_id in ("OP-08", "OP-09", "OP-10", "OP-11", "OP-12")):
         return [_disabled(rule_id) for rule_id in ("OP-08", "OP-09", "OP-10", "OP-11", "OP-12")]
     matched = _matched_openings(candidate, shapes, footprint, matched_ids)
+    opening_by_id = opening_analysis.by_id() if opening_analysis else {}
     by_room = {}
     for opening, line, owner in matched:
         by_room.setdefault(owner.id, []).append((opening, line, owner))
@@ -300,7 +282,8 @@ def _opening_rules(candidate, policy, shapes, footprint, front, matched_ids=None
         preferred = cfg["preferred_total_window_width"].get(room.type.value)
         if preferred is None:
             continue
-        if room.type.value == "hallway" and _longest_exterior_span(room, shapes, footprint) < cfg["hallway_min_exterior_exposure"]:
+        exterior_span = exposure_analysis[room.id].longest_span if exposure_analysis else _longest_exterior_span(room, shapes, footprint)
+        if room.type.value == "hallway" and exterior_span < cfg["hallway_min_exterior_exposure"]:
             continue
         width = sum(line.length for opening, line, _ in by_room.get(room.id, ()) if opening.kind.value == "window")
         scores.append(increasing(width, 0.0, preferred))
@@ -317,7 +300,10 @@ def _opening_rules(candidate, policy, shapes, footprint, front, matched_ids=None
             if all(r and r.type in {RoomType.LIVING_ROOM, RoomType.KITCHEN, RoomType.DINING_ROOM} for r in owners):
                 continue
         owner_rooms = [room_by_id[room_id] for room_id in opening.rooms]
-        clearances = [_opening_clearance(opening, line, shapes[item.id]) for item in owner_rooms]
+        measured_opening = opening_by_id.get(opening.id)
+        clearances = ([(run["start_clearance"], run["end_clearance"], line.length)
+                       for run in measured_opening.wall_runs] if measured_opening else
+                      [_opening_clearance(opening, line, shapes[item.id]) for item in owner_rooms])
         if any(clearance is None for clearance in clearances):
             return [_blocked("OP-09", "A matched opening's contiguous wall run could not be established.", {"opening_id": opening.id})]
         left = min(clearance[0] for clearance in clearances)
@@ -423,13 +409,13 @@ def _opening_rules(candidate, policy, shapes, footprint, front, matched_ids=None
             missing = [o.id for o, _ in service if o.id not in route_facts]
             unusable = [o.id for o, _ in service if o.id in route_facts and (
                 not route_facts[o.id].get("reachable", False)
-                or route_facts[o.id].get("assurance") != "approximate"
+                or route_facts[o.id].get("assurance") != "shortest_path_in_modeled_clearance_graph"
                 or not isinstance(route_facts[o.id].get("distance_proxy"), (int, float))
                 or not isfinite(route_facts[o.id].get("distance_proxy"))
                 or route_facts[o.id].get("distance_proxy") < 0
             )]
             if missing or unusable:
-                results.append(_blocked("OP-12", "Every matched service entrance needs an established reachable route to a kitchen with a finite distance proxy.", {"main_entry_front_aligned": aligned, "main_score": score, "missing_service_route_facts": missing, "unusable_service_route_facts": unusable}))
+                results.append(_blocked("OP-12", "Every matched service entrance needs a measured clearance-aware route to a kitchen.", {"main_entry_front_aligned": aligned, "main_score": score, "missing_service_route_facts": missing, "unusable_service_route_facts": unusable}))
             else:
                 service_scores, service_records = [], []
                 for service_opening, service_line in service:
@@ -438,7 +424,7 @@ def _opening_rules(candidate, policy, shapes, footprint, front, matched_ids=None
                     route_score = decreasing(float(fact["distance_proxy"]), cfg["preferred_service_route"], cfg["zero_service_route"])
                     service_score = cfg["service_orientation_weight"] * rear_score + (1 - cfg["service_orientation_weight"]) * route_score
                     service_scores.append((service_score, 1.0))
-                    service_records.append({"opening_id": service_opening.id, "rear_aligned": rear_score == 100.0, "route_distance_proxy": fact["distance_proxy"], "route_assurance": fact["assurance"], "service_score": service_score})
+                    service_records.append({"opening_id": service_opening.id, "rear_aligned": rear_score == 100.0, "route_distance": fact["distance_proxy"], "route_assurance": fact["assurance"], "traversed_rooms": fact.get("traversed_rooms", ()), "opening_ids": fact.get("opening_ids", ()), "route_geometry": fact.get("route_geometry", ()), "service_score": service_score})
                 mean_service = weighted_mean(service_scores)
                 combined = weighted_mean([(score, cfg["main_weight"]), (mean_service, cfg["service_weight"])])
                 results.append(_result("OP-12", combined, {"main_entrance_id": opening.id, "front_aligned": aligned, "main_score": score, "service_entries": service_records}))
@@ -447,7 +433,7 @@ def _opening_rules(candidate, policy, shapes, footprint, front, matched_ids=None
     return results
 
 
-def evaluate(candidate: Candidate, requirements: Requirements, policy: Policy, *, matched_ids=None, service_route_facts=None, navigation=None) -> tuple[RuleResult, ...]:
+def evaluate(candidate: Candidate, requirements: Requirements, policy: Policy, *, matched_ids=None, service_route_facts=None, navigation=None, exposure_analysis=None, opening_analysis=None) -> tuple[RuleResult, ...]:
     """Return EX/PL/OP quality outcomes in stable rule order."""
     if requirements.front not in _FRONT:
         return tuple(_blocked(rule_id, "Trusted front orientation is unsupported.") for rule_id in ("EX-03", "PL-01", "PL-02", "PL-03", "OP-08", "OP-09", "OP-10", "OP-11", "OP-12"))
@@ -473,8 +459,12 @@ def evaluate(candidate: Candidate, requirements: Requirements, policy: Policy, *
         footprint = unary_union(tuple(shapes.values()))
         if footprint.is_empty or not footprint.is_valid:
             return tuple(_blocked(rule_id, "Building footprint union is unavailable.") for rule_id in ("EX-03", "PL-01", "PL-02", "PL-03", "OP-08", "OP-09", "OP-10", "OP-11", "OP-12"))
-        placements = _placement_rules(candidate, requirements, policy, shapes, footprint)
-        openings = _opening_rules(candidate, policy, shapes, footprint, requirements.front, matched_ids, service_route_facts, navigation)
+        if exposure_analysis is None:
+            from ..spatial_analysis.exposure import analyze_exposure
+            exposure_analysis = analyze_exposure(shapes, footprint, requirements.front)
+        placements = _placement_rules(candidate, requirements, policy, shapes, footprint, exposure_analysis)
+        openings = _opening_rules(candidate, policy, shapes, footprint, requirements.front, matched_ids,
+                                  service_route_facts, navigation, opening_analysis, exposure_analysis)
         result = tuple(placements + openings)
         expected = ("EX-03", "PL-01", "PL-02", "PL-03", "OP-08", "OP-09", "OP-10", "OP-11", "OP-12")
         if tuple(rule.rule_id for rule in result) != expected:

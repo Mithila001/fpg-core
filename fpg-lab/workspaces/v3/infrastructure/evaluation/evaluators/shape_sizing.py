@@ -41,7 +41,7 @@ def _minimum_dimensions(room: Room, policy: Policy) -> tuple[float, float] | Non
     if room.type.value == "veranda":
         if "min_usable_breadth" not in sizes or "min_usable_depth" not in sizes:
             return None
-        return float(sizes["min_usable_depth"]), float(sizes["min_usable_breadth"])
+        return float(sizes["min_usable_breadth"]), float(sizes["min_usable_depth"])
     if "min_usable_width" in sizes:
         width = float(sizes["min_usable_width"])
         return width, width
@@ -53,7 +53,15 @@ def _rooms_by_id(candidate: Candidate, requirements: Requirements):
     return tuple(sorted((room for room in candidate.rooms if room.id in requested), key=lambda room: room.id)), requested
 
 
-def _shape_rules(candidate: Candidate, requirements: Requirements, policy: Policy):
+def _usable_rectangles(shape, dimensions):
+    rectangles = _rectangles(shape, *dimensions)
+    if rectangles is None or dimensions[0] == dimensions[1]:
+        return rectangles
+    rotated = _rectangles(shape, dimensions[1], dimensions[0])
+    return None if rotated is None else rectangles + rotated
+
+
+def _shape_rules(candidate: Candidate, requirements: Requirements, policy: Policy, room_analysis=None):
     subjects, requested = _rooms_by_id(candidate, requirements)
     settings = policy.data["scoring"]["rules"]
     output = []
@@ -70,7 +78,8 @@ def _shape_rules(candidate: Candidate, requirements: Requirements, policy: Polic
         if dimensions is None or shape.is_empty or not shape.is_valid:
             blocked.append(room.id)
             continue
-        rectangles = _rectangles(shape, *dimensions)
+        usable = room_analysis[room.id].usable_regions(*dimensions, allow_rotation=True) if room_analysis else None
+        rectangles = list(usable.rectangles) if usable and usable.complete else None if usable else _usable_rectangles(shape, dimensions)
         if rectangles is None:
             blocked.append(room.id)
             continue
@@ -100,7 +109,8 @@ def _shape_rules(candidate: Candidate, requirements: Requirements, policy: Polic
         if dimensions is None or shape.is_empty or not shape.is_valid:
             blocked.append(room.id)
             continue
-        rectangles = _rectangles(shape, *dimensions)
+        usable = room_analysis[room.id].usable_regions(*dimensions, allow_rotation=True) if room_analysis else None
+        rectangles = list(usable.rectangles) if usable and usable.complete else None if usable else _usable_rectangles(shape, dimensions)
         if not rectangles:
             blocked.append(room.id)
             continue
@@ -163,35 +173,36 @@ def _shape_rules(candidate: Candidate, requirements: Requirements, policy: Polic
         if dimensions is None or shape.is_empty or not shape.is_valid:
             blocked.append(room.id)
             continue
-        rectangles = _rectangles(shape, *dimensions)
+        usable = room_analysis[room.id].usable_regions(*dimensions, allow_rotation=True) if room_analysis else None
+        rectangles = list(usable.rectangles) if usable and usable.complete else None if usable else _usable_rectangles(shape, dimensions)
         if rectangles is None:
             blocked.append(room.id)
             continue
-        if dimensions[0] != dimensions[1]:
-            rotated = _rectangles(shape, dimensions[1], dimensions[0])
-            if rotated is None:
-                blocked.append(room.id)
-                continue
-            rectangles += rotated
-        usable_area = unary_union(rectangles).area if rectangles else 0.0
+        usable_geometry = usable.union if usable else unary_union(rectangles) if rectangles else None
+        usable_area = usable_geometry.area if usable_geometry is not None else 0.0
+        residual = usable.residual if usable else shape.difference(usable_geometry) if usable_geometry is not None else shape
+        residual_parts = tuple(residual.geoms) if residual.geom_type == "MultiPolygon" else (() if residual.is_empty else (residual,))
+        residual_regions = tuple({"area": float(part.area), "bounds": tuple(map(float, part.bounds)),
+                                  "minimum_bbox_breadth": min(part.bounds[2] - part.bounds[0], part.bounds[3] - part.bounds[1])}
+                                 for part in residual_parts)
         share = min(1.0, usable_area / shape.area) if shape.area else 0.0
         score = increasing(share, float(rule["zero_usable_share"]), float(rule["preferred_usable_share"]))
-        per_room.append((room.id, share, score, usable_area, shape.area))
+        per_room.append((room.id, share, score, usable_area, shape.area, residual_regions))
     if not applicable:
         output.append(_result("SH-04", None, {"subjects": ()}, status="not_applicable", applicability="not_applicable", reason="No requested room type is configured for usable-area scoring."))
     elif blocked:
         output.append(_result("SH-04", None, {"measured_subjects": tuple(per_room), "blocked_subjects": tuple(blocked)}, status="blocked", reason="Complete usable-core enumeration could not be established for every applicable room."))
     else:
         score = sum(item[2] for item in per_room) / len(per_room)
-        findings = tuple(_finding("SH-04", "USABLE_AREA_SHARE_LOW", "Qualifying usable cores cover less than the preferred share of the room.", (rid,), share, {"preferred_min": rule["preferred_usable_share"], "zero_at": rule["zero_usable_share"]}, "ratio", {"usable_area": usable, "room_area": area}) for rid, share, room_score, usable, area in per_room if room_score < 100)
-        output.append(_result("SH-04", score, {"rooms": tuple({"room_id": rid, "usable_area_share": share, "usable_area": usable, "room_area": area, "score": s} for rid, share, s, usable, area in per_room)}, findings=findings))
+        findings = tuple(_finding("SH-04", "USABLE_AREA_SHARE_LOW", "Qualifying usable cores cover less than the preferred share of the room.", (rid,), share, {"preferred_min": rule["preferred_usable_share"], "zero_at": rule["zero_usable_share"]}, "ratio", {"usable_area": usable, "room_area": area}) for rid, share, room_score, usable, area, _residual in per_room if room_score < 100)
+        output.append(_result("SH-04", score, {"rooms": tuple({"room_id": rid, "usable_area_share": share, "usable_area": usable, "room_area": area, "residual_regions": residual, "score": s} for rid, share, s, usable, area, residual in per_room)}, findings=findings))
     return output
 
 
-def _sizing_rules(candidate: Candidate, requirements: Requirements, policy: Policy):
+def _sizing_rules(candidate: Candidate, requirements: Requirements, policy: Policy, room_analysis=None):
     subjects, requested = _rooms_by_id(candidate, requirements)
     settings = policy.data["scoring"]["rules"]
-    areas = {room.id: _shape(room).area for room in subjects}
+    areas = {room.id: room_analysis[room.id].area if room_analysis else _shape(room).area for room in subjects}
     output = []
 
     rule = settings["SI-01"]
@@ -272,9 +283,9 @@ def _sizing_rules(candidate: Candidate, requirements: Requirements, policy: Poli
     return output
 
 
-def evaluate(candidate: Candidate, requirements: Requirements, policy: Policy) -> tuple[RuleResult, ...]:
+def evaluate(candidate: Candidate, requirements: Requirements, policy: Policy, *, room_analysis=None) -> tuple[RuleResult, ...]:
     """Return SH-01..SH-04, then SI-01..SI-03 in stable rule order."""
-    results = tuple(_shape_rules(candidate, requirements, policy) + _sizing_rules(candidate, requirements, policy))
+    results = tuple(_shape_rules(candidate, requirements, policy, room_analysis) + _sizing_rules(candidate, requirements, policy, room_analysis))
     settings = policy.data["scoring"]["rules"]
     results = tuple(
         RuleResult(item.rule_id, "disabled", reason="disabled by trusted policy", applicability="disabled")
