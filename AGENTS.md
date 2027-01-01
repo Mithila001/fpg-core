@@ -105,12 +105,16 @@ Do not stop after completing only one implementation section.
 For complete, multi-step implementation tasks, start the user prompt with
 `# Implementation Task` or include `[task-guard]`. Ordinary prompts are not guarded.
 The `UserPromptSubmit` and `Stop` hooks track only the main agent's current turn
-using temporary state in `.agents/toolkit/scratch/task-guard/` (Git-ignored).
+using session-scoped temporary state in `.agents/toolkit/scratch/task-guard/`
+(Git-ignored), retained across automatic continuation prompts and reset when a
+different user prompt begins.
 
 When the guard is active, append `<!-- task-guard:completed -->` at the end of
 the final response only after the full approved scope and applicable checks are
-complete. If genuinely blocked, give an explicit `BLOCKER:` line describing
-the required external action and append `<!-- task-guard:blocked -->`.
+complete. Only a genuine external blocker qualifies: provide a `BLOCKER:` line
+describing the missing prerequisite, a `HUMAN_ACTION:` line specifying the
+required action, then `<!-- task-guard:blocked -->`. Unfinished implementation,
+testing, or review is not a blocker.
 Never declare a partial implementation complete. The guard can request at most
 three continuations; it cannot independently prove requirement completion.
 Run Codex from the repository root so project-local commands resolve.
