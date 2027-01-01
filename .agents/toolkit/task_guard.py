@@ -119,8 +119,8 @@ def main():
         if not isinstance(payload, dict):
             return 0
         result = (_submit if sys.argv[1] == "submit" else _stop)(payload)
-        if result is not None:
-            print(json.dumps(result))
+        if result is not None or sys.argv[1] == "stop":
+            print(json.dumps(result if result is not None else {}))
     except (OSError, ValueError, TypeError) as exc:
         # A broken local tracker must never trap an agent in a stop loop.
         print(f"task guard unavailable: {exc}", file=sys.stderr)
