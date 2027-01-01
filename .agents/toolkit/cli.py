@@ -12,6 +12,7 @@ import platform
 import subprocess
 import sys
 import traceback
+import tomllib
 import zlib
 from dataclasses import fields, is_dataclass
 from enum import Enum
@@ -242,9 +243,12 @@ def main():
                 raise ValueError("Expected a Lab workspace ID")
             workspace = inside(workspaces / target)
             if (workspace.parent != workspaces.resolve()
-                    or not (workspace / "workspace.toml").is_file()
-                    or not (workspace / "core" / "fpg_core" / "__init__.py").is_file()):
+                    or not (workspace / "workspace.toml").is_file()):
                 raise ValueError(f"Unknown or unsupported Lab workspace: {target}")
+            with (workspace / "workspace.toml").open("rb") as stream:
+                requires_core = tomllib.load(stream).get("requires_core", True)
+            if requires_core and not (workspace / "core" / "fpg_core" / "__init__.py").is_file():
+                raise ValueError(f"Missing Core snapshot for workspace: {target}")
         interpreter = project / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
         if not interpreter.is_file():
             raise FileNotFoundError(f"Interpreter not found for {args.target}: {interpreter}")
@@ -262,8 +266,12 @@ def main():
         tools = (["ruff"] if args.ruff_only else ["mypy"] if args.mypy_only
                  else ["ruff", "mypy"])
         env = {**os.environ, "PYTHONIOENCODING": "utf-8"}
-        core_path = workspace / "core" if workspace else ROOT / "src"
-        search_paths = [core_path]
+        # Core-independent workspaces (e.g. v3) import their own infrastructure
+        # directly; do not substitute Main Core or another workspace snapshot.
+        if workspace is not None:
+            search_paths = [workspace / "core", workspace] if requires_core else [workspace]
+        else:
+            search_paths = [ROOT / "src"]
         if project == lab:
             search_paths.append(lab / "src")
         env["MYPYPATH"] = os.pathsep.join(map(str, search_paths))

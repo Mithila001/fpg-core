@@ -1,46 +1,34 @@
 ---
 name: fpg-agent-operations
-description: Use by default for FPG Core and Lab code exploration, implementation, debugging, refactoring and verification. Select the owning workspace, interpreter and appropriate native, CodeGraph or Serena tools; avoid repeated environment failures and irrelevant source retrieval.
+description: Default workflow for FPG Core and Lab implementation, debugging, refactoring and verification. Select the owning scope, use targeted exploration, and run lint-first checks through the project interpreter.
 ---
 
 # FPG agent operations
 
-Follow root and applicable nested AGENTS.md files. Keep this skill manually maintained; do not rewrite it during routine tasks.
+Follow root and applicable nested AGENTS.md. Keep this skill manually maintained.
 
-## Select scope first
+## Scope and exploration
 
-- Core: repository root, src/fpg_core, tests, root .venv.
-- Lab shared code: fpg-lab, src/fpg_lab, Lab tests, fpg-lab/.venv.
-- Lab workspace: identify v1, v2 or v3 and the owning experiment before searching. Use the Lab interpreter and workspace CLI bootstrap. Do not mix workspace implementations or Core snapshots.
-- Exclude archive, generated data and unrelated workspaces from routine exploration. Expand scope only for a concrete dependency or requested historical comparison.
-
-## Choose tools
-
-- Native search/read/patch: known files, exact strings, configuration, documentation and straightforward edits. Batch independent reads; read only missing or changed sections.
-- CodeGraph: unknown call paths, dependencies and impact analysis. Query a named symbol or narrow behavior with its owning workspace path. Use the smallest supported result scope. A projectPath is not proof of a subtree filter: discard unrelated results and switch to path-scoped native search if needed. Do not repeat broad exploration or reread complete source already returned. Verify incomplete or ambiguous details with targeted reads. Do not rebuild the index routinely.
-- Serena: precise symbol lookup, references, reference-aware rename and structural edits when useful. Use the available symbolic tools or REPL, following its actual tool schema. Do not activate an already active project or initialize Serena merely because it is available.
-- Neither MCP is mandatory. Do not use both to rediscover the same information. If unavailable, use native tools.
-
-Example: trace callers of monitor_view in workspaces/v3/experiments/t_series/t04a rather than exploring all experiment lifecycle code across Lab.
+- Core: root, `src/fpg_core`, `tests`, root `.venv`. Shared Lab: `fpg-lab`, `src/fpg_lab`, Lab tests, Lab `.venv`. Workspace: identify v1/v2/v3 and the experiment; use the Lab launcher. Keep Core snapshots and workspaces separate.
+- Use native search/read/patch for known files, exact symbols, configs and docs. Batch independent reads. Exclude archives, generated data and unrelated workspaces.
+- Use CodeGraph only for unknown call paths or dependency impact. Query one specific symbol/behavior with its owning path; bound results to a few files. Discard cross-workspace noise; if unavailable or imprecise, switch to scoped native search. Do not rebuild routinely or reread complete unchanged source already returned.
+- Before changing a function or contract, check its signature, return shape, imports and affected callers. Use native tools for exact references; no MCP is required.
 
 ## Execute and verify
 
-Prefer the bundled runner for routine checks. From the repository root, use any available Python 3 interpreter to launch it; it selects the project interpreter itself.
+From the repository root, use the bundled runner (it selects the correct interpreter and cwd). If working elsewhere, invoke the runner by its resolved absolute path. Use full paths relative to the selected project (Lab for workspace targets); pass pytest flags after `--`.
 
 ```bash
-python .agents/skills/fpg-agent-operations/scripts/ops.py v3 preflight --require mcp
-python .agents/skills/fpg-agent-operations/scripts/ops.py v3 test workspaces/v3/experiments/t_series/t04a/tests
+python .agents/skills/fpg-agent-operations/scripts/ops.py v3 check workspaces/v3/experiments/t_series/t04a/tests/test_evaluation.py -- -q
+python .agents/skills/fpg-agent-operations/scripts/ops.py v3 verify
 python .agents/skills/fpg-agent-operations/scripts/ops.py core docs
 ```
 
-Omit `--require mcp` unless real MCP integration is in scope. Scopes: `core`, `lab`, `v1`, `v2`, `v3`. Actions: `preflight`, `test`, `verify` (Lab only), `docs` (root checks), `lint`, `git-status`. Pass pytest options after `--` for test actions. Use targeted native commands for checks not covered by the runner. Do not install dependencies or change Git configuration automatically.
+- Use `check` for Python changes: scoped lint first, then focused tests with compact first-failure output. Use `lint` or `test` independently when only that check is needed; use `test` for full diagnostics or regression suites. Run broader checks once at integration/completion, or after relevant changes.
+- For changed typed interfaces or uncertain return contracts, use the [development toolkit](../dev-toolkit/SKILL.md) focused type check. Avoid treating compilation or lint as a substitute for behavior tests.
+- Scopes: core, lab, v1, v2, v3. Other actions: `preflight` (add `--require mcp` only for MCP integration), `git-status`. Run `--help` for syntax; consult [verification](../../../docs/development/verification.md) for impact-based checks. Do not install dependencies or alter Git configuration automatically.
+- Establish an inexpensive focused baseline for substantial changes. Keep shared fixtures immutable and generated data isolated; managed tests use isolated temporary directories. On failure, fix the identified cause before retrying; report missing dependencies or unverified checks. The runner uses command-local Git safe.directory.
 
-- Resolve the repository root once. Use explicit working directories and the owning virtual environment's Python executable (Windows: .venv/Scripts/python.exe; POSIX: .venv/bin/python). Do not rely on bare python, pytest or RTK wrappers to select an interpreter.
-- For workspace tests, prefer the documented Lab CLI runner from fpg-lab with its interpreter: python -m fpg_lab workspace v3 test workspaces/v3/experiments/t_series/t04a/tests (substitute the actual workspace and test target). Consult docs/development/verification.md for supported checks.
-- Check interpreter and required dependencies before running tests. If a dependency is absent, report it; do not silently install packages or claim a real integration check passed using a test double.
-- On Git dubious ownership, verify the repository path and use a command-local git -c safe.directory="<absolute repository path>" option where permitted. Never disable ownership checks globally.
-- On environment failure, correct the identified cause before retrying. Do not cycle through guessed paths or interpreters.
-- Establish a focused baseline before substantial changes when inexpensive. Keep shared fixtures immutable; copy inputs to temporary storage and isolate generated data.
-- Managed tests use isolated, repository-local temporary directories and disable pytest caching by default. Do not supply a custom basetemp unless needed.
-- Do not repeat checks already covered by a successful broader verification run unless relevant files changed or additional diagnostic evidence is required.
-- Run focused checks proportional to impact and required root completion checks. Report actual results and unverified gaps; do not label failures pre-existing without evidence.
+## Complete the task
+
+Track the approved plan's outstanding requirements, not a new plan. Check each against actual edits and verification before finishing; green tests do not imply complete scope. Continue unfinished work unless genuinely blocked, and report any blocker precisely. Report actual checks and limitations; do not repeat covered checks or call failures pre-existing without evidence.

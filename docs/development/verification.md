@@ -18,6 +18,24 @@ A Core change does not automatically require Lab's full suite or research runs.
 Inspect the affected public contract before deciding consumer impact. Lint/import
 checks, automated orchestration tests, and real experiments are different checks.
 
+## Agent operations runner
+
+From the repository root (or using the absolute script path from another directory):
+
+```bash
+python .agents/skills/fpg-agent-operations/scripts/ops.py v3 check workspaces/v3/experiments/t_series/t04a/tests/test_evaluation.py -- -q
+python .agents/skills/fpg-agent-operations/scripts/ops.py v3 verify
+python .agents/skills/fpg-agent-operations/scripts/ops.py core docs
+```
+
+`check` runs lint before the selected tests, stops if lint fails, and defaults to
+first-failure short test diagnostics. Pass test paths before `--` (relative to
+Core or Lab as applicable), pytest options after it. `lint` and `test` remain
+independent actions; use `test` for unrestricted regression diagnostics. Workspace
+lint checks the selected workspace outside its Core snapshot and docs; `lab lint`
+retains the aggregate Lab lint scope. Test, verify and docs checks are distinct.
+For targeted type checks use the [development toolkit](../../.agents/toolkit/README.md).
+
 ## Core commands
 
 From the repository root:

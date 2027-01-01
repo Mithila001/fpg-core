@@ -18,4 +18,4 @@ and the [development guide](docs/DEVELOPMENT.md). Use the
 
 ## CodeGraph
 
-Follow the root fpg-agent-operations skill for CodeGraph and Serena usage. Scope queries to the owning workspace; do not assume the index or projectPath enforces workspace boundaries.
+Follow the root fpg-agent-operations skill for optional CodeGraph usage. Scope queries to the owning workspace; do not assume the index or projectPath enforces workspace boundaries.
