@@ -8,6 +8,8 @@ from experiments.t_series.t04a.monitor import (
     evidence_projection,
     mandatory_groups,
     official_score,
+    category_label,
+    quality_categories,
     quality_domains,
     recorded_evaluation,
 )
@@ -103,8 +105,80 @@ def test_recorded_evidence_is_not_the_compact_ai_projection():
     assert blocked == [mandatory[1]]
     assert all_rules == mandatory
     assert quality_domains({}, evidence) == {"room_shape": 90}
+    assert quality_categories({}, evidence)["room_shape"] == {
+        "score": 90, "status": "measured", "weight": 1,
+    }
     assert official_score({"validity": "undetermined", "quality_score": 90, "quality_score_available": True}) is None
     assert recorded_evaluation({"evaluation": {"final_score": 82}}, {}) == {"final_score": 82}
+
+
+def test_category_presentation_reads_current_compact_results_without_evidence():
+    categories = {
+        "room_shape": {"score": 0, "weight": 0.1, "status": "measured"},
+        "room_sizing": {"score": None, "weight": 0.1, "status": "unavailable"},
+        "footprint": {"score": None, "weight": 0, "status": "disabled"},
+        "utilization": {"score": 80, "weight": 0.2, "status": "measured"},
+        "exposure_placement": {"score": 70, "weight": 0.1, "status": "measured"},
+        "openings": {"score": 60, "weight": 0.1, "status": "measured"},
+        "circulation": {"score": 50, "weight": 0.2, "status": "measured"},
+        "relationships": {"score": 40, "weight": 0.2, "status": "measured"},
+    }
+    payload = {"quality": {"categories": categories}}
+
+    assert quality_categories(payload, {}) == categories
+    assert quality_domains(payload, {})["room_shape"] == 0
+    assert quality_domains(payload, {})["room_sizing"] is None
+    assert quality_categories(payload, {})["footprint"]["status"] == "disabled"
+    payload["quality"]["categories"]["footprint"]["status"] = "unavailable"
+    assert quality_categories(payload, {})["footprint"]["status"] == "disabled"
+
+
+def test_category_presentation_uses_current_authoritative_category_identifiers():
+    # This is the persisted compact response shape from the live T-04-A run.
+    quality = {"categories": {
+        "CI": {"score": 93.8, "weight": 0.23, "status": "measured"},
+        "DM": {"score": 100, "weight": 0.29, "status": "measured"},
+        "EX": {"score": 54.5, "weight": 0.12, "status": "measured"},
+        "FP": {"score": 90.9, "weight": 0.16, "status": "measured"},
+        "OP": {"score": 87.6, "weight": 0.12, "status": "measured"},
+        "RE": {"score": 100, "weight": 0.08, "status": "measured"},
+    }}
+    categories = quality_categories({"quality": quality}, {})
+
+    assert list(categories) == ["CI", "DM", "EX", "FP", "OP", "RE"]
+    assert all(category["status"] == "measured" for category in categories.values())
+    assert categories["CI"]["score"] == 93.8
+    assert category_label("CI") == "Circulation"
+    assert category_label("DM") == "Room shape, sizing and utilization"
+
+
+def test_category_presentation_keeps_legacy_domains_and_prefers_current_categories():
+    legacy = {"quality": {"domains": {"room_shape": 90, "room_sizing": 0, "footprint": None}}}
+    assert quality_categories(legacy, {}) == {
+        "room_shape": {"score": 90, "status": "measured", "weight": None},
+        "room_sizing": {"score": 0, "status": "measured", "weight": None},
+        "footprint": {"score": None, "status": "unavailable", "weight": None},
+    }
+
+    current = {"quality": {"categories": {
+        "room_shape": {"score": 75, "weight": 1, "status": "measured"},
+        "openings": {"score": 60, "weight": 0.2, "status": "measured"},
+    }}}
+    evidence = {"quality": {"categories": {
+        "room_shape": {"score": 90, "weight": 1, "status": "measured"},
+        "room_sizing": {"score": 80, "weight": 0.4, "status": "measured"},
+    }}}
+    merged = quality_categories(current, evidence)
+    assert merged["room_shape"]["score"] == 75
+    assert merged["room_sizing"]["score"] == 80
+    assert merged["openings"]["score"] == 60
+    assert quality_domains(current, evidence) == {key: value["score"] for key, value in merged.items()}
+
+    detailed = {"result": {"domain_scores": {"room_shape": None, "room_sizing": None},
+                           "domain_weights": {"room_shape": 0, "room_sizing": 1}}}
+    normalized = quality_categories({}, detailed)
+    assert normalized["room_shape"]["status"] == "disabled"
+    assert normalized["room_sizing"]["status"] == "unavailable"
 
 
 def test_compact_feedback_remains_readable_without_evidence():

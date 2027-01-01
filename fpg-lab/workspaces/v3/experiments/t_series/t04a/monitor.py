@@ -19,7 +19,14 @@ from fpg_lab.ui.components import action_button, shell
 from .workspace_style import duration_text, experiment_launch_prompt, readable, score_text, status_class, workspace_style
 
 MANAGER_ROUTE = "/experiments/t04a"
-DOMAINS = ("room_shape", "room_sizing", "footprint", "utilization", "exposure_placement", "openings", "circulation", "relationships")
+CATEGORY_LABELS = {
+    "CI": "Circulation", "DM": "Room shape, sizing and utilization",
+    "EX": "Exposure placement", "FP": "Footprint", "OP": "Openings", "RE": "Relationships",
+}
+
+
+def category_label(category: str) -> str:
+    return CATEGORY_LABELS.get(category, readable(category))
 
 
 def recording_root() -> Path:
@@ -78,6 +85,13 @@ def evidence_projection(evidence: dict) -> dict:
         "quality": {
             "status": result.get("quality_status"), "score": result.get("quality_score"),
             "domains": result.get("domain_scores"), "domain_weights": result.get("domain_weights"),
+            "categories": {
+                domain: {"score": score, "weight": weight,
+                         "status": ("measured" if finite_score(score) else
+                                    "disabled" if weight == 0 else "unavailable")}
+                for domain, score in mapping(result.get("domain_scores")).items()
+                for weight in [mapping(result.get("domain_weights")).get(domain)]
+            },
             "coverage": result.get("coverage"), "rules": result.get("quality_rules"),
             "weights": mapping(result.get("measurements")).get("quality_contributions"),
         },
@@ -95,8 +109,36 @@ def mandatory_groups(payload: dict, evidence: dict) -> tuple[list, list, list]:
             rows(compact.get("blocked_or_undetermined", compact.get("blocked"))), [])
 
 
+def quality_categories(payload: dict, evidence: dict) -> dict:
+    """Merge current category results with known legacy evidence per domain."""
+    evidence_quality = mapping(evidence_projection(evidence).get("quality"))
+    payload_quality = mapping(payload.get("quality"))
+    normalized = {}
+    sources = (
+        (mapping(payload_quality.get("domains")), mapping(payload_quality.get("domain_weights"))),
+        (mapping(evidence_quality.get("domains")), mapping(evidence_quality.get("domain_weights"))),
+        (mapping(evidence_quality.get("categories")), mapping(evidence_quality.get("domain_weights"))),
+        (mapping(payload_quality.get("categories")), mapping(payload_quality.get("domain_weights"))),
+    )
+    for source, weights in sources:
+        for domain, value in source.items():
+            entry = value if isinstance(value, dict) else {"score": value}
+            score = entry.get("score")
+            weight = entry.get("weight", weights.get(domain))
+            status = entry.get("status")
+            if not finite_score(score) and (status is None or status == "unavailable") and weight == 0:
+                status = "disabled"
+            normalized[domain] = {
+                "score": score if finite_score(score) else None,
+                "status": status or ("measured" if finite_score(score) else "unavailable"),
+                "weight": weight,
+            }
+    return normalized
+
+
 def quality_domains(payload: dict, evidence: dict) -> dict:
-    return mapping(mapping(evidence_projection(evidence).get("quality")).get("domains")) or mapping(mapping(payload.get("quality")).get("domains"))
+    """Retain the score-map helper for existing local consumers."""
+    return {domain: category["score"] for domain, category in quality_categories(payload, evidence).items()}
 
 
 def _json(value) -> str:
@@ -183,7 +225,7 @@ def _dialog(title: str, subtitle: str, sections: dict):
 def _evaluation_dialog(experiment_id: str, item: dict, evidence: dict):
     payload = response_data(item)
     quality = mapping(evidence_projection(evidence).get("quality"))
-    domains = quality_domains(payload, evidence)
+    categories = quality_categories(payload, evidence)
     violations, blocked, mandatory = mandatory_groups(payload, evidence)
     quality_rules = rows(quality.get("rules"))
     details = rows(payload.get("quality_deficiencies", payload.get("quality_issues")))
@@ -234,8 +276,11 @@ def _evaluation_dialog(experiment_id: str, item: dict, evidence: dict):
             ui.label("Complete rule list unavailable.").classes("t04-muted")
 
     def domain_section(domain):
-        weight = mapping(quality.get("domain_weights")).get(domain)
-        ui.label(f"Domain score: {score_text(domains.get(domain))}" + (f" · Weight: {weight}" if weight is not None else "")).classes("t04-value")
+        category = categories.get(domain, {})
+        score = category.get("score")
+        weight = category.get("weight")
+        measurement = (score_text(score) if score is not None else readable(category.get("status")))
+        ui.label(f"Category score: {measurement}" + (f" · Weight: {weight}" if weight is not None else "")).classes("t04-value")
         matching = [r for r in quality_rules if RULE_DOMAIN.get(r.get("rule_id")) == domain]
         if not matching:
             matching = [r for r in details if RULE_DOMAIN.get(r.get("rule_id")) == domain]
@@ -254,8 +299,8 @@ def _evaluation_dialog(experiment_id: str, item: dict, evidence: dict):
             ui.label("Unavailable").classes("t04-muted")
 
     sections = {"Summary": summary, "Mandatory checks": mandatory_section}
-    for domain in DOMAINS:
-        sections[readable(domain)] = lambda domain=domain: domain_section(domain)
+    for domain in categories:
+        sections[category_label(domain)] = lambda domain=domain: domain_section(domain)
     sections["Technical data"] = technical
     _dialog("Evaluation details", f"{experiment_id} / Candidate #{item.get('evaluation_sequence')}", sections)
 
@@ -412,7 +457,7 @@ async def monitor_view(experiment_id: str) -> None:
         violations, blocked, _ = mandatory_groups(payload, evidence)
         quality = mapping(evidence_projection(evidence).get("quality")) or mapping(payload.get("quality"))
         coverage = mapping(quality.get("coverage")).get("weighted")
-        domains = quality_domains(payload, evidence)
+        categories = quality_categories(payload, evidence)
         feedback.clear()
         with feedback:
             if not item:
@@ -445,17 +490,19 @@ async def monitor_view(experiment_id: str) -> None:
                 _rule(rule)
             ui.separator()
             ui.label("Architectural quality").classes("font-semibold")
-            if score is None and domains:
+            if score is None and categories:
                 ui.label("Diagnostic scores only; no official score.").classes("t04-warn text-xs")
-            for domain in DOMAINS if domains else ():
-                value = domains.get(domain)
+            for domain in categories:
+                category = categories.get(domain, {})
+                value = category.get("score")
                 with ui.column().classes("w-full gap-1"):
                     with ui.row().classes("w-full justify-between items-center"):
-                        ui.label(readable(domain)).classes("text-xs")
-                        ui.label(score_text(value)).classes("text-xs tabular-nums")
+                        ui.label(category_label(domain)).classes("text-xs")
+                        display = score_text(value) if value is not None else readable(category.get("status"))
+                        ui.label(display).classes("text-xs tabular-nums")
                     if finite_score(value):
                         ui.linear_progress(value=value/100, color="primary", show_value=False).props("size=5px").classes("rounded")
-            if not domains:
+            if not categories:
                 ui.label("Domain scores unavailable.").classes("t04-muted")
             issues = rows(payload.get("quality_deficiencies", payload.get("quality_issues")))
             if issues:
