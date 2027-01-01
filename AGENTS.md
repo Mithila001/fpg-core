@@ -45,6 +45,7 @@ reference. See the [archive policy](fpg-lab/archive/README.md).
 | Algorithm invariants and rationale | Relevant [internal feature note](docs/README.md#internal-architecture-and-feature-notes) |
 | Create or reshape a feature | [Feature development](docs/development/FEATURE_GUIDE.md) |
 | Choose checks | [Verification](docs/development/verification.md) |
+| Prepare an implementation plan | [Plan handoff guide](docs/development/implementation-plan-handoff.md) |
 | Update documentation | [Maintenance](docs/development/documentation-maintenance.md) |
 
 ## Change completion
