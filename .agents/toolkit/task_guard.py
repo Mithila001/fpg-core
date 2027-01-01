@@ -124,6 +124,8 @@ def main():
     except (OSError, ValueError, TypeError) as exc:
         # A broken local tracker must never trap an agent in a stop loop.
         print(f"task guard unavailable: {exc}", file=sys.stderr)
+        if sys.argv[1] == "stop":
+            print("{}")
     return 0
 
 
