@@ -41,5 +41,6 @@ def evaluate_exposure(requirements, policy, valid, footprint):
         if room.type.value in set(exposure_policy["front_prohibited_types"]) and sum(segment.length for segment in front_segments) > 1e-8:
             front_failures.append(_finding("EX-02", "BATHROOM_FRONT_EXPOSURE", "Bathroom has an exterior wall on the trusted front boundary.", (room_id,), sum(segment.length for segment in front_segments), 0, "project units"))
     by_id["EX-01"] = _rr("EX-01", failures)
-    by_id["EX-02"] = _rr("EX-02", front_failures)
+    restricted_targets = [item for item in requirements.rooms if item.type.value in set(exposure_policy["front_prohibited_types"])]
+    by_id["EX-02"] = _rr("EX-02", front_failures, status="not_applicable" if not restricted_targets else None)
     return by_id

@@ -6,7 +6,9 @@ from ..spatial_analysis.geometry import _external_spans, _segments
 from .common import _finding, _rr
 
 
-def _opening_checks(candidate, req, policy, valid):
+def _opening_checks(candidate, req, policy, valid, *, stage="all"):
+    if stage not in {"all", "foundational", "critical"}:
+        raise ValueError("opening stage must be all, foundational, or critical")
     results = []
     shapes = valid
     room_by_id = {room.id: room for room in candidate.rooms}
@@ -20,8 +22,7 @@ def _opening_checks(candidate, req, policy, valid):
             failures.append(_finding("OP-01", "OPENING_ROLE_KIND_MISMATCH", "A room connection must be a non-window opening with two room owners.", (opening.id,)))
         veranda_daylight = (opening.role.value == "daylight" and is_window and len(opening.rooms) == 2
                             and {room_by_id.get(owner).type for owner in opening.rooms if owner in room_by_id}
-                            == {RoomType.LIVING_ROOM, RoomType.VERANDA}
-                            and policy.data["openings"]["daylight"].get("allow_living_veranda_interface", False))
+                            == {RoomType.LIVING_ROOM, RoomType.VERANDA})
         if opening.role.value in {"main_entrance", "secondary_entrance", "daylight", "vehicle_access"} and expected_owners != 1 and not veranda_daylight:
             failures.append(_finding("OP-01", "EXTERIOR_OPENING_OWNER_COUNT", "An exterior opening role must have one real room owner.", (opening.id,)))
         if opening.role.value == "daylight" and not is_window:
@@ -30,8 +31,6 @@ def _opening_checks(candidate, req, policy, valid):
             failures.append(_finding("OP-01", "SECONDARY_ENTRANCE_MUST_BE_DOOR", "Secondary entrances must be closable doors.", (opening.id,)))
         if opening.role.value in {"main_entrance", "vehicle_access"} and opening.kind.value not in {"door", "passage"}:
             failures.append(_finding("OP-01", "ENTRANCE_KIND_INVALID", "Entrance and vehicle-access roles require a door or passage.", (opening.id,)))
-        if opening.role.value == "vehicle_access" and opening.rooms and room_by_id.get(opening.rooms[0]) and room_by_id[opening.rooms[0]].type != RoomType.GARAGE:
-            failures.append(_finding("OP-01", "VEHICLE_ACCESS_NOT_GARAGE", "Vehicle access must be owned by a garage.", (opening.id, *opening.rooms)))
     results.append(_rr("OP-01", failures))
     failures = []
     for opening in candidate.openings:
@@ -55,7 +54,7 @@ def _opening_checks(candidate, req, policy, valid):
                 failures.append(_finding("OP-02", "OPENING_NOT_ON_EXTERIOR_WALL", "One-owner opening is not on an independently derived exterior wall span.", (opening.id, owner)))
     results.append(_rr("OP-02", failures))
     failures = []
-    for opening in candidate.openings:
+    for opening in ([] if stage == "foundational" else candidate.openings):
         width = LineString([(float(p.x), float(p.y)) for p in opening.segment]).length
         role = opening.role.value
         table = policy.data["openings"].get(role if role in policy.data["openings"] else "interior_door", {})
@@ -78,28 +77,34 @@ def _opening_checks(candidate, req, policy, valid):
                         limits.append(span.length - width)
             if limits and min(limits) / 2 + 1e-8 < end:
                 failures.append(_finding("OP-03", "OPENING_END_CLEARANCE_TOO_SMALL", "Opening lacks required wall-end clearance.", (opening.id,), min(limits) / 2, end, "project units"))
-    results.append(_rr("OP-03", failures))
+    if stage != "foundational":
+        results.append(_rr("OP-03", failures, status="not_applicable" if not candidate.openings else None))
     failures = []
+    spacing_failures = []
     uncertain = []
+    spacing_targets = 0
     for i, left in enumerate(candidate.openings):
         a = LineString([(float(p.x), float(p.y)) for p in left.segment])
         for right in candidate.openings[i + 1:]:
             b = LineString([(float(p.x), float(p.y)) for p in right.segment])
             if a.intersection(b).length > 1e-8 or a.intersects(b) and a.distance(b) <= 1e-8:
                 failures.append(_finding("OP-04", "OPENINGS_OVERLAP", "Opening intervals overlap or touch at an ambiguous endpoint.", (left.id, right.id)))
-            elif left.kind.value == right.kind.value == "window" and set(left.rooms) == set(right.rooms):
+            elif stage != "foundational" and left.kind.value == right.kind.value == "window" and set(left.rooms) == set(right.rooms):
+                spacing_targets += 1
                 minimum = policy.data["openings"]["spacing"].get("window_spacing_min", 0)
                 if a.distance(b) + 1e-8 < minimum:
                     grouped = policy.data["openings"]["spacing"].get("allow_grouped_window_spacing_exception", False)
                     finding = _finding("OP-04", "WINDOW_SPACING_TOO_SMALL" if not grouped else "WINDOW_GROUPING_UNSPECIFIED",
                                        "Windows on the same room lack required spacing." if not grouped else "Policy permits grouped windows, but the candidate contract does not identify window groups.",
                                        (left.id, right.id), a.distance(b), minimum, "project units")
-                    (uncertain if grouped else failures).append(finding)
-    results.append(_rr("OP-04", failures + uncertain,
-                       status="undetermined" if uncertain and not failures else None,
-                       reason="window grouping exception cannot be established from candidate data" if uncertain and not failures else None))
+                    (uncertain if grouped else spacing_failures).append(finding)
+    results.append(_rr("OP-04", failures))
+    if stage != "foundational":
+        results.append(_rr("OP-14", spacing_failures + uncertain,
+                           status="undetermined" if uncertain and not spacing_failures else "not_applicable" if not spacing_targets else None,
+                           reason="window grouping exception cannot be established from candidate data" if uncertain and not spacing_failures else None))
     failures = []
-    for opening in candidate.openings:
+    for opening in ([] if stage == "foundational" else candidate.openings):
         if opening.role.value == "connection" and opening.kind.value == "window":
             failures.append(_finding("OP-05", "WINDOW_CANNOT_CONNECT_ROOMS", "A window cannot be a traversable connection.", (opening.id,)))
         if len(opening.rooms) == 2 and any(room_by_id.get(owner) and room_by_id[owner].type.value in private_types for owner in opening.rooms):
@@ -112,22 +117,35 @@ def _opening_checks(candidate, req, policy, valid):
                 failures.append(_finding("OP-05", "ENSUITE_CONNECTED_TO_NONOWNER", "An attached bathroom may connect only to its trusted owner bedroom.", (opening.id, *opening.rooms)))
             if opening.kind.value != "door":
                 failures.append(_finding("OP-05", "ENSUITE_REQUIRES_CLOSABLE_DOOR", "Attached bathroom owner access must be closable.", (opening.id, *opening.rooms)))
-    results.append(_rr("OP-05", failures))
+    interior_interfaces = [opening for opening in candidate.openings if len(opening.rooms) == 2]
+    if stage != "foundational": results.append(_rr("OP-05", failures, status="not_applicable" if not interior_interfaces else None))
     main = [opening for opening in candidate.openings if opening.role.value == "main_entrance"]
     failures = []
-    if len(main) != 1:
+    if stage != "foundational" and len(main) != 1:
         failures.append(_finding("OP-06", "MAIN_ENTRANCE_COUNT", "Exactly one designated main entrance is required.", tuple(item.id for item in main), len(main), 1, "openings"))
-    elif main[0].rooms:
+    elif stage != "foundational" and main[0].rooms:
         owner = room_by_id.get(main[0].rooms[0])
         if owner is None or owner.type not in {RoomType.LIVING_ROOM, RoomType.VERANDA, RoomType.KITCHEN, RoomType.DINING_ROOM}:
             failures.append(_finding("OP-06", "MAIN_ENTRANCE_OWNER_NOT_PUBLIC", "Main entrance must open into a public or semi-outdoor room.", (main[0].id, *main[0].rooms)))
-    results.append(_rr("OP-06", failures))
+    if stage != "foundational": results.append(_rr("OP-06", failures))
     failures = []
     present = {(opening.role.value, owner) for opening in candidate.openings for owner in opening.rooms}
-    for role, room_id in req.required_openings:
+    for role, room_id in (() if stage == "foundational" else req.required_openings):
         if (role, room_id) not in present:
             failures.append(_finding("OP-07", "REQUIRED_OPENING_MISSING", "A trusted required opening is missing.", (room_id,), None, role))
-    if any(room.type == RoomType.GARAGE for room in candidate.rooms) and not any(opening.role.value == "vehicle_access" for opening in candidate.openings):
+    for opening in ([] if stage == "foundational" else candidate.openings):
+        if opening.role.value == "vehicle_access" and (not opening.rooms or room_by_id.get(opening.rooms[0]) is None or room_by_id[opening.rooms[0]].type != RoomType.GARAGE):
+            failures.append(_finding("OP-07", "VEHICLE_ACCESS_NOT_GARAGE", "Vehicle access must be assigned to a garage under architectural policy.", (opening.id, *opening.rooms)))
+        if opening.role.value == "daylight" and len(opening.rooms) == 2:
+            owner_types = {room_by_id[owner].type for owner in opening.rooms if owner in room_by_id}
+            if owner_types == {RoomType.LIVING_ROOM, RoomType.VERANDA} and not policy.data["openings"]["daylight"].get("allow_living_veranda_interface", False):
+                failures.append(_finding("OP-07", "DAYLIGHT_INTERFACE_NOT_ALLOWED", "Policy does not allow a daylight opening across the living room and veranda interface.", (opening.id, *opening.rooms)))
+    if stage != "foundational" and any(room.type == RoomType.GARAGE for room in candidate.rooms) and not any(opening.role.value == "vehicle_access" for opening in candidate.openings):
         failures.append(_finding("OP-07", "GARAGE_VEHICLE_ACCESS_MISSING", "A requested garage requires an explicit vehicle-access opening.", tuple(room.id for room in candidate.rooms if room.type == RoomType.GARAGE)))
-    results.append(_rr("OP-07", failures))
+    has_opening_requirement = bool(req.required_openings) or any(room.type == RoomType.GARAGE for room in candidate.rooms)
+    if stage != "foundational": results.append(_rr("OP-07", failures, status="not_applicable" if not has_opening_requirement else None))
+    if stage == "foundational":
+        results = [item for item in results if item.rule_id in {"OP-01", "OP-02", "OP-04"}]
+    elif stage == "critical":
+        results = [item for item in results if item.rule_id not in {"OP-01", "OP-02", "OP-04"}]
     return results, matched

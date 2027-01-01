@@ -29,6 +29,7 @@ def _mandatory_room_sizes(candidate, req, policy, valid, hallways):
         rule_failures = []
         blocked = []
         measurements = {}
+        applicable_targets = 0
         for room in candidate.rooms:
             if room.id not in valid:
                 continue
@@ -36,6 +37,7 @@ def _mandatory_room_sizes(candidate, req, policy, valid, hallways):
             if rule == "DM-02" and room.type.value in {"bedroom", "bathroom", "attached_bathroom", "living_room", "kitchen", "dining_room"}:
                 minimum = config.get("min_usable_width")
                 if minimum:
+                    applicable_targets += 1
                     witness, complete = _grid_rectangle(valid[room.id], minimum)
                     measurements[room.id] = witness
                     if not complete:
@@ -43,6 +45,7 @@ def _mandatory_room_sizes(candidate, req, policy, valid, hallways):
                     elif witness is None:
                         rule_failures.append(_finding(rule, "NO_USABLE_PRIMARY_REGION", "No contained primary rectangle meets the trusted minimum dimensions.", (room.id,), None, {"width": minimum, "length": minimum}, "project units"))
             if rule == "DM-03" and room.type == RoomType.GARAGE:
+                applicable_targets += 1
                 width, length = config.get("min_usable_width", 24), config.get("min_usable_length", 48)
                 witness, complete = _grid_rectangle(valid[room.id], width, length)
                 if witness is None and complete:
@@ -53,6 +56,7 @@ def _mandatory_room_sizes(candidate, req, policy, valid, hallways):
                 elif witness is None:
                     rule_failures.append(_finding(rule, "GARAGE_REGION_TOO_SMALL", "Garage lacks a contained vehicle-sized region.", (room.id,), None, {"width": width, "length": length}, "project units"))
             if rule == "DM-04" and room.type == RoomType.VERANDA:
+                applicable_targets += 1
                 depth = config.get("min_usable_depth", 15)
                 witness, complete = _grid_rectangle(valid[room.id], depth)
                 measurements[room.id] = witness
@@ -61,11 +65,13 @@ def _mandatory_room_sizes(candidate, req, policy, valid, hallways):
                 elif witness is None:
                     rule_failures.append(_finding(rule, "VERANDA_REGION_TOO_SMALL", "Veranda lacks a connected usable region with the required depth and width.", (room.id,), None, {"depth": depth, "width": depth}, "project units"))
             if rule == "DM-04" and room.type == RoomType.HALLWAY:
+                applicable_targets += 1
                 status, reason, opening_ids = hallways[room.id]
                 measurements[room.id] = {"status": status, "openings": opening_ids}
                 if status == "fail":
                     rule_failures.append(_finding(rule, "HALLWAY_CLEARANCE_TOO_NARROW", reason, (room.id,), None, policy.data["rules"]["circulation"]["hallway_clear_width"], "project units"))
                 elif status == "undetermined":
                     blocked.append(room.id)
-        results.append(_rr(rule, rule_failures, status="undetermined" if blocked and not rule_failures else None, measurements=measurements, reason="usable-region or hallway-clearance analysis is inconclusive" if blocked and not rule_failures else None))
+        status = "undetermined" if blocked and not rule_failures else "not_applicable" if not applicable_targets else None
+        results.append(_rr(rule, rule_failures, status=status, measurements=measurements, reason="usable-region or hallway-clearance analysis is inconclusive" if blocked and not rule_failures else None))
     return results

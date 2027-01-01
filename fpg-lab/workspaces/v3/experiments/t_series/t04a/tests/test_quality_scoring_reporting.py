@@ -61,9 +61,14 @@ def test_compact_and_detailed_projection_share_semantics_and_keep_detail_separat
     assert compact["validity"] == detailed["validity"] == result.validity
     assert compact["quality"] == {key: detailed["quality"][key] for key in ("status", "score", "coverage", "domains", "domain_weights")}
     assert compact["provenance"] == detailed["provenance"]
+    assert detailed["schema_version"] == 2
+    assert detailed["quality"]["score"] == result.raw_functional_score == result.quality_score
+    assert detailed["evaluation"]["final_score"] == result.final_score
+    assert detailed["mandatory"]["rules"][0]["stage"] == "foundational"
+    assert detailed["mandatory"]["rules"][0]["category"] == "CT"
     assert "rules" not in compact["quality"]
     assert len(detailed["quality"]["rules"]) == 27
-    assert len(detailed["mandatory"]["rules"]) == 30
+    assert len(detailed["mandatory"]["rules"]) == 32
     assert "quality_contributions" not in compact["measurements"]
     assert "FP-03" in detailed["quality"]["weights"]
 

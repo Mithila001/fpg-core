@@ -126,6 +126,18 @@ class RuleResult:
     reason: str | None = None
     applicability: str = "applicable"
     raw_score: float | None = None
+    stage: str | None = None
+    category: str | None = None
+    rule_name: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class StageResult:
+    status: str
+    results: tuple[RuleResult, ...] = ()
+    reason: str | None = None
+    score: float | None = None
+    coverage: Any = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -143,6 +155,15 @@ class EvaluationResult:
     domain_weights: Any = None
     coverage: Any = None
     execution_status: str = "completed"
+    schema_version: int = 2
+    foundational: StageResult | None = None
+    critical: StageResult | None = None
+    functional: StageResult | None = None
+    critical_satisfaction: float | None = None
+    critical_score_ceiling: float | None = None
+    raw_functional_score: float | None = None
+    final_score: float | None = None
+    acceptance_status: str = "undetermined"
 
 
 @dataclass(frozen=True, slots=True)

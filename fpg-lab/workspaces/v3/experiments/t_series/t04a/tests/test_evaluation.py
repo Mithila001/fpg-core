@@ -33,6 +33,11 @@ def test_policy_rejects_unknown_fields_and_contradictory_room_ranges():
         load_policy_toml(text.replace("coordinate_step = 0.01", "coordinate_step = 0.01\nunknown_tolerance = 1"))
     with pytest.raises(ContractError, match="minimum exceeds maximum"):
         load_policy_toml(text.replace("min_area = 850\nmax_area = 1100", "min_area = 1200\nmax_area = 1100", 1))
+    assert load_policy_toml(text).data["evaluation"]["critical_score_ceiling"] == 50
+    with pytest.raises(ContractError, match="less than 100"):
+        load_policy_toml(text.replace("critical_score_ceiling = 50", "critical_score_ceiling = 100"))
+    with pytest.raises(ContractError, match="must be positive"):
+        load_policy_toml(text.replace('"IN-04" = 1', '"IN-04" = 0'))
 
 
 def test_candidate_rejects_duplicate_keys_unknown_fields_and_fine_coordinates():
@@ -62,6 +67,22 @@ def test_trusted_requirements_must_fit_selected_policy_inventory():
         validate_requirements(parse_requirements_json(document), policy)
 
 
+def test_ensuite_ownership_limit_is_critical_policy_not_requirement_contract():
+    from infrastructure.evaluation.domain import Candidate, Point2, Polygon2, Room, RoomType
+    from infrastructure.evaluation.mandatory.inventory import _evaluate_ensuite_limit
+
+    policy = load_policy_file(ROOT / "configuration.default.toml")
+    requirements = parse_requirements_toml((ROOT / "requirements.default.toml").read_text(encoding="utf-8"))
+    bathroom = next(room for room in requirements.rooms if room.type == RoomType.ATTACHED_BATHROOM)
+    requested = replace(requirements, rooms=(*requirements.rooms, replace(bathroom, id="ensuite_extra")))
+    validate_requirements(requested, policy)
+    polygon = Polygon2((Point2(0, 0), Point2(10, 0), Point2(10, 10), Point2(0, 10)))
+    candidate = Candidate((Room("owner", RoomType.BEDROOM, polygon),
+                           Room("ensuite_a", RoomType.ATTACHED_BATHROOM, polygon, "owner"),
+                           Room("ensuite_b", RoomType.ATTACHED_BATHROOM, polygon, "owner")), ())
+    assert _evaluate_ensuite_limit(candidate, policy)[0].status == "fail"
+
+
 def test_empty_candidate_is_invalid_and_reports_every_mandatory_rule():
     policy = load_policy_file(ROOT / "configuration.default.toml")
     requirements = parse_requirements_toml((ROOT / "requirements.average.toml").read_text(encoding="utf-8"))
@@ -69,6 +90,9 @@ def test_empty_candidate_is_invalid_and_reports_every_mandatory_rule():
     assert result.validity == "invalid"
     assert tuple(rule.rule_id for rule in result.rules) == MANDATORY
     assert result.measurements["quality_score"] is None
+    assert result.foundational.status == "fail"
+    assert result.critical.status == result.functional.status == "skipped"
+    assert result.final_score is None
 
 
 def test_hand_authored_valid_layout_needs_no_hallway():
@@ -77,6 +101,9 @@ def test_hand_authored_valid_layout_needs_no_hallway():
     requirements = parse_requirements_json((ROOT / "fixtures/valid_no_hallway.requirements.json").read_text(encoding="utf-8"))
     result = evaluate(candidate, requirements, policy=policy)
     assert result.validity == "valid", [(rule.rule_id, rule.status, rule.reason, rule.findings) for rule in result.rules]
+    assert result.foundational.status == result.critical.status == "pass"
+    if result.raw_functional_score is not None:
+        assert result.final_score == pytest.approx(50 + 50 * result.raw_functional_score / 100)
 
 
 def test_input_order_does_not_change_result_provenance_or_rule_order():
@@ -135,6 +162,15 @@ def test_overlap_outside_geometry_and_self_intersection_are_reported():
     outside = requirements_text.replace('"width": 200, "length": 150', '"width": 90, "length": 70')
     result = evaluate(parse_candidate_json(candidate_text), parse_requirements_json(outside), policy=policy)
     assert next(rule for rule in result.rules if rule.rule_id == "GE-02").status == "fail"
+    assert result.foundational.status == "pass"
+    assert result.critical.status == "fail"
+    assert result.functional.status == "skipped"
+    assert result.raw_functional_score is None
+    assert result.final_score is not None and result.final_score <= result.critical_score_ceiling
+    custom_policy = load_policy_toml((ROOT / "configuration.default.toml").read_text(encoding="utf-8").replace("critical_score_ceiling = 50", "critical_score_ceiling = 40"))
+    restricted = evaluate(parse_candidate_json(candidate_text), parse_requirements_json(outside), policy=custom_policy)
+    assert restricted.critical_score_ceiling == 40
+    assert restricted.final_score == pytest.approx(40 * restricted.critical_satisfaction)
     crossed = candidate_text.replace('[[60, 40], [95, 40], [95, 75], [60, 75]]', '[[60, 40], [95, 75], [95, 40], [60, 75]]')
     result = evaluate(parse_candidate_json(crossed), requirements, policy=policy)
     assert next(rule for rule in result.rules if rule.rule_id == "GE-01").status == "fail"
@@ -145,8 +181,56 @@ def test_window_does_not_count_as_a_traversable_connection():
     candidate_text = candidate_text.replace('"kind": "door", "role": "connection", "segment": [[40, 14]', '"kind": "window", "role": "connection", "segment": [[40, 14]', 1)
     result = evaluate(parse_candidate_json(candidate_text), parse_requirements_json(requirements_text), policy=policy)
     assert next(rule for rule in result.rules if rule.rule_id == "OP-01").status == "fail"
-    # The other openings still provide a route; the window itself is rejected.
-    assert next(rule for rule in result.rules if rule.rule_id == "CI-01").status == "pass"
+    assert next(rule for rule in result.rules if rule.rule_id == "CI-01").status == "skipped"
+    assert result.critical.status == result.functional.status == "skipped"
+
+
+def test_foundational_failure_does_not_execute_critical_or_functional(monkeypatch):
+    import infrastructure.evaluation.engine as engine
+
+    policy, candidate_text, requirements_text = _fixture_inputs()
+    candidate_text = candidate_text.replace('"kind": "door", "role": "connection", "segment": [[40, 14]', '"kind": "window", "role": "connection", "segment": [[40, 14]', 1)
+    monkeypatch.setattr(engine, "_mandatory_room_sizes", lambda *args, **kwargs: pytest.fail("critical evaluator ran"))
+    result = evaluate(parse_candidate_json(candidate_text), parse_requirements_json(requirements_text), policy=policy)
+    assert result.foundational.status == "fail"
+    assert result.critical.status == result.functional.status == "skipped"
+
+
+def test_critical_failure_does_not_execute_functional(monkeypatch):
+    import infrastructure.evaluation.evaluators.shape_sizing as shape_sizing
+
+    policy, candidate_text, requirements_text = _fixture_inputs()
+    outside = requirements_text.replace('"width": 200, "length": 150', '"width": 90, "length": 70')
+    monkeypatch.setattr(shape_sizing, "evaluate", lambda *args, **kwargs: pytest.fail("functional evaluator ran"))
+    result = evaluate(parse_candidate_json(candidate_text), parse_requirements_json(outside), policy=policy)
+    assert result.critical.status == "fail"
+    assert result.functional.status == "skipped"
+
+
+def test_multiple_main_entrances_block_dependent_circulation_without_selecting_one():
+    policy, candidate_text, requirements_text = _fixture_inputs()
+    candidate_text = candidate_text.replace(
+        '"id": "entry", "kind": "door", "role": "main_entrance", "segment": [[14, 0], [26, 0]], "rooms": ["living"]},',
+        '"id": "entry", "kind": "door", "role": "main_entrance", "segment": [[14, 0], [26, 0]], "rooms": ["living"]},\n'
+        '    {"id": "entry_2", "kind": "door", "role": "main_entrance", "segment": [[0, 14], [0, 26]], "rooms": ["living"]},',
+    )
+    result = evaluate(parse_candidate_json(candidate_text), parse_requirements_json(requirements_text), policy=policy)
+    assert next(rule for rule in result.rules if rule.rule_id == "OP-06").status == "fail"
+    assert next(rule for rule in result.rules if rule.rule_id == "CI-01").status == "blocked"
+    assert next(rule for rule in result.rules if rule.rule_id == "CI-02").status == "blocked"
+    assert result.functional.status == "skipped"
+    assert result.final_score is None
+
+
+def test_canonical_registry_declares_unique_ids_and_explicit_applicability():
+    from infrastructure.evaluation.engine import RULE_REGISTRY
+
+    assert len(RULE_REGISTRY) == len(set(RULE_REGISTRY))
+    from infrastructure.evaluation.rule_registry import APPLICABILITY_SCOPES
+    assert all(item.id == key and item.name and item.stage in {"foundational", "critical", "functional"}
+               and item.category in {"CT", "IN", "GE", "DM", "FP", "EX", "OP", "CI", "RE"}
+               and item.applicability in APPLICABILITY_SCOPES and item.configuration_parameters is not None
+               and item.prerequisites is not None for key, item in RULE_REGISTRY.items())
 
 
 def test_grouped_window_spacing_without_group_identity_is_undetermined():
@@ -158,9 +242,12 @@ def test_grouped_window_spacing_without_group_identity_is_undetermined():
         '{"id":"window_2","kind":"window","role":"daylight","segment":[[0,12],[0,20]],"rooms":["living"]},',
     )
     result = evaluate(parse_candidate_json(candidate_text), parse_requirements_json(requirements_text), policy=policy)
-    opening_rule = next(item for item in result.rules if item.rule_id == "OP-04")
+    opening_rule = next(item for item in result.rules if item.rule_id == "OP-14")
     assert opening_rule.status == "undetermined"
     assert opening_rule.findings[0].code == "WINDOW_GROUPING_UNSPECIFIED"
+    assert result.critical.status == "blocked"
+    assert result.functional.status == "skipped"
+    assert result.final_score is None
 
 
 def test_deep_narrow_inward_recess_fails_its_measured_policy_limit():

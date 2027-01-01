@@ -51,10 +51,12 @@ The candidate cannot set the buildable boundary, room sizes, evaluation rules,
 policy, tolerances, scores, or derived facts. Unknown fields and duplicate JSON
 keys are rejected.
 
-Results are machine-readable JSON. Architectural validity is `valid`, `invalid`,
-or `undetermined`. Every mandatory rule has a stable result (`pass`, `fail`,
-`not_applicable`, or `undetermined`). Findings include a stable code, subjects,
-message and, in detailed output, measurements, units and evidence. A malformed
+Results are machine-readable JSON. Evaluation proceeds through foundational,
+critical and functional stages; the result schema is version 2. Architectural
+validity is `valid`, `invalid`, or `undetermined`. Rules report `pass`, `fail`,
+`measured`, `not_applicable`, `disabled`, `blocked`, `undetermined`, `error`,
+or `skipped` according to the stage contract. Findings include a stable code,
+subjects, message and, in detailed output, measurements, units and evidence. A malformed
 candidate, invalid trusted requirements, invalid policy, and a resource limit
 produce distinct `input_error` kinds and process exit codes. The evaluator never
 edits or repairs a candidate.
@@ -79,13 +81,17 @@ also undetermined rather than treated as passing.
 
 `FP-02` measures single-mouth rectilinear recess pockets against policy using their maximum depth. Corner offsets are not treated as recesses. Branched sections and unsupported pocket decompositions return `undetermined`; that uncertainty prevents an overall `valid` result.
 
-Phase 2 evaluates 27 architectural quality rules in eight domains. Quality
-rules return raw scores on a 0–100 scale and their own measurements; the
-central aggregator normalizes policy weights. Mandatory validity remains
-independent. The official quality score is present only for a valid candidate
-when all applicable, enabled, positively weighted rules have measurements.
+The 27 functional rules return raw scores on a 0–100 scale and their own
+measurements; the central aggregator normalizes policy weights. Functional
+rules run only after foundational and critical acceptance. The official raw
+quality score is present only when critical requirements pass and applicable,
+enabled, positively weighted functional rules have complete measurements.
 Blocked measurements remain in weighted coverage and make the official score
-unavailable. Disabled and zero-weight settings do not change validity.
+unavailable. Disabled and zero-weight settings do not change architectural
+validity. `final_score` separately maps critical satisfaction and raw quality
+onto a 0–100 architectural score, using `[evaluation].critical_score_ceiling`
+(default 50). See the [V3 evaluation architecture](../../../docs/evaluation-architecture.md)
+for the complete stage, status and scoring contract.
 
 `--compact` and the default detailed output are projections of the same
 immutable evaluation result. Compact output includes validity, score status,
@@ -115,8 +121,9 @@ quality domain weights in `[scoring.weights]` and rule weights in
 `[scoring.rules.<rule-id>]`; the policy loader validates the complete file
 before an evaluation can run. Candidate JSON is never used as policy input.
 
-The policy file is an independent V3 copy of the planning draft. Changes to it
-do not load or migrate V1/V2 configuration. The `requirements.default.toml` and
+The policy file is an independent V3 policy schema version 2. It requires a
+critical score ceiling and positive weight for every registered critical rule.
+Changes to it do not load or migrate V1/V2 configuration. The `requirements.default.toml` and
 `requirements.average.toml` files are trusted starter presets.
 
 The read-only AI experiment manager discovers records while it is open. The monitor follows

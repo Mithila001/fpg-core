@@ -33,10 +33,20 @@ def project(result, detail: str = "compact") -> dict:
         measurements.pop("quality_contributions", None)
         measurements.pop("quality_rule_measurements", None)
     doc = {
-        "schema_version": 1,
+        "schema_version": result.schema_version,
         "input_status": "accepted",
         "execution_status": result.execution_status,
         "validity": result.validity,
+        "acceptance_status": result.acceptance_status,
+        "evaluation": {
+            "foundational": _value(result.foundational),
+            "critical": _value(result.critical),
+            "functional": _value(result.functional),
+            "critical_satisfaction": result.critical_satisfaction,
+            "critical_score_ceiling": result.critical_score_ceiling,
+            "raw_functional_score": result.raw_functional_score,
+            "final_score": result.final_score,
+        },
         "quality": {
             "status": result.quality_status,
             "score": result.quality_score,

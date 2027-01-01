@@ -64,7 +64,9 @@ def _routing_checks(candidate, req, policy, valid, matched, hallways, *, with_fa
                         navigable_openings.add(opening.id)
                         portal_edges.setdefault(opening.id, set()).add(((a, ia), (b, ib)))
                         break
-    main = next((opening for opening in candidate.openings if opening.role.value == "main_entrance" and opening.id in matched and opening.rooms), None)
+    main_candidates = [opening for opening in candidate.openings if opening.role.value == "main_entrance"]
+    main = main_candidates[0] if len(main_candidates) == 1 and main_candidates[0].id in matched and main_candidates[0].rooms else None
+    entrance_ambiguous = len(main_candidates) != 1
     starts = set()
     if main and main.rooms:
         owner = main.rooms[0]
@@ -81,6 +83,7 @@ def _routing_checks(candidate, req, policy, valid, matched, hallways, *, with_fa
             for index, part in enumerate(safe.get(owner, [])):
                 if any(not feasible.intersection(translate(part.buffer(1e-8), xoff=sign * dx, yoff=sign * dy)).is_empty for sign in (-1, 1)):
                     starts.add((owner, index))
+    entrance_blocked = entrance_ambiguous or not starts
     results = []
     failures = []
     reachable = set(starts)
@@ -99,7 +102,8 @@ def _routing_checks(candidate, req, policy, valid, matched, hallways, *, with_fa
             failures.append(_finding("CI-01", "REQUIRED_ROOM_UNREACHABLE", "No clearance-aware route through validated pedestrian portals reaches the required room.", (room.id, main.id if main else ""), None, "reachable from main entrance"))
         elif not targets:
             failures.append(_finding("CI-01", "NO_WALKABLE_PRIMARY_REGION", "Required room has no region that admits the modeled walking footprint.", (room.id,), None, f"{2 * half_width:g}-unit square footprint"))
-    results.append(_rr("CI-01", failures))
+    results.append(_rr("CI-01", failures, status="blocked" if entrance_blocked else None,
+                       reason="main entrance prerequisite is absent, ambiguous, or unusable" if entrance_blocked else None))
     failures = []
     communal = [room.id for room in candidate.rooms if room.type in {RoomType.LIVING_ROOM, RoomType.KITCHEN, RoomType.DINING_ROOM, RoomType.BATHROOM}]
     private_types = set(policy.data["rules"]["circulation"]["private_intermediate_types"])
@@ -126,7 +130,9 @@ def _routing_checks(candidate, req, policy, valid, matched, hallways, *, with_fa
                 failures.append(_finding("CI-02", "NO_PRIVACY_COMPLIANT_COMMUNAL_ROUTE", "No route from the main entrance to this destination avoids private intermediate rooms.", (rid,)))
     elif targets:
         failures.append(_finding("CI-02", "COMMUNAL_ROUTE_UNPROVEN", "A usable entrance could not be established."))
-    results.append(_rr("CI-02", failures, status="not_applicable" if not targets else None))
+    results.append(_rr("CI-02", failures,
+                       status="not_applicable" if not targets else "blocked" if entrance_blocked else None,
+                       reason="main entrance prerequisite is absent, ambiguous, or unusable" if targets and entrance_blocked else None))
     failures = []
     commons = [room.id for room in candidate.rooms if room.type == RoomType.BATHROOM]
     for room in candidate.rooms:
@@ -208,7 +214,7 @@ def _routing_checks(candidate, req, policy, valid, matched, hallways, *, with_fa
                          policy.data["rules"]["circulation"]["hallway_clear_width"], "project units")
                 for room_id, (status, reason, _) in hallways.items() if status == "fail"]
     blocked = [room_id for room_id, (status, _, _) in hallways.items() if status == "undetermined"]
-    results.append(_rr("CI-05", failures, status="undetermined" if blocked and not failures else None,
+    results.append(_rr("CI-05", failures, status="undetermined" if blocked and not failures else "not_applicable" if not hallways else None,
                        measurements=hallways, reason="hallway clearance could not be established" if blocked and not failures else None))
     if with_facts:
         return results, {"safe_regions": safe, "portal_graph": graph, "entrance_nodes": frozenset(starts),

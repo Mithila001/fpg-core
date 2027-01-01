@@ -2,9 +2,36 @@
 # All length values in project units; 10 units = 1 m; areas in units squared.
 # Source and semantics: 04-configuration-architecture-and-policy.md.
 # No producer-controlled settings. No generation or placement instructions.
-schema_version = 1
+schema_version = 2
 profile_id = "residential-default"
 project_units_per_meter = 10
+
+[evaluation]
+critical_score_ceiling = 50
+
+[evaluation.critical_weights]
+"IN-04" = 1
+"GE-02" = 1
+"GE-04" = 1
+"DM-01" = 1
+"DM-02" = 1
+"DM-03" = 1
+"DM-04" = 1
+"FP-01" = 1
+"FP-02" = 1
+"UT-01" = 1
+"EX-01" = 1
+"EX-02" = 1
+"OP-03" = 1
+"OP-05" = 1
+"OP-06" = 1
+"OP-07" = 1
+"OP-14" = 1
+"CI-01" = 1
+"CI-02" = 1
+"CI-03" = 1
+"CI-04" = 1
+"CI-05" = 1
 
 # Provisional derived-geometry uncertainty bands, never snapping/violation exemptions.
 [numeric]

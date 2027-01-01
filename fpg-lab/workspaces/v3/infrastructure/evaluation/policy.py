@@ -13,15 +13,11 @@ from shapely.geometry import Polygon as ShapelyPolygon
 
 from .contracts import MAX_DOCUMENT_BYTES, ContractError, _id, _number
 from .domain import Policy, Polygon2, Requirements, RoomType, freeze
+from .rule_registry import CRITICAL_IDS as _CRITICAL_IDS, QUALITY_IDS as _QUALITY_IDS
 
 ROOMS = ("bedroom", "bathroom", "attached_bathroom", "living_room", "kitchen", "dining_room", "garage", "veranda")
 SIZES = ("small", "medium", "large")
-QUALITY_IDS = frozenset({
-    "SH-01", "SH-02", "SH-03", "SH-04", "SI-01", "SI-02", "SI-03",
-    "FP-03", "FP-04", "FP-05", "UT-02", "UT-03", "EX-03", "PL-01",
-    "PL-02", "PL-03", "OP-08", "OP-09", "OP-10", "OP-11", "OP-12",
-    "CI-06", "CI-07", "CI-08", "RE-01", "RE-02", "RE-03",
-})
+QUALITY_IDS = frozenset(_QUALITY_IDS)
 QUALITY_FIELDS = {
     "SH-01": {"enabled", "weight", "preferred_aspect", "zero_aspect", "room_types"},
     "SH-02": {"enabled", "weight", "preferred_depth_width", "zero_depth_width", "worst_branch_weight", "room_types"},
@@ -76,13 +72,20 @@ def _positive_number(value: Any, path: str, *, zero: bool = False) -> None:
 
 
 def _validate(data: dict) -> str:
-    _keys(data, {"schema_version", "profile_id", "project_units_per_meter", "numeric", "inventory", "room_sizes", "rules", "openings", "scoring"}, "root", required={"schema_version", "profile_id", "project_units_per_meter", "numeric", "inventory", "room_sizes", "rules", "openings", "scoring"})
-    if type(data["schema_version"]) is not int or data["schema_version"] != 1:
-        raise ContractError("policy schema_version must be integer 1")
+    _keys(data, {"schema_version", "profile_id", "project_units_per_meter", "numeric", "inventory", "room_sizes", "rules", "openings", "scoring", "evaluation"}, "root", required={"schema_version", "profile_id", "project_units_per_meter", "numeric", "inventory", "room_sizes", "rules", "openings", "scoring", "evaluation"})
+    if type(data["schema_version"]) is not int or data["schema_version"] != 2:
+        raise ContractError("policy schema_version must be integer 2")
     if not isinstance(data["profile_id"], str) or not data["profile_id"]:
         raise ContractError("policy profile_id must be a nonempty string")
     if type(data["project_units_per_meter"]) is not int or data["project_units_per_meter"] != 10:
         raise ContractError("policy project_units_per_meter must be 10")
+    evaluation = _keys(data["evaluation"], {"critical_score_ceiling", "critical_weights"}, "evaluation", required={"critical_score_ceiling", "critical_weights"})
+    _positive_number(evaluation["critical_score_ceiling"], "evaluation.critical_score_ceiling")
+    if evaluation["critical_score_ceiling"] >= 100:
+        raise ContractError("policy evaluation.critical_score_ceiling must be less than 100")
+    critical_weights = _keys(evaluation["critical_weights"], set(_CRITICAL_IDS), "evaluation.critical_weights", required=set(_CRITICAL_IDS))
+    for rule_id, weight in critical_weights.items():
+        _positive_number(weight, f"evaluation.critical_weights.{rule_id}")
     numeric = _keys(data["numeric"], {"coordinate_step", "distance_uncertainty", "area_uncertainty"}, "numeric", required={"coordinate_step", "distance_uncertainty", "area_uncertainty"})
     for key, value in numeric.items():
         _positive_number(value, f"numeric.{key}")
@@ -334,10 +337,6 @@ def validate_requirements(requirements: Requirements, policy: Policy) -> None:
         rule = bounds[room_type]
         if not rule["min"] <= count <= rule["max"]:
             raise ContractError(f"trusted requirements request {count} {room_type} rooms; policy allows {rule['min']} through {rule['max']}")
-    bedrooms = counts["bedroom"]
-    ensuites = counts["attached_bathroom"]
-    if ensuites > bedrooms * policy.data["inventory"]["max_ensuites_per_bedroom"]:
-        raise ContractError("trusted requirements request more attached bathrooms than bedrooms can own")
     for room in requirements.rooms:
         if room.type.value not in policy.data["room_sizes"] or room.size not in policy.data["room_sizes"][room.type.value]:
             raise ContractError(f"trusted requirements select unsupported size {room.size!r} for {room.type.value}")

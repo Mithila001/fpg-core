@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from .domain import RuleResult, freeze
+from .rule_registry import QUALITY_IDS
 
 RULE_DOMAIN = {
     **dict.fromkeys(("SH-01", "SH-02", "SH-03", "SH-04"), "room_shape"),
@@ -14,7 +15,7 @@ RULE_DOMAIN = {
     **dict.fromkeys(("CI-06", "CI-07", "CI-08"), "circulation"),
     **dict.fromkeys(("RE-01", "RE-02", "RE-03"), "relationships"),
 }
-QUALITY_IDS = tuple(RULE_DOMAIN)
+assert set(RULE_DOMAIN) == set(QUALITY_IDS)
 
 
 def aggregate_quality(rules: tuple[RuleResult, ...], policy, mandatory_validity: str) -> dict:

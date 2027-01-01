@@ -24,22 +24,28 @@ def _evaluate_inventory(candidate: Candidate, req: Requirements):
         if len(set(opening.rooms)) != len(opening.rooms) or any(owner not in known for owner in opening.rooms):
             failures.append(_finding("IN-02", "INVALID_OPENING_REFERENCE", "Opening owners must be distinct existing rooms.", (opening.id, *opening.rooms)))
     results.append(_rr("IN-02", failures))
-    failures = []
     by_room = {room.id: room for room in candidate.rooms}
     ensuites = [room for room in candidate.rooms if room.type == RoomType.ATTACHED_BATHROOM]
-    counts = {}
+    failures = []
     for bathroom in ensuites:
         owner = bathroom.attached_to
         if owner is None or owner not in by_room or by_room[owner].type != RoomType.BEDROOM:
             failures.append(_finding("IN-03", "ENSUITE_OWNER_INVALID", "Attached bathroom must name one existing bedroom owner.", (bathroom.id, owner) if owner else (bathroom.id,)))
-        else:
-            counts[owner] = counts.get(owner, 0) + 1
-    for owner, count in counts.items():
-        if count > 1:
-            failures.append(_finding("IN-03", "TOO_MANY_ENSUITES", "A bedroom has more than one attached bathroom.", (owner,), count, 1, "rooms"))
+    structural = failures
     for requested in req.rooms:
         room = by_room.get(requested.id)
         if room and requested.attached_to is not None and room.attached_to != requested.attached_to:
-            failures.append(_finding("IN-03", "ENSUITE_ASSOCIATION_MISMATCH", "Candidate does not preserve trusted bathroom ownership.", (room.id, requested.attached_to, room.attached_to)))
-    results.append(_rr("IN-03", failures))
+            structural.append(_finding("IN-03", "ENSUITE_ASSOCIATION_MISMATCH", "Candidate does not preserve trusted bathroom ownership.", (room.id, requested.attached_to, room.attached_to)))
+    results.append(_rr("IN-03", structural))
     return results
+
+
+def _evaluate_ensuite_limit(candidate: Candidate, policy):
+    counts = {}
+    for room in candidate.rooms:
+        if room.type == RoomType.ATTACHED_BATHROOM and room.attached_to is not None:
+            counts[room.attached_to] = counts.get(room.attached_to, 0) + 1
+    maximum = policy.data["inventory"]["max_ensuites_per_bedroom"]
+    failures = [_finding("IN-04", "TOO_MANY_ENSUITES", "A bedroom has more attached bathrooms than trusted architectural policy permits.", (owner,), count, maximum, "rooms")
+                for owner, count in sorted(counts.items()) if count > maximum]
+    return (_rr("IN-04", failures, status="not_applicable" if not counts else None),)
