@@ -25,6 +25,30 @@
             "statusMessage": "Design deep pass"
           }
         ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 .agents/toolkit/task_guard.py stop",
+            "commandWindows": "python .agents\\toolkit\\task_guard.py stop",
+            "timeout": 10,
+            "statusMessage": "Check implementation completion"
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 .agents/toolkit/task_guard.py submit",
+            "commandWindows": "python .agents\\toolkit\\task_guard.py submit",
+            "timeout": 10,
+            "statusMessage": "Initialize task completion guard"
+          }
+        ]
       }
     ]
   }

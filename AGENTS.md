@@ -99,3 +99,18 @@ Avoid overlapping edits and duplicated investigations.
 The main agent determines delegation scope, integrates
 results, verifies changes, and completes the entire task.
 Do not stop after completing only one implementation section.
+
+## Opt-in Task Completion Guard
+
+For complete, multi-step implementation tasks, start the user prompt with
+`# Implementation Task` or include `[task-guard]`. Ordinary prompts are not guarded.
+The `UserPromptSubmit` and `Stop` hooks track only the main agent's current turn
+using temporary state in `.agents/toolkit/scratch/task-guard/` (Git-ignored).
+
+When the guard is active, append `<!-- task-guard:completed -->` at the end of
+the final response only after the full approved scope and applicable checks are
+complete. If genuinely blocked, give an explicit `BLOCKER:` line describing
+the required external action and append `<!-- task-guard:blocked -->`.
+Never declare a partial implementation complete. The guard can request at most
+three continuations; it cannot independently prove requirement completion.
+Run Codex from the repository root so project-local commands resolve.
