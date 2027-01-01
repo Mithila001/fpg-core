@@ -86,3 +86,16 @@ Only stop when the authorized scope is complete, a genuine blocker prevents furt
 When encountering a localized blocker, continue with independent remaining tasks where possible.
 
 This rule does not override explicit requests for phased approval, implementation-only work, or mandatory permission boundaries.
+
+
+## Agent Delegation
+
+Use `m_luna_worker` subagents when independent, bounded
+tasks benefit from parallel execution or separate context.
+
+Prefer direct execution for small or tightly coupled tasks.
+Avoid overlapping edits and duplicated investigations.
+
+The main agent determines delegation scope, integrates
+results, verifies changes, and completes the entire task.
+Do not stop after completing only one implementation section.
