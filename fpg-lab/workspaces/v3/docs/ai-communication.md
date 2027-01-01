@@ -319,13 +319,13 @@ blocked mandatory and unavailable quality rules, and a deterministically
 ordered set of quality deficiencies. Each failed mandatory rule remains
 visible. Its default feedback includes up to eight findings and an explicit
 `findings_omitted` count. The complete finding list remains available through
-`get_evaluation_details`. Mandatory blocked, `undetermined`, and `error` results
-remain individually identifiable with concise reasons and evidence references.
+`get_evaluation_details`. Independently unresolved mandatory rules and
+evaluation errors retain their IDs, concise reasons, and evidence references.
 A rule reporting `analysis_complete: false` is also identified as incomplete
 when its status is `pass`.
-`mandatory.blocked_or_undetermined` summarizes blocked rules by stage and
-status. Rules skipped after an earlier stage failure are represented in the
-stage summaries. `quality_deficiencies_omitted` gives the number of additional
+`mandatory.blocked_or_undetermined` reports counts by stage and status.
+Skipped rules and routes blocked solely by a reported missing or ambiguous
+main entrance appear only in the counts for mandatory rules. `quality_deficiencies_omitted` gives the number of additional
 significant quality deductions available through detailed evidence retrieval.
 Retrieve individual evidence by rule ID or evaluation domain when needed.
 `quality.score` and `evaluation.raw_functional_score` are the raw
@@ -351,7 +351,10 @@ reasons, measurements, and evidence remain available from
 The initial task context includes `capability_catalogue`, the identifiers for
 the capabilities exposed by the communication API. `get_task_context` includes
 the essential site, room inventory, required openings, and compact requirements.
-Use the listed focused knowledge capabilities for additional opening, dimension,
+`resolved_mandatory_constraints.opening_design` groups resolved width and
+end-clearance limits by compatible role, kind, and owner room types. Use
+`get_opening_requirements` for focused opening policy details.
+Use the listed focused knowledge capabilities for additional dimension,
 rule, area, or candidate-format details.
 When the official score is unavailable, exposed quality deficiencies carry
 `diagnostic_only: true` and the quality projection repeats that status.

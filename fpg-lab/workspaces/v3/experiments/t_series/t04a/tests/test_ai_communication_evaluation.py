@@ -173,7 +173,24 @@ def test_foundational_failure_skips_later_stages_and_keeps_scores_unavailable():
     assert data["quality"]["score_availability"] == "unavailable"
     assert data["quality"]["unavailable_rule_counts"] == {}
     blocked = data["mandatory"]["blocked_or_undetermined"]
+    assert any(item["stage"] == "critical" and item["status"] == "skipped" for item in blocked)
     assert all(set(item) == {"stage", "status", "count"} and item["count"] > 0 for item in blocked)
+    assert data["mandatory"]["unresolved_rules"] == []
+
+
+def test_missing_main_entrance_aggregates_dependent_route_rules():
+    import json
+
+    context = _context()
+    document = json.loads(
+        (ROOT / "fixtures/valid_no_hallway.candidate.json").read_text(encoding="utf-8")
+    )
+    document["openings"] = [item for item in document["openings"] if item["role"] != "main_entrance"]
+    data = evaluate_candidate(context, json.dumps(document)).data
+    assert any(item["rule_id"] == "OP-06" for item in data["mandatory"]["violations"])
+    assert any(item["status"] == "blocked" for item in data["mandatory"]["blocked_or_undetermined"])
+    assert not any(item["reason"] == "main entrance designation is missing or ambiguous"
+                   for item in data["mandatory"]["unresolved_rules"])
 
 
 def test_colliding_results_are_retained_and_focused_evidence_is_safe(monkeypatch):

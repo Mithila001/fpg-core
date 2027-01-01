@@ -115,16 +115,27 @@ def _project(result: EvaluationResult, evaluation_id: str) -> EvaluationFeedback
     failed = []
     blocked_counts: dict[tuple[str, str], int] = {}
     unresolved = [(rule, "error") for rule in result.quality_rules if rule.status == "error"]
+    failed_rule_ids = {rule.rule_id for rule in result.rules if rule.status == "fail"}
     for rule in result.rules:
         if (rule.status == "pass" and isinstance(rule.measurements, (dict, MappingProxyType))
                 and rule.measurements.get("analysis_complete") is False):
             unresolved.append((rule, "incomplete"))
-        if rule.status != "fail" and rule.status not in {"blocked", "undetermined", "error"}:
+        if rule.status != "fail" and rule.status not in {"blocked", "undetermined", "error", "skipped"}:
             continue
         if rule.status != "fail":
             key = (rule.stage, rule.status)
             blocked_counts[key] = blocked_counts.get(key, 0) + 1
-            unresolved.append((rule, rule.status))
+            # Route results report the first blocked requirement's reason.
+            # Keep the rule visible if other requirements are also incomplete.
+            entrance_dependency = (
+                rule.status == "blocked"
+                and "OP-06" in failed_rule_ids
+                and rule.reason == "main entrance designation is missing or ambiguous"
+                and sum(not item["analysis_complete"]
+                        for item in (rule.measurements or {}).get("requirements", ())) == 1
+            )
+            if rule.status != "skipped" and not entrance_dependency:
+                unresolved.append((rule, rule.status))
             continue
         findings = [
             _finding_summary(rule.rule_id, i, item)

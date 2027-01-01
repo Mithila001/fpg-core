@@ -15,7 +15,7 @@ class InteractionTotals:
     def __init__(self) -> None:
         self.summary: dict[str, Any] = {
             "total": 0, "by_capability": {}, "by_outcome": {},
-            "successful": 0, "rejected": 0, "errors": 0,
+            "successful": 0, "rejected": 0, "errors": 0, "unavailable": 0,
             "request_bytes": 0, "response_bytes": 0,
             "direct_candidate_requests": 0, "reference_candidate_requests": 0,
             "repeated_requests": 0, "repetition_complete": True, "rejected_completions": 0,
@@ -48,11 +48,14 @@ class InteractionTotals:
         for field, key in (("by_capability", capability), ("by_outcome", outcome)):
             counts = self.summary[field]
             counts[key] = counts.get(key, 0) + 1
-        self.summary["successful"] += outcome in {"ok", "partial"}
-        self.summary["rejected"] += (
-            outcome in {"invalid_input", "resource_limit"} or completion_rejected or execution_rejected
-        )
-        self.summary["errors"] += outcome in {"internal_error", "handler_error"}
+        if outcome in {"internal_error", "handler_error"}:
+            self.summary["errors"] += 1
+        elif outcome in {"invalid_input", "resource_limit"} or completion_rejected or execution_rejected:
+            self.summary["rejected"] += 1
+        elif outcome in {"ok", "partial"}:
+            self.summary["successful"] += 1
+        elif outcome == "unavailable":
+            self.summary["unavailable"] += 1
         self.summary["request_bytes"] += len(request)
         self.summary["response_bytes"] += response_size
         self.summary["direct_candidate_requests"] += direct

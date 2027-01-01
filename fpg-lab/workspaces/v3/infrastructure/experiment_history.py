@@ -232,7 +232,7 @@ class ExperimentHistory:
                 key: interactions.get(key) for key in (
                     "total", "by_capability", "by_outcome", "request_bytes", "response_bytes",
                     "direct_candidate_requests", "reference_candidate_requests", "repeated_requests",
-                    "repetition_complete", "rejected_completions", "successful", "rejected", "errors",
+                    "repetition_complete", "rejected_completions", "successful", "rejected", "errors", "unavailable",
                 )
             }
         best_candidate = record.get("best_candidate")

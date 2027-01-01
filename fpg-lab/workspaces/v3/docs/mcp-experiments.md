@@ -226,7 +226,8 @@ bytes, direct and reference-based candidate requests, repeated requests and
 rejected completion attempts. `successful` counts `ok` and `partial`
 responses. `rejected` counts invalid or resource-limited requests and
 governance refusals. `errors` counts internal errors and handler exceptions.
-Other unavailable responses remain in `by_outcome`. Direct and reference
+The `unavailable` count covers ordinary unavailable responses. `by_outcome`
+preserves the operation statuses, including unavailable governance refusals. Direct and reference
 counts describe supplied inputs, including inputs on rejected calls.
 Repetition counts describe
 identical requests scoped to a capability and experiment. They do not indicate

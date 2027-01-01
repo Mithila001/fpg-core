@@ -196,6 +196,17 @@ def test_task_context_is_task_specific_and_keeps_conditional_hallway_guidance():
     assert "get_experiment_status" in data["capability_catalogue"]
     assert "complete_experiment" in data["capability_catalogue"]
     assert data["candidate_format"] == "get_candidate_format"
+    opening_design = data["resolved_mandatory_constraints"]["opening_design"]
+    dimensions = opening_design["dimensions_by_role_and_kind"]
+    focused = get_opening_requirements(context).data["requirements"]
+    for record in focused:
+        assert any(
+            record["room_type"] in group["room_types"]
+            and all(record.get(key) == value for key, value in group.items() if key != "room_types")
+            for group in dimensions
+        )
+    assert len(dimensions) < len(focused)
+    assert all("configured_kind_policy" not in group for group in dimensions)
     assert not any("topics" in item or "applicable_room_types" in item for item in data["mandatory_requirements"])
 
 

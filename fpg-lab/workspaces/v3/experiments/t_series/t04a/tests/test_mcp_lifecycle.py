@@ -117,7 +117,7 @@ def test_start_response_identity_and_missing_snapshot_error(tmp_path, mcp_server
 
 
 def test_completion_after_target_releases_claim_and_persists_best(tmp_path, monkeypatch, mcp_server):
-    from infrastructure.ai_communication.contracts import OperationStatus, Response
+    from infrastructure.ai_communication.contracts import CommunicationError, OperationStatus, Response
 
     root = tmp_path / "records"
     prepare(root, "success")
@@ -216,7 +216,7 @@ def test_prepared_runs_execute_sequentially_through_mcp_tools(tmp_path, mcp_serv
 
 
 def test_mcp_interactions_summarize_one_event_per_external_handler(tmp_path, monkeypatch, mcp_server):
-    from infrastructure.ai_communication.contracts import OperationStatus, Response
+    from infrastructure.ai_communication.contracts import CommunicationError, OperationStatus, Response
     from infrastructure.experiment_history import ExperimentHistory
 
     root = tmp_path / "records"
@@ -225,6 +225,8 @@ def test_mcp_interactions_summarize_one_event_per_external_handler(tmp_path, mon
     server, sessions = mcp_server.create_mcp_server(recording_root=root)
     tools = server.tools
     started = tools["start_experiment"](experiment_id)
+
+    assert started["data"]["resolved_mandatory_constraints"]["opening_design"]["dimensions_by_role_and_kind"]
 
     rule_response = tools["get_architectural_rules"](experiment_id, rule_ids=["SH-01"])
     assert rule_response["status"] == "ok"
@@ -235,6 +237,15 @@ def test_mcp_interactions_summarize_one_event_per_external_handler(tmp_path, mon
     assert missing_candidate["status"] == "invalid_input"
     assert invalid_reference["status"] == "invalid_input"
     assert tools["get_experiment_status"](experiment_id)["data"]["evaluation_count"] == 0
+
+    unavailable = tools["get_opening_requirements"](experiment_id, roles=["connection"], kinds=["window"])
+    assert unavailable["status"] == "unavailable"
+    with monkeypatch.context() as patch:
+        patch.setattr(mcp_server.ai, "get_opening_requirements", lambda context, **kwargs: Response(
+            "get_opening_requirements", context.id, OperationStatus.INTERNAL_ERROR,
+            error=CommunicationError("internal_error", "Controlled failure"),
+        ))
+        assert tools["get_opening_requirements"](experiment_id)["status"] == "internal_error"
 
     candidate = (Path(__file__).resolve().parents[1] /
                  "fixtures/valid_no_hallway.candidate.json").read_text(encoding="utf-8")
@@ -264,10 +275,17 @@ def test_mcp_interactions_summarize_one_event_per_external_handler(tmp_path, mon
     assert ended["data"]["status"] == "interrupted"
 
     aggregate = json.loads((root / experiment_id / "mcp_interactions.json").read_text(encoding="utf-8"))
-    assert aggregate["total"] == 12
+    assert aggregate["total"] == 14
+    assert aggregate["successful"] == 9
+    assert aggregate["errors"] == 1
+    assert aggregate["unavailable"] == 1
+    assert aggregate["by_outcome"]["unavailable"] == 2
+    assert aggregate["by_outcome"]["internal_error"] == 1
+    assert sum(aggregate[key] for key in ("successful", "rejected", "errors", "unavailable")) == aggregate["total"]
     assert aggregate["by_capability"] == {
         "start_experiment": 1,
         "get_architectural_rules": 2,
+        "get_opening_requirements": 2,
         "analyze_partial_candidate": 2,
         "evaluate_candidate": 3,
         "complete_experiment": 1,

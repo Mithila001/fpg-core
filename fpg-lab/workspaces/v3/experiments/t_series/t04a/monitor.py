@@ -549,7 +549,8 @@ async def monitor_view(experiment_id: str) -> None:
                     ui.label(
                         f"Successful: {interactions.get('successful', '—')} · "
                         f"Rejected: {interactions.get('rejected', '—')} · "
-                        f"Errors: {interactions.get('errors', '—')}"
+                        f"Errors: {interactions.get('errors', '—')} · "
+                        f"Unavailable: {interactions.get('unavailable', '—')}"
                     ).classes("t04-muted")
                     if interactions.get("repetition_complete") is False:
                         ui.label("Repeated request count is a lower bound after fingerprint tracking reached its limit.").classes("t04-muted")

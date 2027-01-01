@@ -124,6 +124,11 @@ def get_task_context(context: TaskContext) -> Response[TaskContextData]:
     }
     if req.max_occupied_area is not None:
         site["maximum_occupied_area"] = req.max_occupied_area
+    opening_groups: dict[tuple, list[str]] = {}
+    opening_fields = ("role", "kind", "min_width", "max_width", "min_end_clearance", "required_kind")
+    for opening in get_opening_requirements(context).data["requirements"]:
+        key = tuple(opening.get(field) for field in opening_fields)
+        opening_groups.setdefault(key, []).append(opening["room_type"])
     data = {
         "site": site,
         "required_rooms": inventory,
@@ -148,6 +153,17 @@ def get_task_context(context: TaskContext) -> Response[TaskContextData]:
                 "pedestrian_footprint_width": policy.data["rules"]["circulation"]["pedestrian_footprint_width"],
                 "hallway_clear_width": policy.data["rules"]["circulation"]["hallway_clear_width"],
                 "private_intermediate_types": list(policy.data["rules"]["circulation"]["private_intermediate_types"]),
+            },
+            "opening_design": {
+                "dimensions_by_role_and_kind": [
+                    {**{field: value for field, value in zip(opening_fields, key, strict=True)
+                         if value is not None}, "room_types": room_types}
+                    for key, room_types in opening_groups.items()
+                ],
+                "placement": "Connections join two owners on a shared wall. Other openings have one owner on an exterior wall.",
+                "living_veranda_daylight_exception": policy.data["openings"]["daylight"].get(
+                    "allow_living_veranda_interface", False,
+                ),
             },
             "opening_requirements_capability": "get_opening_requirements",
         },
@@ -371,7 +387,7 @@ def _role_kind_supported(role: str, kind: str, room_type: str, policy: dict) -> 
     if role == "secondary_entrance":
         return kind == "door"
     if role == "main_entrance":
-        return kind in {"door", "passage"} and room_type in {"living_room", "veranda", "kitchen", "dining_room"}
+        return kind in {"door", "passage"} and room_type in policy["main_entrance"]["eligible_room_types"]
     if role == "vehicle_access":
         return kind in {"door", "passage"} and room_type == "garage"
     return False
