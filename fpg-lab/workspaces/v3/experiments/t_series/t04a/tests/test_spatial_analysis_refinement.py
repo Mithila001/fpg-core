@@ -25,6 +25,15 @@ def test_offset_opening_uses_actual_clearance_to_continuous_wall_run_ends():
     assert owners[0]["end_clearance"] == 21.5
 
 
+def test_collinear_boundary_vertices_do_not_limit_opening_end_clearance():
+    wall = Polygon([(0, 0), (10, 0), (30, 0), (30, 10), (0, 10)])
+    opening = LineString([(12, 0), (20, 0)])
+    clearance, owners = minimum_wall_end_clearance(opening, (("room", wall),))
+    assert clearance == 10
+    assert owners[0]["start_clearance"] == 12
+    assert owners[0]["end_clearance"] == 10
+
+
 def test_shared_wall_clearance_uses_each_owners_actual_wall_extent():
     left = box(0, 0, 30, 10)
     right = box(2, -10, 28, 0)

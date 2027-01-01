@@ -30,8 +30,7 @@ def wall_run_clearances(opening, owner_shapes, tolerance: float = 1e-8):
                 lo, hi = sorted((y0, y1))
             else:
                 continue
-            if hi >= start - tolerance and lo <= end + tolerance:
-                intervals.append((lo, hi))
+            intervals.append((lo, hi))
         if not intervals:
             continue
         intervals.sort()
