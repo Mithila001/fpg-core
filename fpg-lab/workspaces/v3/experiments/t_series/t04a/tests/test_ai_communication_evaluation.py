@@ -24,6 +24,13 @@ def test_evaluation_snapshot_and_focused_evidence_are_bound_to_context(monkeypat
     data = response.data
     assert data["input_status"] == "accepted"
     assert data["validity"] == "valid"
+    assert data["evaluation"]["foundational"]["status"] == "pass"
+    assert data["evaluation"]["critical"]["status"] == "pass"
+    assert data["evaluation"]["functional"]["status"] in {"measured", "not_scored"}
+    assert data["evaluation"]["final_score_availability"] == (
+        "available" if data["evaluation"]["final_score"] is not None else "unavailable"
+    )
+    assert data["evaluator_version"] == data["provenance"]["evaluator_version"]
     assert data["quality"]["score"] is not None
     assert data["evaluation_id"].startswith("ev_")
     assert "measurements" not in data["mandatory"]["violations"][0] if data["mandatory"]["violations"] else True
@@ -39,6 +46,8 @@ def test_evaluation_snapshot_and_focused_evidence_are_bound_to_context(monkeypat
     details = get_evaluation_details(context, data["evaluation_id"], rule_ids=["GE-01"])
     assert details.status.value == "ok"
     assert [rule["rule_id"] for rule in details.data["rules"]] == ["GE-01"]
+    assert details.data["rules"][0]["stage"] == "foundational"
+    assert details.data["rules"][0]["category"] == "GE"
     quality = get_evaluation_details(context, data["evaluation_id"], rule_ids=("SH-01",), classification="quality")
     assert "effective_weight" in quality.data["rules"][0]
 

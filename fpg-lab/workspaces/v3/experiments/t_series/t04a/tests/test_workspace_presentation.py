@@ -52,9 +52,14 @@ def test_recorded_evidence_is_not_the_compact_ai_projection():
     evidence = {"result": {
         "rules": mandatory, "quality_rules": rules, "domain_scores": {"room_shape": 90},
         "domain_weights": {"room_shape": 1}, "quality_status": "incomplete",
+        "foundational": {"status": "pass"}, "critical": {"status": "pass"},
+        "functional": {"status": "blocked"}, "final_score": None,
+        "provenance": {"evaluator_version": "3.0"},
         "measurements": {"quality_contributions": {"SH-01": {"effective_weight": 1}}},
     }}
     projected = evidence_projection(evidence)
+    assert projected["evaluation"]["functional"]["status"] == "blocked"
+    assert projected["evaluator_version"] == "3.0"
     assert projected["quality"]["rules"] == rules
     assert projected["quality"]["weights"]["SH-01"]["effective_weight"] == 1
     failed, blocked, all_rules = mandatory_groups({}, evidence)

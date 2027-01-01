@@ -14,7 +14,7 @@ APPLICABILITY_SCOPES = frozenset({
     "declared_opening_requirements", "declared_window_groups", "main_entrance_designations",
     "declared_room_relationships", "required_room_targets", "declared_communal_targets",
     "bedroom_and_communal_targets", "kitchen_dining_relationship", "hallway_rooms",
-    "attached_bathroom_ownerships", "garage_requirements", "veranda_and_hallway_requirements",
+    "attached_bathroom_ownerships", "garage_requirements", "veranda_and_hallway_requirements", "veranda_requirements",
     "explicit_area_limit", "rooms_with_preferred_bands", "configured_room_relationships",
     "same_type_room_groups", "configured_room_types", "configured_spatial_relationships",
     "hallway_and_living_rooms", "living_room_and_indoor_area", "bathroom_and_dining_rooms",
@@ -32,6 +32,10 @@ class RuleDefinition:
     applicability: str
     evaluator_id: str
     mandatory: bool
+    required_measurements: tuple[str, ...] = ()
+    architectural_conditions: tuple[str, ...] = ()
+    result_behavior: str = ""
+    scoring_behavior: str = ""
     configuration_parameters: tuple[str, ...] = ()
     prerequisites: tuple[str, ...] = ()
 
@@ -55,7 +59,7 @@ _CRITICAL = (
     ("DM-01", "Room area compliance", "room_dimensions", "declared_room_requirements"),
     ("DM-02", "Usable room dimensions", "room_dimensions", "declared_room_types_or_requirements"),
     ("DM-03", "Garage dimensions", "room_dimensions", "garage_requirements"),
-    ("DM-04", "Veranda and hallway clearance", "room_dimensions", "veranda_and_hallway_requirements"),
+    ("DM-04", "Veranda usable region", "room_dimensions", "veranda_requirements"),
     ("FP-01", "Enclosed footprint voids", "spatial_analysis", "entire_floor_plan"),
     ("FP-02", "Inward recess limits", "spatial_analysis", "entire_floor_plan"),
     ("UT-01", "Maximum occupied area", "spatial_analysis", "explicit_area_limit"),
@@ -88,7 +92,9 @@ _FUNCTIONAL = (
     ("EX-03", "Rear exterior exposure", "exposure_openings", "configured_room_types"),
     ("PL-01", "Front room placement", "exposure_openings", "configured_room_types"),
     ("PL-02", "Rear room placement", "exposure_openings", "configured_room_types"),
-    ("PL-03", "Bathroom and dining placement", "exposure_openings", "bathroom_and_dining_rooms"),
+    ("EX-04", "Bathroom front setback", "exposure_openings", "configured_room_types"),
+    ("EX-05", "Dining exterior exposure", "exposure_openings", "configured_room_types"),
+    ("EX-06", "Service entrance rear placement", "exposure_openings", "declared_opening_roles_or_types"),
     ("OP-08", "Window provision", "exposure_openings", "declared_window_targets"),
     ("OP-09", "Opening wall preservation", "exposure_openings", "declared_openings"),
     ("OP-10", "Opening redundancy", "exposure_openings", "interior_pedestrian_openings"),
@@ -97,6 +103,7 @@ _FUNCTIONAL = (
     ("CI-06", "Route efficiency", "circulation_relationships", "configured_route_relationships"),
     ("CI-07", "Unserved hallway area", "circulation_relationships", "hallway_rooms"),
     ("CI-08", "Through traffic quality", "circulation_relationships", "configured_route_relationships"),
+    ("CI-09", "Service entrance route convenience", "circulation_relationships", "configured_route_relationships"),
     ("RE-01", "Kitchen dining proximity", "circulation_relationships", "kitchen_dining_relationship"),
     ("RE-02", "Room grouping", "circulation_relationships", "configured_room_groups"),
     ("RE-03", "Garage and veranda relationships", "circulation_relationships", "configured_spatial_relationships"),
@@ -105,8 +112,11 @@ _FUNCTIONAL = (
 
 def _category(rule_id: str) -> str:
     prefix = rule_id.split("-", 1)[0]
+    if rule_id in {"GE-02", "GE-04", "UT-01"}: return "FP"
+    if rule_id == "RE-01": return "CI"
     if prefix in {"SH", "SI"}: return "DM"
-    if prefix == "UT": return "FP"
+    if rule_id == "UT-02": return "CI"
+    if rule_id == "UT-03": return "DM"
     if prefix == "PL": return "EX"
     return prefix
 
@@ -124,15 +134,43 @@ def _parameters(rule_id: str, stage: str, owner: str) -> tuple[str, ...]:
     return {
         "inventory": ("inventory.max_ensuites_per_bedroom", "inventory.room_counts"),
         "spatial_analysis": ("numeric.area_uncertainty", "numeric.distance_uncertainty", "rules.inward_recess", "rules.exterior_exposure"),
-        "room_dimensions": ("room_sizes.*", "rules.circulation.hallway_clear_width"),
+        "room_dimensions": ("room_sizes.*", "rules.room_usability.*"),
         "openings": ("openings.*", "numeric.distance_uncertainty"),
         "circulation": ("rules.circulation.*", "numeric.distance_uncertainty"),
         "contracts": (),
     }[owner] + prefix
 
 
+_MEASUREMENTS = {
+    "contracts": ("candidate schema and typed fields",),
+    "inventory": ("requested room identities, types, and ownership associations",),
+    "spatial_analysis": ("validated room polygons and occupied/buildable footprint geometry",),
+    "room_dimensions": ("requested area bands and shared qualifying usable regions",),
+    "openings": ("validated opening roles, ownership, widths, end clearances, and spacing",),
+    "circulation": ("clearance-eroded walkable regions, validated portals, and configured route facts",),
+    "shape_sizing": ("shared room area, qualifying regions, residuals, and configured room relationships",),
+    "footprint_utilization": ("occupied footprint perimeter, turns, recess sections, and hallway allocation",),
+    "exposure_openings": ("actual exterior spans, footprint-relative placement, and shared opening geometry",),
+    "circulation_relationships": ("shared navigable routes and configured spatial relationships",),
+}
+
+
+_RESULT_BEHAVIOR = {
+    "foundational": "fail, blocked, undetermined, or error gates all architectural evaluation",
+    "critical": "each applicable requirement must pass; failure blocks functional evaluation",
+    "functional": "measured results contribute by configured weight; disabled and not-applicable results do not contribute",
+}
+_SCORING_BEHAVIOR = {
+    "foundational": "unscored; gates later stages",
+    "critical": "equal-weight critical satisfaction by default; any applicable failure prevents functional scoring",
+    "functional": "configured rule weight within its category and configured category weight in the independent quality score",
+}
+
+
 RULE_REGISTRY = {
     rule_id: RuleDefinition(rule_id, name, stage, _category(rule_id), applicability, owner, mandatory,
+                            _MEASUREMENTS[owner], (f"applicability:{applicability}",),
+                            _RESULT_BEHAVIOR[stage], _SCORING_BEHAVIOR[stage],
                             _parameters(rule_id, stage, owner),
                             (("foundational:pass",) if stage == "critical" else ("critical:pass",) if stage == "functional" else ()) + _PREREQUISITES.get(rule_id, ()))
     for stage, rows, mandatory in (("foundational", _FOUNDATIONAL, True), ("critical", _CRITICAL, True), ("functional", _FUNCTIONAL, False))

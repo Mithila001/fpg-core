@@ -46,6 +46,7 @@ def project(result, detail: str = "compact") -> dict:
             "critical_score_ceiling": result.critical_score_ceiling,
             "raw_functional_score": result.raw_functional_score,
             "final_score": result.final_score,
+            "final_score_availability": "available" if result.final_score is not None else "unavailable",
         },
         "quality": {
             "status": result.quality_status,
@@ -56,6 +57,7 @@ def project(result, detail: str = "compact") -> dict:
         },
         "policy_fingerprint": result.policy_fingerprint,
         "provenance": _value(result.provenance),
+        "evaluator_version": result.provenance.evaluator_version,
         "mandatory": {
             "violations": [item for item in mandatory if item["status"] == "fail"],
             "blocked": [item for item in mandatory if item["status"] in {"blocked", "undetermined", "error"}],

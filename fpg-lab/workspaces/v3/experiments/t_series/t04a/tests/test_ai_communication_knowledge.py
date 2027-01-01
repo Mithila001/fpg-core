@@ -105,7 +105,7 @@ def test_quality_rule_responses_do_not_expose_scoring_internals():
 
     assert not {"weight", "zero_score", "zero_aspect", "zero_usable_share"}.intersection(keys(data))
     rules = {rule["id"]: rule for rule in data["data"]["rules"]}
-    assert rules["RE-01"]["policy_settings"]["preferred_distance"] == context.policy.data["scoring"]["rules"]["RE-01"]["preferred_distance"]
+    assert "RE-01" not in rules  # disabled geometric duplicate does not appear as a preference
     assert rules["SI-02"]["policy_settings"]["relations"]["bathroom_bedroom"]["min_ratio"] == context.policy.data["scoring"]["rules"]["SI-02"]["relations"]["bathroom_bedroom"]["min_ratio"]
 
 

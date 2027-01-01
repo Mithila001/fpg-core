@@ -173,15 +173,22 @@ def _utilization_results(candidate: Candidate, policy: Policy):
         ut02 = _result("UT-02", status="not_applicable", applicability="disabled", reason="disabled by trusted policy")
     elif hallway_area <= 0:
         ut02 = _result("UT-02", status="not_applicable", applicability="not_applicable", reason="candidate has no separately modeled hallway; direct circulation is not penalized")
-    elif living_area <= 0:
-        ut02 = _result("UT-02", status="blocked", reason="hallway efficiency needs a living-room area reference")
     else:
-        ratio = hallway_area / living_area
-        preferred = float(settings["preferred_hallway_living_ratio"])
-        zero = float(settings["zero_hallway_living_ratio"])
+        denominator_types = {RoomType(room_type) for room_type in settings["denominator_room_types"]}
+        indoor_area = sum(areas[room.id] for room in candidate.rooms if room.type in denominator_types)
+        if indoor_area <= 0:
+            return (
+                _result("UT-02", status="blocked", reason="hallway efficiency has no relevant indoor area denominator"),
+                _result("UT-03", status="blocked", reason="valid room areas are unavailable"),
+            )
+        ratio = hallway_area / indoor_area
+        preferred = float(settings["preferred_hallway_indoor_ratio"])
+        zero = float(settings["zero_hallway_indoor_ratio"])
         score = decreasing(ratio, preferred, zero)
-        ut02 = _result("UT-02", score, {"hallway_area": hallway_area, "living_area": living_area, "hallway_to_living_ratio": ratio},
-                       findings=([_finding("UT-02", "EXCESS_HALLWAY_AREA", "Hallway area is large relative to living-room area.", tuple(sorted(room.id for room in candidate.rooms if room.type == RoomType.HALLWAY)), ratio, {"preferred_max": preferred, "zero_at": zero}, "ratio")] if score < 100 else ()))
+        ut02 = _result("UT-02", score, {"hallway_area": hallway_area, "relevant_indoor_allocated_area": indoor_area,
+                                        "denominator_room_types": tuple(sorted(item.value for item in denominator_types)),
+                                        "hallway_to_indoor_ratio": ratio},
+                       findings=([_finding("UT-02", "EXCESS_HALLWAY_AREA", "Hallway area is large relative to relevant indoor allocated area.", tuple(sorted(room.id for room in candidate.rooms if room.type == RoomType.HALLWAY)), ratio, {"preferred_max": preferred, "zero_at": zero}, "ratio")] if score < 100 else ()))
 
     settings = _setting(policy, "UT-03")
     if not settings["enabled"]:

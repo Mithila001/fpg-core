@@ -28,7 +28,7 @@ from .mandatory.inventory import _evaluate_inventory, _evaluate_ensuite_limit
 from .mandatory.geometry import _evaluate_geometry
 from .mandatory.dimensions import _mandatory_room_sizes
 from .mandatory.openings import _opening_checks
-from .mandatory.circulation import _routing_checks, _service_route_facts
+from .mandatory.circulation import _routing_checks
 from .mandatory.footprint import evaluate_footprint
 from .mandatory.exposure import evaluate_exposure
 from .spatial_analysis.geometry import _room_shapes, _recess_result
@@ -37,7 +37,7 @@ from .spatial_analysis.rooms import analyze_rooms
 from .spatial_analysis.exposure import analyze_exposure
 from .spatial_analysis.opening_geometry import analyze_openings
 
-EVALUATOR_VERSION = "3.0"
+EVALUATOR_VERSION = "3.1"
 QUALITY_REGISTRY = {rule_id: RULE_REGISTRY[rule_id] for rule_id in QUALITY_IDS}
 
 
@@ -179,8 +179,8 @@ def evaluate(candidate: Candidate, requirements: Requirements, *, policy: Policy
             groups = (
                 (shape_sizing.evaluate, ("SH-01", "SH-02", "SH-03", "SH-04", "SI-01", "SI-02", "SI-03"), (candidate, requirements, policy), {"room_analysis": room_analysis}),
                 (footprint_utilization.evaluate, ("FP-03", "FP-04", "FP-05", "UT-02", "UT-03"), (candidate, requirements, policy), {"footprint": footprint, "footprint_analysis": footprint_analysis, "recess": all_by_id.get("FP-02")}),
-                (exposure_openings.evaluate, ("EX-03", "PL-01", "PL-02", "PL-03", "OP-08", "OP-09", "OP-10", "OP-11", "OP-12"), (candidate, requirements, policy), {"matched_ids": matched, "navigation": navigation_facts, "service_route_facts": _service_route_facts(candidate, matched, navigation_facts, policy), "exposure_analysis": exposure_analysis, "opening_analysis": opening_analysis}),
-                (circulation_relationships.evaluate, ("CI-06", "CI-07", "CI-08", "RE-01", "RE-02", "RE-03"), (candidate, requirements, policy), {"matched": matched, "navigation": navigation_facts}),
+                (exposure_openings.evaluate, ("EX-03", "PL-01", "PL-02", "EX-04", "EX-05", "EX-06", "OP-08", "OP-09", "OP-10", "OP-11", "OP-12"), (candidate, requirements, policy), {"matched_ids": matched, "navigation": navigation_facts, "exposure_analysis": exposure_analysis, "opening_analysis": opening_analysis}),
+                (circulation_relationships.evaluate, ("CI-06", "CI-07", "CI-08", "CI-09", "RE-01", "RE-02", "RE-03"), (candidate, requirements, policy), {"matched": matched, "navigation": navigation_facts}),
             )
             for evaluator, ids, args, kwargs in groups:
                 active = [rid for rid in ids if quality_policy[rid]["enabled"]]

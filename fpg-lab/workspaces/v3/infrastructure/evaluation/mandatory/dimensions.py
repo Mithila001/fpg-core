@@ -35,19 +35,52 @@ def _mandatory_room_sizes(candidate, req, policy, valid, hallways, room_analysis
                 continue
             config = size_policy.get(room.type.value, {})
             if rule == "DM-02" and room.type.value in {"bedroom", "bathroom", "attached_bathroom", "living_room", "kitchen", "dining_room"}:
-                minimum = config.get("min_usable_width")
+                minimum = config["min_usable_width"]
                 if minimum:
                     applicable_targets += 1
                     measured = room_analysis[room.id].usable_regions(minimum, minimum) if room_analysis else None
                     witness, complete = (measured.largest.bounds if measured and measured.largest else None, measured.complete) if measured else _grid_rectangle(valid[room.id], minimum)
-                    measurements[room.id] = witness
+                    room_measurement = {"qualifying_region": witness}
                     if not complete:
                         blocked.append(room.id)
                     elif witness is None:
                         rule_failures.append(_finding(rule, "NO_USABLE_PRIMARY_REGION", "No contained primary rectangle meets the trusted minimum dimensions.", (room.id,), None, {"width": minimum, "length": minimum}, "project units"))
+                    # Critical usability checks reuse this exact qualifying-region
+                    # analysis; a small viable rectangle cannot conceal a room that
+                    # is mostly residual geometry or a reliably measured narrow wing.
+                    usability = policy.data["rules"]["room_usability"]
+                    if room.type.value in usability["room_types"]:
+                        if measured is None or not measured.complete or measured.coverage is None:
+                            blocked.append(room.id)
+                        else:
+                            coverage = measured.coverage
+                            room_measurement["usable_area_coverage"] = coverage
+                            minimum_coverage = usability["minimum_usable_area_coverage"]
+                            if coverage < minimum_coverage:
+                                rule_failures.append(_finding(rule, "USABLE_AREA_COVERAGE_TOO_LOW", "The qualifying usable regions cover too little of the room area.", (room.id,), coverage, minimum_coverage, "ratio"))
+                            residual_ratios = []
+                            # Classify extensions against the largest qualifying core,
+                            # using the same connection-width measure as functional
+                            # appendage analysis. Bounds alone misclassify useful wings.
+                            core = measured.largest
+                            residual = valid[room.id].difference(core) if core is not None else None
+                            parts = tuple(residual.geoms) if residual is not None and residual.geom_type == "MultiPolygon" else ((residual,) if residual is not None else ())
+                            for part in parts:
+                                if part.is_empty or part.area <= 0:
+                                    continue
+                                min_x, min_y, max_x, max_y = part.bounds
+                                breadth = min(max_x - min_x, max_y - min_y)
+                                connection_width = part.boundary.intersection(core.boundary).length if core is not None else 0.0
+                                if connection_width > 1e-8 and breadth < minimum:
+                                    residual_ratios.append(part.area / connection_width**2)
+                            room_measurement["residual_depth_width_ratios"] = tuple(residual_ratios)
+                            maximum_ratio = usability["maximum_residual_depth_width"]
+                            if any(ratio > maximum_ratio for ratio in residual_ratios):
+                                rule_failures.append(_finding(rule, "NARROW_RESIDUAL_EXTENSION", "A residual room region exceeds the configured depth-to-width limit.", (room.id,), max(residual_ratios), maximum_ratio, "ratio"))
+                    measurements[room.id] = room_measurement
             if rule == "DM-03" and room.type == RoomType.GARAGE:
                 applicable_targets += 1
-                width, length = config.get("min_usable_width", 24), config.get("min_usable_length", 48)
+                width, length = config["min_usable_width"], config["min_usable_length"]
                 measured = room_analysis[room.id].usable_regions(width, length, allow_rotation=True) if room_analysis else None
                 witness, complete = (measured.largest.bounds if measured and measured.largest else None, measured.complete) if measured else _grid_rectangle(valid[room.id], width, length)
                 if measured is None and witness is None and complete:
@@ -59,8 +92,8 @@ def _mandatory_room_sizes(candidate, req, policy, valid, hallways, room_analysis
                     rule_failures.append(_finding(rule, "GARAGE_REGION_TOO_SMALL", "Garage lacks a contained vehicle-sized region.", (room.id,), None, {"width": width, "length": length}, "project units"))
             if rule == "DM-04" and room.type == RoomType.VERANDA:
                 applicable_targets += 1
-                breadth = float(config.get("min_usable_breadth", 15))
-                depth = float(config.get("min_usable_depth", 15))
+                breadth = float(config["min_usable_breadth"])
+                depth = float(config["min_usable_depth"])
                 measured = room_analysis[room.id].usable_regions(breadth, depth, allow_rotation=True) if room_analysis else None
                 witness, complete = (measured.largest.bounds if measured and measured.largest else None, measured.complete) if measured else qualifying_rectangle(valid[room.id], breadth, depth, allow_rotation=True)
                 measurements[room.id] = witness
@@ -68,14 +101,6 @@ def _mandatory_room_sizes(candidate, req, policy, valid, hallways, room_analysis
                     blocked.append(room.id)
                 elif witness is None:
                     rule_failures.append(_finding(rule, "VERANDA_REGION_TOO_SMALL", "Veranda lacks a connected usable region with the required breadth and depth.", (room.id,), None, {"breadth": breadth, "depth": depth}, "project units"))
-            if rule == "DM-04" and room.type == RoomType.HALLWAY:
-                applicable_targets += 1
-                status, reason, opening_ids = hallways[room.id]
-                measurements[room.id] = {"status": status, "openings": opening_ids}
-                if status == "fail":
-                    rule_failures.append(_finding(rule, "HALLWAY_CLEARANCE_TOO_NARROW", reason, (room.id,), None, policy.data["rules"]["circulation"]["hallway_clear_width"], "project units"))
-                elif status == "undetermined":
-                    blocked.append(room.id)
         status = "undetermined" if blocked and not rule_failures else "not_applicable" if not applicable_targets else None
         results.append(_rr(rule, rule_failures, status=status, measurements=measurements, reason="usable-region or hallway-clearance analysis is inconclusive" if blocked and not rule_failures else None))
     return results

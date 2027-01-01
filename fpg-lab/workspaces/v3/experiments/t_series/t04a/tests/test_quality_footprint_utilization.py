@@ -36,6 +36,20 @@ def test_ut02_does_not_penalize_valid_plan_without_hallway_and_ut03_excludes_ver
     assert results["UT-03"].measurements["indoor_allocated_area"] == 40 * 40 + 20 * 40 + 35 * 40 + 20 * 35 + 35 * 35
 
 
+def test_ut02_uses_total_configured_indoor_area_as_its_denominator():
+    candidate, requirements, policy = _inputs()
+    hallway = Room(
+        "hallway", RoomType.HALLWAY,
+        Polygon2(tuple(Point2(Decimal(x), Decimal(y)) for x, y in ((95, 0), (105, 0), (105, 10), (95, 10)))),
+    )
+    candidate = Candidate((*candidate.rooms, hallway), candidate.openings)
+    results = {result.rule_id: result for result in evaluate(candidate, requirements, policy)}
+    measurement = results["UT-02"].measurements
+    assert measurement["hallway_area"] == 100
+    assert measurement["relevant_indoor_allocated_area"] == 5825
+    assert isclose(measurement["hallway_to_indoor_ratio"], 100 / 5825)
+
+
 def test_fp05_returns_full_score_when_complete_analysis_finds_no_pockets():
     candidate, requirements, policy = _inputs()
     result = next(result for result in evaluate(candidate, requirements, policy) if result.rule_id == "FP-05")

@@ -21,7 +21,7 @@ def evaluate_exposure(requirements, policy, valid, footprint, exposure_analysis=
         if room_id not in valid or room.type.value not in type_threshold:
             continue
         measured = exposure_analysis[room_id]
-        length = measured.total_length
+        length = measured.longest_span
         threshold = type_threshold[room.type.value]
         if length + 1e-8 < threshold:
             failures.append(_finding("EX-01", "EXTERIOR_EXPOSURE_TOO_SHORT", "Room lacks the minimum qualifying exterior wall span.", (room_id,), length, threshold, "project units"))

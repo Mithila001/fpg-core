@@ -86,10 +86,11 @@ def test_ci07_measures_simple_hallway_use_without_relying_on_one_shortest_path()
     assert results["CI-07"].measurements["hallways"][0]["classification"] == "useful"
 
 
-def test_re01_re02_and_re03_measure_applicable_geometric_pairs():
+def test_re01_is_disabled_while_geometric_grouping_remains_active():
     candidate, requirements, policy, matched, navigation = _inputs()
     results = {item.rule_id: item for item in evaluate(candidate, requirements, policy, matched=matched, navigation=navigation)}
-    assert results["RE-01"].status == "measured"
+    assert results["RE-01"].status == "disabled"
+    assert results["RE-01"].raw_score is None
     assert results["RE-02"].status == "measured"
     communal = [pair for pair in results["RE-02"].measurements["pairs"] if pair["subjects"] in (("kitchen", "living"), ("dining", "kitchen"), ("dining", "living"))]
     assert len(communal) == 3

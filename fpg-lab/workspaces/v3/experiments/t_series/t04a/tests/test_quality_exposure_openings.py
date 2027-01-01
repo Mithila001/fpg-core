@@ -27,7 +27,8 @@ def test_exterior_placement_rules_use_actual_occupied_geometry_and_are_finite():
     assert results["EX-03"].raw_score == 0
     assert results["PL-01"].raw_score is not None
     assert results["PL-02"].status == "measured"
-    assert results["PL-03"].status == "measured"
+    assert results["EX-04"].status == "measured"
+    assert results["EX-05"].status == "measured"
     assert all(result.raw_score is None or 0 <= result.raw_score <= 100 for result in results.values())
 
 
@@ -56,11 +57,11 @@ def test_window_width_and_position_are_measured_from_valid_supplied_opening():
     assert results["OP-09"].status == "measured"
 
 
-def test_op10_pair_counts_and_op11_scores_public_passage():
+def test_op10_is_retired_and_op11_scores_public_passage():
     candidate, requirements, policy = _inputs()
     results = _by_id(candidate, requirements, policy)
-    assert results["OP-10"].raw_score == 100
-    assert results["OP-10"].measurements["redundant_share"] == 0
+    assert results["OP-10"].status == "disabled"
+    assert results["OP-10"].raw_score is None
     passage = Opening(
         "living_kitchen_passage", OpeningKind.PASSAGE, OpeningRole.CONNECTION,
         (Point2(40, 10), Point2(40, 25)), ("living", "kitchen"),
@@ -70,16 +71,15 @@ def test_op10_pair_counts_and_op11_scores_public_passage():
     assert results["OP-11"].raw_score == 100
 
 
-def test_op10_blocks_same_pair_openings_when_distinct_function_is_unproven():
+def test_op10_does_not_score_same_pair_openings_when_distinct_function_is_unproven():
     candidate, requirements, policy = _inputs()
     duplicate = Opening(
         "living_kitchen_second", OpeningKind.DOOR, OpeningRole.CONNECTION,
         (Point2(40, 25), Point2(40, 35)), ("kitchen", "living"),
     )
     result = _by_id(replace(candidate, openings=candidate.openings + (duplicate,)), requirements, policy)["OP-10"]
-    assert result.status == "blocked"
+    assert result.status == "disabled"
     assert result.raw_score is None
-    assert result.measurements["ambiguous_room_pairs"]
 
 
 def test_main_entry_orientation_rewards_front_approach_and_missing_optional_types_are_na():
@@ -105,18 +105,17 @@ def test_disabled_quality_rule_is_reported_without_a_measurement():
     assert not result.measurements
 
 
-def test_op12_service_entry_requires_and_preserves_clearance_route_facts():
+def test_ci09_service_entry_consumes_shared_clearance_route_facts():
     candidate, requirements, policy = _inputs()
     service = Opening(
         "service", OpeningKind.DOOR, OpeningRole.SECONDARY_ENTRANCE,
         (Point2(95, 10), Point2(95, 22)), ("bedroom",),
     )
     candidate = replace(candidate, openings=candidate.openings + (service,))
-    blocked = _by_id(candidate, requirements, policy)["OP-12"]
-    assert blocked.status == "blocked"
-    result = {item.rule_id: item for item in evaluate(
-        candidate, requirements, policy,
-        service_route_facts={"service": {"reachable": True, "distance_proxy": 40, "assurance": "shortest_path_in_modeled_clearance_graph", "traversed_rooms": ("kitchen",), "opening_ids": ()}},
-    )}["OP-12"]
-    assert result.status == "measured"
-    assert result.measurements["service_entries"][0]["route_assurance"] == "shortest_path_in_modeled_clearance_graph"
+    from infrastructure.evaluation.engine import evaluate as evaluate_candidate
+
+    result = evaluate_candidate(candidate, requirements, policy=policy)
+    by_id = {item.rule_id: item for item in result.functional.results}
+    assert by_id["OP-12"].status == "measured"
+    assert by_id["CI-09"].status == "measured"
+    assert by_id["CI-09"].measurements["routes"][0]["route_assurance"] == "shortest_path_in_modeled_clearance_graph"

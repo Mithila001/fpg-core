@@ -52,6 +52,18 @@ def test_shape_score_is_monotone_for_rectangular_aspect_and_short_walls():
     assert scores["SH-03"].raw_score is not None
 
 
+def test_short_wall_measurement_ignores_collinear_representation_vertices():
+    candidate, requirements, policy = _inputs()
+    room = next(room for room in candidate.rooms if room.id == "living")
+    polygon = parse_candidate_json('{"schema_version":1,"rooms":[{"id":"living","type":"living_room",'
+                                   '"polygon":[[0,0],[5,0],[40,0],[40,40],[0,40]]}],"openings":[]}').rooms[0].polygon
+    changed = replace(candidate, rooms=tuple(replace(item, polygon=polygon) if item.id == room.id else item for item in candidate.rooms))
+    original = next(rule for rule in evaluate(candidate, requirements, policy) if rule.rule_id == "SH-03")
+    split = next(rule for rule in evaluate(changed, requirements, policy) if rule.rule_id == "SH-03")
+    assert split.raw_score == original.raw_score
+    assert split.measurements == original.measurements
+
+
 def test_sizing_rules_respect_explicit_relations_and_applicability():
     candidate, requirements, policy = _inputs()
     bedrooms = [room for room in requirements.rooms if room.type.value == "bedroom"]

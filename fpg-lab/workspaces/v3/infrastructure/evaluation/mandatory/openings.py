@@ -138,7 +138,8 @@ def _opening_checks(candidate, req, policy, valid, *, stage="all", opening_analy
         failures.append(_finding("OP-06", "MAIN_ENTRANCE_COUNT", "Exactly one designated main entrance is required.", tuple(item.id for item in main), len(main), 1, "openings"))
     elif stage != "foundational" and main[0].rooms:
         owner = room_by_id.get(main[0].rooms[0])
-        if owner is None or owner.type not in {RoomType.LIVING_ROOM, RoomType.VERANDA, RoomType.KITCHEN, RoomType.DINING_ROOM}:
+        eligible_types = {RoomType(value) for value in policy.data["openings"]["main_entrance"]["eligible_room_types"]}
+        if owner is None or owner.type not in eligible_types:
             failures.append(_finding("OP-06", "MAIN_ENTRANCE_OWNER_NOT_PUBLIC", "Main entrance must open into a public or semi-outdoor room.", (main[0].id, *main[0].rooms)))
     if stage != "foundational": results.append(_rr("OP-06", failures))
     failures = []

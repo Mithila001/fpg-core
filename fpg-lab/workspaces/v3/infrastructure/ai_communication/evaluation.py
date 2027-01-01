@@ -72,6 +72,9 @@ def _finding_data(rule_id: str, index: int, finding: Finding) -> dict[str, Any]:
 def _rule_data(rule: RuleResult, classification: str) -> dict[str, Any]:
     return {
         "rule_id": rule.rule_id,
+        "stage": rule.stage,
+        "category": rule.category,
+        "rule_name": rule.rule_name,
         "classification": classification,
         "domain": None if classification == "mandatory" else RULE_DOMAIN.get(rule.rule_id),
         "status": rule.status,
@@ -138,6 +141,17 @@ def _project(result: EvaluationResult, evaluation_id: str) -> dict[str, Any]:
         "input_status": "accepted",
         "execution_status": result.execution_status,
         "validity": result.validity,
+        "acceptance_status": result.acceptance_status,
+        "evaluation": {
+            "foundational": _value(result.foundational),
+            "critical": _value(result.critical),
+            "functional": _value(result.functional),
+            "critical_satisfaction": result.critical_satisfaction,
+            "critical_score_ceiling": result.critical_score_ceiling,
+            "raw_functional_score": result.raw_functional_score,
+            "final_score": result.final_score,
+            "final_score_availability": "available" if result.final_score is not None else "unavailable",
+        },
         "quality": {
             "status": result.quality_status,
             "score": result.quality_score,
@@ -151,6 +165,7 @@ def _project(result: EvaluationResult, evaluation_id: str) -> dict[str, Any]:
             ],
         },
         "provenance": _value(result.provenance),
+        "evaluator_version": result.provenance.evaluator_version,
         "mandatory": {"violations": failed, "blocked_or_undetermined": blocked},
         "quality_deficiencies": significant_deficiencies,
         "quality_deficiencies_omitted": max(0, len(deficiencies) - len(significant_deficiencies)),

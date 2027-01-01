@@ -4,12 +4,13 @@ from __future__ import annotations
 
 from collections import defaultdict
 
-from shapely.geometry import LineString, Polygon
+from shapely.geometry import Polygon
 from shapely.ops import unary_union
 
 from ..domain import Candidate, Finding, Policy, Requirements, Room, RuleResult, freeze
 from ..scoring import band, decreasing, increasing, weighted_mean
 from ..spatial_analysis.geometry import _contained_rectangles
+from ..spatial_analysis.rooms import analyze_rooms
 
 _RULES = ("SH-01", "SH-02", "SH-03", "SH-04", "SI-01", "SI-02", "SI-03")
 _MAX_RECTANGLES = 150_000  # Same bounded exhaustive witness budget as Phase 1 DM-02.
@@ -74,7 +75,7 @@ def _shape_rules(candidate: Candidate, requirements: Requirements, policy: Polic
     blocked = []
     for room in applicable:
         dimensions = _minimum_dimensions(room, policy)
-        shape = _shape(room)
+        shape = room_analysis[room.id].shape if room_analysis else _shape(room)
         if dimensions is None or shape.is_empty or not shape.is_valid:
             blocked.append(room.id)
             continue
@@ -104,7 +105,7 @@ def _shape_rules(candidate: Candidate, requirements: Requirements, policy: Polic
     applicable = [room for room in subjects if room.type.value in set(rule["room_types"])]
     records, blocked = [], []
     for room in applicable:
-        shape = _shape(room)
+        shape = room_analysis[room.id].shape if room_analysis else _shape(room)
         dimensions = _minimum_dimensions(room, policy)
         if dimensions is None or shape.is_empty or not shape.is_valid:
             blocked.append(room.id)
@@ -143,13 +144,12 @@ def _shape_rules(candidate: Candidate, requirements: Requirements, policy: Polic
     else:
         output.append(_result("SH-02", sum(item["score"] for item in records) / len(records), {"rooms": records, "method": "largest contained core and residual wings"}))
 
-    # SH-03: true polygon edges are already free of collinear representational splits.
+    # SH-03 uses normalized walls so extra collinear vertices do not change quality.
     rule = settings["SH-03"]
     applicable = [room for room in subjects if room.type.value in set(rule["room_types"])]
     per_room = []
     for room in applicable:
-        shape = _shape(room)
-        lengths = tuple(float(LineString([shape.exterior.coords[i], shape.exterior.coords[i + 1]]).length) for i in range(len(shape.exterior.coords) - 1))
+        lengths = tuple(float(wall.length) for wall in room_analysis[room.id].wall_segments)
         perimeter = sum(lengths)
         short = tuple(length for length in lengths if length < float(rule["short_wall_length"]))
         share = sum(short) / perimeter if perimeter else 0.0
@@ -169,7 +169,7 @@ def _shape_rules(candidate: Candidate, requirements: Requirements, policy: Polic
     blocked = []
     for room in applicable:
         dimensions = _minimum_dimensions(room, policy)
-        shape = _shape(room)
+        shape = room_analysis[room.id].shape if room_analysis else _shape(room)
         if dimensions is None or shape.is_empty or not shape.is_valid:
             blocked.append(room.id)
             continue
@@ -285,6 +285,8 @@ def _sizing_rules(candidate: Candidate, requirements: Requirements, policy: Poli
 
 def evaluate(candidate: Candidate, requirements: Requirements, policy: Policy, *, room_analysis=None) -> tuple[RuleResult, ...]:
     """Return SH-01..SH-04, then SI-01..SI-03 in stable rule order."""
+    if room_analysis is None:
+        room_analysis = analyze_rooms({room.id: _shape(room) for room in candidate.rooms})
     results = tuple(_shape_rules(candidate, requirements, policy, room_analysis) + _sizing_rules(candidate, requirements, policy, room_analysis))
     settings = policy.data["scoring"]["rules"]
     results = tuple(

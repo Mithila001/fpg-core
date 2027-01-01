@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import heapq
+from math import isfinite
 
 from shapely.geometry import LineString, Point, Polygon, box
 
@@ -97,7 +98,7 @@ def _route(source, target, graph, forbidden=(), penalties=None):
     return distances[target][1], tuple(reversed(rooms)), tuple(reversed(openings)), distances[target][0]
 
 
-def _pairs(candidate, requirements, navigable=frozenset()):
+def _pairs(candidate, requirements, navigable=frozenset(), policy=None):
     rooms = tuple(sorted(candidate.rooms, key=lambda item: item.id))
     def of_type(kind):
         return tuple(room for room in rooms if room.type == kind)
@@ -116,7 +117,13 @@ def _pairs(candidate, requirements, navigable=frozenset()):
     route_families.append(("bedroom_to_kitchen", [(a, b) for a in bedrooms for b in kitchens]))
     non_ensuite = [bed for bed in bedrooms if not any(room.attached_to == bed.id for room in ensuites)]
     route_families.append(("non_ensuite_bedroom_to_common_bath", [(a, b) for a in non_ensuite for b in baths]))
-    route_families.append(("kitchen_to_dining", [(a, b) for a in kitchens for b in dining]))
+    kitchen_dining = next((item for item in getattr(policy, "route_requirements", ())
+                           if item.quality_route_key == "kitchen_to_dining"), None)
+    source_types = set(kitchen_dining.source_room_types) if kitchen_dining else {RoomType.KITCHEN.value}
+    destination_types = set(kitchen_dining.destination_room_types) if kitchen_dining else {RoomType.DINING_ROOM.value}
+    shared_pairs = [(source, target) for source in rooms for target in rooms
+                    if source.type.value in source_types and target.type.value in destination_types]
+    route_families.append(("kitchen_to_dining", shared_pairs))
     route_families.append(("living_to_dining", [(a, b) for a in living for b in dining]))
     route_families.append(("veranda_to_living", [(a, b) for a in veranda for b in living]))
     route_families.append(("veranda_to_kitchen", [(a, b) for a in veranda for b in kitchens]))
@@ -160,8 +167,13 @@ def _ci06(candidate, requirements, policy, navigable, graph, anchors, navigation
     routes, findings, samples = [], [], []
     private_types = set(policy.data["rules"]["circulation"]["private_intermediate_types"])
     private = {room.id for room in candidate.rooms if room.type.value in private_types}
-    for family, pairs in _pairs(candidate, requirements, navigable):
+    for family, pairs in _pairs(candidate, requirements, navigable, policy):
         cfg = config["routes"][family]
+        family_requirement = next((item for item in getattr(policy, "route_requirements", ())
+                                   if item.quality_route_key == family), None)
+        preferred_detour = (family_requirement.preferred_detour
+                            if family_requirement and family_requirement.preferred_detour is not None
+                            else config["preferred_detour"])
         family_scores = []
         choices, missing = _route_choices(family, pairs, graph, private, navigation=navigation)
         for source, target in missing:
@@ -176,7 +188,7 @@ def _ci06(candidate, requirements, policy, navigable, graph, anchors, navigation
             direct = anchors[source.id].distance(anchors[target.id])
             detour = distance / max(direct, 1e-9)
             dscore = decreasing(distance, cfg["preferred_length"], cfg["zero_length"])
-            tscore = decreasing(detour, config["preferred_detour"], config["zero_detour"])
+            tscore = decreasing(detour, preferred_detour, config["zero_detour"])
             score = weighted_mean([(dscore, config["distance_weight"]), (tscore, config["detour_weight"])])
             family_scores.append((score, cfg["weight"]))
             alternatives = portal_route_alternatives(source.id, target.id, navigation,
@@ -211,9 +223,12 @@ def _relationships(candidate, policy):
     configs = policy.data["scoring"]["rules"]
     outputs = []
     pairs = []
-    for left in by_type.get(RoomType.KITCHEN, []):
-        for right in by_type.get(RoomType.DINING_ROOM, []):
-            pairs.append(("RE-01", left, right, configs["RE-01"]["preferred_distance"], configs["RE-01"]["zero_distance"]))
+    if configs["RE-01"]["enabled"]:
+        for left in by_type.get(RoomType.KITCHEN, []):
+            for right in by_type.get(RoomType.DINING_ROOM, []):
+                pairs.append(("RE-01", left, right,
+                              configs["RE-01"]["preferred_distance"],
+                              configs["RE-01"]["zero_distance"]))
     communal = sorted((room for room in rooms if room.type in {RoomType.LIVING_ROOM, RoomType.KITCHEN, RoomType.DINING_ROOM}), key=lambda room: room.id)
     bedrooms = sorted(by_type.get(RoomType.BEDROOM, []), key=lambda room: room.id)
     for group, config_name in ((communal, "communal"), (bedrooms, "bedrooms")):
@@ -270,6 +285,74 @@ def _relationships(candidate, policy):
         score = weighted_mean([(item["score"], 1) for item in samples])
         outputs.append(RuleResult(rule_id, "measured", measurements=freeze({"pairs": samples}), applicability="applicable", raw_score=score))
     return tuple(outputs)
+
+
+def _ci09_service_route(candidate, policy, matched, navigation):
+    config = policy.data["scoring"]["rules"]["CI-09"]
+    if not config["enabled"]:
+        return RuleResult("CI-09", "disabled", reason="disabled by trusted policy", applicability="disabled")
+    requirement = next((item for item in policy.route_requirements
+                        if item.rule_id == "CI-09" and item.source_role == "secondary_entrance"), None)
+    services = [opening for opening in candidate.openings
+                if opening.id in matched and opening.role.value == "secondary_entrance"
+                and len(opening.rooms) == 1]
+    if not services:
+        return RuleResult("CI-09", "not_applicable", applicability="not_applicable",
+                          measurements=freeze({"routes": ()}))
+    if requirement is None:
+        return RuleResult("CI-09", "error", reason="service route requirement is missing", applicability="unknown")
+
+    service_facts = navigation.get("service_route_facts", {}) if navigation else {}
+    route_rows = navigation.get("route_measurements", {}).get(requirement.requirement_id, ()) if navigation else ()
+    rows_by_opening = {}
+    for row in route_rows:
+        rows_by_opening.setdefault(row.get("source_opening_id"), []).append(row)
+    preferred = requirement.preferred_distance or config["preferred_distance"]
+    zero = config["zero_distance"]
+    type_by_id = {room.id: room.type.value for room in candidate.rooms}
+    measured, scores, failures = [], [], []
+    blocked = []
+    for opening in services:
+        possible = rows_by_opening.get(opening.id, ())
+        successful = [row for row in possible if row.get("reachable") and
+                      row.get("assurance") == "shortest_path_in_modeled_clearance_graph" and
+                      isinstance(row.get("route_distance"), (int, float)) and
+                      isfinite(row["route_distance"]) and row["route_distance"] >= 0]
+        if not successful:
+            if any(row.get("reachable") and row.get("assurance") == "inconclusive" for row in possible):
+                blocked.append(opening.id)
+                continue
+            failures.append(Finding("CI-09", "SERVICE_ROUTE_UNAVAILABLE",
+                                    "No clearance-aware route from this service entrance to a configured kitchen was established.",
+                                    (opening.id,)))
+            measured.append({"opening_id": opening.id, "reachable": False, "score": 0.0})
+            scores.append(0.0)
+            continue
+        selected = min(successful, key=lambda row: (row["route_distance"], row["destination_room_id"]))
+        traversed = tuple(selected.get("traversed_rooms", ()))
+        penalty_by_type = dict(requirement.intermediate_room_penalties)
+        penalty = min(100.0, sum(penalty_by_type.get(type_by_id.get(room_id, ""), 0.0)
+                                 for room_id in traversed[1:-1]))
+        distance_score = decreasing(float(selected["route_distance"]), preferred, zero)
+        score = max(0.0, distance_score - penalty)
+        scores.append(score)
+        measured.append({"opening_id": opening.id, "destination_room_id": selected["destination_room_id"],
+                         "route_distance": selected["route_distance"], "route_assurance": selected["assurance"],
+                         "intermediate_penalty": penalty, "score": score,
+                         "traversed_rooms": traversed, "opening_ids": selected.get("opening_ids", ()),
+                         "route_geometry": selected.get("route_geometry", ())})
+    if blocked:
+        return RuleResult("CI-09", "blocked", tuple(Finding("CI-09", "SERVICE_ROUTE_DISTANCE_INCONCLUSIVE",
+                          "Service route connectivity is established but route distance could not be measured.", (item,))
+                          for item in blocked), freeze({"routes": measured, "blocked_openings": tuple(blocked)}),
+                          "one or more service routes have inconclusive distance evidence", "applicable")
+    if requirement.aggregation == "worst_target":
+        score = min(scores)
+    else:
+        score = sum(scores) / len(scores)
+    return RuleResult("CI-09", "measured", tuple(failures), freeze({"routes": measured,
+                      "aggregation": requirement.aggregation, "distance_preference": preferred,
+                      "zero_score_distance": zero}), applicability="applicable", raw_score=score)
 
 
 def _unused_hallway_branches(shape, openings):
@@ -398,7 +481,7 @@ def evaluate(candidate, requirements, policy, *, matched=frozenset(), navigation
     private_types = set(policy.data["rules"]["circulation"]["private_intermediate_types"])
     private = {room.id for room in candidate.rooms if room.type.value in private_types}
     navigable = navigation.get("navigable_openings", frozenset()) if navigation else frozenset()
-    families = [(name, pairs) for name, pairs in _pairs(candidate, requirements, navigable) if pairs]
+    families = [(name, pairs) for name, pairs in _pairs(candidate, requirements, navigable, policy) if pairs]
     missing_routes = []
     if rule_settings["CI-08"]["enabled"]:
         for family, pairs in families:
@@ -425,4 +508,5 @@ def evaluate(candidate, requirements, policy, *, matched=frozenset(), navigation
         family_scores = [sum(row["score"] for row in traffic if row["family"] == family) / (len({source.id for source, _ in pairs}) if family == "non_ensuite_bedroom_to_common_bath" else len(pairs))
                          for family, pairs in families]
         ci08 = RuleResult("CI-08", "measured", measurements=freeze({"routes": traffic, "family_count": len(family_scores)}), applicability="applicable", raw_score=weighted_mean([(score, 1) for score in family_scores]))
-    return (ci06, ci07, ci08, *_relationships(candidate, policy))
+    ci09 = _ci09_service_route(candidate, policy, matched, navigation)
+    return (ci06, ci07, ci08, ci09, *_relationships(candidate, policy))

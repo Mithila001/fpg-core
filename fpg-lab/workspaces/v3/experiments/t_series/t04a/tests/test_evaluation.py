@@ -25,10 +25,18 @@ def test_policy_and_requirement_presets_are_independently_versioned():
     assert len(full.rooms) == 10
     assert len(average.rooms) == 8
     assert full.buildable != average.buildable or full.size == average.size
+    routes = {item.requirement_id: item for item in policy.route_requirements}
+    assert routes["entry_to_required_rooms"].target_cardinality == "all"
+    assert routes["entry_to_required_rooms"].max_distance is None
+    assert routes["bedroom_to_common_bathroom"].conditional_exemption == "owned_navigable_ensuite"
+    assert routes["kitchen_to_dining"].quality_route_key == "kitchen_to_dining"
+    assert routes["service_entrance_to_kitchen"].preferred_distance == 50
 
 
 def test_policy_rejects_unknown_fields_and_contradictory_room_ranges():
     text = (ROOT / "configuration.default.toml").read_text(encoding="utf-8")
+    with pytest.raises(ContractError, match="migrate the profile to version 3"):
+        load_policy_toml(text.replace("schema_version = 3", "schema_version = 2"))
     with pytest.raises(ContractError, match="unsupported"):
         load_policy_toml(text.replace("coordinate_step = 0.01", "coordinate_step = 0.01\nunknown_tolerance = 1"))
     with pytest.raises(ContractError, match="minimum exceeds maximum"):
@@ -38,6 +46,41 @@ def test_policy_rejects_unknown_fields_and_contradictory_room_ranges():
         load_policy_toml(text.replace("critical_score_ceiling = 50", "critical_score_ceiling = 100"))
     with pytest.raises(ContractError, match="must be positive"):
         load_policy_toml(text.replace('"IN-04" = 1', '"IN-04" = 0'))
+    with pytest.raises(ContractError, match="redundant-opening scoring is retired"):
+        load_policy_toml(text.replace('[scoring.rules."OP-10"]\nenabled = false', '[scoring.rules."OP-10"]\nenabled = true'))
+    with pytest.raises(ContractError, match="source_selection is unsupported"):
+        load_policy_toml(text.replace('source_selection = "entrance_owner"', "source_selection = []", 1))
+    with pytest.raises(ContractError, match="kitchen-dining access is scored"):
+        load_policy_toml(text.replace('[scoring.rules."RE-01"]\nenabled = false', '[scoring.rules."RE-01"]\nenabled = true'))
+
+
+def test_policy_requires_dimensions_and_valid_relationship_types():
+    text = (ROOT / "configuration.default.toml").read_text(encoding="utf-8")
+    for field in ("min_usable_width = 24", "min_usable_length = 48", "min_usable_depth = 15", "min_usable_breadth = 15"):
+        with pytest.raises(ContractError, match="missing"):
+            load_policy_toml(text.replace(field, "", 1))
+    with pytest.raises(ContractError, match="supported room types"):
+        load_policy_toml(text.replace('compared_type = "bathroom"', 'compared_type = "unknown"', 1))
+    with pytest.raises(ContractError, match="missing compared_type"):
+        load_policy_toml(text.replace('compared_type = "bathroom"', "", 1))
+    with pytest.raises(ContractError, match="front_prohibited_types"):
+        load_policy_toml(text.replace('front_prohibited_types = ["bathroom","attached_bathroom"]', 'front_prohibited_types = ["unknown"]'))
+    with pytest.raises(ContractError, match="unsupported hallway"):
+        load_policy_toml(text + "\n[room_sizes.hallway]\nmin_clear_width = 10\n")
+    with pytest.raises(ContractError, match="unsupported reference_span"):
+        load_policy_toml(text.replace('weight = 35\npreferred_excess_turns', 'weight = 35\nreference_span = 100\npreferred_excess_turns', 1))
+    with pytest.raises(ContractError, match="missing zero_length"):
+        load_policy_toml(text.replace("zero_length = 160", "", 1))
+    with pytest.raises(ContractError, match="missing bathroom_window"):
+        load_policy_toml(text.replace("bathroom_window = 2", "", 1))
+    with pytest.raises(ContractError, match="unsupported preferred_distance"):
+        load_policy_toml(text.replace("preferred_spread = 0.5", "preferred_spread = 0.5\npreferred_distance = 8", 1))
+    with pytest.raises(ContractError, match="destination needs destination_room_types"):
+        load_policy_toml(text.replace('destination_room_types = ["kitchen"]', 'destination_room_types = []', 1))
+    with pytest.raises(ContractError, match="quality relationships"):
+        load_policy_toml(text.replace('preferred_detour = 1.3\nquality_route_key = "kitchen_to_dining"', ""))
+    without_optional_role = text.replace('source_role = ""\n', "", 1)
+    assert load_policy_toml(without_optional_role).route_requirements
 
 
 def test_candidate_rejects_duplicate_keys_unknown_fields_and_fine_coordinates():
@@ -104,6 +147,12 @@ def test_hand_authored_valid_layout_needs_no_hallway():
     assert result.foundational.status == result.critical.status == "pass"
     if result.raw_functional_score is not None:
         assert result.final_score == pytest.approx(50 + 50 * result.raw_functional_score / 100)
+    redundant = next(rule for rule in result.functional.results if rule.rule_id == "OP-10")
+    assert redundant.status == "disabled"
+    assert result.measurements["quality_contributions"]["OP-10"]["contribution"] == 0.0
+    short_walls = next(rule for rule in result.functional.results if rule.rule_id == "SH-03")
+    assert short_walls.status == "measured"
+    assert result.measurements["quality_contributions"]["SH-03"]["effective_weight"] == 0.0
 
 
 def test_input_order_does_not_change_result_provenance_or_rule_order():
@@ -233,7 +282,9 @@ def test_canonical_registry_declares_unique_ids_and_explicit_applicability():
     from infrastructure.evaluation.rule_registry import APPLICABILITY_SCOPES
     assert all(item.id == key and item.name and item.stage in {"foundational", "critical", "functional"}
                and item.category in {"CT", "IN", "GE", "DM", "FP", "EX", "OP", "CI", "RE"}
-               and item.applicability in APPLICABILITY_SCOPES and item.configuration_parameters is not None
+               and item.applicability in APPLICABILITY_SCOPES and item.required_measurements
+               and item.architectural_conditions and item.result_behavior and item.scoring_behavior
+               and item.configuration_parameters is not None
                and item.prerequisites is not None for key, item in RULE_REGISTRY.items())
 
 
@@ -292,6 +343,38 @@ def test_hallway_clearance_checks_opening_to_opening_bottleneck():
     assert analyze_hallways(candidate, {"hall": bottleneck}, {"a", "b"}, policy)["hall"][0] == "fail"
 
 
+def test_critical_room_coverage_checks_each_applicable_room():
+    policy, candidate_text, requirements_text = _fixture_inputs()
+    candidate_text = candidate_text.replace(
+        '"id": "bedroom", "type": "bedroom", "polygon": [[60, 0], [95, 0], [95, 40], [60, 40]]',
+        '"id": "bedroom", "type": "bedroom", "polygon": [[60, 0], [95, 0], [95, 40], [85, 40], [85, 25], [60, 25]]',
+    )
+    candidate_text = candidate_text.replace('"segment": [[70, 40], [80, 40]], "rooms": ["bedroom", "dining"]', '"segment": [[85, 40], [95, 40]], "rooms": ["bedroom", "dining"]')
+    strict_policy = load_policy_toml(
+        (ROOT / "configuration.default.toml").read_text(encoding="utf-8").replace(
+            "minimum_usable_area_coverage = 0.55", "minimum_usable_area_coverage = 0.99"
+        )
+    )
+    result = evaluate(parse_candidate_json(candidate_text), parse_requirements_json(requirements_text), policy=strict_policy)
+    room_dimensions = next(rule for rule in result.rules if rule.rule_id == "DM-02")
+    assert room_dimensions.status == "fail"
+    assert any(finding.subjects == ("bedroom",) and finding.code == "USABLE_AREA_COVERAGE_TOO_LOW"
+               for finding in room_dimensions.findings)
+    assert result.functional.status == "skipped"
+
+
+def test_minimum_exposure_uses_longest_continuous_wall_span():
+    from types import SimpleNamespace
+    from infrastructure.evaluation.mandatory.exposure import evaluate_exposure
+
+    policy, _, requirements_text = _fixture_inputs()
+    requirements = parse_requirements_json(requirements_text)
+    exposure = {"bedroom": SimpleNamespace(longest_span=15, total_length=30, directional=(("south", 15),))}
+    results = evaluate_exposure(requirements, policy, {"bedroom": object()}, None, exposure)
+    assert results["EX-01"].status == "fail"
+    assert results["EX-01"].findings[0].actual == 15
+
+
 def test_portal_search_finds_crossing_away_from_midpoint():
     from shapely.geometry import Polygon
     from infrastructure.evaluation.mandatory.circulation import _routing_checks
@@ -307,6 +390,45 @@ def test_portal_search_finds_crossing_away_from_midpoint():
     assert "door" in facts["navigable_openings"]
     centers = next(iter(facts["portal_centers"].values()))
     assert centers[0][1] < 10
+
+
+def test_typed_route_maximum_is_enforced_per_required_target():
+    policy, candidate_text, requirements_text = _fixture_inputs()
+    policy_text = (ROOT / "configuration.default.toml").read_text(encoding="utf-8").replace(
+        'requirement_id = "entry_to_required_rooms"\nrule_id = "CI-01"',
+        'requirement_id = "entry_to_required_rooms"\nrule_id = "CI-01"\nmax_distance = 1',
+    )
+    route_policy = load_policy_toml(policy_text)
+    result = evaluate(parse_candidate_json(candidate_text), parse_requirements_json(requirements_text), policy=route_policy)
+    route = next(item for item in result.rules if item.rule_id == "CI-01")
+    assert route.status == "fail"
+    assert route.findings
+    assert all(finding.rule_id == "CI-01" for finding in route.findings)
+
+
+def test_typed_service_route_exports_shared_clearance_path_measurement():
+    from dataclasses import replace as dc_replace
+    from shapely.geometry import Polygon
+    from infrastructure.evaluation.domain import Opening, OpeningKind, OpeningRole, Point2
+    from infrastructure.evaluation.mandatory.circulation import _routing_checks
+
+    policy, candidate_text, requirements_text = _fixture_inputs()
+    candidate = parse_candidate_json(candidate_text)
+    service = Opening("service_entry", OpeningKind.DOOR, OpeningRole.SECONDARY_ENTRANCE,
+                      (Point2(45, 0), Point2(53, 0)), ("kitchen",))
+    candidate = dc_replace(candidate, openings=(*candidate.openings, service))
+    valid = {room.id: Polygon([(float(point.x), float(point.y)) for point in room.polygon.vertices])
+             for room in candidate.rooms}
+    _, navigation = _routing_checks(
+        candidate, parse_requirements_json(requirements_text), policy, valid,
+        {opening.id for opening in candidate.openings}, {}, with_facts=True,
+    )
+    route = navigation["service_route_facts"]["service_entry"]
+    assert route["reachable"] is True
+    assert route["assurance"] == "shortest_path_in_modeled_clearance_graph"
+    assert route["distance_proxy"] >= 0
+    assert route["destination_room_id"] == "kitchen"
+    assert route["opening_ids"] == ()
 
 
 def test_recess_analysis_measures_single_mouth_stepped_pocket():

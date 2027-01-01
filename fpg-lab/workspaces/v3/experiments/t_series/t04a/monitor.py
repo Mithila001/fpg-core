@@ -56,6 +56,16 @@ def evidence_projection(evidence: dict) -> dict:
     if not result:
         return evidence
     return {
+        "evaluation": {
+            "foundational": result.get("foundational"),
+            "critical": result.get("critical"),
+            "functional": result.get("functional"),
+            "critical_satisfaction": result.get("critical_satisfaction"),
+            "critical_score_ceiling": result.get("critical_score_ceiling"),
+            "raw_functional_score": result.get("raw_functional_score"),
+            "final_score": result.get("final_score"),
+        },
+        "evaluator_version": mapping(result.get("provenance")).get("evaluator_version"),
         "mandatory": {"rules": result.get("rules")},
         "quality": {
             "status": result.get("quality_status"), "score": result.get("quality_score"),
@@ -175,6 +185,15 @@ def _evaluation_dialog(experiment_id: str, item: dict, evidence: dict):
         ui.label(f"Validity: {readable(item.get('validity') or item.get('outcome'))}").classes(status_class(item.get("validity", "")))
         ui.label(f"Official quality: {score_text(selected_score)} / 100").classes("t04-value")
         ui.label(f"Execution: {readable(payload.get('execution_status', item.get('outcome')))}").classes("t04-muted")
+        evaluation = mapping(evidence_projection(evidence).get("evaluation"))
+        if evaluation:
+            for stage in ("foundational", "critical", "functional"):
+                stage_result = mapping(evaluation.get(stage))
+                if stage_result:
+                    ui.label(f"{readable(stage)} stage: {readable(stage_result.get('status'))}" +
+                             (f" — {stage_result['reason']}" if stage_result.get("reason") else "")).classes("t04-muted")
+            ui.label(f"Combined score: {score_text(evaluation.get('final_score'))} / 100").classes("t04-value")
+            ui.label(f"Evaluator version: {evidence_projection(evidence).get('evaluator_version') or 'unavailable'}").classes("t04-muted")
         if not evidence:
             ui.label("Detailed recorded evidence is unavailable. Showing recorded AI feedback only.").classes("t04-warn")
         if item.get("error") or item.get("parse_error"):

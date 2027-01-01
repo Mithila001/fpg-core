@@ -30,14 +30,12 @@ _EXECUTOR = ThreadPoolExecutor(max_workers=1, thread_name_prefix="t04a-evaluatio
 _POLICY_PATH = ROOT / "configuration.default.toml"
 _ACTIVE_EVALUATION = False
 _RULE_DOMAIN = {
-    **dict.fromkeys(("SH-01", "SH-02", "SH-03", "SH-04"), "room_shape"),
-    **dict.fromkeys(("SI-01", "SI-02", "SI-03"), "room_sizing"),
-    **dict.fromkeys(("FP-03", "FP-04", "FP-05"), "footprint"),
-    **dict.fromkeys(("UT-02", "UT-03"), "utilization"),
-    **dict.fromkeys(("EX-03", "PL-01", "PL-02", "PL-03"), "exposure_placement"),
-    **dict.fromkeys(("OP-08", "OP-09", "OP-10", "OP-11", "OP-12"), "openings"),
-    **dict.fromkeys(("CI-06", "CI-07", "CI-08"), "circulation"),
-    **dict.fromkeys(("RE-01", "RE-02", "RE-03"), "relationships"),
+    **dict.fromkeys(("SH-01", "SH-02", "SH-03", "SH-04", "SI-01", "SI-02", "SI-03", "UT-03"), "DM"),
+    **dict.fromkeys(("FP-03", "FP-04", "FP-05"), "FP"),
+    **dict.fromkeys(("EX-03", "PL-01", "PL-02", "EX-04", "EX-05", "EX-06"), "EX"),
+    **dict.fromkeys(("OP-08", "OP-09", "OP-10", "OP-11", "OP-12"), "OP"),
+    **dict.fromkeys(("UT-02", "CI-06", "CI-07", "CI-08", "CI-09", "RE-01"), "CI"),
+    **dict.fromkeys(("RE-02", "RE-03"), "RE"),
 }
 
 

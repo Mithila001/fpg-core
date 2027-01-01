@@ -3,18 +3,9 @@
 from __future__ import annotations
 
 from .domain import RuleResult, freeze
-from .rule_registry import QUALITY_IDS
+from .rule_registry import QUALITY_IDS, RULE_REGISTRY
 
-RULE_DOMAIN = {
-    **dict.fromkeys(("SH-01", "SH-02", "SH-03", "SH-04"), "room_shape"),
-    **dict.fromkeys(("SI-01", "SI-02", "SI-03"), "room_sizing"),
-    **dict.fromkeys(("FP-03", "FP-04", "FP-05"), "footprint"),
-    **dict.fromkeys(("UT-02", "UT-03"), "utilization"),
-    **dict.fromkeys(("EX-03", "PL-01", "PL-02", "PL-03"), "exposure_placement"),
-    **dict.fromkeys(("OP-08", "OP-09", "OP-10", "OP-11", "OP-12"), "openings"),
-    **dict.fromkeys(("CI-06", "CI-07", "CI-08"), "circulation"),
-    **dict.fromkeys(("RE-01", "RE-02", "RE-03"), "relationships"),
-}
+RULE_DOMAIN = {rule_id: RULE_REGISTRY[rule_id].category for rule_id in QUALITY_IDS}
 assert set(RULE_DOMAIN) == set(QUALITY_IDS)
 
 
@@ -29,9 +20,9 @@ def aggregate_quality(rules: tuple[RuleResult, ...], policy, mandatory_validity:
     for domain in global_weights:
         candidates = [rule_id for rule_id, owner in RULE_DOMAIN.items()
                       if owner == domain and settings[rule_id]["enabled"]
+                      and rule_id != "OP-10"
                       and settings[rule_id]["weight"] > 0
-                      and by_id.get(rule_id) is not None
-                      and by_id[rule_id].applicability != "not_applicable"]
+                      and (rule_id not in by_id or by_id[rule_id].applicability != "not_applicable")]
         denom = sum(settings[rule_id]["weight"] for rule_id in candidates)
         local[domain] = {rule_id: settings[rule_id]["weight"] / denom if denom else 0.0
                          for rule_id in candidates}
@@ -53,8 +44,8 @@ def aggregate_quality(rules: tuple[RuleResult, ...], policy, mandatory_validity:
         score_total = 0.0
         score_weight = 0.0
         for rule_id in ids:
-            rule = by_id[rule_id]
-            score = rule.raw_score if rule.status == "measured" else None
+            rule = by_id.get(rule_id)
+            score = rule.raw_score if rule and rule.status == "measured" and rule.applicability == "applicable" else None
             eweight = effective[rule_id] / global_total if global_total else 0.0
             contribution = score * eweight if score is not None else None
             contributions[rule_id] = {
@@ -65,8 +56,8 @@ def aggregate_quality(rules: tuple[RuleResult, ...], policy, mandatory_validity:
                 "effective_weight": eweight,
                 "raw_score": score,
                 "contribution": contribution,
-                "status": rule.status,
-                "applicability": rule.applicability,
+                "status": rule.status if rule else "missing",
+                "applicability": rule.applicability if rule else "unknown",
             }
             if score is not None:
                 score_total += score * settings[rule_id]["weight"]

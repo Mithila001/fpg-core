@@ -72,17 +72,17 @@ bounding box as usable space. `DM-03` checks both garage rectangle orientations.
 
 Circulation models a policy-configured square walking footprint by eroding room polygons
 and connecting only validated, sufficiently wide doors and passages. Privacy
-rules restrict the room graph during route search. `DM-04` and `CI-05` share opening-to-opening hallway clearance analysis at the configured width; exact-width centre regions that collapse in the geometry backend remain undetermined; this does not simulate furniture,
+rules restrict the room graph during route search. `CI-05` checks opening-to-opening hallway clearance at the configured width; exact-width centre regions that collapse in the geometry backend remain undetermined; this does not simulate furniture,
 door swings, wall thickness, vehicle turning or building-code egress. The
 geometry backend uses double-precision Shapely/GEOS predicates with policy
 uncertainty bands; results near configured area or distance boundaries are
 reported as undetermined where checked. Unsupported concave pocket shapes are
 also undetermined rather than treated as passing.
 
-`FP-02` measures single-mouth rectilinear recess pockets against policy using their maximum depth. Corner offsets are not treated as recesses. Branched sections and unsupported pocket decompositions return `undetermined`; that uncertainty prevents an overall `valid` result.
+`FP-02` measures recess mouths and sections, including supported branches and perpendicular sections, against policy. Corner offsets are not treated as recesses. Unsupported pocket decompositions return `undetermined`; that uncertainty prevents an overall `valid` result.
 
-The 27 functional rules return raw scores on a 0–100 scale and their own
-measurements; the central aggregator normalizes policy weights. Functional
+The 30 registered functional rules report their own measurements and, where applicable, raw scores on a 0–100 scale; the
+central aggregator normalizes policy weights. Functional
 rules run only after foundational and critical acceptance. The official raw
 quality score is present only when critical requirements pass and applicable,
 enabled, positively weighted functional rules have complete measurements.
@@ -105,10 +105,10 @@ The geometric preferences are provisional. The current implementation reports
 these evidence limits instead of guessing:
 
 - SH-02 uses a bounded largest-core and residual-wing heuristic. Broad wings are not penalized solely for concavity; complex decompositions may require further review.
-- SH-04 uses configured usable dimensions, including `room_sizes.veranda.min_usable_breadth`; a policy omitting that optional value blocks veranda usable-area scoring. SI-01 accepts optional `[scoring.rules."SI-01".preferred_area_bands.<room_type>_<size>]` tables with positive `min` and `max` values. Missing bands are not scored.
-- FP-05 shares FP-02's single-mouth rectilinear pocket analysis; branched or unsupported decompositions block the quality result.
-- CI-06 and CI-08 use validated clearance-aware portal crossings and bounded visibility paths via room anchors. Their path lengths are approximations, not shortest-path proofs. CI-07 classifies single-component hallways and prunes unused branches when their bounded rectilinear cell graph is a tree; cyclic or oversized decompositions remain blocked.
-- OP-10 identifies alternatives when openings reach different clearance components; other duplicate-opening purposes remain uncertain. OP-12 labels its service-entry route proxy as approximate.
+- SH-04 uses configured usable dimensions. SI-01 accepts optional `[scoring.rules."SI-01".preferred_area_bands.<room_type>_<size>]` tables with positive `min` and `max` values; missing bands are not scored.
+- FP-05 shares FP-02's section-level recess measurements; unsupported decompositions remain inconclusive.
+- CI-06 and CI-08 use validated clearance-aware portal crossings and bounded visibility paths within the modeled clearance graph. CI-07 classifies single-component hallways and prunes unused branches when their bounded rectilinear cell graph is a tree; cyclic or oversized decompositions remain blocked.
+- OP-10 and RE-01 are retired from active scoring. OP-12 measures entrance positioning; CI-09 measures service-entry route convenience.
 
 These scores need empirical review with varied conventional and unconventional
 layouts before the provisional thresholds should be treated as calibrated
@@ -121,7 +121,7 @@ quality domain weights in `[scoring.weights]` and rule weights in
 `[scoring.rules.<rule-id>]`; the policy loader validates the complete file
 before an evaluation can run. Candidate JSON is never used as policy input.
 
-The policy file is an independent V3 policy schema version 2. It requires a
+The policy file is an independent V3 policy schema version 3. It requires a
 critical score ceiling and positive weight for every registered critical rule.
 Changes to it do not load or migrate V1/V2 configuration. The `requirements.default.toml` and
 `requirements.average.toml` files are trusted starter presets.

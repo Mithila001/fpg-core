@@ -2,7 +2,7 @@
 # All length values in project units; 10 units = 1 m; areas in units squared.
 # Source and semantics: 04-configuration-architecture-and-policy.md.
 # No producer-controlled settings. No generation or placement instructions.
-schema_version = 2
+schema_version = 3
 profile_id = "residential-default"
 project_units_per_meter = 10
 
@@ -218,6 +218,131 @@ pedestrian_footprint_width = 6
 hallway_clear_width = 10
 private_intermediate_types = ["bedroom","bathroom","attached_bathroom"]
 
+[[rules.circulation.route_requirements]]
+requirement_id = "entry_to_required_rooms"
+rule_id = "CI-01"
+source_selection = "entrance_owner"
+source_role = "main_entrance"
+source_room_types = []
+destination_selection = "required_rooms"
+destination_room_types = ["bedroom", "bathroom", "attached_bathroom", "living_room", "kitchen", "dining_room"]
+target_cardinality = "all"
+applicability = "always"
+required_reachability = true
+prohibited_intermediate_types = []
+permitted_intermediate_types = []
+endpoint_exceptions = ["source", "destination"]
+conditional_exemption = "none"
+missing_target_behavior = "fail"
+intermediate_room_penalties = {}
+aggregation = "worst_target"
+
+[[rules.circulation.route_requirements]]
+requirement_id = "entry_to_communal_rooms"
+rule_id = "CI-02"
+source_selection = "entrance_owner"
+source_role = "main_entrance"
+source_room_types = []
+destination_selection = "room_types"
+destination_room_types = ["living_room", "kitchen", "dining_room", "bathroom"]
+target_cardinality = "all"
+applicability = "when_endpoints_present"
+required_reachability = true
+prohibited_intermediate_types = ["bedroom", "bathroom", "attached_bathroom"]
+permitted_intermediate_types = []
+endpoint_exceptions = ["source", "destination"]
+conditional_exemption = "none"
+missing_target_behavior = "fail"
+intermediate_room_penalties = {}
+aggregation = "worst_target"
+
+[[rules.circulation.route_requirements]]
+requirement_id = "bedroom_to_common_bathroom"
+rule_id = "CI-03"
+source_selection = "room_types"
+source_role = ""
+source_room_types = ["bedroom"]
+destination_selection = "room_types"
+destination_room_types = ["bathroom"]
+target_cardinality = "any_per_source"
+applicability = "when_source_present"
+required_reachability = true
+prohibited_intermediate_types = ["bedroom", "bathroom", "attached_bathroom"]
+permitted_intermediate_types = []
+endpoint_exceptions = ["source", "destination"]
+conditional_exemption = "owned_navigable_ensuite"
+missing_target_behavior = "fail"
+intermediate_room_penalties = {}
+aggregation = "worst_target"
+
+[[rules.circulation.route_requirements]]
+requirement_id = "communal_to_common_bathroom"
+rule_id = "CI-03"
+source_selection = "room_types"
+source_role = ""
+source_room_types = ["living_room", "kitchen", "dining_room"]
+destination_selection = "room_types"
+destination_room_types = ["bathroom"]
+target_cardinality = "any_per_source"
+applicability = "when_source_present"
+required_reachability = true
+prohibited_intermediate_types = ["bedroom", "attached_bathroom"]
+permitted_intermediate_types = []
+endpoint_exceptions = ["destination"]
+conditional_exemption = "none"
+missing_target_behavior = "fail"
+intermediate_room_penalties = {}
+aggregation = "worst_target"
+
+[[rules.circulation.route_requirements]]
+requirement_id = "kitchen_to_dining"
+rule_id = "CI-04"
+source_selection = "room_types"
+source_role = ""
+source_room_types = ["kitchen"]
+destination_selection = "room_types"
+destination_room_types = ["dining_room"]
+target_cardinality = "all"
+applicability = "when_endpoints_present"
+required_reachability = true
+prohibited_intermediate_types = ["bedroom", "bathroom", "attached_bathroom"]
+permitted_intermediate_types = []
+endpoint_exceptions = ["source", "destination"]
+conditional_exemption = "none"
+missing_target_behavior = "not_applicable"
+intermediate_room_penalties = {}
+aggregation = "worst_target"
+preferred_detour = 1.3
+quality_route_key = "kitchen_to_dining"
+
+[[rules.circulation.route_requirements]]
+requirement_id = "service_entrance_to_kitchen"
+rule_id = "CI-09"
+source_selection = "entrance_owner"
+source_role = "secondary_entrance"
+source_room_types = []
+destination_selection = "room_types"
+destination_room_types = ["kitchen"]
+target_cardinality = "any_per_source"
+applicability = "when_endpoints_present"
+required_reachability = true
+prohibited_intermediate_types = []
+permitted_intermediate_types = []
+endpoint_exceptions = ["source", "destination"]
+conditional_exemption = "none"
+missing_target_behavior = "not_applicable"
+intermediate_room_penalties = { dining_room = 15, living_room = 30, veranda = 100 }
+aggregation = "mean"
+preferred_distance = 50
+quality_route_key = "service_entrance_to_kitchen"
+
+# Provisional whole-room usability gates; project-specific thresholds, not code.
+# Garage and veranda retain their asymmetric qualifying-region checks above.
+[rules.room_usability]
+room_types = ["bedroom", "bathroom", "attached_bathroom", "living_room", "kitchen", "dining_room"]
+minimum_usable_area_coverage = 0.55
+maximum_residual_depth_width = 3.0
+
 [openings.interior_door]
 min_width = 8
 min_end_clearance = 1
@@ -225,6 +350,7 @@ min_end_clearance = 1
 [openings.main_entrance]
 min_width = 12
 min_end_clearance = 1
+eligible_room_types = ["living_room", "veranda", "kitchen", "dining_room"]
 
 [openings.secondary_entrance]
 min_width = 8
@@ -263,15 +389,15 @@ closable_interface_types = ["bedroom","bathroom","attached_bathroom"]
 [openings.daylight]
 allow_living_veranda_interface = true
 
+# Provisional consolidated category weights, migrated from the former eight
+# category allocation. These values are project policy, not empirical tuning.
 [scoring.weights]
-room_shape = 12
-room_sizing = 13
-footprint = 16
-utilization = 9
-exposure_placement = 12
-openings = 12
-circulation = 18
-relationships = 8
+DM = 29
+FP = 16
+EX = 12
+OP = 12
+CI = 23
+RE = 8
 
 [scoring.rules."SH-01"]
 enabled = true
@@ -291,7 +417,7 @@ room_types = ["bedroom", "living_room", "dining_room", "kitchen", "bathroom", "a
 
 [scoring.rules."SH-03"]
 enabled = true
-weight = 15
+weight = 0
 short_wall_length = 10
 preferred_short_perimeter_share = 0.05
 zero_short_perimeter_share = 0.25
@@ -396,7 +522,6 @@ zero_spread = 1.1
 [scoring.rules."FP-03"]
 enabled = true
 weight = 35
-reference_span = 100
 preferred_excess_turns = 4
 zero_excess_turns = 18
 short_step_length = 10
@@ -419,8 +544,9 @@ zero_pocket_share = 0.1
 [scoring.rules."UT-02"]
 enabled = true
 weight = 55
-preferred_hallway_living_ratio = 0.5
-zero_hallway_living_ratio = 1
+preferred_hallway_indoor_ratio = 0.5
+zero_hallway_indoor_ratio = 1.0
+denominator_room_types = ["bedroom", "bathroom", "attached_bathroom", "living_room", "kitchen", "dining_room", "hallway"]
 
 [scoring.rules."UT-03"]
 enabled = true
@@ -460,13 +586,22 @@ weight = 20
 zero_rear_share = 0.25
 preferred_rear_share = 0.75
 
-[scoring.rules."PL-03"]
+[scoring.rules."EX-04"]
 enabled = true
-weight = 25
-preferred_bathroom_setback = 20
-preferred_dining_exposure = 20
-bathroom_weight = 1
-dining_weight = 1
+weight = 12
+preferred_setback = 20
+room_types = ["bathroom", "attached_bathroom"]
+
+[scoring.rules."EX-05"]
+enabled = true
+weight = 13
+preferred_exposure = 20
+room_types = ["dining_room"]
+
+[scoring.rules."EX-06"]
+enabled = true
+weight = 3
+eligible_roles = ["secondary_entrance"]
 
 [scoring.rules."OP-08"]
 enabled = true
@@ -500,12 +635,10 @@ passage = 1
 window = 5
 bathroom_window = 2
 
-# Redundancy proof/proxy definition pending; no hard count caps.
+# Retired from scoring; alternative usefulness is not reliably established.
 [scoring.rules."OP-10"]
-enabled = true
-weight = 15
-preferred_redundant_share = 0
-zero_redundant_share = 0.5
+enabled = false
+weight = 0
 
 [scoring.rules."OP-11"]
 enabled = true
@@ -519,11 +652,11 @@ weight = 15
 preferred_main_setback = 0
 zero_main_setback = 30
 non_approach_cap = 50
-preferred_service_route = 50
-zero_service_route = 100
-service_orientation_weight = 0.5
-main_weight = 1
-service_weight = 1
+
+[scoring.rules."CI-09"]
+enabled = true
+weight = 15
+zero_distance = 100
 
 [scoring.rules."CI-06"]
 enabled = true
@@ -598,10 +731,8 @@ veranda = 100
 authorized_approach_interface = 0
 
 [scoring.rules."RE-01"]
-enabled = true
-weight = 25
-preferred_distance = 10
-zero_distance = 75
+enabled = false
+weight = 0
 
 [scoring.rules."RE-02"]
 enabled = true

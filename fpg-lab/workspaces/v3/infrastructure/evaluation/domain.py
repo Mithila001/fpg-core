@@ -90,6 +90,33 @@ class Candidate:
     openings: tuple[Opening, ...]
 
 
+@dataclass(frozen=True, slots=True)
+class RouteRequirement:
+    """Trusted, typed route relationship used by critical circulation checks."""
+
+    requirement_id: str
+    rule_id: str
+    source_selection: str
+    source_role: str | None
+    source_room_types: tuple[str, ...]
+    destination_selection: str
+    destination_room_types: tuple[str, ...]
+    target_cardinality: str
+    applicability: str
+    required_reachability: bool
+    prohibited_intermediate_types: tuple[str, ...]
+    permitted_intermediate_types: tuple[str, ...]
+    endpoint_exceptions: tuple[str, ...]
+    conditional_exemption: str
+    missing_target_behavior: str
+    max_distance: float | None
+    preferred_distance: float | None
+    preferred_detour: float | None
+    intermediate_room_penalties: tuple[tuple[str, float], ...]
+    aggregation: str
+    quality_route_key: str | None = None
+
+
 def canonical_candidate(candidate: Candidate) -> Candidate:
     """Normalize collection ordering used for evaluator provenance identity."""
     return Candidate(
@@ -103,6 +130,7 @@ class Policy:
     data: Any
     fingerprint: str
     profile_id: str
+    route_requirements: tuple[RouteRequirement, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 from infrastructure.evaluation import evaluate, parse_candidate_json, parse_requirements_json
-from infrastructure.evaluation.aggregation import QUALITY_IDS, aggregate_quality
+from infrastructure.evaluation.aggregation import QUALITY_IDS, RULE_DOMAIN, aggregate_quality
 from infrastructure.evaluation.contracts import ContractError
 from infrastructure.evaluation.domain import RuleResult, freeze, thaw
 from infrastructure.evaluation.policy import load_policy_file, load_policy_toml
@@ -32,6 +32,12 @@ def test_preference_functions_have_bounded_monotone_endpoints():
         increasing(float("nan"), 0, 1)
 
 
+def test_quality_aggregation_uses_canonical_registry_categories():
+    from infrastructure.evaluation.rule_registry import RULE_REGISTRY
+
+    assert RULE_DOMAIN == {rule_id: RULE_REGISTRY[rule_id].category for rule_id in QUALITY_IDS}
+
+
 def test_aggregation_normalizes_weights_and_keeps_blocked_evidence_in_denominator():
     _, _, policy = _inputs()
     rules = tuple(RuleResult(rule_id, "measured", raw_score=80, applicability="applicable") for rule_id in QUALITY_IDS)
@@ -54,6 +60,19 @@ def test_aggregation_normalizes_weights_and_keeps_blocked_evidence_in_denominato
     assert invalid["quality_status"] == "mandatory_invalid"
 
 
+def test_missing_or_unknown_applicability_never_yields_a_complete_score():
+    _, _, policy = _inputs()
+    rules = tuple(RuleResult(rule_id, "measured", raw_score=80) for rule_id in QUALITY_IDS)
+    for incomplete in (
+        tuple(rule for rule in rules if rule.rule_id != "FP-05"),
+        tuple(replace(rule, applicability="unknown") if rule.rule_id == "FP-05" else rule for rule in rules),
+    ):
+        result = aggregate_quality(incomplete, policy, "valid")
+        assert result["quality_status"] == "incomplete"
+        assert result["quality_score"] is None
+        assert result["coverage"]["weighted"] < 1
+
+
 def test_compact_and_detailed_projection_share_semantics_and_keep_detail_separate():
     candidate, requirements, policy = _inputs()
     result = evaluate(candidate, requirements, policy=policy)
@@ -64,10 +83,12 @@ def test_compact_and_detailed_projection_share_semantics_and_keep_detail_separat
     assert detailed["schema_version"] == 2
     assert detailed["quality"]["score"] == result.raw_functional_score == result.quality_score
     assert detailed["evaluation"]["final_score"] == result.final_score
+    assert compact["evaluation"]["final_score_availability"] == detailed["evaluation"]["final_score_availability"]
+    assert compact["evaluator_version"] == detailed["evaluator_version"] == result.provenance.evaluator_version
     assert detailed["mandatory"]["rules"][0]["stage"] == "foundational"
     assert detailed["mandatory"]["rules"][0]["category"] == "CT"
     assert "rules" not in compact["quality"]
-    assert len(detailed["quality"]["rules"]) == 27
+    assert len(detailed["quality"]["rules"]) == len(QUALITY_IDS)
     assert len(detailed["mandatory"]["rules"]) == 32
     assert "quality_contributions" not in compact["measurements"]
     assert "FP-03" in detailed["quality"]["weights"]
@@ -93,11 +114,11 @@ def test_policy_weight_variant_changes_effective_contributions_without_rule_chan
                              applicability="applicable") for rule_id in QUALITY_IDS)
     baseline = aggregate_quality(rules, policy, "valid")
     data = thaw(policy.data)
-    data["scoring"]["weights"]["room_shape"] = 24
+    data["scoring"]["weights"]["DM"] = 34
     variant = replace(policy, data=freeze(data))
     adjusted = aggregate_quality(rules, variant, "valid")
     assert adjusted["quality_score"] > baseline["quality_score"]
-    assert adjusted["contributions"]["SH-01"]["global_configured_weight"] == 24
+    assert adjusted["contributions"]["SH-01"]["global_configured_weight"] == 34
     assert adjusted["contributions"]["SH-01"]["raw_score"] == 100
 
 
