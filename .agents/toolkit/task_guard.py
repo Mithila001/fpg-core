@@ -15,6 +15,12 @@ MAX_CONTINUATIONS = 3
 STATE_DIR = Path(__file__).resolve().parent / "scratch" / "task-guard"
 MARKER = re.compile(r"<!--\s*task-guard:\s*(completed|blocked)\s*-->\s*$", re.I)
 BLOCKER = re.compile(r"(?im)^\s*BLOCKER:\s*(.{20,})$")
+HUMAN_ACTION = re.compile(r"(?im)^\s*HUMAN_ACTION:\s*(.{20,})$")
+NOT_EXTERNAL = re.compile(
+    r"\b(unfinished|incomplete|remaining|remains|further execution|"
+    r"further verification|not yet complete|more work)\b", re.I
+)
+CONTINUATION_PREFIX = "Task guard continuation:"
 
 
 def _now():
@@ -22,10 +28,11 @@ def _now():
 
 
 def _state_path(payload):
-    session, turn = payload.get("session_id"), payload.get("turn_id")
-    if not isinstance(session, str) or not session or not isinstance(turn, str) or not turn:
+    session = payload.get("session_id")
+    if not isinstance(session, str) or not session:
         return None
-    key = hashlib.sha256(f"{session}\0{turn}".encode()).hexdigest()[:32]
+    # A blocked Stop creates a new prompt/turn: preserve state across those turns.
+    key = hashlib.sha256(session.encode()).hexdigest()[:32]
     directory = Path(os.environ.get("TASK_GUARD_STATE_DIR", STATE_DIR))
     return directory / f"{key}.json"
 
@@ -42,13 +49,21 @@ def _submit(payload):
     if payload.get("agent_id"):
         return None
     prompt = payload.get("prompt", "")
-    if not isinstance(prompt, str) or not (
-        re.search(r"\[task-guard\]", prompt, re.I)
-        or re.search(r"(?im)^\s*#+\s*implementation task\b", prompt)
-    ):
+    if not isinstance(prompt, str):
         return None
     path = _state_path(payload)
     if path is None:
+        return None
+    # Codex may emit a UserPromptSubmit for a Stop-hook continuation.
+    # Keep its existing counter rather than treating it as a new task.
+    if prompt.startswith(CONTINUATION_PREFIX):
+        return None
+    if not (
+        re.search(r"\[task-guard\]", prompt, re.I)
+        or re.search(r"(?im)^\s*#+\s*implementation task\b", prompt)
+    ):
+        # An unrelated new user prompt must not inherit an unfinished task.
+        path.unlink(missing_ok=True)
         return None
     _write(path, {
         "status": "in_progress",
@@ -63,8 +78,10 @@ def _submit(payload):
                 "Task completion guard active for this turn. Finish all approved scope and "
                 "verification. At the end of your final response append "
                 "<!-- task-guard:completed --> only when complete. "
-                "If truly blocked, include a BLOCKER: line describing the obstacle and "
-                "required human action, then append <!-- task-guard:blocked -->. "
+                "Only a genuine EXTERNAL blocker qualifies: state BLOCKER: with the "
+                "external obstacle, then HUMAN_ACTION: with the specific action needed "
+                "from a person, followed by <!-- task-guard:blocked -->. "
+                "Remaining implementation, tests or audits are NOT blockers. "
                 "Do not claim completion for partial work."
             ),
         }
@@ -84,7 +101,15 @@ def _stop(payload):
     match = MARKER.search(message)
     if match:
         kind = match.group(1).lower()
-        if kind == "completed" or BLOCKER.search(message):
+        blocker = BLOCKER.search(message)
+        human_action = HUMAN_ACTION.search(message)
+        genuine_blocker = (
+            blocker is not None
+            and human_action is not None
+            and not NOT_EXTERNAL.search(blocker.group(1))
+            and not NOT_EXTERNAL.search(human_action.group(1))
+        )
+        if kind == "completed" or (kind == "blocked" and genuine_blocker):
             data["status"] = kind
             data["last_stop_at"] = _now()
             _write(path, data)
@@ -99,13 +124,14 @@ def _stop(payload):
     return {
         "decision": "block",
         "reason": (
-            f"Task guard: completion is not confirmed (continuation "
+            f"{CONTINUATION_PREFIX} completion is not confirmed (continuation "
             f"{data['continuation_count']}/{MAX_CONTINUATIONS}). Review the full original "
             "implementation requirements and verify remaining work. Continue if actionable. "
             "When fully complete append <!-- task-guard:completed --> to the final "
-            "response. If truly blocked, explain the external action needed on a "
-            "BLOCKER: line and append <!-- task-guard:blocked -->. "
-            "Do not mark partial work complete."
+            "response. Ordinary unfinished work is not a blocker: continue it. "
+            "For a genuine external dependency, provide BLOCKER: and HUMAN_ACTION: "
+            "lines explaining the missing prerequisite and required human action, "
+            "then append <!-- task-guard:blocked -->. Do not mark partial work complete."
         ),
     }
 
