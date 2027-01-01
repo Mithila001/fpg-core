@@ -300,6 +300,36 @@ def _finding_text(finding: dict) -> str:
     return " · ".join(parts)
 
 
+def _evaluation_summary(report: dict) -> tuple[str, ...]:
+    evaluation = report.get("evaluation", {})
+
+    def stage_line(label: str, key: str) -> str:
+        stage = evaluation.get(key) or {}
+        status = stage.get("status", "unavailable")
+        if status in {"blocked", "undetermined", "error"}:
+            status = f"incomplete ({status})"
+        elif status.startswith("skipped"):
+            status = "skipped"
+        reason = stage.get("reason")
+        return f"{label}: {status}" + (f" - {reason}" if reason else "")
+
+    ceiling = evaluation.get("critical_score_ceiling")
+    satisfaction = evaluation.get("critical_satisfaction")
+    restricted = ceiling * satisfaction if isinstance(ceiling, (int, float)) and isinstance(satisfaction, (int, float)) else None
+
+    def score(value: object) -> str:
+        return f"{value:.2f} / 100" if isinstance(value, (int, float)) else "Unavailable"
+
+    return (
+        stage_line("Foundational validation", "foundational"),
+        stage_line("Critical architectural acceptance", "critical"),
+        stage_line("Functional quality", "functional"),
+        f"Restricted critical score: {score(restricted)}" + (f" (ceiling {ceiling:g})" if restricted is not None else ""),
+        f"Raw functional score: {score(evaluation.get('raw_functional_score'))}",
+        f"Combined final score: {score(evaluation.get('final_score'))}",
+    )
+
+
 async def results_view() -> None:
     shell("T-04-A · Evaluation Results", back_link="/experiments/t04a/manual")
     ui.dark_mode().enable()
@@ -328,7 +358,8 @@ async def results_view() -> None:
             with ui.card().classes("lab-panel grow").props("flat bordered"):
                 ui.label(f"Validity: {status}").classes("text-xl font-bold " + ("text-positive" if status == "VALID" else "text-negative" if status == "INVALID" else "text-warning"))
                 ui.label(f"Execution: {report.get('execution_status', 'Unavailable')}")
-                ui.label(f"Quality score: {report.get('quality', {}).get('score') if report.get('quality', {}).get('score') is not None else 'Unavailable'}")
+                for line in _evaluation_summary(report):
+                    ui.label(line)
                 ui.label(f"Quality completeness: {report.get('quality', {}).get('status', 'Unavailable')}")
                 coverage = report.get("quality", {}).get("coverage") or {}
                 if isinstance(coverage, dict):

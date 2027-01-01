@@ -53,11 +53,11 @@ def test_opening_capability_reports_role_resolution_and_clearance_limit():
     )
     item = response.data["requirements"][0]
 
-    assert item["min_width"] == context.policy.data["openings"]["interior_door"]["min_width"]
+    assert item["min_width"] == context.policy.data["openings"]["passage"]["min_width"]
     assert item["configured_kind_policy"]["min_width"] == context.policy.data["openings"]["passage"]["min_width"]
-    assert item["configured_kind_policy"]["evaluated_by_runtime"] is False
-    assert "does not measure asymmetric end distances" in response.limitations[2]
-    assert "kind does not select a separate" in item["resolution"]
+    assert item["configured_kind_policy"]["evaluated_by_runtime"] is True
+    assert "actual endpoint clearance" in response.limitations[2]
+    assert "passage" in item["resolution"]
     assert item["quality_preferences"]["preferred_end_clearance"] == context.policy.data["scoring"]["rules"]["OP-09"]["preferred_end_clearance"]["passage"]
     window = get_opening_requirements(
         context, roles=("daylight",), kinds=("window",), room_types=("bathroom",), detail="detailed"
@@ -69,7 +69,7 @@ def test_opening_capability_reports_role_resolution_and_clearance_limit():
 def test_focused_mandatory_rules_include_resolved_policy_values():
     context = _context()
     response = get_architectural_rules(
-        context, rule_ids=("DM-01", "EX-01", "CI-04", "CI-05", "OP-03")
+        context, rule_ids=("DM-01", "EX-01", "CI-01", "CI-04", "CI-05", "OP-03")
     )
     rules = {item["id"]: item for item in response.data["rules"]}
 
@@ -81,12 +81,21 @@ def test_focused_mandatory_rules_include_resolved_policy_values():
         assert item["max_area"] == context.policy.data["room_sizes"][room.type.value][room.size]["max_area"]
     assert rules["EX-01"]["policy_settings"]["minimum_exterior_wall_length"]["bedroom"] == context.policy.data["rules"]["exterior_exposure"]["bedroom_min_length"]
     assert rules["CI-04"]["policy_settings"]["pedestrian_footprint_width"] == context.policy.data["rules"]["circulation"]["pedestrian_footprint_width"]
+    route = rules["CI-01"]["policy_settings"]["route_requirements"][0]
+    configured_route = next(item for item in context.policy.route_requirements if item.rule_id == "CI-01")
+    assert route["requirement_id"] == configured_route.requirement_id
+    assert tuple(route["endpoint_exceptions"]) == configured_route.endpoint_exceptions
+    assert route["conditional_exemption"] == configured_route.conditional_exemption
     assert rules["CI-05"]["policy_settings"]["hallway_clear_width"] == context.policy.data["rules"]["circulation"]["hallway_clear_width"]
     assert rules["OP-03"]["policy_settings"]["window_overrides_by_room_type"]["bathroom"]["min_width"] == context.policy.data["openings"]["window"]["bathroom"]["min_width"]
     assert get_architectural_rules(context, room_types=("garage",)).status.value == "ok"
     json.dumps(response.to_dict(), allow_nan=False)
     inventory = get_architectural_rules(context, rule_ids=("IN-01",)).data["rules"][0]
     assert "policy_settings" not in inventory
+    recess = get_architectural_rules(context, rule_ids=("FP-02",)).data["rules"][0]["policy_settings"]
+    assert "max_branches" in recess
+    assert "max_nesting" in recess
+    assert recess == context.policy.data["rules"]["inward_recess"]
 
 
 def test_quality_rule_responses_do_not_expose_scoring_internals():
@@ -124,9 +133,50 @@ def test_ensuite_policy_runtime_mismatch_is_reported():
         RoomRequirement("attached_bathroom_2", RoomType.ATTACHED_BATHROOM, "medium", "bedroom_1"),
     ))
     context = create_task_context(requirements, policy)
-    rule = get_architectural_rules(context, rule_ids=("IN-03",)).data["rules"][0]
+    rule = get_architectural_rules(context, rule_ids=("IN-04",)).data["rules"][0]
     assert rule["policy_settings"]["max_ensuites_per_bedroom"] == 2
-    assert "currently hard-caps" in rule["limitations"][0]
+    assert rule["stage"] == "critical"
+    assert "limitations" not in rule
+
+
+def test_rule_guidance_uses_registry_stages_and_marks_diagnostic_and_retired_scoring():
+    context = _context()
+    rules = {item["id"]: item for item in get_architectural_rules(context).data["rules"]}
+
+    assert {item["stage"] for item in rules.values()} == {"foundational", "critical", "functional"}
+    assert rules["GE-05"]["stage"] == "foundational"
+    assert rules["GE-05"]["scoring_behavior"] == "unscored; gates later stages"
+    assert "Diagnostic measurement only" in rules["SH-03"]["description"]
+    assert rules["SH-03"]["policy_status"] == "enabled"
+    assert context.policy.data["scoring"]["rules"]["SH-03"]["weight"] == 0
+    assert "Retired scoring rule" in rules["OP-10"]["description"]
+    assert rules["OP-10"]["policy_status"] == "disabled"
+    assert "Retired scoring rule" in rules["RE-01"]["description"]
+    assert rules["RE-01"]["policy_status"] == "disabled"
+
+
+def test_exterior_exposure_applicability_tracks_configured_room_types():
+    policy_text = (ROOT / "configuration.default.toml").read_text(encoding="utf-8")
+    policy_text = policy_text.replace(
+        'front_prohibited_types = ["bathroom","attached_bathroom"]',
+        'front_prohibited_types = ["living_room"]\nminimum_by_room_type = { living_room = 5.0 }',
+    )
+    context = create_task_context(
+        parse_requirements_toml((ROOT / "requirements.average.toml").read_text(encoding="utf-8")),
+        load_policy_toml(policy_text),
+    )
+
+    exposure = {item["id"]: item for item in get_architectural_rules(
+        context, rule_ids=("EX-01",), room_types=("living_room",)
+    ).data["rules"]}["EX-01"]
+    front = {item["id"]: item for item in get_architectural_rules(
+        context, rule_ids=("EX-02",), room_types=("living_room",)
+    ).data["rules"]}["EX-02"]
+    assert "living_room" in exposure["applicable_room_types"]
+    assert exposure["applicability"] == "applicable"
+    assert exposure["policy_settings"]["minimum_exterior_wall_length"]["living_room"] == 5.0
+    assert front["applicable_room_types"] == ["living_room"]
+    assert front["applicability"] == "applicable"
 
 
 def test_task_context_is_task_specific_and_keeps_conditional_hallway_guidance():
@@ -179,3 +229,4 @@ def test_opening_knowledge_limits_main_entrance_and_vehicle_owners():
     assert "within numeric uncertainty leave the result undetermined" in rules["GE-03"]
     assert "square usable-region witness" in rules["DM-04"]
     assert "unused terminal branches" in rules["CI-07"]
+    assert "other than garages and verandas" in rules["CI-01"]

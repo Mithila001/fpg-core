@@ -10,6 +10,7 @@ from experiments.t_series.t04a.monitor import (
     official_score,
     quality_domains,
 )
+from experiments.t_series.t04a.ui import _evaluation_summary
 from infrastructure.experiment_runtime import DEFAULT_RECORDING_ROOT
 
 
@@ -78,3 +79,32 @@ def test_compact_feedback_remains_readable_without_evidence():
     assert [r["rule_id"] for r in blocked] == ["Y"]
     assert all_rules == []
     assert official_score({"validity": "valid", "quality_score": 0, "quality_score_available": True}) == 0
+
+
+def test_manual_evaluation_summary_distinguishes_stages_and_score_roles():
+    report = {"evaluation": {
+        "foundational": {"status": "pass"},
+        "critical": {"status": "fail", "reason": "one critical requirement failed"},
+        "functional": {"status": "skipped", "reason": "critical evaluation did not establish acceptance"},
+        "critical_satisfaction": 0.8,
+        "critical_score_ceiling": 50,
+        "raw_functional_score": None,
+        "final_score": 40,
+    }}
+    summary = _evaluation_summary(report)
+    assert summary == (
+        "Foundational validation: pass",
+        "Critical architectural acceptance: fail - one critical requirement failed",
+        "Functional quality: skipped - critical evaluation did not establish acceptance",
+        "Restricted critical score: 40.00 / 100 (ceiling 50)",
+        "Raw functional score: Unavailable",
+        "Combined final score: 40.00 / 100",
+    )
+
+    report["evaluation"]["foundational"] = {"status": "blocked", "reason": "geometry incomplete"}
+    report["evaluation"]["critical"] = {"status": "skipped", "reason": "foundation incomplete"}
+    report["evaluation"]["functional"] = {"status": "blocked", "reason": "coverage incomplete"}
+    incomplete = _evaluation_summary(report)
+    assert incomplete[0] == "Foundational validation: incomplete (blocked) - geometry incomplete"
+    assert incomplete[1] == "Critical architectural acceptance: skipped - foundation incomplete"
+    assert incomplete[2] == "Functional quality: incomplete (blocked) - coverage incomplete"
