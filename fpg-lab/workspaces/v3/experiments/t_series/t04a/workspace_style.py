@@ -3,6 +3,25 @@
 from nicegui import ui
 
 
+def experiment_launch_prompt(experiment_id: str) -> str:
+    return (
+        f"Run FPG floor plan experiment {experiment_id} using the trusted FPG experiment environment. "
+        "Produce an architecturally accepted plan that meets its configured quality target. "
+        "Explore and refine candidates as needed; report genuine blockers and exhausted budgets accurately. "
+        "Complete only when the runtime confirms that the target is achieved."
+    )
+
+
+def target_achievement_label(status: str, achieved: object) -> str:
+    if status == "prepared":
+        return "Target not evaluated"
+    if achieved is True:
+        return "Target achieved"
+    if achieved is False:
+        return "Target not achieved"
+    return "Target unavailable"
+
+
 def workspace_style() -> None:
     ui.add_css("""
     .t04-root {

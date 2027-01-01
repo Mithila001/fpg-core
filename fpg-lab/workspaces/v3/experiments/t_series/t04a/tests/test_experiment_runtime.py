@@ -104,7 +104,26 @@ def test_valid_candidate_without_score_is_reported_without_inventing_one(tmp_pat
     assert status["best_valid_score"] is None
     assert status["valid_candidate_count"] == 1
     assert status["valid_candidates_without_score"] == 1
-    assert record["best_candidate"] is None
+    assert status["best_accepted_candidate_available"] is True
+    assert record["best_candidate"]["quality_score"] is None
+
+
+def test_accepted_candidate_without_final_score_is_retained(tmp_path):
+    run = session(tmp_path)
+    def result_without_final(context, document):
+        response = result(context, document, score=92)
+        response.data["evaluation"]["final_score"] = None
+        return response
+
+    run.call("evaluate_candidate", result_without_final, CANDIDATE)
+
+    status = run.status()
+    record = json.loads(run._record_path.read_text())
+    assert status["target_achieved"] is True
+    assert status["best_accepted_candidate_available"] is True
+    assert status["best_accepted_score"] == 92
+    assert status["best_final_score"] is None
+    assert record["best_candidate"]["evaluation_sequence"] == 1
 
 
 def test_candidate_snapshot_is_durable_before_evaluator_call_starts(tmp_path):
@@ -130,6 +149,55 @@ def test_equal_scores_keep_the_first_candidate_and_completion_is_recorded(tmp_pa
     assert record["best_candidate"]["evaluation_sequence"] == 1
     assert record["status"] == "completed"
     assert record["completion_note"] == "finished"
+
+
+def test_completion_before_target_is_rejected_without_ending_exploration(tmp_path):
+    run = session(tmp_path, max_evaluations=3)
+    run.call("evaluate_candidate", lambda context, document: result(
+        context, document, score=70, final=70), CANDIDATE)
+    before = json.loads(run._record_path.read_text())
+
+    decision = run.complete("done")
+
+    after = json.loads(run._record_path.read_text())
+    assert decision["completion_accepted"] is False
+    assert decision["completion_reason"] == "target_not_achieved"
+    assert decision["status"] == "active"
+    assert decision["remaining_evaluations"] == 2
+    assert after["status"] == "active"
+    assert after["evaluations"] == before["evaluations"]
+    assert after["best_candidate"] == before["best_candidate"]
+    assert run.call("evaluate_candidate", result, CANDIDATE).status is OperationStatus.OK
+
+
+def test_completion_after_target_preserves_best_candidate(tmp_path):
+    run = session(tmp_path, max_evaluations=3)
+    run.call("evaluate_candidate", result, CANDIDATE)
+
+    decision = run.complete("target met")
+
+    record = json.loads(run._record_path.read_text())
+    assert decision["completion_accepted"] is True
+    assert decision["completion_reason"] == "target_achieved"
+    assert record["status"] == "completed"
+    assert record["target_achieved"] is True
+    assert record["best_candidate"]["evaluation_sequence"] == 1
+
+
+def test_target_on_final_evaluation_is_kept_with_budget_terminal_outcome(tmp_path):
+    run = session(tmp_path, max_evaluations=1)
+    run.call("evaluate_candidate", result, CANDIDATE)
+
+    decision = run.complete("target met")
+
+    record = json.loads(run._record_path.read_text())
+    assert decision["completion_accepted"] is False
+    assert decision["completion_reason"] == "already_terminated"
+    assert decision["status"] == "budget_exhausted"
+    assert decision["target_achieved"] is True
+    assert record["status"] == "budget_exhausted"
+    assert record["target_achieved"] is True
+    assert record["best_candidate"]["evaluation_sequence"] == 1
 
 
 def test_selection_and_target_use_accepted_results_and_distinct_scores(tmp_path):
@@ -190,7 +258,7 @@ def test_budget_exhaustion_cannot_be_overwritten_and_duration_is_frozen(tmp_path
     record = json.loads((tmp_path / "records/runtime-test/experiment.json").read_text())
     assert record["status"] == "budget_exhausted"
     assert record["termination_reason"] == "evaluation_budget_exhausted"
-    assert record["agent_acknowledged_at"]
+    assert "agent_acknowledged_at" not in record
     assert after == before
 
 
@@ -203,7 +271,19 @@ def test_completion_after_time_limit_keeps_time_budget_termination(tmp_path):
     record = json.loads((tmp_path / "records/runtime-test/experiment.json").read_text())
     assert record["status"] == "budget_exhausted"
     assert record["termination_reason"] == "time_budget_exhausted"
-    assert record["agent_acknowledged_at"]
+    assert "agent_acknowledged_at" not in record
+
+
+def test_explicit_termination_requires_reason_and_preserves_unsuccessful_outcome(tmp_path):
+    run = session(tmp_path)
+    with pytest.raises(ValueError, match="non-empty"):
+        run.terminate(" ")
+
+    run.terminate("trusted task is unavailable")
+    record = json.loads(run._record_path.read_text())
+    assert record["status"] == "interrupted"
+    assert record["target_achieved"] is False
+    assert record["termination_detail"] == "trusted task is unavailable"
 
 
 def test_activity_log_is_compacted_without_copying_history_into_record(tmp_path, monkeypatch):
@@ -324,6 +404,20 @@ def test_budget_exhaustion_does_not_skip_pending_cleanup(tmp_path):
     assert record['status'] == 'budget_exhausted'
     assert record['evaluations'][0]['outcome'] == 'failed'
     assert record['evaluations'][0]['completed_at']
+
+
+def test_failed_final_evaluation_exhausts_budget_and_keeps_failure_record(tmp_path):
+    run = session(tmp_path, max_evaluations=1)
+    def fail(context, document):
+        raise RuntimeError("evaluation failed")
+
+    with pytest.raises(RuntimeError, match="evaluation failed"):
+        run.call("evaluate_candidate", fail, CANDIDATE)
+
+    record = json.loads(run._record_path.read_text())
+    assert record["status"] == "budget_exhausted"
+    assert record["termination_reason"] == "evaluation_budget_exhausted"
+    assert record["evaluations"][0]["outcome"] == "failed"
 
 
 def test_invalid_unicode_is_recorded_as_failed_submission(tmp_path):

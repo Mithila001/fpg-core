@@ -295,6 +295,7 @@ class ExperimentSession:
                                                        str(exc), duration)
                     self._event("candidate_evaluation_failed", "failed", capability=capability,
                                 duration_seconds=duration, detail=str(exc))
+                    self._exhaust_if_needed()
                 else:
                     self._event("capability_invoked", "failed", capability=capability,
                                 duration_seconds=duration, detail=str(exc))
@@ -434,31 +435,39 @@ class ExperimentSession:
             if score >= self.config.target_quality_score:
                 self._target_achieved = True
                 self._record["target_achieved"] = True
-        if isinstance(final_score, (int, float)) and not isinstance(final_score, bool) and math.isfinite(final_score):
-            current = self._record["best_candidate"]
-            if current is None or final_score > current.get("final_score", -1):
-                self._record["best_candidate"] = {
-                    "evaluation_sequence": sequence,
-                    "evaluation_id": data.get("evaluation_id"),
-                    "candidate_fingerprint": self._record["evaluations"][-1].get("candidate_fingerprint"),
-                    "quality_score": score,
-                    "final_score": final_score,
-                    "acceptance_status": data["acceptance_status"],
-                    "evaluation": evaluation,
-                }
+        current = self._record["best_candidate"]
+        has_final_score = (isinstance(final_score, (int, float)) and
+                           not isinstance(final_score, bool) and math.isfinite(final_score))
+        current_final_score = current.get("final_score") if current else None
+        if (current is None or
+                (has_final_score and (current_final_score is None or final_score > current_final_score))):
+            self._record["best_candidate"] = {
+                "evaluation_sequence": sequence,
+                "evaluation_id": data.get("evaluation_id"),
+                "candidate_fingerprint": self._record["evaluations"][-1].get("candidate_fingerprint"),
+                "quality_score": score,
+                "final_score": final_score if has_final_score else None,
+                "acceptance_status": data["acceptance_status"],
+                "evaluation": evaluation,
+            }
 
     def _status_data(self) -> dict[str, Any]:
         elapsed = self._elapsed()
         best = self._record["best_candidate"]
+        remaining_time = max(0.0, self.config.max_duration_seconds - elapsed)
+        remaining_evaluations = max(0, self.config.max_evaluations - self._evaluations)
         return {
             "experiment_id": self.config.experiment_id,
             "status": self._state,
             "elapsed_seconds": round(elapsed, 3),
-            "remaining_time_seconds": round(max(0.0, self.config.max_duration_seconds - elapsed), 3),
+            "remaining_time_seconds": round(remaining_time, 3),
             "evaluation_count": self._evaluations,
-            "remaining_evaluations": max(0, self.config.max_evaluations - self._evaluations),
+            "remaining_evaluations": remaining_evaluations,
+            "further_exploration_permitted": self._state == "active" and remaining_time > 0 and remaining_evaluations > 0,
             "best_valid_score": best["quality_score"] if best else None,
             "best_functional_score": best.get("quality_score") if best else None,
+            "best_accepted_score": best.get("quality_score") if best else None,
+            "best_accepted_candidate_available": best is not None,
             "best_final_score": best.get("final_score") if best else None,
             "valid_candidate_count": self._record["valid_candidate_count"],
             "valid_candidates_without_score": self._record["valid_candidates_without_score"],
@@ -475,33 +484,56 @@ class ExperimentSession:
             self._persist()
             return status
 
-    def complete(self, note: str | None = None) -> None:
-        self._terminal("completed", "experiment_completed", note)
+    def complete(self, note: str | None = None) -> dict[str, Any]:
+        """Complete only after the authoritative accepted-candidate target is met."""
+        with self._lock:
+            self._exhaust_if_needed()
+            if self._state != "active":
+                reason = "already_terminated"
+                self._event("completion_rejected", reason, detail=self._state)
+                return {"completion_accepted": False, "completion_reason": reason,
+                        **self._status_data()}
+            if not self._target_achieved:
+                self._event("completion_rejected", "target_not_achieved")
+                return {"completion_accepted": False, "completion_reason": "target_not_achieved",
+                        **self._status_data()}
+
+            self._terminal("completed", "experiment_completed", note)
+            accepted = self._state == "completed"
+            return {"completion_accepted": accepted,
+                    "completion_reason": "target_achieved" if accepted else "already_terminated",
+                    **self._status_data()}
 
     def interrupt(self) -> None:
         self._terminal("interrupted", "experiment_interrupted")
+
+    def terminate(self, reason: str) -> None:
+        """Record an explicit unsuccessful stop when execution is genuinely blocked."""
+        if not isinstance(reason, str) or not reason.strip():
+            raise ValueError("termination reason must be a non-empty string")
+        self._terminal("interrupted", "experiment_interrupted", reason.strip())
 
     def fail(self, error: str) -> None:
         self._terminal("failed", "experiment_failed", error)
 
     def _terminal(self, state: str, event: str, detail: str | None = None) -> None:
         with self._lock:
+            if self._state in {"completed", "interrupted", "failed", "budget_exhausted"}:
+                return
             for item in self._record["evaluations"]:
                 if item["outcome"] == "pending":
                     self._record_malformed_or_rejected(item, None, "failed", detail or "Experiment ended before evaluation completed.")
             self._exhaust_if_needed()
             if self._state in {"completed", "interrupted", "failed", "budget_exhausted"}:
-                self._persist()
-                if state == "completed":
-                    self._record["agent_acknowledged_at"] = _utc_now()
-                    self._event("agent_completion_acknowledged", "ok", detail=detail)
                 return
             self._state = state
             self._record["finished_at"] = _utc_now()
             self._record["termination_reason"] = state
             self._finished_elapsed = max(0.0, time.monotonic() - self._started)
             if detail:
-                self._record["completion_note" if state == "completed" else "failure_detail"] = detail[:1000]
+                field = "completion_note" if state == "completed" else (
+                    "termination_detail" if state == "interrupted" else "failure_detail")
+                self._record[field] = detail[:1000]
             for item in self._record["evaluations"]:
                 if item["outcome"] == "pending":
                     item["outcome"] = state

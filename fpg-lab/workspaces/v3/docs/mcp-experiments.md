@@ -127,6 +127,7 @@ evaluate_candidate(experiment_id: str, candidate_document: str)
 get_evaluation_details(experiment_id: str, evaluation_id: str, rule_ids=None, finding_refs=None, room_ids=None, opening_ids=None, domains=None, classification=None)
 get_experiment_status(experiment_id: str)
 complete_experiment(experiment_id: str, note=None)
+terminate_experiment(experiment_id: str, reason: str)
 ```
 
 The ID is checked on each call. An uninitialized, unknown, or wrong ID returns
@@ -140,8 +141,9 @@ An appropriate user request is simply:
 > Generate a floor plan for FPG experiment exp-0042.
 
 Server instructions tell the AI to start by ID, use the trusted task and
-accepted format, submit independently designed complete candidates, observe
-budgets, and explicitly complete. Optional assistance calls remain optional.
+accepted format, submit independently designed complete candidates, use feedback,
+and request completion only after the objective is achieved. Optional assistance
+calls remain optional.
 
 ## Lifecycle and ownership
 
@@ -159,9 +161,14 @@ termination, the experiment may require a new ID. Persistent session resume
 and stale-owner recovery are not implemented.
 
 Graceful MCP shutdown interrupts an active session and releases its claim;
-already-terminal records retain their state. Budget exhaustion remains
-terminal, while explicit completion acknowledgement remains recorded. Reaching
-the target score does not complete the experiment. A hard termination may
+already-terminal records retain their state. Completion requires an accepted
+candidate meeting the target; an unmet target with remaining budget returns
+`unavailable` with a completion decision and status summary, leaving the run
+active and its claim held. A genuine blocker can be reported using
+`terminate_experiment` with a nonempty reason, producing an interrupted outcome.
+Budget exhaustion remains terminal, even if the final evaluation reaches the
+target. Reaching the target does not itself complete an active experiment.
+Terminal operations do not rewrite the original outcome. A hard termination may
 leave the last durable state active and its ownership marker in place.
 
 The lifecycle is `prepared -> active -> completed | budget_exhausted |
@@ -169,7 +176,9 @@ interrupted | failed`. Candidate deduplication and detailed evidence remain
 available. New evaluation records retain the evaluator's stage results,
 acceptance status, raw functional score and combined final score. The best
 candidate is the architecturally accepted candidate with the highest available
-combined final score; ties retain the first. `best_valid_score` is a legacy
+combined final score; ties retain the first. If no accepted candidate has an
+available final score, the first accepted candidate is retained until one does.
+`best_valid_score` is a legacy
 alias for that candidate's raw functional score, not its final score.
 
 The configured `target_quality_score` measures raw functional quality. A

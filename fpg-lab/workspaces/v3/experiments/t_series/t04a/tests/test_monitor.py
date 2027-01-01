@@ -16,3 +16,10 @@ def test_prepared_monitor_state_is_neutral_and_shows_only_trusted_boundary():
     assert payload["openings"] == []
     assert payload["boundary"]
     assert payload["message"] == "Waiting for external AI to start this experiment."
+
+
+def test_terminal_outcomes_keep_distinct_monitor_statuses():
+    assert status_class("completed") == "t04-good"
+    assert status_class("budget_exhausted") == "t04-warn"
+    assert status_class("interrupted") == "t04-warn"
+    assert status_class("failed") == "t04-bad"

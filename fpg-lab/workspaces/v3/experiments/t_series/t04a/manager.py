@@ -19,7 +19,14 @@ from fpg_lab.ui.components import action_button, shell
 
 from .__main__ import ROOT
 from .monitor import recording_root
-from .workspace_style import readable, score_text, status_class, workspace_style
+from .workspace_style import (
+    experiment_launch_prompt,
+    readable,
+    score_text,
+    status_class,
+    target_achievement_label,
+    workspace_style,
+)
 
 MANAGER_ROUTE = "/experiments/t04a"
 MONITOR_ROUTE = MANAGER_ROUTE + "/ai-experiments"
@@ -50,6 +57,14 @@ def codex_configuration(*, interpreter: str, cwd: Path, recording_root: Path | N
 
 def monitor_url(experiment_id: str) -> str:
     return f"{MONITOR_ROUTE}/{quote(experiment_id, safe='')}"
+
+
+def _history_row(record: dict) -> tuple:
+    best = record.get("best_candidate") or {}
+    summary = record.get("status_summary") if isinstance(record.get("status_summary"), dict) else {}
+    achieved = summary.get("target_achieved", record.get("target_achieved"))
+    return (record["experiment_id"], record.get("created_at"), record.get("status", "unknown"),
+            best.get("quality_score"), record.get("experiment_type", "external_ai"), achieved)
 
 
 def _positive_integer(value, label: str) -> int:
@@ -140,7 +155,7 @@ async def manager_view() -> None:
                         prepare_button.set_enabled(True)
                         name.set_value(suggested_id())
                         refresh()
-                        prompt = f"Generate a floor plan for FPG experiment {prepared_id}."
+                        prompt = experiment_launch_prompt(prepared_id)
                         with ui.dialog() as dialog, ui.card().classes("p-5 gap-3").style("width: 620px; max-width: 90vw"):
                             with ui.row().classes("w-full items-center justify-between"):
                                 ui.label("Experiment prepared").classes("text-lg font-semibold")
@@ -176,10 +191,7 @@ async def manager_view() -> None:
             nonlocal signature, known
             rows = []
             for record in history.list_experiments():
-                best = record.get("best_candidate") or {}
-                status = record.get("status", "unknown")
-                rows.append((record["experiment_id"], record.get("created_at"), status,
-                             best.get("quality_score"), record.get("experiment_type", "external_ai")))
+                rows.append(_history_row(record))
             if rows == signature:
                 return
             new_ids = {r[0] for r in rows} - known if signature is not None else set()
@@ -187,7 +199,7 @@ async def manager_view() -> None:
             with listing:
                 if not rows:
                     ui.label("No experiments yet. Prepare an experiment to begin.").classes("t04-muted p-4")
-                for exp_id, created, status, score, kind in rows:
+                for exp_id, created, status, score, kind, achieved in rows:
                     with ui.element("a").props(f'href="{monitor_url(exp_id)}"').classes(
                         "t04-history-row" + (" t04-history-new" if exp_id in new_ids else "")
                     ):
@@ -195,7 +207,9 @@ async def manager_view() -> None:
                             ui.label(exp_id).classes("font-medium break-all")
                             timestamp = str(created or "").replace("T", " ")[:16]
                             ui.label(f"{'Simulation' if kind in {'simulation', 'synthetic'} else 'External AI'} · {timestamp} UTC" if timestamp else readable(kind)).classes("t04-muted")
-                        ui.label("Active (recorded)" if status == "active" else readable(status)).classes(status_class(status) + " text-xs")
+                        with ui.column().classes("gap-0"):
+                            ui.label("Active (recorded)" if status == "active" else readable(status)).classes(status_class(status) + " text-xs")
+                            ui.label(target_achievement_label(status, achieved)).classes("t04-muted")
                         ui.label(score_text(score)).classes("font-semibold tabular-nums")
                         ui.icon("chevron_right").classes("t04-muted")
             signature = rows

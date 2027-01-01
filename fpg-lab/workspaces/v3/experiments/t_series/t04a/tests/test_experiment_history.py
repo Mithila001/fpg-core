@@ -82,3 +82,21 @@ def test_snapshot_reader_uses_supplied_record_without_reloading(tmp_path):
     assert history.evaluations("missing", record=snapshot) == snapshot["evaluations"]
     assert history.candidate("missing", snapshot["evaluations"][0], record=snapshot) is None
     assert history.requirements("missing", record=snapshot) is None
+
+
+def test_history_preserves_terminal_outcome_and_target_summary(tmp_path):
+    run = tmp_path / "records" / "finished"
+    run.mkdir(parents=True)
+    record = {
+        "schema_version": 1, "experiment_id": "finished", "status": "budget_exhausted",
+        "target_achieved": False, "termination_reason": "evaluation_budget_exhausted",
+        "status_summary": {"target_achieved": False, "best_accepted_candidate_available": True,
+                           "best_accepted_score": 74, "remaining_evaluations": 0},
+    }
+    (run / "experiment.json").write_text(json.dumps(record), encoding="utf-8")
+    loaded = ExperimentHistory(tmp_path / "records").load("finished")
+    assert loaded["status"] == "budget_exhausted"
+    assert loaded["target_achieved"] is False
+    assert loaded["termination_reason"] == "evaluation_budget_exhausted"
+    assert loaded["status_summary"]["best_accepted_candidate_available"] is True
+    assert loaded["status_summary"]["best_accepted_score"] == 74

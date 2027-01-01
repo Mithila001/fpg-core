@@ -15,7 +15,7 @@ from nicegui import ui
 
 from fpg_lab.ui.components import action_button, shell
 
-from .workspace_style import duration_text, readable, score_text, status_class, workspace_style
+from .workspace_style import duration_text, experiment_launch_prompt, readable, score_text, status_class, workspace_style
 
 MANAGER_ROUTE = "/experiments/t04a"
 DOMAINS = ("room_shape", "room_sizing", "footprint", "utilization", "exposure_placement", "openings", "circulation", "relationships")
@@ -273,7 +273,7 @@ async def monitor_view(experiment_id: str) -> None:
                 ui.label(experiment_id).classes("font-semibold max-w-48 truncate").tooltip(experiment_id)
                 status = ui.label("Waiting for record").classes("t04-status")
                 action_button("Copy prompt", role="subtle", on_click=lambda: ui.clipboard.write(
-                    f"Generate a floor plan for FPG experiment {experiment_id}."
+                    experiment_launch_prompt(experiment_id)
                 )).props("dense")
             with ui.row().classes("items-center gap-1 no-wrap"):
                 previous = action_button(icon="chevron_left", role="subtle").props("dense").tooltip("Previous candidate")
@@ -515,15 +515,22 @@ async def monitor_view(experiment_id: str) -> None:
             metrics[name][1].set_text(sub)
         reason = record.get("termination_reason")
         target_name = "Raw functional quality target" if target_metric == "raw_functional_score" else "Recorded target"
-        target_status = ("Target achievement unavailable" if record.get("target_achieved") is None else
-                         (f"{target_name} achieved" if record.get("target_achieved") else
+        target_achieved = summary.get("target_achieved", record.get("target_achieved"))
+        target_status = ("Target achievement unavailable" if target_achieved is None else
+                         (f"{target_name} achieved" if target_achieved else
                           f"{target_name} not achieved"))
-        best_summary = (f" · Best accepted final score: {score_text(score)} / 100"
-                        if best_acceptance == "accepted" else
-                        " · Best candidate acceptance: unavailable" if best else "")
+        accepted_available = summary.get("best_accepted_candidate_available")
+        if not isinstance(accepted_available, bool):
+            accepted_available = True if best_acceptance == "accepted" else False if best_acceptance in {"rejected", "unacceptable"} else None
+        accepted_status = ("Best accepted candidate available" if accepted_available is True else
+                           "No accepted candidate available" if accepted_available is False else
+                           "Accepted candidate availability unknown")
+        best_summary = (f" | Best accepted final score: {score_text(score)} / 100"
+                        if accepted_available is True else
+                        " | No accepted candidate" if accepted_available is False else "")
         overview_note.set_text(("Experiment has not started." if run_status == "prepared" else
-                                target_status + best_summary) +
-                               (f" · {readable(reason)}" if reason and run_status != "prepared" else ""))
+                                readable(run_status) + " | " + target_status + " | " + accepted_status + best_summary) +
+                               (f" | {readable(reason)}" if reason and run_status != "prepared" else ""))
         req = history.requirements(experiment_id, record=record)
         notes = list(record.get("reader_limitations") or [])
         if not req and not notes:

@@ -29,19 +29,10 @@ except ImportError as exc:  # pragma: no cover - depends on optional extra
 _LOG = logging.getLogger(__name__)
 _DEFAULTS = Path(__file__).resolve().parents[2] / "experiments" / "t_series" / "t04a"
 _RECORDING_DEFAULT = recording_root()
-_INSTRUCTIONS = """FPG V3 provides independent residential floor plan evaluation for prepared experiments.
-
-When the user requests a floor plan for an experiment ID, call start_experiment with that ID to initialize execution and retrieve the trusted task definition.
-
-Use the trusted requirements, architectural constraints, quality objectives and accepted candidate format provided by the system.
-
-Independently construct complete floor plan candidates and submit them for evaluation. Use evaluation feedback and optional architectural assistance when useful.
-
-Candidate design, exploration and improvement strategies remain your responsibility.
-
-Include the correct experiment ID in task-bound tool calls. Trusted requirements, policy and execution budgets cannot be modified by the participant.
-
-Observe the remaining execution budgets. When design work is finished, explicitly call complete_experiment."""
+_INSTRUCTIONS = """Produce an architecturally accepted floor plan meeting the experiment's configured quality target.
+Initialize with start_experiment and use its trusted task definition and candidate format. Include the experiment ID in task-bound calls; requirements, policy and budgets cannot be changed by the participant.
+Design and explore independently. Address foundational and critical failures, and use evaluation feedback to refine candidates. Architectural assistance is optional. An unsuccessful candidate is not a reason to stop while meaningful exploration remains possible.
+Call complete_experiment only when the runtime confirms the objective is achieved. Report exhausted budgets accurately; use terminate_experiment with a reason only for a genuine blocker preventing meaningful execution, not ordinary candidate failures."""
 
 
 def _load_trusted_context(requirements_path: Path, policy_path: Path) -> tuple[TaskContext, dict[str, Any]]:
@@ -90,6 +81,7 @@ class _Sessions:
                     current_status = self.session.status()["status"]
                     if current_status == "active":
                         return self._start_response(self.session)
+                    self._release_claim()
                     code = {
                         "completed": "experiment_already_completed",
                         "budget_exhausted": "experiment_budget_exhausted",
@@ -212,26 +204,50 @@ class _Sessions:
             session = self.resolve(experiment_id, name)
             if isinstance(session, dict):
                 return session
-            return session.call(name, operation, *args, **kwargs).to_dict()
+            try:
+                return session.call(name, operation, *args, **kwargs).to_dict()
+            finally:
+                if session.status()["status"] != "active":
+                    self._release_claim()
 
     def status(self, experiment_id: str) -> dict[str, Any]:
         with self.lock:
             session = self.resolve(experiment_id, "get_experiment_status")
             if isinstance(session, dict):
                 return session
+            status = session.status()
+            if status["status"] != "active":
+                self._release_claim()
             return ai.Response("get_experiment_status", session.context.id, ai.OperationStatus.OK,
-                               data=session.status()).to_dict()
+                               data=status).to_dict()
 
     def complete(self, experiment_id: str, note: str | None) -> dict[str, Any]:
         with self.lock:
             session = self.resolve(experiment_id, "complete_experiment")
             if isinstance(session, dict):
                 return session
-            session.complete(note)
-            response = ai.Response("complete_experiment", session.context.id, ai.OperationStatus.OK,
-                                   data=session.status()).to_dict()
-            self._release_claim()
+            decision = session.complete(note)
+            response = ai.Response("complete_experiment", session.context.id,
+                                   ai.OperationStatus.OK if decision["completion_accepted"] else ai.OperationStatus.UNAVAILABLE,
+                                   data=decision).to_dict()
+            if decision["status"] != "active":
+                self._release_claim()
         return response
+
+    def terminate(self, experiment_id: str, reason: str) -> dict[str, Any]:
+        with self.lock:
+            session = self.resolve(experiment_id, "terminate_experiment")
+            if isinstance(session, dict):
+                return session
+            if not isinstance(reason, str) or not reason.strip():
+                return {"capability": "terminate_experiment", "task_context_id": session.context.id,
+                        "status": "invalid_input", "error": {"code": "invalid_reason",
+                        "message": "Provide a reason for the genuine execution blocker.", "fields": ["reason"]}}
+            session.terminate(reason)
+            status = session.status()
+            if status["status"] != "active":
+                self._release_claim()
+            return ai.Response("terminate_experiment", session.context.id, ai.OperationStatus.OK, data=status).to_dict()
 
     def _release_claim(self) -> None:
         if self.claim is not None:
@@ -363,9 +379,13 @@ def create_mcp_server(
     def get_experiment_status(experiment_id: str) -> dict[str, Any]:
         return sessions.status(experiment_id)
 
-    @server.tool(description="Acknowledge that design work is complete; retains the best evaluated candidate. Requires the matching initialized experiment ID.")
+    @server.tool(description="Request successful completion after an accepted candidate reaches the configured target. A rejected request leaves an eligible experiment active.")
     def complete_experiment(experiment_id: str, note: str | None = None) -> dict[str, Any]:
         return sessions.complete(experiment_id, note)
+
+    @server.tool(description="End execution unsuccessfully for a genuine blocker preventing meaningful work; provide an explicit reason. Ordinary candidate failures are not blockers.")
+    def terminate_experiment(experiment_id: str, reason: str) -> dict[str, Any]:
+        return sessions.terminate(experiment_id, reason)
 
     return server, sessions
 

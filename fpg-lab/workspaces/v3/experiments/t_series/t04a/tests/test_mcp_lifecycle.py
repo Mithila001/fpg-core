@@ -57,7 +57,7 @@ def test_stable_server_is_idle_and_exposes_explicit_ids(tmp_path, mcp_server):
         "start_experiment", "get_task_context", "get_architectural_rules", "get_quality_preferences",
         "get_candidate_format", "get_area_budget", "get_room_dimensions", "get_opening_requirements",
         "analyze_partial_candidate", "get_opening_opportunities", "get_connectivity", "evaluate_candidate",
-        "get_evaluation_details", "get_experiment_status", "complete_experiment",
+        "get_evaluation_details", "get_experiment_status", "complete_experiment", "terminate_experiment",
     }
     for name, function in server.tools.items():
         if name != "start_experiment":
@@ -80,8 +80,19 @@ def test_claims_reject_second_process_and_allow_sequential_runs(tmp_path, mcp_se
     assert repeated["execution_status"]["evaluation_count"] == 0
     assert second_server.tools["start_experiment"]("first")["error"]["code"] == "experiment_owned"
     assert first_server.tools["get_experiment_status"]("second")["error"]["code"] == "wrong_experiment_id"
-    first_server.tools["complete_experiment"]("first")
-    assert first_server.tools["start_experiment"]("first")["error"]["code"] == "experiment_already_completed"
+    rejected = first_server.tools["complete_experiment"]("first")
+    assert rejected["status"] == "unavailable" and rejected["data"]["status"] == "active"
+    assert rejected["data"]["completion_reason"] == "target_not_achieved"
+    assert rejected["data"]["further_exploration_permitted"]
+    assert not rejected["data"]["best_accepted_candidate_available"]
+    assert rejected["data"]["target_metric"] == "raw_functional_score"
+    assert first_server.tools["terminate_experiment"]("first", " ")["status"] == "invalid_input"
+    assert (root / "first/.execution.lock").exists()
+    assert second_server.tools["start_experiment"]("first")["error"]["code"] == "experiment_owned"
+    assert first_server.tools["evaluate_candidate"]("first", "{}")
+    assert first_server.tools["terminate_experiment"]("first", "Host cannot continue")['data']['status'] == 'interrupted'
+    assert not (root / "first/.execution.lock").exists()
+    assert first_server.tools["start_experiment"]("first")["error"]["code"] == "experiment_interrupted"
     assert first_server.tools["start_experiment"]("second")["execution_status"]["status"] == "active"
     first.close()
     assert json.loads((root / "second/experiment.json").read_text(encoding="utf-8"))["status"] == "interrupted"
@@ -96,11 +107,51 @@ def test_start_response_identity_and_missing_snapshot_error(tmp_path, mcp_server
     response = server.tools["start_experiment"]("ready")
     assert response["capability"] == "start_experiment"
     assert response["status"] == "ok"
-    server.tools["complete_experiment"]("ready")
+    server.tools["terminate_experiment"]("ready", "Host cannot continue")
     prepare(root, "missing-input")
     (root / "missing-input/trusted_inputs/policy.toml").unlink()
     failure = server.tools["start_experiment"]("missing-input")
     assert failure["error"]["code"] == "missing_trusted_snapshot"
+    sessions.close()
+
+
+def test_completion_after_target_releases_claim_and_persists_best(tmp_path, monkeypatch, mcp_server):
+    from infrastructure.ai_communication.contracts import OperationStatus, Response
+
+    root = tmp_path / "records"
+    prepare(root, "success")
+    server, sessions = mcp_server.create_mcp_server(recording_root=root)
+    server.tools["start_experiment"]("success")
+    monkeypatch.setattr(mcp_server.ai, "evaluate_candidate", lambda context, document: Response(
+        "evaluate_candidate", context.id, OperationStatus.OK, data={
+            "validity": "valid", "acceptance_status": "accepted",
+            "evaluation": {"raw_functional_score": 95, "final_score": 95},
+            "quality": {"score": 95, "score_availability": "available"},
+        }))
+    candidate = (Path(__file__).resolve().parents[1] / "fixtures/valid_no_hallway.candidate.json").read_text(encoding="utf-8")
+    server.tools["evaluate_candidate"]("success", candidate)
+    result = server.tools["complete_experiment"]("success")
+    assert result["status"] == "ok" and result["data"]["target_achieved"]
+    saved = json.loads((root / "success/experiment.json").read_text(encoding="utf-8"))
+    assert saved["status"] == "completed" and saved["best_candidate"]["quality_score"] == 95
+    assert not (root / "success/.execution.lock").exists()
+    sessions.close()
+
+
+def test_budget_exhaustion_releases_claim_and_keeps_terminal_outcome(tmp_path, mcp_server):
+    root = tmp_path / "records"
+    prepare(root, "exhausted")
+    server, sessions = mcp_server.create_mcp_server(recording_root=root)
+    tools = server.tools
+    tools["start_experiment"]("exhausted")
+    for _ in range(3):
+        tools["evaluate_candidate"]("exhausted", "{}")
+    assert not (root / "exhausted/.execution.lock").exists()
+    result = tools["complete_experiment"]("exhausted")
+    assert result["status"] == "unavailable"
+    assert result["data"]["status"] == "budget_exhausted"
+    assert not result["data"]["target_achieved"]
+    assert len(json.loads((root / "exhausted/experiment.json").read_text(encoding="utf-8"))["evaluations"]) == 3
     sessions.close()
 
 
@@ -134,12 +185,12 @@ def test_prepared_runs_execute_sequentially_through_mcp_tools(tmp_path, mcp_serv
     evaluated = tools["evaluate_candidate"]("run-a", candidate)
     assert evaluated["status"] == "ok"
     assert tools["get_experiment_status"]("run-a")["data"]["evaluation_count"] == 1
-    tools["complete_experiment"]("run-a")
+    tools["terminate_experiment"]("run-a", "Host cannot continue")
     history = ExperimentHistory(root)
     saved_a = history.load("run-a")
-    assert saved_a["status"] == "completed" and len(saved_a["evaluations"]) == 1
+    assert saved_a["status"] == "interrupted" and len(saved_a["evaluations"]) == 1
     (root / "run-a/.execution.lock").touch()
-    assert tools["start_experiment"]("run-a")["error"]["code"] == "experiment_already_completed"
+    assert tools["start_experiment"]("run-a")["error"]["code"] == "experiment_interrupted"
     tools["start_experiment"]("run-b")
     assert tools["get_experiment_status"]("run-b")["data"]["status"] == "active"
     assert history.load("run-a") == saved_a

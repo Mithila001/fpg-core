@@ -3,7 +3,7 @@
 import tomllib
 from pathlib import Path
 
-from experiments.t_series.t04a.manager import codex_configuration, monitor_url
+from experiments.t_series.t04a.manager import _history_row, codex_configuration, monitor_url
 from experiments.t_series.t04a.monitor import (
     evidence_projection,
     mandatory_groups,
@@ -12,7 +12,11 @@ from experiments.t_series.t04a.monitor import (
     recorded_evaluation,
 )
 from experiments.t_series.t04a.ui import _evaluation_summary
-from experiments.t_series.t04a.workspace_style import status_class
+from experiments.t_series.t04a.workspace_style import (
+    experiment_launch_prompt,
+    status_class,
+    target_achievement_label,
+)
 from infrastructure.experiment_runtime import DEFAULT_RECORDING_ROOT
 
 
@@ -52,6 +56,28 @@ def test_windows_paths_with_spaces_round_trip_as_toml():
 def test_acceptance_statuses_have_distinct_monitor_colors():
     assert status_class("accepted") == "t04-good"
     assert status_class("unacceptable") == "t04-bad"
+
+
+def test_launch_prompt_states_objective_and_runtime_completion_conditions():
+    prompt = experiment_launch_prompt("phase2-test")
+    assert "phase2-test" in prompt
+    assert "floor plan" in prompt
+    assert "trusted FPG experiment environment" in prompt
+    assert "Explore and refine candidates as needed" in prompt
+    assert "runtime confirms" in prompt and "target is achieved" in prompt
+
+
+def test_target_achievement_label_distinguishes_prepared_and_terminal_records():
+    assert target_achievement_label("prepared", False) == "Target not evaluated"
+    assert target_achievement_label("completed", True) == "Target achieved"
+    assert target_achievement_label("budget_exhausted", False) == "Target not achieved"
+    assert target_achievement_label("interrupted", None) == "Target unavailable"
+
+
+def test_history_refresh_signature_changes_when_only_target_result_changes():
+    record = {"experiment_id": "run-1", "status": "budget_exhausted", "target_achieved": False}
+    achieved_record = {**record, "target_achieved": True}
+    assert _history_row(record) != _history_row(achieved_record)
 
 
 def test_recorded_evidence_is_not_the_compact_ai_projection():

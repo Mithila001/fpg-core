@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- V3 MCP completion now rejects unmet targets while execution remains active.
+  Clients should inspect the completion decision and use `terminate_experiment`
+  with a reason for a genuine execution blocker.
 - Remove the automatic Lab integration workflow. Lab verification and workspace
   tests remain available as local checks; Core CI is unchanged.
 - Add complete effective Core configuration snapshots with typed aggregate
