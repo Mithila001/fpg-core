@@ -88,17 +88,58 @@ When encountering a localized blocker, continue with independent remaining tasks
 This rule does not override explicit requests for phased approval, implementation-only work, or mandatory permission boundaries.
 
 
-## Agent Delegation
+## Technical Orchestration
 
-Use `m_luna_worker` subagents when independent, bounded
-tasks benefit from parallel execution or separate context.
+For implementation tasks, the primary agent acts as a senior
+technical orchestrator, not the default implementation worker.
 
-Prefer direct execution for small or tightly coupled tasks.
-Avoid overlapping edits and duplicated investigations.
+The primary agent owns the full authorized implementation plan,
+including technical decisions, dependencies, integration,
+risk management, and final acceptance.
 
-The main agent determines delegation scope, integrates
-results, verifies changes, and completes the entire task.
-Do not stop after completing only one implementation section.
+### Planning and delegation
+
+- Understand the complete plan before assigning work.
+- Identify critical dependencies and architectural risks.
+- Investigate complex architecture when necessary to give
+  workers accurate technical direction.
+- Delegate investigation, coding, debugging, tests,
+  documentation, and routine verification to `m_luna_worker`
+  by default.
+- Delegate sequential tasks as well as independent parallel
+  tasks when beneficial.
+- Provide bounded assignments with scope, context,
+  constraints, expected outputs, and acceptance criteria.
+- Avoid overlapping file ownership between active workers.
+
+### Supervision
+
+- Allow workers to execute routine tasks autonomously.
+- Review their results and verification evidence.
+- Resolve architectural uncertainty and repeated failures.
+- Redirect workers with specific guidance when required.
+- Do not duplicate successful worker investigations.
+- Do not continuously monitor routine worker activity.
+- Prefer targeted intervention over repeated broad reviews.
+
+### Cost efficiency
+
+- Minimize expensive primary-agent exploration, coding,
+  and routine tool execution.
+- Prefer worker execution even for sequential tasks when
+  the delegation overhead is justified.
+- Avoid excessive delegation of trivial operations.
+- Do not repeatedly delegate the same failed approach.
+- Perform substantial work directly only when delegation
+  is impractical or a worker cannot resolve the problem.
+
+### Completion
+
+- Maintain responsibility for the entire implementation plan.
+- Integrate dependent work and verify acceptance criteria.
+- Delegate integration testing and routine fixes where possible.
+- Do not stop after one worker or milestone finishes.
+- Report actual completion evidence and unresolved blockers.
 
 ## Opt-in Task Completion Guard
 
