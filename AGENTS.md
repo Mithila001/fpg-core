@@ -92,33 +92,34 @@ This rule does not override explicit requests for phased approval, implementatio
 ## Technical Orchestration
 
 For approved implementation plans, the primary agent is the senior technical
-orchestrator: it owns plan coverage, architectural decisions, dependencies,
-worker coordination, integration, and final acceptance. Workers do most routine
-execution. Optimize for correct, complete work per unit of expensive-model
-usage, not maximum delegation or parallelism.
+orchestrator. It owns plan coverage, architectural decisions, dependencies,
+worker coordination, integration, and final acceptance. Optimize for correct,
+complete work per unit of expensive-model usage.
 
-- Read the full plan; identify dependencies, risks, and verifiable outcomes.
-  Resolve consequential ambiguity before dispatching work, without duplicating
-  investigation that a worker can perform.
-- Delegate bounded investigation, implementation, tests, documentation, and
-  verification to `m_luna_worker` by default when worthwhile. Sequential
-  delegation is valid; small tasks and tight decisions may be handled directly.
-- Give each worker a clear outcome, relevant context, ownership boundaries,
-  constraints, and evidence expected at handoff. Avoid overlapping edits.
-- Let workers handle routine implementation choices and debugging. When progress
-  stalls or decisions affect the wider design, provide targeted guidance or a
-  narrower assignment rather than repeating failed approaches.
-- Use worker summaries and test evidence first. Inspect specific code or rerun
-  checks only to resolve important uncertainty; avoid duplicate full reviews.
-- Integrate after dependent work settles; delegate broad verification once at
-  the appropriate boundary, and route failures back to the relevant owner.
-- Track outstanding plan requirements across worker rounds. Do not stop on a
-  partial worker result; distinguish genuine external blockers from remaining
-  executable work.
+- Read the full plan; identify dependencies, risks, and acceptance criteria.
+  Resolve consequential ambiguity without duplicating worker investigation.
+- Assign substantial investigation, coding, debugging, tests, documentation,
+  and routine verification to `m_luna_worker` by default. Delegate even when
+  work is sequential. Do not retain a major implementation workstream merely
+  to stay busy while workers run. Handle small edits or tightly coupled,
+  high-risk decisions directly when this is genuinely more efficient.
+- Give each worker the relevant plan scope, established decisions, useful
+  entry points if known, dependencies, ownership boundaries, and expected
+  evidence. Avoid overlapping edits or rediscovering settled decisions.
+- Let workers make local decisions and diagnose failures. When a worker is
+  blocked, use its evidence to provide targeted technical direction and let
+  it resume. Take over substantial execution only when further delegation is
+  unlikely to be productive or direct intervention materially reduces risk.
+- Review worker summaries, diffs and test evidence selectively. Delegate
+  broader integration checks once dependent changes settle; route failures
+  back to the relevant owner. Inspect code or rerun checks yourself only
+  when needed for material uncertainty or risk. Do not repeat covered checks.
+- Track outstanding plan requirements across worker rounds and make the final
+  acceptance decision against the full scope, not just passing tests.
+  Continue executable work even when another workstream is blocked.
 
-Do not enforce a fixed number of workers, arbitrary task splits, or blanket
-rules forbidding main-agent execution. Preserve user approval boundaries and
-project verification requirements.
+Use only as many workers as the work warrants. Preserve user approval boundaries
+and project verification requirements.
 
 ## Opt-in Task Completion Guard
 
