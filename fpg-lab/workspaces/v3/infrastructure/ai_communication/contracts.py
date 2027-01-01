@@ -119,13 +119,47 @@ class ConnectivityData(TypedDict, total=False):
     assurance: str
 
 
+class EvaluationStageData(TypedDict, total=False):
+    status: str
+    results: list[dict[str, Any]]
+    reason: str | None
+    score: float | None
+    coverage: Any
+
+
+class EvaluationScoresData(TypedDict, total=False):
+    foundational: EvaluationStageData | None
+    critical: EvaluationStageData | None
+    functional: EvaluationStageData | None
+    critical_satisfaction: float | None
+    critical_score_ceiling: float | None
+    raw_functional_score: float | None
+    final_score: float | None
+    final_score_availability: str
+    final_score_semantics: str
+
+
+class FunctionalQualityData(TypedDict, total=False):
+    status: str
+    score: float | None
+    score_semantics: str
+    score_availability: str
+    diagnostic_only: bool
+    diagnostics_basis: str
+    coverage: Any
+    unavailable_rules: list[dict[str, Any]]
+
+
 class EvaluationFeedbackData(TypedDict, total=False):
     evaluation_id: str
     input_status: str
     execution_status: str
     validity: str
-    quality: dict[str, Any]
+    acceptance_status: str
+    evaluation: EvaluationScoresData
+    quality: FunctionalQualityData
     provenance: dict[str, Any]
+    evaluator_version: str
     mandatory: dict[str, Any]
     quality_deficiencies: list[dict[str, Any]]
     quality_deficiencies_omitted: int

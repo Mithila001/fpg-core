@@ -323,6 +323,7 @@ def _evaluation_summary(report: dict) -> tuple[str, ...]:
     return (
         stage_line("Foundational validation", "foundational"),
         stage_line("Critical architectural acceptance", "critical"),
+        f"Architectural acceptance: {evaluation.get('acceptance_status', report.get('acceptance_status', 'unavailable'))}",
         stage_line("Functional quality", "functional"),
         f"Restricted critical score: {score(restricted)}" + (f" (ceiling {ceiling:g})" if restricted is not None else ""),
         f"Raw functional score: {score(evaluation.get('raw_functional_score'))}",

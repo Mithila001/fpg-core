@@ -180,9 +180,9 @@ class ExperimentHistory:
 
 
 def quality_progression(evaluations: list[dict[str, Any]]) -> dict[str, list[Any]]:
-    """Prepare official score observations and best-so-far without filling gaps."""
-    sequences, scores, best = [], [], []
-    current = None
+    """Return functional observations and accepted best-by-final progression without inventing history."""
+    sequences, scores, best, finals, best_finals = [], [], [], [], []
+    current = current_final = None
     for item in evaluations:
         sequences.append(item.get("evaluation_sequence"))
         raw_score = item.get("quality_score")
@@ -190,10 +190,19 @@ def quality_progression(evaluations: list[dict[str, Any]]) -> dict[str, list[Any
                  and isinstance(raw_score, (int, float)) and not isinstance(raw_score, bool)
                  and 0 <= raw_score <= 100 and math.isfinite(raw_score) else None)
         scores.append(score)
-        if score is not None:
-            current = score if current is None else max(current, score)
+        evaluation = item.get("evaluation")
+        final = evaluation.get("final_score") if isinstance(evaluation, dict) else None
+        if (not isinstance(final, (int, float)) or isinstance(final, bool)
+                or not math.isfinite(final) or not 0 <= final <= 100):
+            final = None
+        finals.append(final)
+        if item.get("acceptance_status") == "accepted" and final is not None:
+            if current_final is None or final > current_final:
+                current, current_final = score, final
         best.append(current)
-    return {"sequence": sequences, "score": scores, "best": best}
+        best_finals.append(current_final)
+    return {"sequence": sequences, "score": scores, "best": best,
+            "final_score": finals, "best_final": best_finals}
 
 
 def _number(value: Any):

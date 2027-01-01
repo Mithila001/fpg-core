@@ -7,7 +7,7 @@ from dataclasses import dataclass, fields, is_dataclass
 from enum import StrEnum
 from threading import RLock
 from types import MappingProxyType
-from typing import Any
+from typing import Any, cast
 from uuid import uuid4
 
 from ..evaluation.aggregation import RULE_DOMAIN
@@ -99,7 +99,7 @@ def _finding_summary(rule_id: str, index: int, finding: Finding) -> dict[str, An
     }
 
 
-def _project(result: EvaluationResult, evaluation_id: str) -> dict[str, Any]:
+def _project(result: EvaluationResult, evaluation_id: str) -> EvaluationFeedbackData:
     failed = []
     blocked = []
     for rule in result.rules:
@@ -136,7 +136,7 @@ def _project(result: EvaluationResult, evaluation_id: str) -> dict[str, Any]:
         -(100 - item["raw_score"]), item["domain"] or "", item["rule_id"],
     ))
     significant_deficiencies = deficiencies[:8]
-    return {
+    return cast(EvaluationFeedbackData, {
         "evaluation_id": evaluation_id,
         "input_status": "accepted",
         "execution_status": result.execution_status,
@@ -151,10 +151,12 @@ def _project(result: EvaluationResult, evaluation_id: str) -> dict[str, Any]:
             "raw_functional_score": result.raw_functional_score,
             "final_score": result.final_score,
             "final_score_availability": "available" if result.final_score is not None else "unavailable",
+            "final_score_semantics": "combined_final_score",
         },
         "quality": {
             "status": result.quality_status,
             "score": result.quality_score,
+            "score_semantics": "raw_functional_quality",
             "score_availability": "available" if result.quality_score is not None else "unavailable",
             "diagnostic_only": result.quality_score is None,
             "diagnostics_basis": "official_evaluation" if result.quality_score is not None else "diagnostic_only",
@@ -176,7 +178,7 @@ def _project(result: EvaluationResult, evaluation_id: str) -> dict[str, Any]:
             "A measured low quality rule identifies an improvement area; it does not establish a cause or prescribe a design change.",
             "For invalid or undetermined candidates, the official quality score may be unavailable.",
         ],
-    }
+    })
 
 
 def evaluate_candidate(context: TaskContext, candidate_document: str) -> Response[EvaluationFeedbackData]:

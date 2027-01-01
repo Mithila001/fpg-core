@@ -154,7 +154,7 @@ def get_task_context(context: TaskContext) -> Response[TaskContextData]:
         "disabled_quality_preferences": _disabled_quality_ids(context),
         "capability_catalogue": "get_capabilities()",
         "candidate_format": "get_candidate_format",
-        "distinction": "Foundational rules gate evaluation; critical rules gate architectural acceptance; functional rules contribute to the configurable quality score. Diagnostic and retired rules may produce measurements without contributing score.",
+        "distinction": "Foundational rules gate later evaluation; applicable critical rules gate architectural acceptance; functional rules produce raw functional quality. quality.score and evaluation.raw_functional_score are that raw quality score; evaluation.final_score is the combined score from critical satisfaction and functional quality. Use acceptance_status to determine architectural acceptability because a functional score cannot override failed mandatory requirements. Stage statuses show skipped, blocked, unavailable, and measured results without treating them as zero. Diagnostic and retired rules may produce measurements without contributing score.",
     }
     return Response("get_task_context", context.id, OperationStatus.OK, data)
 

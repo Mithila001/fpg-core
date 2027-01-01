@@ -287,13 +287,22 @@ graph. Existing route limitations remain in force.
 
 `evaluate_candidate` accepts a candidate JSON string and invokes the canonical
 parser and evaluator under the supplied `TaskContext`. It returns the exact
-canonical validity, quality score/status/coverage, provenance, every
-consequential mandatory failure and blocked/undetermined rule, plus a
-deterministically ordered set of quality deficiencies. The quality projection
+foundational, critical, and functional stage results, canonical validity and
+`acceptance_status`, provenance, every consequential mandatory failure and
+blocked/undetermined rule, plus a deterministically ordered set of quality
+deficiencies. `quality.score` and `evaluation.raw_functional_score` are the raw
+functional quality score. `evaluation.final_score` is the combined score that
+accounts for critical satisfaction and raw functional quality; its explicit
+`final_score_semantics` value is `combined_final_score`. The `score_semantics`
+field on quality is `raw_functional_quality`. These fields are distinct from
+architectural acceptance, which is determined by `acceptance_status` and the
+stage results. The quality projection
 includes measured low-scoring rules even when they have no `Finding`; it does
 not invent causes or recommend a specific geometry edit. Invalid candidates
 have no official quality score when the evaluator reports that it is
 unavailable. Diagnostic rule values remain separate from an official score.
+Skipped or blocked stages and unavailable scores remain explicit; unavailable
+scores are `null` and their availability fields say `unavailable`, never zero.
 When the official score is unavailable, exposed quality deficiencies carry
 `diagnostic_only: true` and the quality projection repeats that status.
 Quality rules that are blocked, undetermined, or errored appear under

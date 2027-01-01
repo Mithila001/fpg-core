@@ -9,8 +9,10 @@ from experiments.t_series.t04a.monitor import (
     mandatory_groups,
     official_score,
     quality_domains,
+    recorded_evaluation,
 )
 from experiments.t_series.t04a.ui import _evaluation_summary
+from experiments.t_series.t04a.workspace_style import status_class
 from infrastructure.experiment_runtime import DEFAULT_RECORDING_ROOT
 
 
@@ -47,6 +49,11 @@ def test_windows_paths_with_spaces_round_trip_as_toml():
     assert entry["args"][-1] == str(root)
 
 
+def test_acceptance_statuses_have_distinct_monitor_colors():
+    assert status_class("accepted") == "t04-good"
+    assert status_class("unacceptable") == "t04-bad"
+
+
 def test_recorded_evidence_is_not_the_compact_ai_projection():
     mandatory = [{"rule_id": "DM-01", "status": "pass"}, {"rule_id": "CI-01", "status": "undetermined"}]
     rules = [{"rule_id": "SH-01", "status": "measured", "raw_score": 90}]
@@ -55,11 +62,13 @@ def test_recorded_evidence_is_not_the_compact_ai_projection():
         "domain_weights": {"room_shape": 1}, "quality_status": "incomplete",
         "foundational": {"status": "pass"}, "critical": {"status": "pass"},
         "functional": {"status": "blocked"}, "final_score": None,
+        "raw_functional_score": None, "acceptance_status": "undetermined",
         "provenance": {"evaluator_version": "3.0"},
         "measurements": {"quality_contributions": {"SH-01": {"effective_weight": 1}}},
     }}
     projected = evidence_projection(evidence)
     assert projected["evaluation"]["functional"]["status"] == "blocked"
+    assert projected["evaluation"]["acceptance_status"] == "undetermined"
     assert projected["evaluator_version"] == "3.0"
     assert projected["quality"]["rules"] == rules
     assert projected["quality"]["weights"]["SH-01"]["effective_weight"] == 1
@@ -69,6 +78,7 @@ def test_recorded_evidence_is_not_the_compact_ai_projection():
     assert all_rules == mandatory
     assert quality_domains({}, evidence) == {"room_shape": 90}
     assert official_score({"validity": "undetermined", "quality_score": 90, "quality_score_available": True}) is None
+    assert recorded_evaluation({"evaluation": {"final_score": 82}}, {}) == {"final_score": 82}
 
 
 def test_compact_feedback_remains_readable_without_evidence():
@@ -95,6 +105,7 @@ def test_manual_evaluation_summary_distinguishes_stages_and_score_roles():
     assert summary == (
         "Foundational validation: pass",
         "Critical architectural acceptance: fail - one critical requirement failed",
+        "Architectural acceptance: unavailable",
         "Functional quality: skipped - critical evaluation did not establish acceptance",
         "Restricted critical score: 40.00 / 100 (ceiling 50)",
         "Raw functional score: Unavailable",
@@ -102,9 +113,11 @@ def test_manual_evaluation_summary_distinguishes_stages_and_score_roles():
     )
 
     report["evaluation"]["foundational"] = {"status": "blocked", "reason": "geometry incomplete"}
+    report["evaluation"]["acceptance_status"] = "undetermined"
     report["evaluation"]["critical"] = {"status": "skipped", "reason": "foundation incomplete"}
     report["evaluation"]["functional"] = {"status": "blocked", "reason": "coverage incomplete"}
     incomplete = _evaluation_summary(report)
     assert incomplete[0] == "Foundational validation: incomplete (blocked) - geometry incomplete"
     assert incomplete[1] == "Critical architectural acceptance: skipped - foundation incomplete"
-    assert incomplete[2] == "Functional quality: incomplete (blocked) - coverage incomplete"
+    assert incomplete[2] == "Architectural acceptance: undetermined"
+    assert incomplete[3] == "Functional quality: incomplete (blocked) - coverage incomplete"

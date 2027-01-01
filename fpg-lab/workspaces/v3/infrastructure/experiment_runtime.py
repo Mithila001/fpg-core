@@ -129,6 +129,7 @@ class ExperimentSession:
             "execution_configuration": {
                 "target_validity": "valid",
                 "target_quality_score": config.target_quality_score,
+                "target_metric": "raw_functional_score",
                 "max_duration_seconds": config.max_duration_seconds,
                 "max_evaluations": config.max_evaluations,
                 "requirements_path": str(config.requirements_path),
@@ -347,7 +348,8 @@ class ExperimentSession:
                     evaluation_record["detailed_evidence_unavailable"] = True
                 previous_best = self._record["best_candidate"]
                 previous_target = self._target_achieved
-                self._update_best(response, len(self._record["evaluations"]))
+                if evaluation_record["outcome"] == "completed" and response.status is OperationStatus.OK:
+                    self._update_best(response, len(self._record["evaluations"]))
                 if self._record["best_candidate"] != previous_best:
                     self._event("new_best_valid_candidate", "ok")
                 if self._target_achieved and not previous_target:
@@ -403,6 +405,8 @@ class ExperimentSession:
             data = response.data or {}
             item["evaluation_id"] = data.get("evaluation_id") if isinstance(data, dict) else None
             item["validity"] = data.get("validity") if isinstance(data, dict) else None
+            item["acceptance_status"] = data.get("acceptance_status") if isinstance(data, dict) else None
+            item["evaluation"] = data.get("evaluation") if isinstance(data, dict) else None
             quality = data.get("quality", {}) if isinstance(data, dict) else {}
             item["quality_score"] = quality.get("score")
             item["quality_score_available"] = quality.get("score_availability") == "available"
@@ -416,25 +420,32 @@ class ExperimentSession:
         if not isinstance(data, dict):
             return
         validity = data.get("validity")
-        quality = data.get("quality", {})
-        score = quality.get("score") if isinstance(quality, dict) else None
+        evaluation = data.get("evaluation") or {}
+        score = evaluation.get("raw_functional_score") if isinstance(evaluation, dict) else None
+        final_score = evaluation.get("final_score") if isinstance(evaluation, dict) else None
         if validity != "valid":
             return
         self._record["valid_candidate_count"] += 1
-        if isinstance(score, (int, float)) and not isinstance(score, bool):
+        if not (isinstance(score, (int, float)) and not isinstance(score, bool) and math.isfinite(score)):
+            self._record["valid_candidates_without_score"] += 1
+        if data.get("acceptance_status") != "accepted":
+            return
+        if isinstance(score, (int, float)) and not isinstance(score, bool) and math.isfinite(score):
+            if score >= self.config.target_quality_score:
+                self._target_achieved = True
+                self._record["target_achieved"] = True
+        if isinstance(final_score, (int, float)) and not isinstance(final_score, bool) and math.isfinite(final_score):
             current = self._record["best_candidate"]
-            if current is None or score > current["quality_score"]:
+            if current is None or final_score > current.get("final_score", -1):
                 self._record["best_candidate"] = {
                     "evaluation_sequence": sequence,
                     "evaluation_id": data.get("evaluation_id"),
                     "candidate_fingerprint": self._record["evaluations"][-1].get("candidate_fingerprint"),
                     "quality_score": score,
+                    "final_score": final_score,
+                    "acceptance_status": data["acceptance_status"],
+                    "evaluation": evaluation,
                 }
-            if score >= self.config.target_quality_score:
-                self._target_achieved = True
-                self._record["target_achieved"] = True
-        else:
-            self._record["valid_candidates_without_score"] += 1
 
     def _status_data(self) -> dict[str, Any]:
         elapsed = self._elapsed()
@@ -447,9 +458,12 @@ class ExperimentSession:
             "evaluation_count": self._evaluations,
             "remaining_evaluations": max(0, self.config.max_evaluations - self._evaluations),
             "best_valid_score": best["quality_score"] if best else None,
+            "best_functional_score": best.get("quality_score") if best else None,
+            "best_final_score": best.get("final_score") if best else None,
             "valid_candidate_count": self._record["valid_candidate_count"],
             "valid_candidates_without_score": self._record["valid_candidates_without_score"],
             "target_quality_score": self.config.target_quality_score,
+            "target_metric": "raw_functional_score",
             "target_achieved": self._target_achieved,
             "budget_reason": self._exhaustion_reason,
         }

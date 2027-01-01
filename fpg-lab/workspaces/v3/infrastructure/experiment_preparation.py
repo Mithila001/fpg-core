@@ -97,6 +97,7 @@ def prepare_experiment(config: ExperimentConfig) -> dict[str, Any]:
             },
             "execution_configuration": {
                 "target_validity": "valid", "target_quality_score": config.target_quality_score,
+                "target_metric": "raw_functional_score",
                 "max_duration_seconds": config.max_duration_seconds, "max_evaluations": config.max_evaluations,
                 "requirements_path": str(config.requirements_path), "policy_path": str(config.policy_path),
             },
@@ -109,7 +110,8 @@ def prepare_experiment(config: ExperimentConfig) -> dict[str, Any]:
                 "remaining_time_seconds": config.max_duration_seconds, "evaluation_count": 0,
                 "remaining_evaluations": config.max_evaluations, "best_valid_score": None,
                 "valid_candidate_count": 0, "valid_candidates_without_score": 0,
-                "target_quality_score": config.target_quality_score, "target_achieved": False,
+                "target_quality_score": config.target_quality_score, "target_metric": "raw_functional_score",
+                "best_functional_score": None, "best_final_score": None, "target_achieved": False,
                 "budget_reason": None,
             },
         }

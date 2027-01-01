@@ -50,6 +50,12 @@ def response_data(item: dict) -> dict:
     return mapping(mapping(item.get("response")).get("data"))
 
 
+def recorded_evaluation(item: dict, evidence: dict) -> dict:
+    projected = mapping(evidence_projection(evidence).get("evaluation"))
+    return (projected or mapping(item.get("evaluation")) or
+            mapping(response_data(item).get("evaluation")))
+
+
 def evidence_projection(evidence: dict) -> dict:
     """Adapt the recorded EvaluationResult, retaining older projected records."""
     result = mapping(evidence.get("result"))
@@ -60,6 +66,7 @@ def evidence_projection(evidence: dict) -> dict:
             "foundational": result.get("foundational"),
             "critical": result.get("critical"),
             "functional": result.get("functional"),
+            "acceptance_status": result.get("acceptance_status"),
             "critical_satisfaction": result.get("critical_satisfaction"),
             "critical_score_ceiling": result.get("critical_score_ceiling"),
             "raw_functional_score": result.get("raw_functional_score"),
@@ -185,15 +192,22 @@ def _evaluation_dialog(experiment_id: str, item: dict, evidence: dict):
         ui.label(f"Validity: {readable(item.get('validity') or item.get('outcome'))}").classes(status_class(item.get("validity", "")))
         ui.label(f"Official quality: {score_text(selected_score)} / 100").classes("t04-value")
         ui.label(f"Execution: {readable(payload.get('execution_status', item.get('outcome')))}").classes("t04-muted")
-        evaluation = mapping(evidence_projection(evidence).get("evaluation"))
+        evaluation = recorded_evaluation(item, evidence)
         if evaluation:
             for stage in ("foundational", "critical", "functional"):
                 stage_result = mapping(evaluation.get(stage))
                 if stage_result:
                     ui.label(f"{readable(stage)} stage: {readable(stage_result.get('status'))}" +
                              (f" — {stage_result['reason']}" if stage_result.get("reason") else "")).classes("t04-muted")
-            ui.label(f"Combined score: {score_text(evaluation.get('final_score'))} / 100").classes("t04-value")
+            acceptance = evaluation.get("acceptance_status") or item.get("acceptance_status") or "unavailable"
+            ui.label(f"Architectural acceptance: {readable(acceptance)}").classes(status_class(acceptance))
+            ui.label(f"Raw functional score: {score_text(evaluation.get('raw_functional_score'))} / 100").classes("t04-value")
+            ui.label(f"Combined final score: {score_text(evaluation.get('final_score'))} / 100").classes("t04-value")
             ui.label(f"Evaluator version: {evidence_projection(evidence).get('evaluator_version') or 'unavailable'}").classes("t04-muted")
+        elif item:
+            ui.label(f"Architectural acceptance: {readable(item.get('acceptance_status') or 'unavailable')}").classes("t04-muted")
+            ui.label(f"Raw functional score: {score_text(item.get('quality_score'))} / 100").classes("t04-value")
+            ui.label(f"Combined final score: {score_text(item.get('final_score'))} / 100").classes("t04-value")
         if not evidence:
             ui.label("Detailed recorded evidence is unavailable. Showing recorded AI feedback only.").classes("t04-warn")
         if item.get("error") or item.get("parse_error"):
@@ -289,7 +303,7 @@ async def monitor_view(experiment_id: str) -> None:
                     with ui.tab_panel(overview_tab):
                         with ui.element("div").classes("t04-metrics"):
                             metrics = {}
-                            for name in ("Best quality", "Elapsed time", "Evaluations", "Valid candidates"):
+                            for name in ("Best candidate final score", "Elapsed time", "Evaluations", "Valid candidates"):
                                 with ui.column().classes("gap-1"):
                                     ui.label(name).classes("t04-muted")
                                     value = ui.label("—").classes("t04-value")
@@ -297,7 +311,7 @@ async def monitor_view(experiment_id: str) -> None:
                                     metrics[name] = value, sub
                         ui.separator().classes("my-2")
                         overview_note = ui.label().classes("text-sm")
-                        ui.label("Quality progression").classes("font-semibold mt-2")
+                        ui.label("Functional quality progression").classes("font-semibold mt-2")
                         chart = ui.echart({
                             "backgroundColor": "transparent", "textStyle": {"color": "#bfc7d2"},
                             "color": ["#75beff", "#83d6a4", "#e5c07b"],
@@ -387,6 +401,8 @@ async def monitor_view(experiment_id: str) -> None:
         payload = response_data(item)
         valid = item.get("validity") or item.get("outcome") or "unavailable"
         score = official_score(item)
+        evaluation = recorded_evaluation(item, evidence)
+        acceptance = evaluation.get("acceptance_status") or item.get("acceptance_status")
         violations, blocked, _ = mandatory_groups(payload, evidence)
         quality = mapping(evidence_projection(evidence).get("quality")) or mapping(payload.get("quality"))
         coverage = mapping(quality.get("coverage")).get("weighted")
@@ -403,6 +419,9 @@ async def monitor_view(experiment_id: str) -> None:
                 ui.label(score_text(score)).classes("t04-score")
                 ui.label("/ 100").classes("t04-muted")
             ui.label("Official quality score" if score is not None else "Official score unavailable").classes("t04-muted")
+            ui.label(f"Architectural acceptance: {readable(acceptance or 'unavailable')}").classes(
+                status_class(acceptance or "unavailable") if acceptance else "t04-muted")
+            ui.label(f"Combined final score: {score_text(evaluation.get('final_score'))} / 100").classes("t04-muted")
             ui.label(f"Execution: {readable(payload.get('execution_status', item.get('outcome')))}").classes("t04-muted")
             if isinstance(coverage, (int, float)) and not isinstance(coverage, bool):
                 ui.label(f"Quality coverage: {coverage:.0%} · {readable(quality.get('status'))}").classes("t04-muted")
@@ -463,7 +482,8 @@ async def monitor_view(experiment_id: str) -> None:
         summary = mapping(record.get("status_summary"))
         best = mapping(record.get("best_candidate"))
         best_sequence = best.get("evaluation_sequence")
-        score = best.get("quality_score")
+        score = best.get("final_score")
+        raw_score = best.get("quality_score")
         target = summary.get("target_quality_score", config.get("target_quality_score"))
         target = target if finite_score(target) else None
         run_status = record.get("status", "unknown")
@@ -473,7 +493,7 @@ async def monitor_view(experiment_id: str) -> None:
         previous.set_enabled(index > 0)
         following.set_enabled(0 <= index < len(items)-1)
         latest.set_enabled(bool(items) and index != len(items)-1)
-        best_button.set_enabled(best_sequence in sequences and finite_score(score))
+        best_button.set_enabled(best_sequence in sequences)
         details_button.set_enabled(bool(item))
         elapsed = record.get("elapsed_seconds")
         estimated = run_status == "active" and isinstance(current["record_anchor"], (int, float))
@@ -481,8 +501,12 @@ async def monitor_view(experiment_id: str) -> None:
             elapsed = current["record_anchor"] + max(0, time.monotonic()-current["anchor_time"])
         valid = summary.get("valid_candidate_count", record.get("valid_candidate_count", 0))
         no_score = summary.get("valid_candidates_without_score", record.get("valid_candidates_without_score", 0))
+        best_acceptance = best.get("acceptance_status")
+        target_metric = summary.get("target_metric", record.get("target_metric"))
+        target_display = target if target_metric == "raw_functional_score" else None
         for name, value, sub in (
-            ("Best quality", score_text(score), f"Target: {score_text(target)}"),
+            ("Best candidate final score", score_text(score),
+             f"Acceptance: {readable(best_acceptance or 'unavailable')} · Raw functional: {score_text(raw_score)} / 100 · Target metric: {target_metric or 'unavailable'} ({score_text(target_display)} / 100)"),
             ("Elapsed time", ("~" if estimated else "") + duration_text(elapsed), f"Budget: {duration_text(config.get('max_duration_seconds'))}"),
             ("Evaluations", f"{len(items)} / {config.get('max_evaluations', '—')}", "Submissions used"),
             ("Valid candidates", str(valid), f"{no_score} without official score"),
@@ -490,8 +514,15 @@ async def monitor_view(experiment_id: str) -> None:
             metrics[name][0].set_text(value)
             metrics[name][1].set_text(sub)
         reason = record.get("termination_reason")
+        target_name = "Raw functional quality target" if target_metric == "raw_functional_score" else "Recorded target"
+        target_status = ("Target achievement unavailable" if record.get("target_achieved") is None else
+                         (f"{target_name} achieved" if record.get("target_achieved") else
+                          f"{target_name} not achieved"))
+        best_summary = (f" · Best accepted final score: {score_text(score)} / 100"
+                        if best_acceptance == "accepted" else
+                        " · Best candidate acceptance: unavailable" if best else "")
         overview_note.set_text(("Experiment has not started." if run_status == "prepared" else
-                                ("Target achieved" if record.get("target_achieved") else "Target not achieved")) +
+                                target_status + best_summary) +
                                (f" · {readable(reason)}" if reason and run_status != "prepared" else ""))
         req = history.requirements(experiment_id, record=record)
         notes = list(record.get("reader_limitations") or [])
@@ -514,14 +545,17 @@ async def monitor_view(experiment_id: str) -> None:
         if feedback_key != current["feedback_signature"]:
             update_feedback(item, evidence)
             current["feedback_signature"] = feedback_key
-        list_key = (sequence, best_sequence, [(i["evaluation_sequence"], i.get("validity"), i.get("outcome"), official_score(i), i.get("duration_seconds")) for i in items])
+        list_key = (sequence, best_sequence, [(i["evaluation_sequence"], i.get("validity"), i.get("outcome"),
+                                              recorded_evaluation(i, {}).get("acceptance_status") or i.get("acceptance_status"),
+                                              official_score(i), recorded_evaluation(i, {}).get("final_score"),
+                                              i.get("duration_seconds")) for i in items])
         if list_key != current["candidate_signature"]:
             candidate_count.set_text(f"{len(items)} submissions · {valid} valid")
             listing.clear()
             with listing:
                 if not items:
                     ui.label("No submissions yet.").classes("t04-muted")
-                for seq, validity, outcome, quality_score, duration in reversed(list_key[2]):
+                for seq, validity, outcome, acceptance, quality_score, final_score, duration in reversed(list_key[2]):
                     active = seq == sequence
                     with action_button(role="subtle", on_click=lambda seq=seq: select(seq)).props(
                         f'no-caps unelevated aria-label="Inspect candidate {seq}"'
@@ -530,19 +564,22 @@ async def monitor_view(experiment_id: str) -> None:
                     ):
                         with ui.column().classes("gap-0 items-start"):
                             ui.label(f"#{seq}" + (" · Best" if seq == best_sequence else "")).classes("font-semibold text-sm")
-                            ui.label(readable(validity or outcome)).classes(status_class(validity or outcome) + " text-xs")
+                            ui.label(readable(acceptance or validity or outcome)).classes(status_class(acceptance or validity or outcome) + " text-xs")
                         with ui.column().classes("gap-0 items-end"):
                             ui.label(score_text(quality_score)).classes("font-semibold text-base")
+                            ui.label(f"Functional · final {score_text(final_score)}").classes("t04-muted text-xs")
                             ui.label(f"{duration:.2f}s" if isinstance(duration, (int,float)) else "—").classes("t04-muted")
             current["candidate_signature"] = list_key
         data = quality_progression(items)
-        chart_key = (data, target)
+        chart_key = (data, target_display, target_metric)
         if chart_key != current["chart_signature"]:
             chart.options["xAxis"]["data"] = [str(v) for v in data["sequence"]]
             chart.options["series"] = [
-                {"name": "Official score", "type": "line", "connectNulls": False, "data": data["score"]},
-                {"name": "Best so far", "type": "line", "connectNulls": True, "data": data["best"]},
-                {"name": "Target", "type": "line", "symbol": "none", "lineStyle": {"type": "dashed"}, "data": [target]*len(items)},
+                {"name": "Raw functional quality", "type": "line", "connectNulls": False, "data": data["score"]},
+                {"name": "Best accepted · functional", "type": "line", "connectNulls": True, "data": data.get("best", [])},
+                {"name": "Combined final score", "type": "line", "connectNulls": False, "data": data.get("final_score", [])},
+                {"name": "Best accepted · final", "type": "line", "connectNulls": True, "data": data.get("best_final", [])},
+                {"name": "Raw functional target", "type": "line", "symbol": "none", "lineStyle": {"type": "dashed"}, "data": [target_display]*len(items)},
             ]
             chart.update()
             current["chart_signature"] = chart_key

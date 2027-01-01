@@ -24,12 +24,16 @@ def test_evaluation_snapshot_and_focused_evidence_are_bound_to_context(monkeypat
     data = response.data
     assert data["input_status"] == "accepted"
     assert data["validity"] == "valid"
+    assert data["acceptance_status"] == "accepted"
     assert data["evaluation"]["foundational"]["status"] == "pass"
     assert data["evaluation"]["critical"]["status"] == "pass"
     assert data["evaluation"]["functional"]["status"] in {"measured", "not_scored"}
     assert data["evaluation"]["final_score_availability"] == (
         "available" if data["evaluation"]["final_score"] is not None else "unavailable"
     )
+    assert data["evaluation"]["raw_functional_score"] == data["quality"]["score"]
+    assert data["quality"]["score_semantics"] == "raw_functional_quality"
+    assert data["evaluation"]["final_score_semantics"] == "combined_final_score"
     assert data["evaluator_version"] == data["provenance"]["evaluator_version"]
     assert data["quality"]["score"] is not None
     assert data["evaluation_id"].startswith("ev_")
@@ -37,6 +41,10 @@ def test_evaluation_snapshot_and_focused_evidence_are_bound_to_context(monkeypat
     assert all("measurements" not in item and "findings" not in item for item in data["quality_deficiencies"])
     serialized = response.to_dict()
     assert serialized["data"]["provenance"]["candidate_fingerprint"]
+    from infrastructure.ai_communication.catalogue import get_capability
+    advertised = set(get_capability("evaluate_candidate").output_fields)
+    assert set(serialized["data"]) <= advertised
+    assert {"acceptance_status", "evaluation"} <= advertised
     assert evaluate_candidate(context, document).data["evaluation_id"] == data["evaluation_id"]
 
     def no_re_evaluation(*args, **kwargs):
@@ -80,9 +88,40 @@ def test_invalid_candidate_preserves_canonical_failures_and_score_availability()
     response = evaluate_candidate(context, document)
     assert response.status.value == "ok"
     assert response.data["validity"] == "invalid"
+    assert response.data["acceptance_status"] == "rejected"
+    assert response.data["evaluation"]["foundational"]["status"] == "pass"
+    assert response.data["evaluation"]["critical"]["status"] == "fail"
+    assert response.data["evaluation"]["functional"]["status"] == "skipped"
+    assert response.data["evaluation"]["raw_functional_score"] is None
     assert response.data["quality"]["score_availability"] == "unavailable"
     assert response.data["quality"]["diagnostic_only"] is True
     assert any(item["rule_id"] == "GE-02" for item in response.data["mandatory"]["violations"])
+
+
+def test_foundational_failure_skips_later_stages_and_keeps_scores_unavailable():
+    import json
+
+    context = _context()
+    document = json.loads(
+        (ROOT / "fixtures/valid_no_hallway.candidate.json").read_text(encoding="utf-8")
+    )
+    # Extend the living room into the kitchen so foundational overlap validation fails.
+    document["rooms"][0]["polygon"][1][0] = 45
+    document["rooms"][0]["polygon"][2][0] = 45
+    response = evaluate_candidate(context, json.dumps(document))
+
+    assert response.status.value == "ok"
+    data = response.data
+    assert data["validity"] == "invalid"
+    assert data["acceptance_status"] == "rejected"
+    assert data["evaluation"]["foundational"]["status"] == "fail"
+    assert data["evaluation"]["critical"]["status"] == "skipped"
+    assert data["evaluation"]["functional"]["status"] == "skipped"
+    assert data["evaluation"]["raw_functional_score"] is None
+    assert data["evaluation"]["final_score"] is None
+    assert data["evaluation"]["final_score_availability"] == "unavailable"
+    assert data["quality"]["score"] is None
+    assert data["quality"]["score_availability"] == "unavailable"
 
 
 def test_colliding_results_are_retained_and_focused_evidence_is_safe(monkeypatch):

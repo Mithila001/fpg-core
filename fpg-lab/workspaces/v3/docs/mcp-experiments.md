@@ -165,9 +165,19 @@ the target score does not complete the experiment. A hard termination may
 leave the last durable state active and its ownership marker in place.
 
 The lifecycle is `prepared -> active -> completed | budget_exhausted |
-interrupted | failed`. Evaluation history, candidate deduplication, best valid
-score, target achievement and detailed evidence retain their existing
-semantics. Older records remain readable by `ExperimentHistory`.
+interrupted | failed`. Candidate deduplication and detailed evidence remain
+available. New evaluation records retain the evaluator's stage results,
+acceptance status, raw functional score and combined final score. The best
+candidate is the architecturally accepted candidate with the highest available
+combined final score; ties retain the first. `best_valid_score` is a legacy
+alias for that candidate's raw functional score, not its final score.
+
+The configured `target_quality_score` measures raw functional quality. A
+candidate achieves it only when the evaluator also reports architectural
+acceptance. Target achievement can refer to a different candidate from the
+best by final score. Status and configuration identify the target metric as
+`raw_functional_score`. Historical records remain readable; missing acceptance
+and final scores are unknown and are not inferred from historical quality.
 
 ## Transitional compatibility
 

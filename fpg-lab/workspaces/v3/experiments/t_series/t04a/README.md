@@ -134,3 +134,9 @@ duration. Graceful shutdown records an outcome for admitted pending evaluations.
 A hard process termination can leave the last durable record pending because no
 final evaluation result can be safely inferred.
 
+The monitor labels raw functional quality and combined final scores separately.
+Its configured target is a raw functional score threshold; target achievement
+does not establish architectural acceptance. The best candidate is the accepted
+candidate with the highest combined final score. Older records without stored
+acceptance or final-score fields remain unknown for those measures.
+

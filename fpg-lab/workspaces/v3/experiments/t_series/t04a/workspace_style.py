@@ -88,9 +88,9 @@ def workspace_style() -> None:
 
 
 def status_class(status: str) -> str:
-    if status in {"valid", "completed"}:
+    if status in {"valid", "completed", "accepted"}:
         return "t04-good"
-    if status in {"invalid", "failed", "execution_error", "input_error"}:
+    if status in {"invalid", "failed", "execution_error", "input_error", "unacceptable"}:
         return "t04-bad"
     if status == "active":
         return "lab-accent"

@@ -26,7 +26,22 @@ def test_quality_progression_preserves_missing_score_observations():
         {"evaluation_sequence": 2, "validity": "invalid", "quality_score_available": False, "quality_score": None},
         {"evaluation_sequence": 3, "validity": "valid", "quality_score_available": True, "quality_score": 66},
     ])
-    assert data == {"sequence": [1, 2, 3], "score": [71, None, 66], "best": [71, 71, 71]}
+    assert data == {"sequence": [1, 2, 3], "score": [71, None, 66], "best": [None, None, None],
+                    "final_score": [None, None, None], "best_final": [None, None, None]}
+
+
+def test_progression_uses_accepted_final_score_for_best():
+    data = quality_progression([
+        {"evaluation_sequence": 1, "validity": "valid", "quality_score_available": True,
+         "quality_score": 99, "acceptance_status": "rejected", "evaluation": {"final_score": 40}},
+        {"evaluation_sequence": 2, "validity": "valid", "quality_score_available": True,
+         "quality_score": 80, "acceptance_status": "accepted", "evaluation": {"final_score": 90}},
+        {"evaluation_sequence": 3, "validity": "valid", "quality_score_available": True,
+         "quality_score": 95, "acceptance_status": "accepted", "evaluation": {"final_score": 85}},
+    ])
+    assert data["score"] == [99, 80, 95]
+    assert data["best"] == [None, 80, 80]
+    assert data["best_final"] == [None, 90, 90]
 
 
 def test_history_rejects_invalid_identities_and_tolerates_malformed_references(tmp_path):

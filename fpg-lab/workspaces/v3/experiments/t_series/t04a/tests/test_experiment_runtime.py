@@ -13,10 +13,13 @@ CANDIDATE = json.dumps({
 })
 
 
-def result(context, document, *, validity="valid", score=91, evaluation_id="ev-1"):
+def result(context, document, *, validity="valid", score=91, evaluation_id="ev-1",
+           acceptance="accepted", final=None):
     return Response("evaluate_candidate", context.id, OperationStatus.OK, data={
         "evaluation_id": evaluation_id,
         "validity": validity,
+        "acceptance_status": acceptance,
+        "evaluation": {"raw_functional_score": score, "final_score": final if final is not None else score},
         "quality": {"score": score, "score_availability": "available" if score is not None else "unavailable"},
         "provenance": {"candidate_fingerprint": "official-fingerprint"},
     })
@@ -127,6 +130,27 @@ def test_equal_scores_keep_the_first_candidate_and_completion_is_recorded(tmp_pa
     assert record["best_candidate"]["evaluation_sequence"] == 1
     assert record["status"] == "completed"
     assert record["completion_note"] == "finished"
+
+
+def test_selection_and_target_use_accepted_results_and_distinct_scores(tmp_path):
+    run = session(tmp_path, max_evaluations=4)
+    def submit(score, final, acceptance):
+        run.call("evaluate_candidate", lambda context, document: result(
+            context, document, score=score, final=final, acceptance=acceptance), CANDIDATE)
+
+    submit(99, 40, "rejected")
+    assert run.status()["target_achieved"] is False
+    assert run.status()["best_final_score"] is None
+    submit(80, 90, "accepted")
+    submit(95, 85, "accepted")
+    record = json.loads(run._record_path.read_text())
+    assert record["best_candidate"]["evaluation_sequence"] == 2
+    assert record["best_candidate"]["quality_score"] == 80
+    assert record["best_candidate"]["final_score"] == 90
+    assert record["evaluations"][0]["acceptance_status"] == "rejected"
+    assert record["evaluations"][0]["evaluation"]["final_score"] == 40
+    assert record["target_achieved"] is True
+    assert record["status_summary"]["target_metric"] == "raw_functional_score"
 
 
 def test_graceful_interruption_and_failure_are_not_marked_completed(tmp_path):
@@ -252,6 +276,9 @@ def test_real_evaluator_result_is_persisted_without_a_second_evaluation(tmp_path
     assert item["candidate_fingerprint"] == response.data["provenance"]["candidate_fingerprint"]
     assert item["candidate_fingerprint"] == evidence["candidate_fingerprint"]
     assert item["submitted_candidate_fingerprint"] != item["candidate_fingerprint"]
+    assert item["acceptance_status"] == response.data["acceptance_status"]
+    assert item["evaluation"] == response.data["evaluation"]
+    assert item["evaluation"]["final_score"] == evidence["result"]["final_score"]
     history = ExperimentHistory(tmp_path / "records")
     assert history.requirements("real-eval") is not None
     assert history.candidate("real-eval", item) is not None
