@@ -100,3 +100,58 @@ def test_history_preserves_terminal_outcome_and_target_summary(tmp_path):
     assert loaded["termination_reason"] == "evaluation_budget_exhausted"
     assert loaded["status_summary"]["best_accepted_candidate_available"] is True
     assert loaded["status_summary"]["best_accepted_score"] == 74
+
+
+def test_observability_summary_derives_history_and_keeps_missing_telemetry_unavailable(tmp_path):
+    root = tmp_path / "records"
+    run = root / "sample"
+    run.mkdir(parents=True)
+    record = {
+        "experiment_id": "sample", "status": "completed", "target_achieved": True,
+        "target_achieved_elapsed_seconds": 12.5, "elapsed_seconds": 14.0,
+        "termination_reason": "target_achieved",
+        "status_summary": {"best_accepted_candidate_available": True},
+        "execution_configuration": {"target_metric": "raw_functional_score",
+                                    "target_quality_score": 80, "max_evaluations": 5},
+        "best_candidate": {"acceptance_status": "accepted", "final_score": 85},
+        "evaluations": [
+            {"evaluation_sequence": 1, "candidate_fingerprint": "a", "validity": "invalid",
+             "submitted_elapsed_seconds": 2.0, "elapsed_seconds": 2.5, "completed_at": "t1",
+             "evaluation": {"foundational": {"status": "pass"}, "critical": {"status": "fail"}},
+             "acceptance_status": "rejected"},
+            {"evaluation_sequence": 2, "candidate_fingerprint": "b", "validity": "valid",
+             "submitted_elapsed_seconds": 6.0, "elapsed_seconds": 7.0, "completed_at": "t2",
+             "acceptance_status": "accepted",
+             "evaluation": {"final_score": 82}},
+            {"evaluation_sequence": 3, "candidate_fingerprint": "b", "validity": "valid",
+             "submitted_elapsed_seconds": 9.0, "elapsed_seconds": 10.0, "completed_at": "t3",
+             "acceptance_status": "accepted",
+             "evaluation": {"final_score": 85}},
+        ],
+    }
+    (run / "experiment.json").write_text(json.dumps(record), encoding="utf-8")
+    history = ExperimentHistory(root)
+    summary = history.observability_summary("sample")
+    assert summary["objective"]["architecturally_accepted"] is True
+    assert summary["objective"]["target_achieved"] is True
+    assert summary["objective"]["target_metric"] == "raw_functional_score"
+    assert summary["exploration"]["evaluations_consumed"] == 3
+    assert summary["exploration"]["distinct_candidates"] == 2
+    assert summary["exploration"]["repeated_candidate_evaluations"] == 1
+    assert summary["exploration"]["first_valid_elapsed_seconds"] == 2.5
+    assert summary["exploration"]["first_accepted_elapsed_seconds"] == 7.0
+    assert summary["exploration"]["target_achieved_elapsed_seconds"] == 12.5
+    assert summary["exploration"]["evaluation_intervals_seconds"] == [4.0, 3.0]
+    assert summary["interactions"] is None
+
+    (run / "mcp_interactions.json").write_text(json.dumps({
+        "total": 4, "by_capability": {"get_status": 2, "evaluate_candidate": 2},
+        "by_outcome": {"ok": 3, "rejected": 1}, "request_bytes": 120,
+        "response_bytes": 350, "direct_candidate_requests": 1,
+        "reference_candidate_requests": 1, "repeated_requests": 1,
+        "repetition_complete": True, "rejected_completions": 1,
+    }), encoding="utf-8")
+    summary = history.observability_summary("sample")
+    assert summary["interactions"]["total"] == 4
+    assert summary["interactions"]["request_bytes"] == 120
+    assert summary["interactions"]["rejected_completions"] == 1

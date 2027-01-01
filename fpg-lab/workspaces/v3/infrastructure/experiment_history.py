@@ -178,6 +178,101 @@ class ExperimentHistory:
                 items.append(item)
         return items
 
+    def observability_summary(self, experiment_id: str, *, record: dict[str, Any] | None = None) -> dict[str, Any] | None:
+        """Summarize durable exploration and optional MCP interaction history.
+
+        Missing interaction sidecars stay unavailable for historical records.
+        Evaluation-derived values only use fields that identify their meaning.
+        """
+        record = record if record is not None else self.load(experiment_id)
+        if record is None:
+            return None
+        config = record.get("execution_configuration")
+        config = config if isinstance(config, dict) else {}
+        status_summary = record.get("status_summary")
+        status_summary = status_summary if isinstance(status_summary, dict) else {}
+        target_metric = status_summary.get("target_metric") or config.get("target_metric") or record.get("target_metric")
+        target_score = status_summary.get("target_quality_score", config.get("target_quality_score"))
+        evaluations = self.evaluations(experiment_id, record=record)
+        fingerprints = [item.get("candidate_fingerprint") for item in evaluations
+                        if isinstance(item.get("candidate_fingerprint"), str)]
+        distinct = len(set(fingerprints))
+        first_valid = None
+        for item in evaluations:
+            if not item.get("completed_at"):
+                continue
+            stages = item.get("evaluation")
+            foundation = stages.get("foundational") if isinstance(stages, dict) else None
+            if ((isinstance(foundation, dict) and foundation.get("status") == "pass")
+                    or item.get("validity") == "valid"):
+                first_valid = item.get("elapsed_seconds")
+                break
+        first_accepted = next((item.get("elapsed_seconds") for item in evaluations
+                               if item.get("acceptance_status") == "accepted" and item.get("completed_at")), None)
+        target_time = record.get("target_achieved_elapsed_seconds")
+        if target_time is None and record.get("target_achieved") is True:
+            if (target_metric == "raw_functional_score" and isinstance(target_score, (int, float))
+                    and not isinstance(target_score, bool)):
+                target_time = next((item.get("elapsed_seconds") for item in evaluations
+                                    if item.get("acceptance_status") == "accepted"
+                                    and item.get("completed_at")
+                                    and isinstance(item.get("quality_score"), (int, float))
+                                    and not isinstance(item.get("quality_score"), bool)
+                                    and item["quality_score"] >= target_score), None)
+        submitted_times = [item.get("submitted_elapsed_seconds") for item in evaluations]
+        intervals = [round(right - left, 3) for left, right in zip(submitted_times, submitted_times[1:])
+                     if isinstance(left, (int, float)) and not isinstance(left, bool)
+                     and isinstance(right, (int, float)) and not isinstance(right, bool) and right >= left]
+        interactions = None
+        if _valid_id(experiment_id):
+            interactions = _document(self.root / experiment_id / "mcp_interactions.json")
+        interaction_summary = None
+        if isinstance(interactions, dict):
+            interaction_summary = {
+                key: interactions.get(key) for key in (
+                    "total", "by_capability", "by_outcome", "request_bytes", "response_bytes",
+                    "direct_candidate_requests", "reference_candidate_requests", "repeated_requests",
+                    "repetition_complete", "rejected_completions", "successful", "rejected", "errors",
+                )
+            }
+        best_candidate = record.get("best_candidate")
+        best_candidate = best_candidate if isinstance(best_candidate, dict) else {}
+        accepted = status_summary.get("best_accepted_candidate_available")
+        if not isinstance(accepted, bool):
+            accepted = True if best_candidate.get("acceptance_status") == "accepted" else None
+        return {
+            "objective": {
+                "target_metric": target_metric,
+                "target_quality_score": target_score,
+                "architecturally_accepted": accepted,
+                "target_achieved": record.get("target_achieved"),
+                "best_accepted_score": best_candidate.get("final_score"),
+                "best_raw_functional_score": best_candidate.get("quality_score"),
+                "termination_reason": record.get("termination_reason"),
+                "termination_detail": record.get("termination_detail") or record.get("failure_detail"),
+                "execution_state": record.get("status"),
+                "elapsed_seconds": record.get("elapsed_seconds"),
+                "rejected_completion_count": record.get("rejected_completion_count"),
+                "max_evaluations": config.get("max_evaluations"),
+                "max_duration_seconds": config.get("max_duration_seconds"),
+                "remaining_evaluations": status_summary.get("remaining_evaluations"),
+                "remaining_time_seconds": status_summary.get("remaining_time_seconds"),
+            },
+            "exploration": {
+                "evaluations_consumed": len(evaluations),
+                "distinct_candidates": distinct,
+                "repeated_candidate_evaluations": max(0, len(fingerprints) - distinct),
+                "first_valid_elapsed_seconds": first_valid,
+                "first_accepted_elapsed_seconds": first_accepted,
+                "target_achieved_elapsed_seconds": target_time,
+                "submitted_elapsed_seconds_available": bool(submitted_times) and all(
+                    isinstance(value, (int, float)) and not isinstance(value, bool) for value in submitted_times),
+                "evaluation_intervals_seconds": intervals,
+                "best_accepted_progression": quality_progression(evaluations)["best_final"],
+            },
+            "interactions": interaction_summary,
+        }
+
 
 def quality_progression(evaluations: list[dict[str, Any]]) -> dict[str, list[Any]]:
     """Return functional observations and accepted best-by-final progression without inventing history."""

@@ -104,6 +104,49 @@ def test_invalid_candidate_preserves_canonical_failures_and_score_availability()
     assert all("findings" not in item for item in response.data["mandatory"]["blocked_or_undetermined"])
 
 
+def test_mandatory_feedback_bounds_findings_and_keeps_unresolved_rule_identity(monkeypatch):
+    import infrastructure.ai_communication.evaluation as module
+    from infrastructure.evaluation.domain import Finding
+
+    context = _context()
+    document = (ROOT / "fixtures/invalid_outside_boundary.candidate.json").read_text(encoding="utf-8")
+    original = module.evaluate
+
+    def with_large_failure(*args, **kwargs):
+        result = original(*args, **kwargs)
+        rules = []
+        unresolved_added = False
+        for rule in result.rules:
+            if rule.status == "fail":
+                findings = tuple(Finding(rule.rule_id, f"F-{index:02}", "Repeated fixture finding")
+                                 for index in range(12))
+                rule = replace(rule, findings=findings)
+            elif rule.stage == "critical" and rule.status == "pass" and not unresolved_added:
+                rule = replace(rule, status="undetermined", reason="measurement unavailable")
+                unresolved_added = True
+            rules.append(rule)
+        quality_error = replace(result.quality_rules[0], status="error", reason="fixture evaluator failed")
+        return replace(result, rules=tuple(rules), quality_rules=(quality_error, *result.quality_rules[1:]))
+
+    monkeypatch.setattr(module, "evaluate", with_large_failure)
+    data = evaluate_candidate(context, document).data
+    failed = data["mandatory"]["violations"][0]
+    assert len(failed["findings"]) == 8
+    assert failed["findings_omitted"] == 4
+    unresolved = data["mandatory"]["unresolved_rules"]
+    assert len(unresolved) == 1
+    assert unresolved[0]["status"] == "undetermined"
+    assert unresolved[0]["rule_id"]
+    assert unresolved[0]["reason"] == "measurement unavailable"
+    assert unresolved[0]["details_reference"]["capability"] == "get_evaluation_details"
+    assert len(data["quality_errors"]) == 1
+    quality_error = data["quality_errors"][0]
+    assert quality_error["reason"] == "fixture evaluator failed"
+    assert quality_error["details_reference"]["rule_id"] == quality_error["rule_id"]
+    detailed = get_evaluation_details(context, data["evaluation_id"], rule_ids=[failed["rule_id"]])
+    assert len(detailed.data["rules"][0]["findings"]) == 12
+
+
 def test_foundational_failure_skips_later_stages_and_keeps_scores_unavailable():
     import json
 

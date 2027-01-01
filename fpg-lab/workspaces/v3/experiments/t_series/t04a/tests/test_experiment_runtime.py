@@ -36,8 +36,14 @@ def session(tmp_path, *, max_evaluations=3, duration=60):
 
 def test_evaluations_are_persisted_and_identical_geometry_is_deduplicated(tmp_path):
     run = session(tmp_path)
-    run.call("evaluate_candidate", result, CANDIDATE)
-    run.call("evaluate_candidate", result, CANDIDATE)
+
+    def evaluate_submitted(context, document):
+        response = result(context, document)
+        response.data["provenance"]["candidate_fingerprint"] = fingerprint(parse_candidate_json(document))
+        return response
+
+    run.call("evaluate_candidate", evaluate_submitted, CANDIDATE)
+    run.call("evaluate_candidate", evaluate_submitted, CANDIDATE)
 
     record = json.loads((tmp_path / "records/runtime-test/experiment.json").read_text())
     assert len(record["evaluations"]) == 2
@@ -97,6 +103,52 @@ def test_candidate_reference_reuses_geometry_without_changing_evaluation_account
     blocked = run.call("evaluate_candidate", lambda context, candidate_document:
                        result(context, candidate_document), candidate_reference=reference)
     assert blocked.status is OperationStatus.UNAVAILABLE
+
+
+def test_candidate_reference_preserves_decimal_scale_in_geometry_identity(tmp_path):
+    run = session(tmp_path)
+    document = CANDIDATE.replace("[0, 0]", "[0.00, 0.00]").replace("[40, 0]", "[40.00, 0.00]")
+
+    def inspect(context, candidate_document):
+        return Response("get_connectivity", context.id, OperationStatus.OK,
+                        data={"candidate_fingerprint": fingerprint(parse_candidate_json(candidate_document))})
+
+    direct = run.call("get_connectivity", inspect, candidate_document=document)
+    reused = run.call("get_connectivity", inspect, candidate_reference=direct.data["candidate_reference"])
+    assert reused.data["candidate_fingerprint"] == direct.data["candidate_fingerprint"]
+
+
+def test_reference_is_omitted_when_canonical_document_exceeds_parser_limit(tmp_path, monkeypatch):
+    import infrastructure.experiment_runtime as runtime
+
+    # Simulate a canonical projection over the input bound without a huge fixture.
+    monkeypatch.setattr(runtime, "MAX_DOCUMENT_BYTES", 1)
+    run = session(tmp_path)
+    response = run.call("evaluate_candidate", result, CANDIDATE)
+    assert response.status is OperationStatus.OK
+    assert "candidate_reference" not in response.data
+    assert any("reference size limit" in limitation for limitation in response.limitations)
+    saved = run._record["evaluations"][0]
+    assert saved["candidate_geometry_ref"] in run._record["candidate_geometry"]
+
+
+def test_assistance_retention_cap_keeps_old_references_and_allows_direct_analysis(tmp_path, monkeypatch):
+    import infrastructure.experiment_runtime as runtime
+
+    monkeypatch.setattr(runtime, "_MAX_ASSISTANCE_CANDIDATES", 1)
+    run = session(tmp_path)
+
+    def inspect(context, candidate_document):
+        return Response("get_connectivity", context.id, OperationStatus.OK,
+                        data={"candidate_fingerprint": fingerprint(parse_candidate_json(candidate_document))})
+
+    first = run.call("get_connectivity", inspect, candidate_document=CANDIDATE)
+    second_document = CANDIDATE.replace("[40, 40]", "[41, 40]")
+    second = run.call("get_connectivity", inspect, candidate_document=second_document)
+    assert "candidate_reference" in first.data
+    assert "candidate_reference" not in second.data
+    assert any("reference limit was reached" in item for item in second.limitations)
+    assert run.call("get_connectivity", inspect, candidate_reference=first.data["candidate_reference"]).status is OperationStatus.OK
 
 
 def test_candidate_references_reject_conflicts_unknown_and_cross_experiment(tmp_path):
@@ -181,6 +233,22 @@ def test_candidate_snapshot_is_durable_before_evaluator_call_starts(tmp_path):
         return result(context, document)
 
     run.call("evaluate_candidate", evaluator, CANDIDATE)
+
+
+def test_direct_evaluation_parses_once_for_runtime_retention(tmp_path, monkeypatch):
+    import infrastructure.experiment_runtime as runtime
+
+    run = session(tmp_path)
+    original = runtime.parse_candidate_json
+    parsed = []
+
+    def counted(document):
+        parsed.append(document)
+        return original(document)
+
+    monkeypatch.setattr(runtime, "parse_candidate_json", counted)
+    run.call("evaluate_candidate", result, CANDIDATE)
+    assert parsed == [CANDIDATE]
 
 
 def test_equal_scores_keep_the_first_candidate_and_completion_is_recorded(tmp_path):

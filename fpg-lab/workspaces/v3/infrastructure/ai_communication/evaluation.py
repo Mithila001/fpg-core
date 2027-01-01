@@ -21,6 +21,7 @@ from .contracts import (
 )
 
 _MAX_SNAPSHOTS = 128
+_MAX_DEFAULT_FINDINGS_PER_RULE = 8
 _SNAPSHOTS: OrderedDict[str, "EvaluationSnapshot"] = OrderedDict()
 _EXPIRED: set[str] = set()
 _LOCK = RLock()
@@ -113,20 +114,44 @@ def _stage_summary(stage: Any) -> dict[str, Any] | None:
 def _project(result: EvaluationResult, evaluation_id: str) -> EvaluationFeedbackData:
     failed = []
     blocked_counts: dict[tuple[str, str], int] = {}
+    unresolved = [(rule, "error") for rule in result.quality_rules if rule.status == "error"]
     for rule in result.rules:
+        if (rule.status == "pass" and isinstance(rule.measurements, (dict, MappingProxyType))
+                and rule.measurements.get("analysis_complete") is False):
+            unresolved.append((rule, "incomplete"))
         if rule.status != "fail" and rule.status not in {"blocked", "undetermined", "error"}:
             continue
         if rule.status != "fail":
             key = (rule.stage, rule.status)
             blocked_counts[key] = blocked_counts.get(key, 0) + 1
+            unresolved.append((rule, rule.status))
             continue
-        findings = [_finding_summary(rule.rule_id, i, item) for i, item in enumerate(rule.findings)]
+        findings = [
+            _finding_summary(rule.rule_id, i, item)
+            for i, item in enumerate(rule.findings[:_MAX_DEFAULT_FINDINGS_PER_RULE])
+        ]
         item = {"rule_id": rule.rule_id, "stage": rule.stage, "status": rule.status}
         item.update({"applicability": rule.applicability, "reason": rule.reason,
-                     "findings": findings})
+                     "findings": findings,
+                     "findings_omitted": max(0, len(rule.findings) - len(findings))})
         failed.append(item)
     stage_order = {"foundational": 0, "critical": 1}
     failed.sort(key=lambda item: (stage_order.get(item["stage"], 2), item["rule_id"]))
+    unresolved.sort(key=lambda item: (stage_order.get(item[0].stage, 2), item[0].rule_id))
+    unresolved_rules = [
+        {
+            "rule_id": rule.rule_id, "stage": rule.stage, "status": status,
+            "applicability": rule.applicability,
+            "reason": rule.reason or ("Rule reported incomplete analysis." if status == "incomplete"
+                                      else "Rule result is unresolved."),
+            "details_reference": {
+                "evaluation_id": evaluation_id, "capability": "get_evaluation_details", "rule_id": rule.rule_id,
+            },
+        }
+        for rule, status in unresolved
+    ]
+    mandatory_unresolved = [item for item in unresolved_rules if item["stage"] != "functional"]
+    quality_errors = [item for item in unresolved_rules if item["stage"] == "functional"]
     blocked = [
         {"stage": stage, "status": status, "count": count}
         for (stage, status), count in sorted(
@@ -141,10 +166,10 @@ def _project(result: EvaluationResult, evaluation_id: str) -> EvaluationFeedback
         score = rule.raw_score
         contribution = contributions.get(rule.rule_id, {})
         weight = contribution.get("effective_weight")
-        if rule.status != "measured" or score is None:
+        if rule.status != "measured" or score is None or weight is None or weight <= 0:
             continue
-        loss = None if weight is None else weight * (100 - score) / 100
-        if weight is not None and weight > 0 and loss >= 0.01:
+        loss = weight * (100 - score) / 100
+        if loss >= 0.01:
             deficiencies.append({
                 "rule_id": rule.rule_id,
                 "domain": domains.get(rule.rule_id),
@@ -203,7 +228,9 @@ def _project(result: EvaluationResult, evaluation_id: str) -> EvaluationFeedback
         },
         "provenance": _value(result.provenance),
         "evaluator_version": result.provenance.evaluator_version,
-        "mandatory": {"violations": failed, "blocked_or_undetermined": blocked},
+        "mandatory": {"violations": failed, "blocked_or_undetermined": blocked,
+                       "unresolved_rules": mandatory_unresolved},
+        "quality_errors": quality_errors,
         "quality_deficiencies": significant_deficiencies,
         "quality_deficiencies_omitted": max(0, len(deficiencies) - len(significant_deficiencies)),
         "details_reference": {"evaluation_id": evaluation_id,

@@ -190,7 +190,11 @@ def test_task_context_is_task_specific_and_keeps_conditional_hallway_guidance():
     assert "UT-01" in data["not_applicable_mandatory_rule_ids"]
     assert data["site"]["coordinate_axes"] == "x increases rightward and y is the fixed project vertical axis"
     assert data["site"]["front_orientation"] == context.requirements.front
-    assert data["capability_catalogue"] == "get_capabilities()"
+    assert "get_task_context" in data["capability_catalogue"]
+    assert "get_capabilities" not in data["capability_catalogue"]
+    assert "get_opening_requirements" in data["capability_catalogue"]
+    assert "get_experiment_status" in data["capability_catalogue"]
+    assert "complete_experiment" in data["capability_catalogue"]
     assert data["candidate_format"] == "get_candidate_format"
     assert not any("topics" in item or "applicable_room_types" in item for item in data["mandatory_requirements"])
 

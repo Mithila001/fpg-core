@@ -24,7 +24,7 @@ class TaskContextData(TypedDict, total=False):
     resolved_mandatory_constraints: dict[str, Any]
     quality_preferences: list[dict[str, Any]]
     disabled_quality_preferences: list[str]
-    capability_catalogue: str
+    capability_catalogue: list[str]
     candidate_format: str
     distinction: str
 
@@ -171,6 +171,7 @@ class EvaluationFeedbackData(TypedDict, total=False):
     mandatory: dict[str, Any]
     quality_deficiencies: list[dict[str, Any]]
     quality_deficiencies_omitted: int
+    quality_errors: list[dict[str, Any]]
     details_reference: dict[str, str]
     limitations: list[str]
 

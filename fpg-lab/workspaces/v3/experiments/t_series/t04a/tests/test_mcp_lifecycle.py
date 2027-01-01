@@ -1,5 +1,6 @@
 import importlib
 import inspect
+import asyncio
 import json
 import sys
 import types
@@ -122,7 +123,7 @@ def test_completion_after_target_releases_claim_and_persists_best(tmp_path, monk
     prepare(root, "success")
     server, sessions = mcp_server.create_mcp_server(recording_root=root)
     server.tools["start_experiment"]("success")
-    monkeypatch.setattr(mcp_server.ai, "evaluate_candidate", lambda context, document: Response(
+    monkeypatch.setattr(mcp_server.ai, "evaluate_candidate", lambda context, candidate_document=None: Response(
         "evaluate_candidate", context.id, OperationStatus.OK, data={
             "validity": "valid", "acceptance_status": "accepted",
             "evaluation": {"raw_functional_score": 95, "final_score": 95},
@@ -212,3 +213,158 @@ def test_prepared_runs_execute_sequentially_through_mcp_tools(tmp_path, mcp_serv
     assert tools["get_experiment_status"]("run-b")["data"]["status"] == "active"
     assert history.load("run-a") == saved_a
     sessions.close()
+
+
+def test_mcp_interactions_summarize_one_event_per_external_handler(tmp_path, monkeypatch, mcp_server):
+    from infrastructure.ai_communication.contracts import OperationStatus, Response
+    from infrastructure.experiment_history import ExperimentHistory
+
+    root = tmp_path / "records"
+    experiment_id = "observed"
+    prepare(root, experiment_id)
+    server, sessions = mcp_server.create_mcp_server(recording_root=root)
+    tools = server.tools
+    started = tools["start_experiment"](experiment_id)
+
+    rule_response = tools["get_architectural_rules"](experiment_id, rule_ids=["SH-01"])
+    assert rule_response["status"] == "ok"
+    assert tools["get_architectural_rules"](experiment_id, rule_ids=["SH-01"])["status"] == "ok"
+
+    missing_candidate = tools["evaluate_candidate"](experiment_id)
+    invalid_reference = tools["evaluate_candidate"](experiment_id, candidate_reference="invalid-reference")
+    assert missing_candidate["status"] == "invalid_input"
+    assert invalid_reference["status"] == "invalid_input"
+    assert tools["get_experiment_status"](experiment_id)["data"]["evaluation_count"] == 0
+
+    candidate = (Path(__file__).resolve().parents[1] /
+                 "fixtures/valid_no_hallway.candidate.json").read_text(encoding="utf-8")
+    direct = tools["analyze_partial_candidate"](experiment_id, candidate)
+    reference = direct["data"]["candidate_reference"]
+    reused = tools["analyze_partial_candidate"](experiment_id, candidate_reference=reference)
+    assert reused["data"]["candidate_fingerprint"] == direct["data"]["candidate_fingerprint"]
+
+    monkeypatch.setattr(mcp_server.ai, "evaluate_candidate", lambda context, candidate_document=None: Response(
+        "evaluate_candidate", context.id, OperationStatus.OK, data={
+            "validity": "valid", "acceptance_status": "accepted",
+            "evaluation": {"raw_functional_score": 50, "final_score": 70},
+            "quality": {"score": 50, "score_availability": "available"},
+        }))
+    evaluated = tools["evaluate_candidate"](experiment_id, candidate_reference=reference)
+    assert evaluated["execution_status"]["evaluation_count"] == 1
+    assert evaluated["execution_status"]["best_accepted_candidate_available"]
+    assert not evaluated["execution_status"]["target_achieved"]
+
+    rejected = tools["complete_experiment"](experiment_id)
+    assert rejected["data"]["completion_accepted"] is False
+    assert rejected["data"]["status"] == "active"
+    status = tools["get_experiment_status"](experiment_id)
+    assert status["data"]["evaluation_count"] == 1
+    stop_reason = "Controlled test finished — fixture"
+    ended = tools["terminate_experiment"](experiment_id, stop_reason)
+    assert ended["data"]["status"] == "interrupted"
+
+    aggregate = json.loads((root / experiment_id / "mcp_interactions.json").read_text(encoding="utf-8"))
+    assert aggregate["total"] == 12
+    assert aggregate["by_capability"] == {
+        "start_experiment": 1,
+        "get_architectural_rules": 2,
+        "analyze_partial_candidate": 2,
+        "evaluate_candidate": 3,
+        "complete_experiment": 1,
+        "get_experiment_status": 2,
+        "terminate_experiment": 1,
+    }
+    assert aggregate["repeated_requests"] == 2
+    assert aggregate["direct_candidate_requests"] == 1
+    assert aggregate["reference_candidate_requests"] == 3
+    assert aggregate["rejected_completions"] == 1
+    assert aggregate["rejected"] == 3
+    assert aggregate["request_bytes"] > 0 and aggregate["response_bytes"] > 0
+
+    history = ExperimentHistory(root)
+    summary = history.observability_summary(experiment_id)
+    assert summary["interactions"] == aggregate
+    assert summary["exploration"]["evaluations_consumed"] == 1
+    assert summary["exploration"]["distinct_candidates"] == 1
+    events = history.activity(experiment_id, limit=100)
+    interactions = [item for item in events if item.get("event") == "mcp_interaction"]
+    assert len(interactions) == aggregate["total"]
+    assert sum(item["request_bytes"] for item in interactions) == aggregate["request_bytes"]
+    assert sum(item["response_bytes"] for item in interactions) == aggregate["response_bytes"]
+    assert all(item["request_bytes"] > 0 for item in interactions)
+
+    def payload_size(value):
+        serialized = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        return len(serialized.encode("utf-8"))
+
+    assert interactions[0]["request_bytes"] == payload_size({"experiment_id": experiment_id})
+    assert interactions[0]["response_bytes"] == payload_size(started)
+    assert interactions[-1]["request_bytes"] == payload_size({
+        "experiment_id": experiment_id, "reason": stop_reason,
+    })
+    evaluation_event = next(item for item in interactions
+                            if item["capability"] == "evaluate_candidate" and item["operation_status"] == "ok")
+    assert evaluation_event["response_bytes"] == payload_size(evaluated)
+
+    from infrastructure import experiment_runtime
+
+    monkeypatch.setattr(experiment_runtime, "_MAX_ACTIVITY_BYTES", 1)
+    monkeypatch.setattr(experiment_runtime, "_MAX_ACTIVITY_EVENTS", 2)
+    tools["get_experiment_status"](experiment_id)
+    tools["get_experiment_status"](experiment_id)
+    retained = history.activity(experiment_id, limit=100)
+    assert len(retained) == 2
+    lifetime = history.observability_summary(experiment_id)["interactions"]
+    assert lifetime["total"] == aggregate["total"] + 2
+    assert lifetime["repeated_requests"] == aggregate["repeated_requests"] + 2
+    assert lifetime["request_bytes"] == aggregate["request_bytes"] + 2 * interactions[0]["request_bytes"]
+    assert lifetime["rejected_completions"] == aggregate["rejected_completions"]
+    sessions.close()
+
+
+def test_installed_mcp_sdk_preserves_candidate_text_and_reference_strings(tmp_path):
+    pytest.importorskip("mcp.shared.memory")
+    from mcp.shared.memory import create_connected_server_and_client_session
+
+    import infrastructure
+
+    sys.modules.pop("infrastructure.mcp_server", None)
+    if hasattr(infrastructure, "mcp_server"):
+        delattr(infrastructure, "mcp_server")
+    mcp = importlib.import_module("infrastructure.mcp_server")
+
+    root = tmp_path / "records"
+    experiment_id = "sdk-wire"
+    prepare(root, experiment_id)
+    server, sessions = mcp.create_mcp_server(recording_root=root)
+    candidate = (Path(__file__).resolve().parents[1] /
+                 "fixtures/valid_no_hallway.candidate.json").read_text(encoding="utf-8")
+
+    async def exercise_client():
+        async with create_connected_server_and_client_session(server) as client:
+            started = await client.call_tool("start_experiment", {"experiment_id": experiment_id})
+            assert started.structuredContent["execution_status"]["status"] == "active"
+
+            evaluated = await client.call_tool("evaluate_candidate", {
+                "experiment_id": experiment_id,
+                "candidate_document": candidate,
+            })
+            assert evaluated.structuredContent["status"] == "ok"
+
+            invalid_reference = await client.call_tool("evaluate_candidate", {
+                "experiment_id": experiment_id,
+                "candidate_document": None,
+                "candidate_reference": "null",
+            })
+            assert invalid_reference.structuredContent["error"]["code"] == "invalid_candidate_reference"
+
+    try:
+        asyncio.run(exercise_client())
+        assert sessions.session is not None
+        assert sessions.session.status()["evaluation_count"] == 1
+        aggregate = json.loads((root / experiment_id / "mcp_interactions.json").read_text(encoding="utf-8"))
+        assert aggregate["by_capability"]["evaluate_candidate"] == 2
+        assert aggregate["reference_candidate_requests"] == 1
+        assert aggregate["rejected"] == 1
+    finally:
+        sessions.close()

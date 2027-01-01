@@ -102,6 +102,8 @@ Storage is `<recording-root>/<experiment-id>/`:
 - `trusted_inputs/requirements.json` or `.toml`: original requirements format.
 - `trusted_inputs/policy.toml`: trusted policy source document.
 - `activity.jsonl` and `evaluation_evidence/`: created during execution.
+- `mcp_interactions.json`: lifetime counters for external MCP handler calls,
+  created when an interaction can be associated with this experiment.
 
 The existing history reader can list prepared records beside active and
 historical runs. `prepared` is a pre-execution state; activation records a
@@ -138,10 +140,17 @@ experiment-scoped immutable `candidate_reference`; use it for later candidate
 tools while geometry is unchanged. Any changed geometry requires a new direct
 submission and produces its own reference. Unknown, malformed, cross-experiment,
 or conflicting document/reference inputs are rejected. References reuse retained
-deduplicated geometry, not an editable design. Every `evaluate_candidate` call
-still consumes one evaluation, whether it uses a document or reference, and
-evaluation results are never reused. Malformed candidate submissions still
-consume an evaluation as before.
+deduplicated geometry, not an editable design. Direct documents and retained
+references go through the same candidate validation and evaluation path. An
+evaluation allowance is consumed after candidate and reference validation,
+when an evaluation submission is accepted for processing. A request rejected
+before that point does not consume an allowance and is recorded as a rejected
+capability interaction. Accepted evaluation submissions consume one allowance,
+including reference submissions, even when evaluation later fails. Results are
+never reused. Evaluation responses for the bound experiment include a top-level
+`execution_status` snapshot after runtime accounting. It reports the updated
+target and best-candidate state, budgets, and `completion_eligible`. The
+evaluation's own execution status remains part of its result data.
 
 An appropriate user request is simply:
 
@@ -194,6 +203,55 @@ acceptance. Target achievement can refer to a different candidate from the
 best by final score. Status and configuration identify the target metric as
 `raw_functional_score`. Historical records remain readable; missing acceptance
 and final scores are unknown and are not inferred from historical quality.
+
+## Experiment observability
+
+The monitor and `ExperimentHistory.observability_summary()` expose a compact
+summary of objective outcome, candidate exploration and external MCP usage.
+The summary derives evaluation progression from retained evaluation records and
+reads lifetime interaction counters from `mcp_interactions.json`. Historical
+records without that file report interaction telemetry as unavailable. They do
+not infer zero calls, payload bytes or reference usage.
+
+Each MCP tool handler invocation for the session's matching experiment ID adds
+one external interaction, including rejected requests that reach the handler.
+Requests rejected by the SDK before dispatch or without a safely bound
+experiment ID are outside this record.
+Internal runtime operations performed during a handler, such as the task and
+candidate-format retrieval performed by `start_experiment`, do not count as
+separate external interactions. Activity events continue to describe runtime
+operations independently. The aggregate records total calls, counts by
+capability and outcome, successful/rejected/error counts, request and response
+bytes, direct and reference-based candidate requests, repeated requests and
+rejected completion attempts. `successful` counts `ok` and `partial`
+responses. `rejected` counts invalid or resource-limited requests and
+governance refusals. `errors` counts internal errors and handler exceptions.
+Other unavailable responses remain in `by_outcome`. Direct and reference
+counts describe supplied inputs, including inputs on rejected calls.
+Repetition counts describe
+identical requests scoped to a capability and experiment. They do not indicate
+whether a repeated request was wasteful. Exact fingerprint tracking is bounded
+to 10,000 distinct requests per experiment session. Once a fingerprint must
+be left untracked, `repetition_complete` is false and the repeated-request
+count is a lower bound.
+
+Request and response sizes are UTF-8 byte counts of compact, deterministic JSON
+serialization of the handler arguments with defaults applied and the final
+returned response. Request size is measured before a candidate reference is
+expanded into retained geometry. A handler exception has zero returned
+response bytes at this boundary. The values exclude MCP framing and transport
+overhead, and do not measure model tokens. The lifetime aggregate survives
+activity truncation. Each retained `mcp_interaction` activity entry includes
+its outcome, duration, payload byte counts, and request fingerprint. Recording
+errors are logged by the MCP server.
+
+Evaluation records provide candidate progression and milestones.
+`submitted_elapsed_seconds` records time from execution start to the
+submission, while completed evaluation `elapsed_seconds` records time to
+the result. The outer record's `target_achieved_elapsed_seconds` records the
+first target-producing result. `rejected_completion_count` records runtime
+governance rejections across the experiment independently of the MCP sidecar.
+Elapsed intervals between submissions do not measure AI reasoning time.
 
 ## Transitional compatibility
 

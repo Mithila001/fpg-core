@@ -11,6 +11,7 @@ from ..evaluation.aggregation import QUALITY_IDS
 from ..evaluation.domain import OpeningKind, OpeningRole, RoomType
 from ..evaluation.engine import MANDATORY, QUALITY_REGISTRY, RULE_REGISTRY
 from ..evaluation.spatial_analysis.opening_geometry import resolve_opening_policy
+from .catalogue import get_capabilities
 from .context import TaskContext
 from .contracts import (
     CommunicationError, OpeningRequirementsData, OperationStatus, Response,
@@ -152,9 +153,15 @@ def get_task_context(context: TaskContext) -> Response[TaskContextData]:
         },
         "quality_preferences": _compact_rule_summary(context, False),
         "disabled_quality_preferences": _disabled_quality_ids(context),
-        "capability_catalogue": "get_capabilities()",
+        "capability_catalogue": [
+            "start_experiment",
+            *(capability.id for capability in get_capabilities()),
+            "get_experiment_status",
+            "complete_experiment",
+            "terminate_experiment",
+        ],
         "candidate_format": "get_candidate_format",
-        "distinction": "Foundational rules gate later evaluation; applicable critical rules gate architectural acceptance; functional rules produce raw functional quality. quality.score and evaluation.raw_functional_score are that raw quality score; evaluation.final_score is the combined score from critical satisfaction and functional quality. Use acceptance_status to determine architectural acceptability because a functional score cannot override failed mandatory requirements. Stage statuses show skipped, blocked, unavailable, and measured results without treating them as zero. Diagnostic and retired rules may produce measurements without contributing score.",
+        "distinction": "This response already contains the essential trusted task and required openings. Available capability IDs are listed in capability_catalogue. Use get_architectural_rules, get_quality_preferences, get_candidate_format, get_area_budget, get_room_dimensions, or get_opening_requirements for focused additional information. Foundational rules gate later evaluation; applicable critical rules gate architectural acceptance; functional rules produce raw functional quality. quality.score and evaluation.raw_functional_score are that raw quality score; evaluation.final_score is the combined score from critical satisfaction and functional quality. Use acceptance_status to determine architectural acceptability because a functional score cannot override failed mandatory requirements. Stage statuses show skipped, blocked, unavailable, and measured results without treating them as zero. Diagnostic and retired rules may produce measurements without contributing score.",
     }
     return Response("get_task_context", context.id, OperationStatus.OK, data)
 

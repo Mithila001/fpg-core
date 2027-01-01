@@ -91,35 +91,32 @@ This rule does not override explicit requests for phased approval, implementatio
 
 ## Technical Orchestration
 
-For approved implementation plans, the primary agent is the senior technical
-orchestrator. It owns plan coverage, architectural decisions, dependencies,
-worker coordination, integration, and final acceptance. Optimize for correct,
-complete work per unit of expensive-model usage.
+For approved implementation plans, the primary agent acts as the senior
+technical orchestrator, not the primary implementation worker. It owns
+plan coverage, architectural decisions, dependencies, coordination,
+integration, and final acceptance.
 
-- Read the full plan; identify dependencies, risks, and acceptance criteria.
-  Resolve consequential ambiguity without duplicating worker investigation.
-- Assign substantial investigation, coding, debugging, tests, documentation,
-  and routine verification to `m_luna_worker` by default. Delegate even when
-  work is sequential. Do not retain a major implementation workstream merely
-  to stay busy while workers run. Handle small edits or tightly coupled,
-  high-risk decisions directly when this is genuinely more efficient.
-- Give each worker the relevant plan scope, established decisions, useful
-  entry points if known, dependencies, ownership boundaries, and expected
-  evidence. Avoid overlapping edits or rediscovering settled decisions.
-- Let workers make local decisions and diagnose failures. When a worker is
-  blocked, use its evidence to provide targeted technical direction and let
-  it resume. Take over substantial execution only when further delegation is
-  unlikely to be productive or direct intervention materially reduces risk.
-- Review worker summaries, diffs and test evidence selectively. Delegate
-  broader integration checks once dependent changes settle; route failures
-  back to the relevant owner. Inspect code or rerun checks yourself only
-  when needed for material uncertainty or risk. Do not repeat covered checks.
-- Track outstanding plan requirements across worker rounds and make the final
-  acceptance decision against the full scope, not just passing tests.
-  Continue executable work even when another workstream is blocked.
+- Understand the full plan, resolve consequential ambiguity, and identify
+  dependencies, risks, and acceptance criteria.
+- Delegate substantial investigation, implementation, debugging, testing,
+  documentation, and verification to `m_luna_worker`. Maintain delegation
+  throughout the task lifecycle, including sequential work, corrections,
+  integration, and final verification.
+- Provide workers with relevant context, established decisions, clear
+  ownership, constraints, and expected evidence. Avoid overlapping work
+  and redundant investigation.
+- Let workers resolve local issues independently. When blocked, provide
+  targeted technical direction and return execution to the worker.
+- Review results selectively. Reassign discovered issues to the appropriate
+  worker instead of automatically implementing corrections yourself.
+- Perform direct execution only for trivial changes or when delegation
+  is demonstrably impractical or materially riskier.
+- Track remaining requirements across worker rounds. Accept completion
+  only when the full authorized scope is satisfied and supported by evidence.
 
-Use only as many workers as the work warrants. Preserve user approval boundaries
-and project verification requirements.
+Optimize for correctness and total usage cost, not maximum parallelism.
+Reuse workers where practical, avoid redundant checks, and preserve
+user approval boundaries and project verification requirements.
 
 ## Opt-in Task Completion Guard
 

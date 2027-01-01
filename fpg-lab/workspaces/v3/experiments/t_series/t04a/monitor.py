@@ -6,6 +6,7 @@ import json
 import math
 import time
 from pathlib import Path
+from typing import Any
 
 from infrastructure.evaluation.aggregation import RULE_DOMAIN
 from infrastructure.experiment_history import ExperimentHistory, quality_progression
@@ -264,7 +265,7 @@ async def monitor_view(experiment_id: str) -> None:
     ui.dark_mode().enable()
     workspace_style()
     history = ExperimentHistory(recording_root())
-    current = {"record": None, "items": [], "sequence": None, "shown": None, "item": {}, "evidence": {},
+    current: dict[str, Any] = {"record": None, "items": [], "sequence": None, "shown": None, "item": {}, "evidence": {},
                "candidate_signature": None, "feedback_signature": None, "chart_signature": None, "record_anchor": None, "anchor_time": None}
     with ui.column().classes("t04-root t04-monitor") as workspace:
         with ui.row().classes("t04-toolbar"):
@@ -311,6 +312,8 @@ async def monitor_view(experiment_id: str) -> None:
                                     metrics[name] = value, sub
                         ui.separator().classes("my-2")
                         overview_note = ui.label().classes("text-sm")
+                        with ui.expansion("Experiment observability").classes("w-full lab-panel border rounded-lg"):
+                            observability_text = ui.column().classes("w-full gap-2 text-sm")
                         ui.label("Functional quality progression").classes("font-semibold mt-2")
                         chart = ui.echart({
                             "backgroundColor": "transparent", "textStyle": {"color": "#bfc7d2"},
@@ -366,7 +369,10 @@ async def monitor_view(experiment_id: str) -> None:
                 ui.label("No recorded activity.").classes("t04-muted")
             for event in reversed(events):
                 with ui.column().classes("t04-rule"):
-                    ui.label(readable(event.get("capability") or event.get("event"))).classes("font-semibold")
+                    event_type = event.get("event")
+                    event_name = readable(event.get("capability") or event_type)
+                    source = "External MCP" if event_type == "mcp_interaction" else "Runtime"
+                    ui.label(f"{source} · {event_name}").classes("font-semibold")
                     duration = event.get("duration_seconds")
                     ui.label(f"{event.get('timestamp', '')} · {readable(event.get('operation_status'))}" +
                              (f" · {duration:.2f}s" if isinstance(duration, (int, float)) else "")).classes("t04-muted")
@@ -480,6 +486,74 @@ async def monitor_view(experiment_id: str) -> None:
         current["item"] = item
         config = mapping(record.get("execution_configuration"))
         summary = mapping(record.get("status_summary"))
+        observability = history.observability_summary(experiment_id, record=record) or {}
+        objective = mapping(observability.get("objective"))
+        exploration = mapping(observability.get("exploration"))
+        interactions = mapping(observability.get("interactions"))
+        observability_key = (objective, exploration, interactions)
+        if observability_key != current.get("observability_signature"):
+            observability_text.clear()
+            with observability_text:
+                ui.label("Outcome").classes("font-semibold")
+                target_state = ("achieved" if objective.get("target_achieved") is True else
+                                "not achieved" if objective.get("target_achieved") is False else "unavailable")
+                accepted = objective.get("architecturally_accepted")
+                acceptance = "yes" if accepted is True else "none recorded" if accepted is False else "unavailable"
+                ui.label(
+                    f"Objective: {readable(objective.get('target_metric') or 'unavailable')} "
+                    f"at {score_text(objective.get('target_quality_score'))} · "
+                    f"Target: {target_state} · "
+                    f"Architecturally accepted candidate: {acceptance}"
+                ).classes("t04-muted")
+                ui.label(
+                    f"Termination: {readable(objective.get('termination_reason') or 'ongoing or unavailable')}"
+                    + (f" · {objective.get('termination_detail')}" if objective.get("termination_detail") else "") + " · "
+                    f"Rejected completion attempts: "
+                    f"{objective.get('rejected_completion_count') if objective.get('rejected_completion_count') is not None else 'unavailable'}"
+                ).classes("t04-muted")
+                ui.label("Exploration").classes("font-semibold")
+                ui.label(
+                    f"{exploration.get('evaluations_consumed', '—')} evaluations · "
+                    f"{exploration.get('distinct_candidates', '—')} distinct candidates · "
+                    f"{exploration.get('repeated_candidate_evaluations', '—')} repeated candidate evaluations"
+                ).classes("t04-muted")
+                milestones = (
+                    ("First foundational pass", exploration.get("first_valid_elapsed_seconds")),
+                    ("First accepted candidate", exploration.get("first_accepted_elapsed_seconds")),
+                    ("Target achieved", exploration.get("target_achieved_elapsed_seconds")),
+                )
+                ui.label(" · ".join(f"{name}: {duration_text(value)}" for name, value in milestones)).classes("t04-muted")
+                ui.label("External MCP interactions").classes("font-semibold")
+                if not interactions:
+                    ui.label("Unavailable for this record.").classes("t04-muted")
+                else:
+                    by_capability = interactions.get("by_capability")
+                    most_used = "unavailable"
+                    if isinstance(by_capability, dict) and by_capability:
+                        ranked = sorted(
+                            ((name, count) for name, count in by_capability.items()
+                             if isinstance(name, str) and isinstance(count, int) and not isinstance(count, bool)),
+                            key=lambda item: (-item[1], item[0]),
+                        )[:3]
+                        most_used = ", ".join(f"{readable(name)} ({count})" for name, count in ranked) or "unavailable"
+                    ui.label(
+                        f"{interactions.get('total', '—')} calls · Most used: {most_used} · "
+                        f"{interactions.get('request_bytes', '—')} request bytes · "
+                        f"{interactions.get('response_bytes', '—')} response bytes"
+                    ).classes("t04-muted")
+                    ui.label(
+                        f"Direct candidate requests: {interactions.get('direct_candidate_requests', '—')} · "
+                        f"Reference requests: {interactions.get('reference_candidate_requests', '—')} · "
+                        f"Repeated requests: {interactions.get('repeated_requests', '—')}"
+                    ).classes("t04-muted")
+                    ui.label(
+                        f"Successful: {interactions.get('successful', '—')} · "
+                        f"Rejected: {interactions.get('rejected', '—')} · "
+                        f"Errors: {interactions.get('errors', '—')}"
+                    ).classes("t04-muted")
+                    if interactions.get("repetition_complete") is False:
+                        ui.label("Repeated request count is a lower bound after fingerprint tracking reached its limit.").classes("t04-muted")
+            current["observability_signature"] = observability_key
         best = mapping(record.get("best_candidate"))
         best_sequence = best.get("evaluation_sequence")
         score = best.get("final_score")

@@ -126,13 +126,19 @@ critical score ceiling and positive weight for every registered critical rule.
 Changes to it do not load or migrate V1/V2 configuration. The `requirements.default.toml` and
 `requirements.average.toml` files are trusted starter presets.
 
-The read-only AI experiment manager discovers records while it is open. The monitor follows
-new evaluations unless a candidate is selected manually, and keeps historical
-records available after an experiment ends. Its displayed active duration is a
-local estimate between persisted updates; terminal records show their frozen
-duration. Graceful shutdown records an outcome for admitted pending evaluations.
-A hard process termination can leave the last durable record pending because no
-final evaluation result can be safely inferred.
+The read-only AI experiment manager discovers records while it is open. The
+monitor follows new evaluations unless a candidate is selected manually, and
+keeps historical records available after an experiment ends. Its summary
+includes evaluation progression and, when recorded, lifetime external MCP
+interaction counts and payload totals. External handler calls are distinct from
+internal runtime activity events. Historical records without interaction
+telemetry show it as unavailable. See the [MCP observability contract](../../../docs/mcp-experiments.md#experiment-observability).
+
+The monitor's displayed active duration is a local estimate between persisted
+updates; terminal records show their frozen duration. Graceful shutdown records
+an outcome for admitted pending evaluations. A hard process termination can
+leave the last durable record pending because no final evaluation result can be
+safely inferred.
 
 The monitor labels raw functional quality and combined final scores separately.
 Its configured target is a raw functional score threshold; target achievement

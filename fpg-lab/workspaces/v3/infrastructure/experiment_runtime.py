@@ -28,7 +28,7 @@ from types import MappingProxyType
 from typing import Any
 
 from .ai_communication.contracts import CommunicationError, OperationStatus, Response
-from .evaluation.contracts import ResourceLimitError, parse_candidate_json
+from .evaluation.contracts import MAX_DOCUMENT_BYTES, ResourceLimitError, parse_candidate_json
 from .evaluation.domain import Candidate, canonical_candidate, fingerprint
 
 DEFAULT_RECORDING_ROOT = Path(__file__).resolve().parents[3] / "data" / "v3" / "mcp-experiments"
@@ -40,6 +40,7 @@ def recording_root() -> Path:
     return Path(configured).expanduser() if configured else DEFAULT_RECORDING_ROOT
 _MAX_ACTIVITY_BYTES = 1_000_000
 _MAX_ACTIVITY_EVENTS = 1_000
+_MAX_ASSISTANCE_CANDIDATES = 256
 
 
 def _json_value(value: Any) -> Any:
@@ -62,32 +63,37 @@ def _json_value(value: Any) -> Any:
 
 def _candidate_document(geometry: dict[str, Any]) -> str:
     """Project retained canonical geometry back to the public candidate schema."""
+    def coordinate(value: Any) -> str:
+        return str(Decimal(str(value)))
+
+    def points_json(points: Any) -> str:
+        return "[" + ",".join(
+            "[" + coordinate(point["x"] if isinstance(point, dict) else point.x) + ","
+            + coordinate(point["y"] if isinstance(point, dict) else point.y) + "]"
+            for point in points
+        ) + "]"
+
     rooms = []
     for room in geometry["rooms"]:
         polygon = room["polygon"]
         vertices = polygon["vertices"] if isinstance(polygon, dict) else polygon.vertices
-        projected = {
-            "id": room["id"], "type": str(room["type"]),
-            "polygon": [[float(point["x"] if isinstance(point, dict) else point.x),
-                         float(point["y"] if isinstance(point, dict) else point.y)]
-                        for point in vertices],
-        }
+        projected = {"id": room["id"], "type": str(room["type"]), "polygon": None}
         for field in ("attached_to", "name"):
             if room.get(field) is not None:
                 projected[field] = room[field]
-        rooms.append(projected)
+        serialized = json.dumps(projected, ensure_ascii=False, separators=(",", ":"))
+        rooms.append(serialized.replace('"polygon":null', f'"polygon":{points_json(vertices)}'))
     openings = []
     for opening in geometry["openings"]:
         segment = opening["segment"]
-        openings.append({
+        projected = {
             "id": opening["id"], "kind": str(opening["kind"]), "role": str(opening["role"]),
-            "segment": [[float(point["x"] if isinstance(point, dict) else point.x),
-                         float(point["y"] if isinstance(point, dict) else point.y)]
-                        for point in segment],
+            "segment": None,
             "rooms": list(opening["rooms"]),
-        })
-    return json.dumps({"schema_version": 1, "rooms": rooms, "openings": openings},
-                      separators=(",", ":"), allow_nan=False)
+        }
+        serialized = json.dumps(projected, ensure_ascii=False, separators=(",", ":"))
+        openings.append(serialized.replace('"segment":null', f'"segment":{points_json(segment)}'))
+    return '{"schema_version":1,"rooms":[' + ",".join(rooms) + '],"openings":[' + ",".join(openings) + "]}"
 
 
 def _utc_now() -> str:
@@ -172,6 +178,7 @@ class ExperimentSession:
             "best_candidate": None,
             "valid_candidate_count": 0,
             "valid_candidates_without_score": 0,
+            "rejected_completion_count": 0,
             "termination_reason": None,
         }
         with self._lock:
@@ -209,6 +216,7 @@ class ExperimentSession:
         self._activity_path = self._directory / "activity.jsonl"
         self._record = dict(record)
         self._record["execution_started_at"] = _utc_now()
+        self._record["rejected_completion_count"] = 0
         self._event("experiment_activated", "ok")
         return self
 
@@ -240,6 +248,28 @@ class ExperimentSession:
             item["duration_seconds"] = round(duration_seconds, 3)
         if detail:
             item["detail"] = detail[:500]
+        self._append_activity(item)
+        self._persist()
+
+    def record_mcp_interaction(self, capability: str, duration: float, interaction: dict[str, Any],
+                               totals: dict[str, Any]) -> None:
+        """Persist compact lifetime totals independently of the bounded timeline."""
+        with self._lock:
+            path = self._directory / "mcp_interactions.json"
+            temporary = path.with_suffix(".json.tmp")
+            with temporary.open("w", encoding="utf-8", newline="\n") as stream:
+                json.dump(totals, stream, separators=(",", ":"), allow_nan=False)
+                stream.write("\n")
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(temporary, path)
+            self._append_activity({
+                "timestamp": _utc_now(), "elapsed_seconds": round(self._elapsed(), 3),
+                "event": "mcp_interaction", "experiment_id": self.config.experiment_id,
+                "capability": capability, "duration_seconds": round(duration, 3), **interaction,
+            })
+
+    def _append_activity(self, item: dict[str, Any]) -> None:
         with self._activity_path.open("a", encoding="utf-8", newline="\n") as stream:
             stream.write(json.dumps(item, ensure_ascii=False, allow_nan=False) + "\n")
             stream.flush()
@@ -252,7 +282,6 @@ class ExperimentSession:
                 stream.flush()
                 os.fsync(stream.fileno())
             os.replace(temporary_activity, self._activity_path)
-        self._persist()
 
     def _exhaust_if_needed(self) -> str | None:
         if self._state != "active":
@@ -282,6 +311,7 @@ class ExperimentSession:
              **kwargs: Any) -> Response[Any]:
         with self._lock:
             started = time.monotonic()
+            submitted_elapsed = round(self._elapsed(), 3)
             is_evaluation = capability == "evaluate_candidate"
             candidate_capabilities = {
                 "evaluate_candidate", "analyze_partial_candidate",
@@ -319,10 +349,8 @@ class ExperimentSession:
                     candidate_document = _candidate_document(geometry)
                     if "candidate_document" in kwargs:
                         kwargs["candidate_document"] = candidate_document
-                    elif args:
-                        args = (candidate_document, *args[1:])
                     else:
-                        kwargs["candidate_document"] = candidate_document
+                        args = (candidate_document, *args[1:]) if args else (candidate_document,)
                 elif candidate_document is None:
                     return Response(capability, self.context.id, OperationStatus.INVALID_INPUT,
                                     error=CommunicationError(
@@ -348,25 +376,35 @@ class ExperimentSession:
             submission_issue: str | None = None
             evaluation_record: dict[str, Any] | None = None
             retained_fingerprint: str | None = None
-            if capability in candidate_capabilities and candidate_reference is None:
+            reference_limitation: str | None = None
+            if capability in candidate_capabilities:
                 try:
                     candidate = parse_candidate_json(candidate_document)
-                except Exception:
+                except Exception as exc:
                     candidate = None
+                    if is_evaluation:
+                        parse_error = str(exc)
+                        submission_issue = "resource_limited" if isinstance(exc, ResourceLimitError) else "malformed"
                 if candidate is not None:
-                    candidate = canonical_candidate(candidate)
-                    retained_fingerprint = fingerprint(candidate)
-                    self._record["candidate_geometry"].setdefault(retained_fingerprint, _json_value(candidate))
-                    self._persist()
+                    canonical = canonical_candidate(candidate)
+                    retained_fingerprint = fingerprint(canonical)
+                    if not is_evaluation and (
+                        retained_fingerprint in self._record["candidate_geometry"]
+                        or len(self._record["candidate_geometry"]) < _MAX_ASSISTANCE_CANDIDATES
+                    ):
+                        self._record["candidate_geometry"].setdefault(retained_fingerprint, _json_value(canonical))
+                    elif not is_evaluation:
+                        retained_fingerprint = None
+                        reference_limitation = (
+                            "The experiment candidate reference limit was reached. This assistance result is "
+                            "available, but the new geometry was not retained for later reference-based calls."
+                        )
             if is_evaluation:
                 self._evaluations += 1
                 candidate_text = kwargs.get("candidate_document", args[0] if args else None)
-                try:
-                    candidate = parse_candidate_json(candidate_text)
-                except Exception as exc:
-                    parse_error = str(exc)
-                    submission_issue = "resource_limited" if isinstance(exc, ResourceLimitError) else "malformed"
-                evaluation_record = self._start_evaluation_record(candidate, parse_error, candidate_text)
+                evaluation_record = self._start_evaluation_record(
+                    candidate, parse_error, candidate_text, submitted_elapsed
+                )
                 self._event("candidate_evaluation_started", "started", capability=capability)
             else:
                 self._event("capability_invoked", "started", capability=capability)
@@ -391,24 +429,28 @@ class ExperimentSession:
             if capability in candidate_capabilities:
                 if retained_fingerprint is None and candidate_reference is not None:
                     retained_fingerprint = candidate_reference[len(f"cand_{self.config.experiment_id}_"):]
-                if retained_fingerprint is not None:
-                    reference_data = response.data if isinstance(response.data, dict) else {}
-                    reference_data["candidate_fingerprint"] = retained_fingerprint
-                    reference_data["candidate_reference"] = f"cand_{self.config.experiment_id}_{retained_fingerprint}"
+                if retained_fingerprint is not None and candidate_reference is None:
+                    geometry = self._record["candidate_geometry"][retained_fingerprint]
+                    if len(_candidate_document(geometry).encode("utf-8")) > MAX_DOCUMENT_BYTES:
+                        retained_fingerprint = None
+                        reference_limitation = "The canonical candidate document exceeds the reference size limit."
+                if retained_fingerprint is not None or reference_limitation is not None:
+                    data = response.data
+                    if retained_fingerprint is not None:
+                        data = dict(data) if isinstance(data, dict) else {}
+                        data["candidate_fingerprint"] = retained_fingerprint
+                        data["candidate_reference"] = f"cand_{self.config.experiment_id}_{retained_fingerprint}"
+                    limitations = response.limitations
+                    if reference_limitation is not None:
+                        limitations = (*limitations, reference_limitation)
                     response = Response(response.capability, response.context_id, response.status,
-                                        data=reference_data, limitations=response.limitations,
+                                        data=data, limitations=limitations,
                                         error=response.error, schema_version=response.schema_version)
             if is_evaluation:
                 assert evaluation_record is not None
                 data = response.data if isinstance(response.data, dict) else {}
                 canonical_fingerprint = (data.get("provenance") or {}).get("candidate_fingerprint")
                 if candidate is not None and isinstance(canonical_fingerprint, str):
-                    submitted_fingerprint = evaluation_record.get("candidate_fingerprint")
-                    if submitted_fingerprint != canonical_fingerprint and not any(
-                        item is not evaluation_record and item.get("candidate_geometry_ref") == submitted_fingerprint
-                        for item in self._record["evaluations"]
-                    ):
-                        self._record["candidate_geometry"].pop(submitted_fingerprint, None)
                     geometry = _json_value(canonical_candidate(candidate))
                     self._record["candidate_geometry"].setdefault(canonical_fingerprint, geometry)
                     evaluation_record["candidate_fingerprint"] = canonical_fingerprint
@@ -447,6 +489,8 @@ class ExperimentSession:
                 previous_target = self._target_achieved
                 if evaluation_record["outcome"] == "completed" and response.status is OperationStatus.OK:
                     self._update_best(response, len(self._record["evaluations"]))
+                if self._target_achieved and not previous_target:
+                    self._record["target_achieved_elapsed_seconds"] = evaluation_record["elapsed_seconds"]
                 if self._record["best_candidate"] != previous_best:
                     self._event("new_best_valid_candidate", "ok")
                 if self._target_achieved and not previous_target:
@@ -464,11 +508,14 @@ class ExperimentSession:
             return response
 
     def _start_evaluation_record(self, candidate: Candidate | None,
-                                 parse_error: str | None, candidate_text: str | None) -> dict[str, Any]:
+                                 parse_error: str | None, candidate_text: str | None,
+                                 submitted_elapsed: float | None = None) -> dict[str, Any]:
+        elapsed = round(self._elapsed(), 3)
         item: dict[str, Any] = {
             "evaluation_sequence": self._evaluations,
             "submitted_at": _utc_now(),
-            "elapsed_seconds": round(self._elapsed(), 3),
+            "elapsed_seconds": elapsed,
+            "submitted_elapsed_seconds": elapsed if submitted_elapsed is None else submitted_elapsed,
             "outcome": "pending",
         }
         if candidate is not None:
@@ -570,6 +617,7 @@ class ExperimentSession:
             "target_quality_score": self.config.target_quality_score,
             "target_metric": "raw_functional_score",
             "target_achieved": self._target_achieved,
+            "completion_eligible": self._state == "active" and self._target_achieved,
             "budget_reason": self._exhaustion_reason,
         }
 
@@ -586,18 +634,18 @@ class ExperimentSession:
             self._exhaust_if_needed()
             if self._state != "active":
                 reason = "already_terminated"
-                self._event("completion_rejected", reason, detail=self._state)
-                return {"completion_accepted": False, "completion_reason": reason,
-                        **self._status_data()}
-            if not self._target_achieved:
-                self._event("completion_rejected", "target_not_achieved")
-                return {"completion_accepted": False, "completion_reason": "target_not_achieved",
-                        **self._status_data()}
-
-            self._terminal("completed", "experiment_completed", note)
-            accepted = self._state == "completed"
-            return {"completion_accepted": accepted,
-                    "completion_reason": "target_achieved" if accepted else "already_terminated",
+            elif not self._target_achieved:
+                reason = "target_not_achieved"
+            else:
+                self._terminal("completed", "experiment_completed", note)
+                if self._state == "completed":
+                    return {"completion_accepted": True, "completion_reason": "target_achieved",
+                            **self._status_data()}
+                reason = "already_terminated"
+            self._record["rejected_completion_count"] += 1
+            self._event("completion_rejected", reason,
+                        detail=self._state if reason == "already_terminated" else None)
+            return {"completion_accepted": False, "completion_reason": reason,
                     **self._status_data()}
 
     def interrupt(self) -> None:

@@ -97,12 +97,17 @@ refers to that result snapshot, not a mutable “latest design.”
 
 The MCP experiment runtime also returns an experiment-scoped
 `candidate_reference` after retaining successfully parsed geometry in its
-existing deduplicated candidate store. MCP candidate tools accept either a new
-`candidate_document` or a retained reference. A changed design requires a new
-document submission and gets a different reference. These references do not
-exist in the transport-independent Python capability functions and do not
-identify an evaluation result. Reference-based evaluation follows normal
-evaluation budget accounting.
+existing deduplicated candidate store. The runtime retains at most 256 distinct
+geometries first submitted through assistance calls. At that limit, direct
+assistance still runs and returns its analysis without a reusable reference.
+Previously issued references stay available for the active experiment. A
+canonical document that would exceed the parser's size limit has no reusable
+reference. MCP
+candidate tools accept either a new `candidate_document` or a retained
+reference. A changed design requires a new document submission and gets a
+different reference. These references do not exist in the transport-independent
+Python capability functions and do not identify an evaluation result.
+Reference-based evaluation follows normal evaluation budget accounting.
 
 Capability payloads are compact by default. Callers should request detailed
 information only for a focused query. Task context and result IDs allow callers
@@ -137,7 +142,7 @@ The current capability modules expose these operations:
 | `analyze_partial_candidate(context, candidate_document, *, room_ids=None, room_pairs=None, topics=None, include_remaining_space=False)` | Candidate-dependent measurements and relationships without complete-plan evaluation. MCP runtime also accepts retained candidate references. |
 | `get_opening_opportunities(context, candidate_document, *, role, kind=None, room_ids=(), room_pairs=(), width=None, max_segments=128)` | Bounded wall intervals and checked local opening restrictions. MCP runtime also accepts retained candidate references. |
 | `get_connectivity(context, candidate_document)` | Adjacency, opening matching, navigable connections, reachability and hallway evidence. MCP runtime also accepts retained candidate references. |
-| `evaluate_candidate(context, candidate_document)` | Canonical complete-candidate evaluation and compact AI feedback. MCP runtime also accepts retained candidate references and accounts for every evaluation call. |
+| `evaluate_candidate(context, candidate_document)` | Canonical complete-candidate evaluation and compact AI feedback. MCP runtime also accepts retained candidate references. Accepted submissions consume an evaluation allowance. |
 | `get_evaluation_details(context, evaluation_id, *, rule_ids=(), finding_refs=(), room_ids=(), opening_ids=(), domains=(), classification=None)` | Focused evidence from a retained result without re-evaluation. |
 
 Candidate documents use `candidate_document` consistently. Selector inputs accept
@@ -309,17 +314,20 @@ graph. Existing route limitations remain in force.
 `evaluate_candidate` accepts a candidate JSON string and invokes the canonical
 parser and evaluator under the supplied `TaskContext`. It returns compact
 foundational, critical, and functional stage summaries, canonical validity and
-`acceptance_status`, provenance, every failed mandatory rule with its findings,
-counts for blocked or undetermined quality rules, and a deterministically
-ordered set of quality deficiencies. Every failed foundational and critical
-rule and all of its findings are returned; these acceptance-blocking findings
-are not truncated. Only quality deficiencies are bounded in the default
-response. `quality_deficiencies_omitted` gives the number of additional
+`acceptance_status`, provenance, failed mandatory rule identities, counts for
+blocked mandatory and unavailable quality rules, and a deterministically
+ordered set of quality deficiencies. Each failed mandatory rule remains
+visible. Its default feedback includes up to eight findings and an explicit
+`findings_omitted` count. The complete finding list remains available through
+`get_evaluation_details`. Mandatory blocked, `undetermined`, and `error` results
+remain individually identifiable with concise reasons and evidence references.
+A rule reporting `analysis_complete: false` is also identified as incomplete
+when its status is `pass`.
+`mandatory.blocked_or_undetermined` summarizes blocked rules by stage and
+status. Rules skipped after an earlier stage failure are represented in the
+stage summaries. `quality_deficiencies_omitted` gives the number of additional
 significant quality deductions available through detailed evidence retrieval.
-`mandatory.blocked_or_undetermined` groups evaluated rules by stage and status
-with counts instead of repeating rule-level diagnostics; skipped stages are
-already stated in the stage summaries. Retrieve individual evidence by rule ID
-or evaluation domain when needed.
+Retrieve individual evidence by rule ID or evaluation domain when needed.
 `quality.score` and `evaluation.raw_functional_score` are the raw
 functional quality score. `evaluation.final_score` is the combined score that
 accounts for critical satisfaction and raw functional quality; its explicit
@@ -339,11 +347,18 @@ rules remain under `mandatory.violations`, ordered by stage and rule ID. The
 `quality.unavailable_rule_counts` gives compact counts by status. Detailed rule
 reasons, measurements, and evidence remain available from
 `get_evaluation_details`.
+
+The initial task context includes `capability_catalogue`, the identifiers for
+the capabilities exposed by the communication API. `get_task_context` includes
+the essential site, room inventory, required openings, and compact requirements.
+Use the listed focused knowledge capabilities for additional opening, dimension,
+rule, area, or candidate-format details.
 When the official score is unavailable, exposed quality deficiencies carry
 `diagnostic_only: true` and the quality projection repeats that status.
 Quality rules that are blocked, undetermined, or errored are counted by status
-in the default response; their detailed status and reason are available through
-`get_evaluation_details`.
+in the default response. `quality_errors` lists evaluator errors with their
+rule IDs, reasons, and detailed evidence references. Retrieve full findings,
+measurements, and reasons through `get_evaluation_details`.
 Only measured rules with positive effective scoring weight and fractional
 weighted loss of at least 0.01 appear in `quality_deficiencies`, capped at eight;
 `quality_deficiencies_omitted` identifies how many qualifying deductions were
