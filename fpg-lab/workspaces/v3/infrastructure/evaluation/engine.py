@@ -37,8 +37,20 @@ from .spatial_analysis.rooms import analyze_rooms
 from .spatial_analysis.exposure import analyze_exposure
 from .spatial_analysis.opening_geometry import analyze_openings
 
-EVALUATOR_VERSION = "3.1"
+EVALUATOR_VERSION = "3.2"
 QUALITY_REGISTRY = {rule_id: RULE_REGISTRY[rule_id] for rule_id in QUALITY_IDS}
+
+
+def _collect_results(results, expected):
+    """Reject duplicate or misowned evaluator output instead of losing evidence."""
+    collected = {}
+    for item in results:
+        if item.rule_id not in expected:
+            raise ValueError(f"unexpected evaluator result: {item.rule_id}")
+        if item.rule_id in collected:
+            raise ValueError(f"duplicate evaluator result: {item.rule_id}")
+        collected[item.rule_id] = item
+    return collected
 
 
 def evaluate(candidate: Candidate, requirements: Requirements, *, policy: Policy, options: ExecutionOptions | None = None) -> EvaluationResult:
@@ -55,7 +67,9 @@ def evaluate(candidate: Candidate, requirements: Requirements, *, policy: Policy
     inventory = _evaluate_inventory(candidate, requirements)
     geometry, valid, buildable, _ = _evaluate_geometry(candidate, requirements, shapes, policy, stage="foundational")
     openings, matched = _opening_checks(candidate, requirements, policy, valid, stage="foundational")
-    foundational_by_id = {item.rule_id: item for item in (*inventory, *geometry, *openings)}
+    for items, owner in ((inventory, "inventory"), (geometry, "spatial_analysis"), (openings, "openings")):
+        _collect_results(items, {rule_id for rule_id in FOUNDATIONAL_IDS if OWNER[rule_id] == owner})
+    foundational_by_id = _collect_results((*inventory, *geometry, *openings), FOUNDATIONAL_IDS)
     foundational_by_id["CT-01"] = _rr("CT-01")
 
     def tagged(item):
@@ -91,20 +105,27 @@ def evaluate(candidate: Candidate, requirements: Requirements, *, policy: Policy
         opening_analysis = analyze_openings(candidate, valid, matched,
                                             navigation_facts["navigable_openings"],
                                             float(policy.data["numeric"]["distance_uncertainty"]))
-        critical_geometry, _, _, _ = _evaluate_geometry(candidate, requirements, shapes, policy, stage="critical")
-        critical_openings, matched = _opening_checks(candidate, requirements, policy, valid, stage="critical", opening_analysis=opening_analysis)
         footprint_analysis = analyze_footprint(valid, requirements.front)
+        critical_geometry, _, _, _ = _evaluate_geometry(candidate, requirements, shapes, policy, stage="critical", footprint_analysis=footprint_analysis)
+        critical_openings, matched = _opening_checks(candidate, requirements, policy, valid, stage="critical", opening_analysis=opening_analysis)
         footprint = footprint_analysis.occupied
         exposure_analysis = analyze_exposure(valid, footprint, requirements.front, buildable)
-        critical_by_id = {**all_by_id, **{item.rule_id: item for item in critical_geometry + dimensions + critical_openings + circulation}}
-        critical_by_id.update(evaluate_footprint(requirements, policy, valid, footprint))
-        critical_by_id.update(evaluate_exposure(requirements, policy, valid, footprint, exposure_analysis))
-        critical_by_id.update({item.rule_id: item for item in _evaluate_ensuite_limit(candidate, policy)})
+        for items, owner in ((critical_geometry, "spatial_analysis"), (dimensions, "room_dimensions"),
+                             (critical_openings, "openings"), (circulation, "circulation")):
+            _collect_results(items, {rule_id for rule_id in CRITICAL_IDS if OWNER[rule_id] == owner})
+        critical_items = (*critical_geometry, *dimensions, *critical_openings, *circulation,
+                          *evaluate_footprint(requirements, policy, valid, footprint).values(),
+                          *evaluate_exposure(requirements, policy, valid, footprint, exposure_analysis).values(),
+                          *_evaluate_ensuite_limit(candidate, policy))
+        critical_by_id = {**all_by_id, **_collect_results(critical_items, CRITICAL_IDS)}
         critical_results = tuple(tagged(critical_by_id.get(rule_id, RuleResult(rule_id, "error", reason="critical rule missing from registry execution", applicability="unknown"))) for rule_id in CRITICAL_IDS)
         applicable = [item for item in critical_results if item.status != "not_applicable" and item.status != "disabled"]
-        inconclusive = any(item.status not in {"pass", "fail"} for item in applicable)
+        inconclusive = any(item.status not in {"pass", "fail"} or (item.measurements is not None and item.measurements.get("analysis_complete") is False) for item in applicable)
         critical_failed = any(item.status == "fail" for item in applicable)
-        if inconclusive or not applicable:
+        if critical_failed and inconclusive:
+            critical_status = "fail"
+            critical_reason = "critical requirements failed and other evidence is incomplete"
+        elif inconclusive or not applicable:
             critical_status = "blocked"
             critical_reason = "one or more applicable critical requirements are inconclusive" if applicable else "no critical requirement established applicability"
         elif critical_failed:
@@ -179,7 +200,7 @@ def evaluate(candidate: Candidate, requirements: Requirements, *, policy: Policy
             groups = (
                 (shape_sizing.evaluate, ("SH-01", "SH-02", "SH-03", "SH-04", "SI-01", "SI-02", "SI-03"), (candidate, requirements, policy), {"room_analysis": room_analysis}),
                 (footprint_utilization.evaluate, ("FP-03", "FP-04", "FP-05", "UT-02", "UT-03"), (candidate, requirements, policy), {"footprint": footprint, "footprint_analysis": footprint_analysis, "recess": all_by_id.get("FP-02")}),
-                (exposure_openings.evaluate, ("EX-03", "PL-01", "PL-02", "EX-04", "EX-05", "EX-06", "OP-08", "OP-09", "OP-10", "OP-11", "OP-12"), (candidate, requirements, policy), {"matched_ids": matched, "navigation": navigation_facts, "exposure_analysis": exposure_analysis, "opening_analysis": opening_analysis}),
+                (exposure_openings.evaluate, ("EX-03", "PL-01", "PL-02", "EX-04", "EX-05", "EX-06", "OP-08", "OP-09", "OP-10", "OP-11", "OP-12"), (candidate, requirements, policy), {"matched_ids": matched, "navigation": navigation_facts, "exposure_analysis": exposure_analysis, "opening_analysis": opening_analysis, "shapes": valid, "footprint": footprint}),
                 (circulation_relationships.evaluate, ("CI-06", "CI-07", "CI-08", "CI-09", "RE-01", "RE-02", "RE-03"), (candidate, requirements, policy), {"matched": matched, "navigation": navigation_facts}),
             )
             for evaluator, ids, args, kwargs in groups:
@@ -188,10 +209,12 @@ def evaluate(candidate: Candidate, requirements: Requirements, *, policy: Policy
                     evaluator_results.extend(RuleResult(rid, "disabled", reason="disabled by trusted policy", applicability="disabled") for rid in ids)
                     continue
                 try:
-                    evaluator_results.extend(evaluator(*args, **kwargs))
+                    output = evaluator(*args, **kwargs)
                 except Exception as exc:
-                    evaluator_results.extend(RuleResult(rid, "error", reason=f"quality evaluator error: {exc}", applicability="unknown") for rid in ids)
-            by_quality = {item.rule_id: item for item in evaluator_results}
+                    output = tuple(RuleResult(rid, "error", reason=f"quality evaluator error: {exc}", applicability="unknown") for rid in ids)
+                _collect_results(output, ids)
+                evaluator_results.extend(output)
+            by_quality = _collect_results(evaluator_results, QUALITY_IDS)
             for rule_id in QUALITY_IDS:
                 item = by_quality.get(rule_id)
                 settings = quality_policy[rule_id]
@@ -199,7 +222,7 @@ def evaluate(candidate: Candidate, requirements: Requirements, *, policy: Policy
                     item = RuleResult(rule_id, "error", reason="quality rule missing from evaluator", applicability="unknown")
                 if not settings["enabled"]:
                     item = RuleResult(rule_id, "disabled", item.findings, item.measurements, "disabled by trusted policy", "disabled")
-                if item.status == "measured" and (item.raw_score is None or not isinstance(item.raw_score, (int, float)) or not isfinite(item.raw_score) or not 0 <= item.raw_score <= 100):
+                if item.status == "measured" and (item.raw_score is None or (isinstance(item.raw_score, bool) or not isinstance(item.raw_score, (int, float))) or not isfinite(item.raw_score) or not 0 <= item.raw_score <= 100):
                     item = RuleResult(rule_id, "error", item.findings, item.measurements, "invalid functional score", item.applicability)
                 all_by_id[rule_id] = tagged(item)
             quality_rules = tuple(all_by_id[rid] for rid in QUALITY_IDS)

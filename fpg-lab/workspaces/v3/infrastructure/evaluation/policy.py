@@ -248,8 +248,8 @@ def _validate(data: dict) -> str:
                 _positive_number(value, f"room_sizes.{room_type}.{key}")
     _keys(data["rules"], {"inward_recess", "exterior_exposure", "circulation", "room_usability"}, "rules", required={"inward_recess", "exterior_exposure", "circulation", "room_usability"})
     rules = data["rules"]
-    _keys(rules["inward_recess"], {"min_width", "max_depth_to_width", "max_nesting"}, "rules.inward_recess", required={"min_width", "max_depth_to_width", "max_nesting"})
-    _keys(rules["exterior_exposure"], {"bedroom_min_length", "kitchen_min_length", "bathroom_min_length", "attached_bathroom_min_length", "front_prohibited_types"}, "rules.exterior_exposure", required={"bedroom_min_length", "kitchen_min_length", "bathroom_min_length", "attached_bathroom_min_length", "front_prohibited_types"})
+    _keys(rules["inward_recess"], {"min_width", "max_depth_to_width", "max_nesting", "max_branches"}, "rules.inward_recess", required={"min_width", "max_depth_to_width", "max_nesting", "max_branches"})
+    _keys(rules["exterior_exposure"], {"bedroom_min_length", "kitchen_min_length", "bathroom_min_length", "attached_bathroom_min_length", "front_prohibited_types", "minimum_by_room_type"}, "rules.exterior_exposure", required={"bedroom_min_length", "kitchen_min_length", "bathroom_min_length", "attached_bathroom_min_length", "front_prohibited_types"})
     _keys(rules["circulation"], {"pedestrian_footprint_width", "hallway_clear_width", "private_intermediate_types", "route_requirements"}, "rules.circulation", required={"pedestrian_footprint_width", "hallway_clear_width", "private_intermediate_types", "route_requirements"})
     room_type_lists = ((rules["circulation"]["private_intermediate_types"], "rules.circulation.private_intermediate_types"),
                        (rules["exterior_exposure"]["front_prohibited_types"], "rules.exterior_exposure.front_prohibited_types"))
@@ -261,14 +261,19 @@ def _validate(data: dict) -> str:
     _validate_route_requirements(rules["circulation"]["route_requirements"])
     for section, values in rules.items():
         for key, value in values.items():
+            if section == "exterior_exposure" and key == "minimum_by_room_type":
+                _keys(value, set(ROOMS) | {"hallway"}, "rules.exterior_exposure.minimum_by_room_type")
+                for room_type, minimum in value.items():
+                    _positive_number(minimum, f"rules.exterior_exposure.minimum_by_room_type.{room_type}", zero=True)
+                continue
             if section == "circulation" and key == "route_requirements":
                 continue
             if isinstance(value, list):
                 if not all(isinstance(item, str) for item in value):
                     raise ContractError(f"policy rules.{section}.{key} must contain strings")
-            elif section == "inward_recess" and key == "max_nesting":
-                if type(value) is not int or value < 0:
-                    raise ContractError("policy rules.inward_recess.max_nesting must be a nonnegative integer")
+            elif section == "inward_recess" and key in {"max_nesting", "max_branches"}:
+                if type(value) is not int or value < (1 if key == "max_branches" else 0):
+                    raise ContractError("policy rules.inward_recess branch limit must be positive and nesting limit nonnegative")
             else:
                 _positive_number(value, f"rules.{section}.{key}", zero=True)
     room_usability = _keys(rules["room_usability"], {"room_types", "minimum_usable_area_coverage", "maximum_residual_depth_width"}, "rules.room_usability", required={"room_types", "minimum_usable_area_coverage", "maximum_residual_depth_width"})
@@ -333,6 +338,8 @@ def _validate(data: dict) -> str:
         if rule_id == "RE-01" and values["enabled"]:
             raise ContractError("policy scoring.rules.RE-01 cannot be enabled: kitchen-dining access is scored by CI route requirements")
         _positive_number(values["weight"], f"scoring.rules.{rule_id}.weight", zero=True)
+        if rule_id == "SH-03" and values["weight"] != 0:
+            raise ContractError("policy scoring.rules.SH-03 is diagnostic and must have zero weight")
         for key, value in values.items():
             if key in {"enabled", "weight"}:
                 continue
@@ -534,6 +541,15 @@ def validate_requirements(requirements: Requirements, policy: Policy) -> None:
             _id(room.attached_to, f"requirements room {room.id}.attached_to")
             if room.type != RoomType.ATTACHED_BATHROOM or room_types.get(room.attached_to) != RoomType.BEDROOM:
                 raise ContractError(f"requirements room {room.id!r} has invalid attached-bathroom ownership")
+    for role, room_id in requirements.required_openings:
+        if room_id not in room_types:
+            raise ContractError(f"required opening references unknown room {room_id!r}")
+    owner_counts = {}
+    for room in requirements.rooms:
+        if room.attached_to is not None:
+            owner_counts[room.attached_to] = owner_counts.get(room.attached_to, 0) + 1
+    if any(count > policy.data["inventory"]["max_ensuites_per_bedroom"] for count in owner_counts.values()):
+        raise ContractError("requested ensuite ownership exceeds policy limit")
     if requirements.max_occupied_area is not None and (not requirements.max_occupied_area.is_finite() or requirements.max_occupied_area <= 0):
         raise ContractError("requirements.max_occupied_area must be finite and positive")
     counts = {room_type: sum(room.type.value == room_type for room in requirements.rooms) for room_type in ROOMS}

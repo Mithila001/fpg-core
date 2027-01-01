@@ -122,8 +122,8 @@ def _category(rule_id: str) -> str:
 
 
 _PREREQUISITES = {
-    "IN-04": ("IN-03",), "OP-14": ("OP-02",), "CI-01": ("OP-06", "OP-02"),
-    "CI-02": ("OP-06", "OP-02"), "CI-03": ("IN-03", "OP-02"), "CI-04": ("OP-02",),
+    "IN-04": ("IN-03",), "OP-14": ("OP-02",), "CI-01": ("OP-02",),
+    "CI-02": ("OP-02",), "CI-03": ("IN-03", "OP-02"), "CI-04": ("OP-02",),
 }
 
 
@@ -131,14 +131,20 @@ def _parameters(rule_id: str, stage: str, owner: str) -> tuple[str, ...]:
     if stage == "functional":
         return (f"scoring.rules.{rule_id}",)
     prefix = (f"evaluation.critical_weights.{rule_id}",) if stage == "critical" else ()
-    return {
-        "inventory": ("inventory.max_ensuites_per_bedroom", "inventory.room_counts"),
-        "spatial_analysis": ("numeric.area_uncertainty", "numeric.distance_uncertainty", "rules.inward_recess", "rules.exterior_exposure"),
-        "room_dimensions": ("room_sizes.*", "rules.room_usability.*"),
+    specific = {
+        "IN-01": ("inventory.room_counts",), "IN-04": ("inventory.max_ensuites_per_bedroom",),
+        "GE-02": ("numeric.area_uncertainty", "numeric.distance_uncertainty"),
+        "GE-03": ("numeric.area_uncertainty",), "GE-04": (), "GE-05": (), "GE-01": (),
+        "FP-01": (), "FP-02": ("rules.inward_recess", "numeric.distance_uncertainty"),
+        "UT-01": ("numeric.area_uncertainty",), "EX-01": ("rules.exterior_exposure",),
+        "EX-02": ("rules.exterior_exposure.front_prohibited_types",),
+    }
+    return specific.get(rule_id, {
+        "inventory": (), "spatial_analysis": (), "room_dimensions": ("room_sizes.*", "rules.room_usability.*"),
         "openings": ("openings.*", "numeric.distance_uncertainty"),
-        "circulation": ("rules.circulation.*", "numeric.distance_uncertainty"),
-        "contracts": (),
-    }[owner] + prefix
+        "circulation": ("rules.circulation.*", "numeric.distance_uncertainty"), "contracts": (),
+    }[owner]) + prefix
+
 
 
 _MEASUREMENTS = {

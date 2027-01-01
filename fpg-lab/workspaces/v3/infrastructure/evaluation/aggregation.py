@@ -14,7 +14,11 @@ def aggregate_quality(rules: tuple[RuleResult, ...], policy, mandatory_validity:
     configured = policy.data["scoring"]
     global_weights = configured["weights"]
     settings = configured["rules"]
-    by_id = {rule.rule_id: rule for rule in rules}
+    by_id = {}
+    for rule in rules:
+        if rule.rule_id not in QUALITY_IDS or rule.rule_id in by_id:
+            raise ValueError(f"unexpected or duplicate quality result: {rule.rule_id}")
+        by_id[rule.rule_id] = rule
     effective = {}
     local = {}
     for domain in global_weights:

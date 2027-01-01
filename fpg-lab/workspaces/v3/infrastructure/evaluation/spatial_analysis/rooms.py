@@ -74,6 +74,25 @@ class RoomGeometry:
         return result
 
 
+def residual_extensions(shape, core):
+    """Measure rectangular wings with one straight connection; flag complex regions."""
+    residual = shape.difference(core)
+    parts = tuple(residual.geoms) if residual.geom_type == "MultiPolygon" else (() if residual.is_empty else (residual,))
+    records = []
+    for part in parts:
+        if part.geom_type != "Polygon" or part.area <= 1e-8:
+            continue
+        x0, y0, x1, y1 = part.bounds
+        connection = part.boundary.intersection(core.boundary)
+        width = float(connection.length)
+        reliable = part.equals(box(x0, y0, x1, y1)) and connection.geom_type == "LineString" and width > 1e-8
+        records.append({"area": float(part.area), "breadth": min(x1-x0, y1-y0),
+                        "connection_width": width, "depth": float(part.area) / width if width else None,
+                        "depth_to_connection": float(part.area) / width**2 if width else None,
+                        "complete": reliable})
+    return tuple(records)
+
+
 def _normalized_walls(shape, tolerance=1e-8):
     lines = []
     for first, second in zip(shape.exterior.coords, list(shape.exterior.coords)[1:]):

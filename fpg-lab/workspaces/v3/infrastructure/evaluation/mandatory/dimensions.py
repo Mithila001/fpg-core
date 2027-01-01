@@ -2,6 +2,7 @@
 
 from ..domain import RoomType
 from ..spatial_analysis.geometry import _grid_rectangle, qualifying_rectangle
+from ..spatial_analysis.rooms import residual_extensions
 from .common import _finding, _rr
 
 
@@ -23,6 +24,7 @@ def _mandatory_room_sizes(candidate, req, policy, valid, hallways, room_analysis
         elif area < bounds["min_area"] or area > bounds["max_area"]:
             uncertain.append(_finding("DM-01", "ROOM_AREA_WITHIN_NUMERIC_UNCERTAINTY", "Room area is too close to a mandatory bound to establish satisfaction.", (room.id,), area, {"min": bounds["min_area"], "max": bounds["max_area"]}, "project units²"))
     results.append(_rr("DM-01", failures + uncertain,
+                       measurements={"analysis_complete": not uncertain},
                        status="undetermined" if uncertain and not failures else None,
                        reason="room area is within numeric uncertainty of a mandatory bound" if uncertain and not failures else None))
     for rule in ("DM-02", "DM-03", "DM-04"):
@@ -58,21 +60,11 @@ def _mandatory_room_sizes(candidate, req, policy, valid, hallways, room_analysis
                             minimum_coverage = usability["minimum_usable_area_coverage"]
                             if coverage < minimum_coverage:
                                 rule_failures.append(_finding(rule, "USABLE_AREA_COVERAGE_TOO_LOW", "The qualifying usable regions cover too little of the room area.", (room.id,), coverage, minimum_coverage, "ratio"))
-                            residual_ratios = []
-                            # Classify extensions against the largest qualifying core,
-                            # using the same connection-width measure as functional
-                            # appendage analysis. Bounds alone misclassify useful wings.
                             core = measured.largest
-                            residual = valid[room.id].difference(core) if core is not None else None
-                            parts = tuple(residual.geoms) if residual is not None and residual.geom_type == "MultiPolygon" else ((residual,) if residual is not None else ())
-                            for part in parts:
-                                if part.is_empty or part.area <= 0:
-                                    continue
-                                min_x, min_y, max_x, max_y = part.bounds
-                                breadth = min(max_x - min_x, max_y - min_y)
-                                connection_width = part.boundary.intersection(core.boundary).length if core is not None else 0.0
-                                if connection_width > 1e-8 and breadth < minimum:
-                                    residual_ratios.append(part.area / connection_width**2)
+                            extensions = residual_extensions(valid[room.id], core) if core is not None else ()
+                            residual_ratios = [item["depth_to_connection"] for item in extensions
+                                               if item["complete"] and item["breadth"] < minimum]
+                            room_measurement["residual_extensions"] = extensions
                             room_measurement["residual_depth_width_ratios"] = tuple(residual_ratios)
                             maximum_ratio = usability["maximum_residual_depth_width"]
                             if any(ratio > maximum_ratio for ratio in residual_ratios):
@@ -102,5 +94,6 @@ def _mandatory_room_sizes(candidate, req, policy, valid, hallways, room_analysis
                 elif witness is None:
                     rule_failures.append(_finding(rule, "VERANDA_REGION_TOO_SMALL", "Veranda lacks a connected usable region with the required breadth and depth.", (room.id,), None, {"breadth": breadth, "depth": depth}, "project units"))
         status = "undetermined" if blocked and not rule_failures else "not_applicable" if not applicable_targets else None
+        measurements["analysis_complete"] = not blocked
         results.append(_rr(rule, rule_failures, status=status, measurements=measurements, reason="usable-region or hallway-clearance analysis is inconclusive" if blocked and not rule_failures else None))
     return results

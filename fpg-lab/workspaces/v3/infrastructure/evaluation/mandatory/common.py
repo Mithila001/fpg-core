@@ -9,4 +9,8 @@ def _finding(rule_id, code, message, subjects=(), actual=None, expected=None, un
 
 def _rr(rule_id, failures=(), *, status=None, measurements=None, reason=None):
     failures = tuple(failures)
-    return RuleResult(rule_id, status or ("fail" if failures else "pass"), failures, freeze(measurements), reason)
+    if status == "not_applicable" and failures:
+        status = "fail"
+    resolved = status or ("fail" if failures else "pass")
+    applicability = {"not_applicable": "not_applicable", "disabled": "disabled", "skipped": "skipped"}.get(resolved, "applicable")
+    return RuleResult(rule_id, resolved, failures, freeze(measurements), reason, applicability)

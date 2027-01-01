@@ -321,14 +321,10 @@ def _requirements(document: Any) -> Requirements:
     if len({room.id for room in rooms}) != len(rooms):
         raise ContractError("requirement room IDs must be unique")
     room_types = {room.id: room.type for room in rooms}
-    owner_counts = {}
     for room in rooms:
         if room.attached_to is not None:
             if room.type != RoomType.ATTACHED_BATHROOM or room.attached_to == room.id or room_types.get(room.attached_to) != RoomType.BEDROOM:
                 raise ContractError(f"requirements room {room.id!r} has invalid attached-bathroom ownership")
-            owner_counts[room.attached_to] = owner_counts.get(room.attached_to, 0) + 1
-    if any(count > 1 for count in owner_counts.values()):
-        raise ContractError("each requested bedroom may own at most one attached bathroom")
     max_area = _finite_number(root["max_occupied_area"], "requirements.max_occupied_area") if "max_occupied_area" in root else None
     if max_area is not None and max_area <= 0:
         raise ContractError("requirements.max_occupied_area must be positive")

@@ -120,3 +120,33 @@ def test_exposure_distinguishes_fragmented_span_and_front_orientation():
     assert dict(measured.directional_longest)["south"] == 10
     assert measured.front_setback == 0
     assert measured.rear_setback == 0
+
+
+def test_recess_branch_limit_is_independent_of_section_nesting(monkeypatch):
+    from types import SimpleNamespace
+    from infrastructure.evaluation.spatial_analysis import recesses
+
+    policy = load_policy_file(ROOT / "configuration.default.toml")
+    section = SimpleNamespace(width=20, depth=10, level=1, parents=(), direction=(0, 1),
+                              polygon=box(0, 0, 20, 10), entrance=LineString([(0, 0), (20, 0)]))
+    recess = SimpleNamespace(entrance=section.entrance, sections=(section,), depth=10,
+                             polygon=section.polygon, branch_count=2, direction=(0, 1))
+    monkeypatch.setattr(recesses, "detect_recesses", lambda *args, **kwargs: (recess,))
+    result = recesses.analyze_recesses(box(0, 0, 100, 100), policy)
+    assert result.status == "fail"
+    assert {finding.code for finding in result.findings} == {"RECESS_BRANCH_LIMIT_EXCEEDED"}
+
+
+def test_branched_and_perpendicular_recesses_enforce_section_policy():
+    policy = load_policy_file(ROOT / "configuration.default.toml")
+    branched = box(0, 0, 100, 100).difference(unary_union((
+        box(20, 0, 80, 20), box(25, 20, 40, 50), box(60, 20, 75, 50))))
+    result = analyze_recesses(branched, policy)
+    assert result.measurements["pockets"][0]["branch_count"] == 2
+    assert "RECESS_BRANCH_LIMIT_EXCEEDED" in {finding.code for finding in result.findings}
+    perpendicular = box(0, 0, 100, 100).difference(unary_union((
+        box(40, 0, 60, 50), box(60, 30, 85, 50))))
+    result = analyze_recesses(perpendicular, policy)
+    sections = result.measurements["pockets"][0]["sections"]
+    assert len({tuple(section["direction"]) for section in sections}) > 1
+    assert any(finding.code == "RECESS_SECTION_TOO_DEEP" for finding in result.findings)

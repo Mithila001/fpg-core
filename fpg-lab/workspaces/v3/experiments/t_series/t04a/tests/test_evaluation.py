@@ -419,14 +419,17 @@ def test_typed_service_route_exports_shared_clearance_path_measurement():
     candidate = dc_replace(candidate, openings=(*candidate.openings, service))
     valid = {room.id: Polygon([(float(point.x), float(point.y)) for point in room.polygon.vertices])
              for room in candidate.rooms}
-    _, navigation = _routing_checks(
+    critical, navigation = _routing_checks(
         candidate, parse_requirements_json(requirements_text), policy, valid,
         {opening.id for opening in candidate.openings}, {}, with_facts=True,
     )
-    route = navigation["service_route_facts"]["service_entry"]
-    assert route["reachable"] is True
-    assert route["assurance"] == "shortest_path_in_modeled_clearance_graph"
-    assert route["distance_proxy"] >= 0
+    assert all(item.rule_id != "CI-09" for item in critical)
+    from infrastructure.evaluation.evaluators.circulation_relationships import _ci09_service_route
+    functional = _ci09_service_route(candidate, policy, {opening.id for opening in candidate.openings}, navigation)
+    route = functional.measurements["routes"][0]
+    assert route["opening_id"] == "service_entry"
+    assert route["route_assurance"] == "shortest_path_in_modeled_clearance_graph"
+    assert route["route_distance"] >= 0
     assert route["destination_room_id"] == "kitchen"
     assert route["opening_ids"] == ()
 
@@ -441,3 +444,114 @@ def test_recess_analysis_measures_single_mouth_stepped_pocket():
     assert result.status == "pass"
     assert result.measurements["pockets"][0]["depth"] == 40
     assert result.measurements["pockets"][0]["area"] == 2000
+
+
+def test_critical_failure_remains_rejected_when_another_rule_is_blocked(monkeypatch):
+    from infrastructure.evaluation import engine
+    from infrastructure.evaluation.domain import RuleResult
+
+    policy, candidate_text, requirements_text = _fixture_inputs()
+    original = engine._routing_checks
+
+    def incomplete(*args, **kwargs):
+        results, facts = original(*args, **kwargs)
+        results = [RuleResult(item.rule_id, "blocked", reason="missing evidence") if item.rule_id == "CI-01" else item for item in results]
+        return results, facts
+
+    monkeypatch.setattr(engine, "_routing_checks", incomplete)
+    candidate = parse_candidate_json(candidate_text)
+    candidate = replace(candidate, openings=tuple(item for item in candidate.openings if item.role.value != "main_entrance"))
+    result = evaluate(candidate, parse_requirements_json(requirements_text), policy=policy)
+    assert result.acceptance_status == "rejected"
+    assert result.critical.status == "fail"
+    assert result.final_score is None
+    assert any(item.rule_id == "OP-06" and item.status == "fail" for item in result.critical.results)
+
+
+def test_result_contract_detects_duplicates_and_nonapplicability():
+    from infrastructure.evaluation.domain import RuleResult
+    from infrastructure.evaluation.engine import _collect_results
+    from infrastructure.evaluation.mandatory.common import _finding, _rr
+
+    with pytest.raises(ValueError, match="duplicate"):
+        _collect_results((RuleResult("CI-01", "pass"), RuleResult("CI-01", "pass")), {"CI-01"})
+    with pytest.raises(ValueError, match="unexpected"):
+        _collect_results((RuleResult("CI-02", "pass"),), {"CI-01"})
+    assert _rr("CI-01", status="not_applicable").applicability == "not_applicable"
+    assert _rr("CI-01", (_finding("CI-01", "FAIL", "failure"),), status="not_applicable").status == "fail"
+
+
+def test_configured_front_prohibition_applies_to_living_room():
+    from infrastructure.evaluation.mandatory.exposure import evaluate_exposure
+    from infrastructure.evaluation.spatial_analysis.exposure import analyze_exposure
+    from shapely.geometry import box
+
+    text = (ROOT / "configuration.default.toml").read_text(encoding="utf-8")
+    policy = load_policy_toml(text.replace('front_prohibited_types = ["bathroom","attached_bathroom"]', 'front_prohibited_types = ["living_room"]'))
+    requirements = parse_requirements_json((ROOT / "fixtures/valid_no_hallway.requirements.json").read_text(encoding="utf-8"))
+    living = next(room for room in requirements.rooms if room.type.value == "living_room")
+    shapes = {living.id: box(0, 0, 40, 40)}
+    result = evaluate_exposure(requirements, policy, shapes, shapes[living.id], analyze_exposure(shapes, shapes[living.id], requirements.front))
+    assert result["EX-02"].status == "fail"
+
+
+def test_requested_ensuite_limit_follows_selected_policy():
+    import json
+
+    text = (ROOT / "configuration.default.toml").read_text(encoding="utf-8")
+    document = json.loads((ROOT / "fixtures/valid_no_hallway.requirements.json").read_text(encoding="utf-8"))
+    bedroom = next(room["id"] for room in document["rooms"] if room["type"] == "bedroom")
+    document["rooms"].extend([{"id": "ens_a", "type": "attached_bathroom", "attached_to": bedroom}, {"id": "ens_b", "type": "attached_bathroom", "attached_to": bedroom}])
+    requirements = parse_requirements_json(json.dumps(document))
+    with pytest.raises(ContractError, match="ownership exceeds"):
+        validate_requirements(requirements, load_policy_toml(text))
+    validate_requirements(requirements, load_policy_toml(text.replace("max_ensuites_per_bedroom = 1", "max_ensuites_per_bedroom = 2")))
+
+
+def test_hallway_efficiency_uses_indoor_area_thresholds():
+    from infrastructure.evaluation.domain import Candidate, Point2, Polygon2, Room, RoomType
+    from infrastructure.evaluation.evaluators.footprint_utilization import _utilization_results
+
+    policy = load_policy_file(ROOT / "configuration.default.toml")
+    def rectangle(width, height):
+        return Polygon2((Point2(0, 0), Point2(width, 0), Point2(width, height), Point2(0, height)))
+    def score(hallway_width):
+        candidate = Candidate((Room("living", RoomType.LIVING_ROOM, rectangle(80, 10)),
+                               Room("hall", RoomType.HALLWAY, rectangle(hallway_width, 10))), ())
+        return _utilization_results(candidate, policy)[0]
+    assert score(10).raw_score == 100
+    assert score(40).raw_score < 100
+    assert score(80).raw_score == 0
+
+
+def test_minimum_exposure_can_target_additional_supported_room_type():
+    from infrastructure.evaluation.mandatory.exposure import evaluate_exposure
+    from shapely.geometry import box
+
+    text = (ROOT / "configuration.default.toml").read_text(encoding="utf-8")
+    text = text.replace('[rules.exterior_exposure]', '[rules.exterior_exposure]\nminimum_by_room_type = { living_room = 50 }')
+    policy = load_policy_toml(text)
+    requirements = parse_requirements_json((ROOT / "fixtures/valid_no_hallway.requirements.json").read_text(encoding="utf-8"))
+    living = next(room for room in requirements.rooms if room.type.value == "living_room")
+    shapes = {living.id: box(0, 0, 40, 40)}
+    assert evaluate_exposure(requirements, policy, shapes, shapes[living.id])["EX-01"].status == "fail"
+
+
+def test_duplicate_functional_evaluator_output_is_rejected(monkeypatch):
+    from infrastructure.evaluation.evaluators import shape_sizing
+
+    policy, candidate_text, requirements_text = _fixture_inputs()
+    original = shape_sizing.evaluate
+    def duplicate(*args, **kwargs):
+        results = original(*args, **kwargs)
+        return (*results, results[0])
+    monkeypatch.setattr(shape_sizing, "evaluate", duplicate)
+    with pytest.raises(ValueError, match="duplicate evaluator result"):
+        evaluate(parse_candidate_json(candidate_text), parse_requirements_json(requirements_text), policy=policy)
+
+
+def test_short_wall_diagnostic_cannot_be_given_scoring_weight():
+    text = (ROOT / "configuration.default.toml").read_text(encoding="utf-8")
+    text = text.replace('[scoring.rules."SH-03"]\nenabled = true\nweight = 0', '[scoring.rules."SH-03"]\nenabled = true\nweight = 1')
+    with pytest.raises(ContractError, match="diagnostic and must have zero weight"):
+        load_policy_toml(text)

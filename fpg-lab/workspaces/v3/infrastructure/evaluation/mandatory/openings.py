@@ -4,6 +4,7 @@ from shapely.geometry import LineString
 from ..domain import RoomType
 from ..spatial_analysis.geometry import _external_spans
 from ..spatial_analysis.openings import minimum_wall_end_clearance
+from ..spatial_analysis.opening_geometry import resolve_opening_policy
 from .common import _finding, _rr
 
 
@@ -59,16 +60,13 @@ def _opening_checks(candidate, req, policy, valid, *, stage="all", opening_analy
     uncertain_clearance = []
     for opening in ([] if stage == "foundational" else candidate.openings):
         width = LineString([(float(p.x), float(p.y)) for p in opening.segment]).length
-        role = opening.role.value
-        table = policy.data["openings"].get(role if role in policy.data["openings"] else "interior_door", {})
-        minimum = table.get("min_width", 8)
+        table = resolve_opening_policy(opening, room_by_id, policy)
+        if table is None:
+            failures.append(_finding("OP-03", "OPENING_POLICY_UNSUPPORTED", "No trusted opening policy applies to this opening kind and role.", (opening.id,)))
+            continue
+        minimum = table["min_width"]
         maximum = table.get("max_width")
-        end = table.get("min_end_clearance", 1)
-        if opening.kind.value == "window":
-            table = policy.data["openings"]["window"]
-            room_type = room_by_id.get(opening.rooms[0]).type.value if opening.rooms and opening.rooms[0] in room_by_id else ""
-            specific = table.get(room_type, {})
-            minimum, maximum, end = specific.get("min_width", table.get("min_width", 8)), table.get("max_width"), specific.get("min_end_clearance", table.get("min_end_clearance", 1))
+        end = table["min_end_clearance"]
         if width + 1e-8 < minimum or (maximum is not None and width - 1e-8 > maximum):
             failures.append(_finding("OP-03", "OPENING_WIDTH_OUT_OF_RANGE", "Opening width is outside trusted policy limits.", (opening.id,), width, {"min": minimum, "max": maximum}, "project units"))
         if opening.id in matched:
@@ -76,19 +74,22 @@ def _opening_checks(candidate, req, policy, valid, *, stage="all", opening_analy
             measured = analyzed_by_id.get(opening.id)
             if measured:
                 clearance, runs = measured.minimum_end_clearance, measured.wall_runs
+                complete = measured.wall_measurement_complete
             else:
                 clearance, runs = minimum_wall_end_clearance(
                     wall,
                     tuple((owner, shapes[owner]) for owner in opening.rooms),
                     float(policy.data["numeric"]["distance_uncertainty"]),
                 )
-            if clearance is not None and clearance + float(policy.data["numeric"]["distance_uncertainty"]) < end:
+                complete = len(runs) == len(opening.rooms)
+            if not complete or clearance is None:
+                uncertain_clearance.append(_finding("OP-03", "OPENING_OWNER_WALL_MEASUREMENT_INCOMPLETE", "A matched opening is missing a wall-end measurement for one or more owner sides.", (opening.id, *opening.rooms), evidence={"owner_wall_runs": runs}))
+            elif clearance < end:
                 failures.append(_finding("OP-03", "OPENING_END_CLEARANCE_TOO_SMALL", "Opening lacks required wall-end clearance.", (opening.id,), clearance, end, "project units", {"owner_wall_runs": runs}))
-            elif clearance is not None and clearance - float(policy.data["numeric"]["distance_uncertainty"]) <= end:
-                uncertain_clearance.append(_finding("OP-03", "OPENING_END_CLEARANCE_WITHIN_NUMERIC_UNCERTAINTY", "Opening wall-end clearance is too close to the configured minimum to establish compliance.", (opening.id,), clearance, end, "project units", {"owner_wall_runs": runs}))
     if stage != "foundational":
         results.append(_rr("OP-03", failures + uncertain_clearance,
                            status="undetermined" if uncertain_clearance and not failures else "not_applicable" if not candidate.openings else None,
+                           measurements={"analysis_complete": not uncertain_clearance},
                            reason="opening wall-end clearance is within numeric uncertainty of policy minimum" if uncertain_clearance and not failures else None))
     failures = []
     spacing_failures = []
@@ -115,6 +116,7 @@ def _opening_checks(candidate, req, policy, valid, *, stage="all", opening_analy
     if stage != "foundational":
         results.append(_rr("OP-14", spacing_failures + uncertain,
                            status="undetermined" if uncertain and not spacing_failures else "not_applicable" if not spacing_targets else None,
+                           measurements={"analysis_complete": not uncertain},
                            reason="window grouping exception cannot be established from candidate data" if uncertain and not spacing_failures else None))
     failures = []
     for opening in ([] if stage == "foundational" else candidate.openings):
@@ -144,7 +146,11 @@ def _opening_checks(candidate, req, policy, valid, *, stage="all", opening_analy
     if stage != "foundational": results.append(_rr("OP-06", failures))
     failures = []
     present = {(opening.role.value, owner) for opening in candidate.openings for owner in opening.rooms}
+    trusted_room_ids = {room.id for room in req.rooms}
     for role, room_id in (() if stage == "foundational" else req.required_openings):
+        if room_id not in trusted_room_ids:
+            failures.append(_finding("OP-07", "REQUIRED_OPENING_ROOM_UNKNOWN", "A trusted required opening refers to an unknown requirement room.", (room_id,), None, role))
+            continue
         if (role, room_id) not in present:
             failures.append(_finding("OP-07", "REQUIRED_OPENING_MISSING", "A trusted required opening is missing.", (room_id,), None, role))
     for opening in ([] if stage == "foundational" else candidate.openings):
@@ -154,9 +160,12 @@ def _opening_checks(candidate, req, policy, valid, *, stage="all", opening_analy
             owner_types = {room_by_id[owner].type for owner in opening.rooms if owner in room_by_id}
             if owner_types == {RoomType.LIVING_ROOM, RoomType.VERANDA} and not policy.data["openings"]["daylight"].get("allow_living_veranda_interface", False):
                 failures.append(_finding("OP-07", "DAYLIGHT_INTERFACE_NOT_ALLOWED", "Policy does not allow a daylight opening across the living room and veranda interface.", (opening.id, *opening.rooms)))
-    if stage != "foundational" and any(room.type == RoomType.GARAGE for room in candidate.rooms) and not any(opening.role.value == "vehicle_access" for opening in candidate.openings):
-        failures.append(_finding("OP-07", "GARAGE_VEHICLE_ACCESS_MISSING", "A requested garage requires an explicit vehicle-access opening.", tuple(room.id for room in candidate.rooms if room.type == RoomType.GARAGE)))
-    has_opening_requirement = bool(req.required_openings) or any(room.type == RoomType.GARAGE for room in candidate.rooms)
+    required_garages = tuple(room for room in req.rooms if room.type == RoomType.GARAGE)
+    for garage in required_garages:
+        if not any(opening.role.value == "vehicle_access" and garage.id in opening.rooms for opening in candidate.openings):
+            failures.append(_finding("OP-07", "GARAGE_VEHICLE_ACCESS_MISSING", "Each required garage needs an explicit vehicle-access opening assigned to that garage.", (garage.id,)))
+    relevant_openings = [opening for opening in candidate.openings if opening.role.value in {"vehicle_access", "daylight"}]
+    has_opening_requirement = bool(req.required_openings) or bool(required_garages) or bool(relevant_openings)
     if stage != "foundational": results.append(_rr("OP-07", failures, status="not_applicable" if not has_opening_requirement else None))
     if stage == "foundational":
         results = [item for item in results if item.rule_id in {"OP-01", "OP-02", "OP-04"}]

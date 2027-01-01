@@ -6,7 +6,7 @@ from ..spatial_analysis.geometry import _shape, _linear_length
 from .common import _finding, _rr
 
 
-def _evaluate_geometry(candidate: Candidate, req: Requirements, shapes, policy, *, stage="all"):
+def _evaluate_geometry(candidate: Candidate, req: Requirements, shapes, policy, *, stage="all", footprint_analysis=None):
     if stage not in {"all", "foundational", "critical"}:
         raise ValueError("geometry stage must be all, foundational, or critical")
     results = []
@@ -26,23 +26,22 @@ def _evaluate_geometry(candidate: Candidate, req: Requirements, shapes, policy, 
         failures, uncertain = [], []
         ids = sorted(valid)
         area_tolerance = policy.data["numeric"]["area_uncertainty"]
+        ownership = []
         for i, left in enumerate(ids):
             for right in ids[i + 1:]:
                 overlap = valid[left].intersection(valid[right]).area
+                if overlap > 1e-8:
+                    shared = valid[left].boundary.intersection(valid[right].boundary)
+                    if shared.geom_type != "Point" and shared.length > 1e-8:
+                        ownership.append(_finding("GE-05", "AMBIGUOUS_WALL_OWNERSHIP", "Shared wall ownership is ambiguous because the room interiors overlap.", (left, right)))
                 if overlap > area_tolerance:
                     failures.append(_finding("GE-03", "ROOM_INTERIOR_OVERLAP", "Room interiors overlap.", (left, right), overlap, 0, "project units²"))
                 elif overlap > 0:
                     uncertain.extend((left, right))
         results.append(_rr("GE-03", failures, status="undetermined" if uncertain and not failures else None,
                            reason="interior overlap is within numeric uncertainty" if uncertain and not failures else None,
-                           measurements={"uncertain_subjects": tuple(sorted(set(uncertain))) }))
+                           measurements={"uncertain_subjects": tuple(sorted(set(uncertain))), "analysis_complete": not uncertain}))
         # Preserve the tighter legacy detector as a diagnostic so consolidation cannot weaken overlap detection.
-        ownership = []
-        for index, left in enumerate(ids):
-            for right in ids[index + 1:]:
-                shared = valid[left].boundary.intersection(valid[right].boundary)
-                if shared.geom_type != "Point" and shared.length > 1e-8 and valid[left].intersection(valid[right]).area > 1e-8:
-                    ownership.append(_finding("GE-05", "AMBIGUOUS_WALL_OWNERSHIP", "Shared wall ownership is ambiguous because the room interiors overlap.", (left, right)))
         results.append(_rr("GE-05", ownership))
 
     graph = {key: set() for key in valid}
@@ -65,13 +64,17 @@ def _evaluate_geometry(candidate: Candidate, req: Requirements, shapes, policy, 
                 uncertain.append(opening.id)
         results.append(_rr("GE-02", failures, status="undetermined" if uncertain and not failures else None,
                            reason="containment is within numeric uncertainty" if uncertain and not failures else None,
-                           measurements={"uncertain_subjects": tuple(sorted(uncertain))}))
+                           measurements={"uncertain_subjects": tuple(sorted(uncertain)), "analysis_complete": not uncertain}))
         ids = sorted(valid)
-        for i, left in enumerate(ids):
-            for right in ids[i + 1:]:
-                if _linear_length(valid[left].boundary.intersection(valid[right].boundary)) > 1e-8:
-                    graph[left].add(right)
-                    graph[right].add(left)
+        if footprint_analysis is not None:
+            boundaries = footprint_analysis.shared_boundaries
+        else:
+            boundaries = ((left, right, _linear_length(valid[left].boundary.intersection(valid[right].boundary)))
+                          for i, left in enumerate(ids) for right in ids[i + 1:])
+        for left, right, length in boundaries:
+            if length > 1e-8:
+                graph[left].add(right)
+                graph[right].add(left)
         components, remaining = [], set(graph)
         while remaining:
             root = min(remaining)

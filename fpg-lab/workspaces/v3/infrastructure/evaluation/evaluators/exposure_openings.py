@@ -14,6 +14,7 @@ from shapely.ops import unary_union
 from ..domain import Candidate, Finding, Policy, Requirements, Room, RoomType, RuleResult, freeze
 from ..scoring import decreasing, increasing, weighted_mean
 from ..spatial_analysis.openings import wall_run_clearances
+from ..spatial_analysis.opening_geometry import resolve_opening_policy
 
 _EPS = 1e-7
 _FRONT = {"south": (0, -1), "north": (0, 1), "west": (-1, 0), "east": (1, 0)}
@@ -161,12 +162,13 @@ def _matched_openings(candidate, shapes, footprint, matched_ids=None):
         if line.length <= _EPS or any(owner not in shapes for owner in opening.rooms):
             continue
         owners = [shapes[owner] for owner in opening.rooms]
-        if not all(shape.boundary.buffer(_EPS).covers(line) for shape in owners):
-            continue
-        if len(owners) == 2 and not owners[0].boundary.intersection(owners[1].boundary).buffer(_EPS).covers(line):
-            continue
-        if len(owners) == 1 and not footprint.boundary.buffer(_EPS).covers(line):
-            continue
+        if matched_ids is None:
+            if not all(shape.boundary.buffer(_EPS).covers(line) for shape in owners):
+                continue
+            if len(owners) == 2 and not owners[0].boundary.intersection(owners[1].boundary).buffer(_EPS).covers(line):
+                continue
+            if len(owners) == 1 and not footprint.boundary.buffer(_EPS).covers(line):
+                continue
         if opening.kind.value == "window" and (len(owners) != 1 or opening.role.value != "daylight"):
             continue
         matched.append((opening, line, room_by_id[opening.rooms[0]]))
@@ -316,7 +318,7 @@ def _opening_rules(candidate, policy, shapes, footprint, front, matched_ids=None
     results.append(_disabled("OP-08") if not cfg["enabled"] else _result("OP-08", weighted_mean([(s, 1) for s in scores]), {"rooms": records, "unit": "project units"}) if scores else _na("OP-08", "No room type with a configured window preference is applicable."))
 
     cfg = _rule_config(policy, "OP-09")
-    records, scores, opening_findings = [], [], []
+    records, scores, opening_findings, incomplete = [], [], [], []
     room_by_id = {room.id: room for room in candidate.rooms}
     for opening, line, _owner in (matched if cfg["enabled"] else ()):
         if opening.kind.value == "passage":
@@ -329,11 +331,9 @@ def _opening_rules(candidate, policy, shapes, footprint, front, matched_ids=None
         clearances = ([(run["start_clearance"], run["end_clearance"], line.length)
                        for run in measured_opening.wall_runs] if measured_opening else
                       [_opening_clearance(opening, line, shapes[item.id]) for item in owner_rooms])
-        if any(clearance is None for clearance in clearances):
-            return [_blocked("OP-09", "A matched opening's contiguous wall run could not be established.", {"opening_id": opening.id})]
-        left = min(clearance[0] for clearance in clearances)
-        right = min(clearance[1] for clearance in clearances)
-        width = max(clearance[2] for clearance in clearances)
+        if any(clearance is None for clearance in clearances) or len(clearances) != len(owner_rooms):
+            incomplete.append(opening.id)
+            continue
         kind = opening.kind.value
         if kind == "window":
             setting = "bathroom_window" if any(item.type in {RoomType.BATHROOM, RoomType.ATTACHED_BATHROOM} for item in owner_rooms) else "window"
@@ -348,31 +348,35 @@ def _opening_rules(candidate, policy, shapes, footprint, front, matched_ids=None
         else:
             setting = "interior_door"
         preferred = cfg["preferred_end_clearance"][setting]
-        if kind == "window":
-            window_policy = policy.data["openings"]["window"]
-            min_clearance = max(window_policy.get(item.type.value, {}).get("min_end_clearance", window_policy["min_end_clearance"]) for item in owner_rooms)
-        elif kind == "passage":
-            min_clearance = policy.data["openings"]["passage"]["min_end_clearance"]
-        elif opening.role.value == "main_entrance":
-            min_clearance = policy.data["openings"]["main_entrance"]["min_end_clearance"]
-        elif opening.role.value == "secondary_entrance":
-            min_clearance = policy.data["openings"]["secondary_entrance"]["min_end_clearance"]
-        else:
-            min_clearance = policy.data["openings"]["interior_door"]["min_end_clearance"]
-        clearance_scores = [increasing(value, min_clearance, preferred) if preferred > min_clearance else 100.0 for value in (left, right)]
-        share = max(0.0, (max(left, right) / max(width + left + right, _EPS)))
-        residual_score = increasing(share, cfg["zero_remaining_wall_share"], cfg["preferred_remaining_wall_share"])
-        subweight = cfg["clearance_weight"] + cfg["remaining_wall_weight"]
-        score = (cfg["clearance_weight"] * (sum(clearance_scores) / 2) + cfg["remaining_wall_weight"] * residual_score) / subweight
+        resolved = resolve_opening_policy(opening, room_by_id, policy)
+        if resolved is None:
+            incomplete.append(opening.id)
+            continue
+        min_clearance = resolved["min_end_clearance"]
+        owner_scores, owner_rows = [], []
+        for owner, clearance in zip(owner_rooms, clearances, strict=True):
+            left, right, width = clearance
+            clearance_scores = [increasing(value, min_clearance, preferred) if preferred > min_clearance else 100.0 for value in (left, right)]
+            remaining = measured_opening.owner_wall_measurements[owner_rooms.index(owner)] if measured_opening else None
+            contiguous = remaining["longest_remaining_contiguous_segment"] if remaining else max(left, right)
+            share = max(0.0, contiguous / max(width + left + right, _EPS))
+            residual_score = increasing(share, cfg["zero_remaining_wall_share"], cfg["preferred_remaining_wall_share"])
+            subweight = cfg["clearance_weight"] + cfg["remaining_wall_weight"]
+            owner_score = (cfg["clearance_weight"] * (sum(clearance_scores) / 2) + cfg["remaining_wall_weight"] * residual_score) / subweight
+            owner_scores.append(owner_score)
+            owner_rows.append({"room_id": owner.id, "left_clearance": left, "right_clearance": right,
+                               "remaining_contiguous_length": contiguous, "remaining_wall_share": share})
+        score = sum(owner_scores) / len(owner_scores)
+        share = min(row["remaining_wall_share"] for row in owner_rows)
         scores.append((score, 1.0))
-        records.append({"opening_id": opening.id, "end_clearances": [left, right], "remaining_wall_share": share, "score": score})
-        if preferred > min_clearance and min(left, right) < preferred:
+        records.append({"opening_id": opening.id, "owner_measurements": owner_rows, "remaining_wall_share": share, "score": score})
+        if preferred > min_clearance and any(min(item["left_clearance"], item["right_clearance"]) < preferred for item in owner_rows):
             opening_findings.append(_finding("OP-09", "OPENING_CLEARANCE_BELOW_PREFERENCE", "Opening end clearance is below the preferred distance.",
-                                             (opening.id,), min(left, right), preferred, "project units"))
+                                             (opening.id,), min(min(item["left_clearance"], item["right_clearance"]) for item in owner_rows), preferred, "project units"))
         if share < cfg["preferred_remaining_wall_share"]:
             opening_findings.append(_finding("OP-09", "OPENING_REMAINING_WALL_BELOW_PREFERENCE", "The remaining contiguous wall share is below preference.",
                                              (opening.id,), share, cfg["preferred_remaining_wall_share"], "ratio"))
-    results.append(_disabled("OP-09") if not cfg["enabled"] else _result("OP-09", weighted_mean(scores), {"openings": records}, findings=opening_findings) if scores else _na("OP-09", "No valid supplied opening is applicable."))
+    results.append(_disabled("OP-09") if not cfg["enabled"] else _blocked("OP-09", "One or more matched openings are missing owner-specific wall measurements.", {"openings": records, "incomplete_opening_ids": incomplete}) if incomplete else _result("OP-09", weighted_mean(scores), {"openings": records}, findings=opening_findings) if scores else _na("OP-09", "No valid supplied opening is applicable."))
 
     cfg = _rule_config(policy, "OP-10")
     pedestrian = [(o, line, owner) for o, line, owner in matched if o.kind.value in {"door", "passage"} and len(o.rooms) == 2] if cfg["enabled"] else []
@@ -439,7 +443,7 @@ def _opening_rules(candidate, policy, shapes, footprint, front, matched_ids=None
     return results
 
 
-def evaluate(candidate: Candidate, requirements: Requirements, policy: Policy, *, matched_ids=None, navigation=None, exposure_analysis=None, opening_analysis=None) -> tuple[RuleResult, ...]:
+def evaluate(candidate: Candidate, requirements: Requirements, policy: Policy, *, matched_ids=None, navigation=None, exposure_analysis=None, opening_analysis=None, shapes=None, footprint=None) -> tuple[RuleResult, ...]:
     """Return EX/PL/OP quality outcomes in stable rule order."""
     if requirements.front not in _FRONT:
         return tuple(_blocked(rule_id, "Trusted front orientation is unsupported.") for rule_id in ("EX-03", "PL-01", "PL-02", "EX-04", "EX-05", "EX-06", "OP-08", "OP-09", "OP-10", "OP-11", "OP-12"))
@@ -461,10 +465,12 @@ def evaluate(candidate: Candidate, requirements: Requirements, policy: Policy, *
                 _na("OP-11", "No valid communal passage is present."),
                 _blocked("OP-12", "A unique geometrically matched main entrance is required to assess approach convenience."),
             )
-        shapes = {room.id: _shape(room) for room in candidate.rooms}
+        if shapes is None:
+            shapes = {room.id: _shape(room) for room in candidate.rooms}
         if any(shape.is_empty or not shape.is_valid or shape.area <= _EPS for shape in shapes.values()):
             return tuple(_blocked(rule_id, "Candidate geometry is invalid for quality analysis.") for rule_id in ("EX-03", "PL-01", "PL-02", "EX-04", "EX-05", "EX-06", "OP-08", "OP-09", "OP-10", "OP-11", "OP-12"))
-        footprint = unary_union(tuple(shapes.values()))
+        if footprint is None:
+            footprint = unary_union(tuple(shapes.values()))
         if footprint.is_empty or not footprint.is_valid:
             return tuple(_blocked(rule_id, "Building footprint union is unavailable.") for rule_id in ("EX-03", "PL-01", "PL-02", "EX-04", "EX-05", "EX-06", "OP-08", "OP-09", "OP-10", "OP-11", "OP-12"))
         if exposure_analysis is None:

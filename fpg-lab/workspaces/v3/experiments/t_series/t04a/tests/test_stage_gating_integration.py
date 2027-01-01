@@ -71,7 +71,7 @@ def test_critical_success_runs_functional_analysis_and_incomplete_result_has_no_
 
 def test_refined_evaluator_has_distinct_version_provenance():
     candidate, requirements, policy = inputs()
-    assert engine.evaluate(candidate, requirements, policy=policy).provenance.evaluator_version == "3.1"
+    assert engine.evaluate(candidate, requirements, policy=policy).provenance.evaluator_version == "3.2"
 
 
 def test_acceptable_plans_distinguish_functional_quality_and_identify_weak_opening():

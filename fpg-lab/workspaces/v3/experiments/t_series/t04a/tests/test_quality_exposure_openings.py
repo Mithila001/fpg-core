@@ -5,6 +5,9 @@ from infrastructure.evaluation.contracts import parse_candidate_json, parse_requ
 from infrastructure.evaluation.domain import Opening, OpeningKind, OpeningRole, Point2
 from infrastructure.evaluation.evaluators.exposure_openings import evaluate
 from infrastructure.evaluation.policy import load_policy_file, load_policy_toml
+from infrastructure.evaluation.mandatory.openings import _opening_checks
+from infrastructure.evaluation.spatial_analysis.opening_geometry import analyze_openings, resolve_opening_policy
+from shapely.geometry import Polygon
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -119,3 +122,51 @@ def test_ci09_service_entry_consumes_shared_clearance_route_facts():
     assert by_id["OP-12"].status == "measured"
     assert by_id["CI-09"].status == "measured"
     assert by_id["CI-09"].measurements["routes"][0]["route_assurance"] == "shortest_path_in_modeled_clearance_graph"
+
+
+def test_passage_policy_applies_width_limits_and_exact_zero_clearance_passes():
+    candidate, requirements, policy = _inputs()
+    room_by_id = {room.id: room for room in candidate.rooms}
+    passage = replace(candidate.openings[2], kind=OpeningKind.PASSAGE)
+    assert resolve_opening_policy(passage, room_by_id, policy)["min_width"] == 9
+    assert resolve_opening_policy(passage, room_by_id, policy)["max_width"] == 25
+    shapes = {room.id: Polygon([(float(p.x), float(p.y)) for p in room.polygon.vertices]) for room in candidate.rooms}
+    for width, expected in ((8, "fail"), (26, "fail")):
+        start = 20 - width / 2
+        changed = replace(passage, segment=(Point2(40, start), Point2(40, start + width)))
+        current = replace(candidate, openings=tuple(changed if item.id == passage.id else item for item in candidate.openings))
+        result = {item.rule_id: item for item in _opening_checks(current, requirements, policy, shapes, stage="critical")[0]}["OP-03"]
+        assert result.status == expected
+        assert any(item.code == "OPENING_WIDTH_OUT_OF_RANGE" for item in result.findings)
+    exact = replace(passage, segment=(Point2(40, 0), Point2(40, 9)))
+    current = replace(candidate, openings=tuple(exact if item.id == passage.id else item for item in candidate.openings))
+    result = {item.rule_id: item for item in _opening_checks(current, requirements, policy, shapes, stage="critical")[0]}["OP-03"]
+    assert result.status == "pass"
+
+
+def test_missing_owner_wall_run_is_inconclusive_instead_of_accepted():
+    candidate, requirements, policy = _inputs()
+    passage = replace(candidate.openings[2], kind=OpeningKind.PASSAGE)
+    current = replace(candidate, openings=tuple(passage if item.id == passage.id else item for item in candidate.openings))
+    shapes = {room.id: Polygon([(float(p.x), float(p.y)) for p in room.polygon.vertices]) for room in candidate.rooms}
+    partial = analyze_openings(current, {"living": shapes["living"]}, {passage.id})
+    result = {item.rule_id: item for item in _opening_checks(current, requirements, policy, shapes, stage="critical", opening_analysis=partial)[0]}["OP-03"]
+    assert result.status == "undetermined"
+    assert result.measurements["analysis_complete"] is False
+    assert any(item.code == "OPENING_OWNER_WALL_MEASUREMENT_INCOMPLETE" for item in result.findings)
+
+
+def test_optional_prohibited_daylight_and_ineligible_vehicle_access_fail_op07():
+    candidate, requirements, _ = _inputs()
+    text = (ROOT / "configuration.default.toml").read_text(encoding="utf-8")
+    policy = load_policy_toml(text.replace("allow_living_veranda_interface = true", "allow_living_veranda_interface = false"))
+    daylight = Opening("interface_window", OpeningKind.WINDOW, OpeningRole.DAYLIGHT,
+                       (Point2(25, 40), Point2(35, 40)), ("living", "veranda"))
+    vehicle = Opening("wrong_vehicle", OpeningKind.DOOR, OpeningRole.VEHICLE_ACCESS,
+                      (Point2(5, 0), Point2(29, 0)), ("living",))
+    shapes = {room.id: Polygon([(float(p.x), float(p.y)) for p in room.polygon.vertices]) for room in candidate.rooms}
+    for opening, code in ((daylight, "DAYLIGHT_INTERFACE_NOT_ALLOWED"), (vehicle, "VEHICLE_ACCESS_NOT_GARAGE")):
+        current = replace(candidate, openings=candidate.openings + (opening,))
+        result = {item.rule_id: item for item in _opening_checks(current, requirements, policy, shapes, stage="critical")[0]}["OP-07"]
+        assert result.status == "fail"
+        assert any(item.code == code for item in result.findings)

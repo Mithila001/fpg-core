@@ -110,6 +110,24 @@ def test_opening_analysis_keeps_owner_side_endpoint_clearance_and_portal_status(
     assert measured.wall_association == "shared"
 
 
+def test_opening_analysis_distinguishes_total_wall_from_longest_remaining_segment():
+    from infrastructure.evaluation.domain import Candidate, Opening, OpeningKind, OpeningRole, Point2, Polygon2, Room, RoomType
+
+    room = Room("living", RoomType.LIVING_ROOM, Polygon2(tuple(Point2(x, y) for x, y in ((0, 0), (50, 0), (50, 10), (0, 10)))))
+    first = Opening("first", OpeningKind.DOOR, OpeningRole.SECONDARY_ENTRANCE,
+                    (Point2(10, 0), Point2(20, 0)), ("living",))
+    second = Opening("second", OpeningKind.DOOR, OpeningRole.SECONDARY_ENTRANCE,
+                     (Point2(30, 0), Point2(40, 0)), ("living",))
+    measured = analyze_openings(Candidate((room,), (first, second)), {"living": box(0, 0, 50, 10)}, {"first", "second"})
+    first_geometry = measured.by_id()["first"]
+    owner = first_geometry.owner_wall_measurements[0]
+    assert owner["total_remaining_wall_length"] == 30
+    assert owner["left_remaining_segment"] == 10
+    assert owner["right_remaining_segment"] == 30
+    assert owner["longest_remaining_contiguous_segment"] == 10
+    assert first_geometry.remaining_contiguous_length == 10
+
+
 def test_portal_route_does_not_force_intermediate_room_representative_point():
     navigation = {
         "safe_regions": {"a": (box(-20, 40, 0, 60),), "b": (box(0, 0, 100, 100),), "c": (box(10, 40, 30, 60),)},

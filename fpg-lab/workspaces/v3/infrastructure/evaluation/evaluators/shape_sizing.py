@@ -10,7 +10,7 @@ from shapely.ops import unary_union
 from ..domain import Candidate, Finding, Policy, Requirements, Room, RuleResult, freeze
 from ..scoring import band, decreasing, increasing, weighted_mean
 from ..spatial_analysis.geometry import _contained_rectangles
-from ..spatial_analysis.rooms import analyze_rooms
+from ..spatial_analysis.rooms import analyze_rooms, residual_extensions
 
 _RULES = ("SH-01", "SH-02", "SH-03", "SH-04", "SI-01", "SI-02", "SI-03")
 _MAX_RECTANGLES = 150_000  # Same bounded exhaustive witness budget as Phase 1 DM-02.
@@ -116,22 +116,14 @@ def _shape_rules(candidate: Candidate, requirements: Requirements, policy: Polic
             blocked.append(room.id)
             continue
         core = max(rectangles, key=lambda rect: rect.area)
-        remainder = shape.difference(core)
-        parts = list(remainder.geoms) if remainder.geom_type == "MultiPolygon" else ([] if remainder.is_empty else [remainder])
         branches = []
-        for part in parts:
-            if part.geom_type != "Polygon" or part.area <= 1e-8:
-                continue
-            x0, y0, x1, y1 = part.bounds
-            breadth = min(x1-x0, y1-y0)
-            connection = part.boundary.intersection(core.boundary).length
-            if connection <= 1e-8:
+        for part in residual_extensions(shape, core):
+            if not part["complete"]:
                 blocked.append(room.id)
                 break
-            depth = part.area / connection
-            ratio = depth / connection
-            score = 100.0 if breadth >= min(dimensions) else decreasing(ratio, rule["preferred_depth_width"], rule["zero_depth_width"])
-            branches.append({"area": part.area, "breadth": breadth, "connection_width": connection, "depth_to_connection": ratio, "score": score})
+            ratio = part["depth_to_connection"]
+            score = 100.0 if part["breadth"] >= min(dimensions) else decreasing(ratio, rule["preferred_depth_width"], rule["zero_depth_width"])
+            branches.append({**part, "score": score})
         else:
             weighted = sum(item["score"] * item["area"] for item in branches) / sum(item["area"] for item in branches) if branches else 100.0
             worst = min((item["score"] for item in branches), default=100.0)
@@ -146,21 +138,24 @@ def _shape_rules(candidate: Candidate, requirements: Requirements, policy: Polic
 
     # SH-03 uses normalized walls so extra collinear vertices do not change quality.
     rule = settings["SH-03"]
-    applicable = [room for room in subjects if room.type.value in set(rule["room_types"])]
-    per_room = []
-    for room in applicable:
-        lengths = tuple(float(wall.length) for wall in room_analysis[room.id].wall_segments)
-        perimeter = sum(lengths)
-        short = tuple(length for length in lengths if length < float(rule["short_wall_length"]))
-        share = sum(short) / perimeter if perimeter else 0.0
-        score = decreasing(share, float(rule["preferred_short_perimeter_share"]), float(rule["zero_short_perimeter_share"]))
-        per_room.append((room.id, share, score, lengths))
-    if not applicable:
-        output.append(_result("SH-03", None, {"subjects": ()}, status="not_applicable", applicability="not_applicable", reason="No requested room type is configured for short-wall scoring."))
+    if not rule["enabled"]:
+        output.append(_result("SH-03", None, None, status="disabled", applicability="disabled", reason="disabled by trusted policy"))
     else:
-        score = sum(item[2] for item in per_room) / len(per_room)
-        findings = tuple(_finding("SH-03", "SHORT_WALL_SHARE_HIGH", "Short residual wall segments exceed the preferred share of room perimeter.", (rid,), share, {"preferred_max": rule["preferred_short_perimeter_share"], "zero_at": rule["zero_short_perimeter_share"]}, "ratio", {"edge_lengths": lengths}) for rid, share, room_score, lengths in per_room if room_score < 100)
-        output.append(_result("SH-03", score, {"rooms": tuple({"room_id": rid, "short_wall_share": share, "score": s, "edge_lengths": lengths} for rid, share, s, lengths in per_room)}, findings=findings))
+        applicable = [room for room in subjects if room.type.value in set(rule["room_types"])]
+        per_room = []
+        for room in applicable:
+            lengths = tuple(float(wall.length) for wall in room_analysis[room.id].wall_segments)
+            perimeter = sum(lengths)
+            short = tuple(length for length in lengths if length < float(rule["short_wall_length"]))
+            share = sum(short) / perimeter if perimeter else 0.0
+            score = decreasing(share, float(rule["preferred_short_perimeter_share"]), float(rule["zero_short_perimeter_share"]))
+            per_room.append((room.id, share, score, lengths))
+        if not applicable:
+            output.append(_result("SH-03", None, {"subjects": ()}, status="not_applicable", applicability="not_applicable", reason="No requested room type is configured for short-wall scoring."))
+        else:
+            score = sum(item[2] for item in per_room) / len(per_room)
+            findings = tuple(_finding("SH-03", "SHORT_WALL_SHARE_HIGH", "Short residual wall segments exceed the preferred share of room perimeter.", (rid,), share, {"preferred_max": rule["preferred_short_perimeter_share"], "zero_at": rule["zero_short_perimeter_share"]}, "ratio", {"edge_lengths": lengths}) for rid, share, room_score, lengths in per_room if room_score < 100)
+            output.append(_result("SH-03", score, {"rooms": tuple({"room_id": rid, "short_wall_share": share, "score": s, "edge_lengths": lengths} for rid, share, s, lengths in per_room)}, findings=findings))
 
     # SH-04: coverage by the union of all qualifying contained primary rectangles.
     rule = settings["SH-04"]

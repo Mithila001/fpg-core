@@ -76,6 +76,8 @@ def analyze_recesses(footprint, policy) -> RuleResult:
                 findings.append(Finding("FP-02", "RECESS_SECTION_TOO_DEEP", "An inward-recess section exceeds its permitted depth-to-width ratio.", (), freeze(ratio), freeze(config["max_depth_to_width"]), "ratio", freeze({"recess": index, "section": section_index, "depth": depth, "width": width})))
             if section.level > maximum_level:
                 findings.append(Finding("FP-02", "RECESS_NESTING_LIMIT_EXCEEDED", "An inward-recess section exceeds the configured nesting limit.", (), freeze(section.level), freeze(maximum_level), "levels", freeze({"recess": index, "section": section_index})))
+        if recess.branch_count > int(config["max_branches"]):
+            findings.append(Finding("FP-02", "RECESS_BRANCH_LIMIT_EXCEEDED", "An inward recess exceeds the configured branch limit.", (), freeze(recess.branch_count), freeze(config["max_branches"]), "branches", freeze({"recess": index})))
         overall_ratio = float(recess.depth) / mouth
         measured.append({
             "index": index, "mouth_width": mouth, "depth": float(recess.depth),
@@ -110,7 +112,7 @@ def analyze_recesses(footprint, policy) -> RuleResult:
     priority = {"RECESS_TOO_DEEP": 0, "RECESS_MOUTH_TOO_NARROW": 1, "RECESS_SECTION_TOO_DEEP": 2}
     findings.sort(key=lambda item: priority.get(item.code, 3))
     if incomplete:
-        return RuleResult("FP-02", "undetermined", tuple(findings), freeze({"pockets": tuple(measured)}), "one or more recess sections could not be measured within geometric tolerance")
+        return RuleResult("FP-02", "fail" if findings else "undetermined", tuple(findings), freeze({"pockets": tuple(measured), "analysis_complete": False}), "one or more recess sections could not be measured within geometric tolerance")
     if not measured:
-        return RuleResult("FP-02", "not_applicable", measurements=freeze({"pockets": ()}))
+        return RuleResult("FP-02", "not_applicable", measurements=freeze({"pockets": ()}), applicability="not_applicable")
     return RuleResult("FP-02", "fail" if findings else "pass", tuple(findings), freeze({"pockets": tuple(measured)}))

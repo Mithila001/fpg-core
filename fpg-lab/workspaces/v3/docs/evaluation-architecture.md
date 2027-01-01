@@ -3,8 +3,8 @@
 This is the authoritative contract for the V3 evaluator. The implementation is
 in `infrastructure/evaluation/`; the canonical typed registry is
 `engine.RULE_REGISTRY`. The T-04-A consumer guide documents input and report
-formats. The refined evaluator identifies itself as version `3.1`; prior
-`3.0` records retain their original provenance and must not be interpreted as
+formats. The refined evaluator identifies itself as version `3.2`; prior
+`3.0` and `3.1` records retain their original provenance and must not be interpreted as
 results under the refined policy. Policy fingerprints distinguish configurations.
 
 ## Stages and progression
@@ -24,7 +24,7 @@ containment, connected footprint, room dimensions, ensuite ownership limits,
 opening policy, required entrance and opening provision, exposure, footprint,
 and circulation. Independent critical checks continue after a confirmed
 failure. Any critical fail prevents functional execution. A blocked,
-undetermined, or error result also prevents acceptance and an official score.
+undetermined, or error result prevents an official score. A confirmed failure still rejects the candidate when other evidence is incomplete; only a complete critical evaluation yields a restricted score.
 
 Functional evaluation runs only after every applicable critical requirement is
 proven. Its existing 0–100 quality score remains available as the raw
@@ -59,7 +59,7 @@ of every baseline rule are recorded below.
 
 Ensuite references and requested ownership associations are foundational data
 integrity. The configured maximum number owned by one bedroom is an
-architectural policy check in `IN-04`, so a valid candidate can receive a
+architectural policy check in `IN-04`, while trusted requested ownership is validated against the same per-bedroom limit, so a valid candidate can receive a
 critical failure for exceeding it.
 
 The canonical catalog is `rule_registry.RULE_REGISTRY`. Each entry declares a
@@ -98,6 +98,8 @@ remain immutable.
 | `error` | Evaluator or result contract failed |
 | `skipped` | Stage gate intentionally prevented execution |
 
+SH-03 is diagnostic and policy validation requires zero scoring weight; disabling it skips that diagnostic. Existing policy profiles must add `rules.inward_recess.max_branches` (the default is 1). Optional `rules.exterior_exposure.minimum_by_room_type` entries add or override minimum spans for supported room types.
+
 Only `pass` is accepted as a successful applicable mandatory result. Unknown
 mandatory outcomes are never counted as pass. Circulation requirements that
 depend on the main entrance are blocked if its designation is absent or
@@ -118,7 +120,7 @@ critical room-usability policy defaults to 0.55 qualifying-area coverage and a
 3.0 residual depth-to-connection-width limit for bedrooms, bathrooms, attached
 bathrooms, living rooms, kitchens and dining rooms. These are provisional
 project thresholds, not building regulations. Narrow residuals are critical
-only when the residual component has a measurable connection to the largest
+only when a rectangular residual has a single straight measurable connection to the largest
 qualifying core and is narrower than the required usable width; uncertain
 components remain functional or diagnostic evidence. Garage and veranda keep
 their asymmetric critical rectangle requirements. Hallways are excluded from
@@ -149,7 +151,7 @@ Typed trusted-policy route requirements define CI-01 through CI-04 and CI-09.
 They retain required-room selection, privacy restrictions, owned and navigable
 ensuite exemptions, missing-target behavior, target cardinality and optional
 critical maximum distances. CI-09 uses the same navigable route facts as
-CI-06/CI-08 and has a 50-unit preferred distance and 100-unit zero-score
+CI-06/CI-08, with its distance search deferred until functional evaluation, and has a 50-unit preferred distance and 100-unit zero-score
 distance; there is no default hard maximum. Kitchen/dining CI-04 also shares its
 configured room relationship and preferred detour with CI-06. The
 `shortest_path_in_modeled_clearance_graph` assurance label applies only to this
@@ -161,7 +163,7 @@ selected portals.
 
 Inward recess analysis uses the recovered section sweep, including branches
 and perpendicular arms. FP-02 applies configured mouth, section depth-ratio
-and nesting limits; FP-05 consumes the same measurements. Complex unsupported
+nesting and branch-count limits; FP-05 consumes the same measurements. Complex unsupported
 geometry is not repaired during analysis.
 
 ## Scoring
@@ -173,7 +175,7 @@ applicable critical result is inconclusive. The trusted TOML policy sets
 `[evaluation].critical_score_ceiling`, initially 50, strictly between 0 and
 100.
 
-When critical requirements conclusively finish with at least one failure:
+When critical requirements finish with complete evidence and at least one failure:
 
 ```text
 final_score = critical_score_ceiling * critical_satisfaction
@@ -468,3 +470,6 @@ Out of scope for this phase: natural-ventilation or daylight simulation,
 vehicle turning/maneuverability simulation, traffic congestion simulation, and
 general-purpose functional-zoning inference. Do not describe 2D proxies as
 guarantees of those real-world properties.
+
+
+The default recess policy separately limits section nesting and branch count to one, matching the two V2 checks; recovered detection alone does not establish parity for every geometry. Incomplete recess analysis retains independently confirmed findings. Hallway efficiency uses the indoor allocated area denominator, with provisional full-score and zero-score thresholds of 0.15 and 0.40 respectively. These are configurable working defaults, not validated architectural standards.
